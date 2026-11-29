@@ -8,6 +8,15 @@ import type {
   ProducaoBatchResponse,
   ProducaoRegistroDto,
 } from '@/types/dtos'
+import type {
+  CaminhoesCarreteiro,
+  CatalogoCarreteiro,
+  EnvioCarreteiroResposta,
+  FichaCarreteiroSigaDto,
+  PrecheckCarreteiro,
+  ServicoCarreteiro,
+} from '@/features/carreteiroSiga/tipos'
+import { lerErroSigaCampo } from '@/features/carreteiroSiga/recusa'
 import { ApiError, comPrazo, paraApiError } from './fetchClient'
 
 /**
@@ -184,5 +193,168 @@ export const syncEndpoints = {
     } catch (e) {
       throw paraApiError(e)
     }
+  },
+}
+
+// ─── Módulos do SIGA (função `siga-campo`) ────────────────────────────────────────────────────────────────────
+
+/**
+ * Token da sessão do Supabase para chamar uma Edge Function. O cliente renova o token sozinho quando há rede; sem
+ * rede (ou com o prazo estourado) vira "offline", e sem sessão vira 401 — nunca um erro que recuse uma ficha.
+ */
+async function tokenDaSessao(): Promise<string> {
+  let lida: Awaited<ReturnType<typeof supabase.auth.getSession>>
+  try {
+    lida = await comPrazo(supabase.auth.getSession(), PRAZO_LEITURA)
+  } catch (e) {
+    const erro = paraApiError(e)
+    throw erro.isOffline ? erro : new ApiError(0, 'Sem conexão com o servidor')
+  }
+  const token = lida.data.session?.access_token
+  if (token) return token
+  if (lida.error && paraApiError(lida.error).isOffline) {
+    throw new ApiError(0, 'Sem conexão com o servidor')
+  }
+  throw new ApiError(401, 'Sessão expirada. Entre de novo.')
+}
+
+/**
+ * Chamada à função `siga-campo`: o app fala só com ela, e ela fala com o SIGA. Toda ação leva a obra do InfraWork.
+ * Recusa (4xx/5xx) vira `ApiError` com o código do servidor e, em `details`, o erro lido (viagem e campo apontados).
+ */
+async function sigaCampo<T>(
+  acao: string,
+  obraId: string,
+  extra: Record<string, unknown>,
+  prazo: number,
+): Promise<T> {
+  const token = await tokenDaSessao()
+  let resposta: Response
+  try {
+    resposta = await comPrazo(
+      fetch(`${SUPABASE_URL}/functions/v1/siga-campo`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ acao, obra_id: obraId, ...extra }),
+      }),
+      prazo,
+    )
+  } catch (e) {
+    // a chamada nem chegou a ter resposta: sem rede ou prazo estourado
+    throw e instanceof ApiError ? e : new ApiError(0, 'Sem conexão com o servidor')
+  }
+  const corpo = (await resposta.json().catch(() => null)) as unknown
+  if (!resposta.ok) {
+    const erro = lerErroSigaCampo(resposta.status, corpo)
+    throw new ApiError(resposta.status, erro.message, erro.code, erro)
+  }
+  // toda resposta boa da função traz `ok` (true ou, na conferência, false): sem ele não foi ela que respondeu.
+  // Vira erro de servidor (5xx), que as leituras tratam como falha passageira e o envio tenta de novo.
+  if (typeof (corpo as { ok?: unknown } | null)?.ok !== 'boolean') {
+    throw new ApiError(502, 'O servidor respondeu de um jeito inesperado. Tente de novo.')
+  }
+  return corpo as T
+}
+
+const lista = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
+
+/** Carreteiro do SIGA (só caminhão de terceiro). `dt` ausente = hoje, no fuso de São Paulo (o servidor decide). */
+export const sigaCampoEndpoints = {
+  /** Obras do projeto do SIGA ligado à obra, locais de carga, destinos e o modo do módulo. */
+  async carreteiroCatalogo(obraId: string, dt?: string): Promise<CatalogoCarreteiro> {
+    const r = await sigaCampo<Partial<CatalogoCarreteiro>>(
+      'carreteiro_catalogo',
+      obraId,
+      { dt },
+      PRAZO_LEITURA,
+    )
+    return {
+      projeto_id: Number(r.projeto_id ?? 0),
+      modo: r.modo ?? 'desligada',
+      hoje: r.hoje ?? '',
+      obras: lista(r.obras),
+      locais_carga: lista(r.locais_carga),
+      destinos_rodoviario: lista(r.destinos_rodoviario),
+      destinos_urbana: lista(r.destinos_urbana),
+    }
+  },
+
+  /** Chefe da obra do SIGA na data e os caminhões dele. Obra sem chefe na data: 422 `OBRA_SEM_CHEFE`. */
+  async carreteiroCaminhoes(
+    obraId: string,
+    obraSigaId: number,
+    dt: string,
+  ): Promise<CaminhoesCarreteiro> {
+    const r = await sigaCampo<Partial<CaminhoesCarreteiro>>(
+      'carreteiro_caminhoes',
+      obraId,
+      { obra_siga_id: obraSigaId, dt },
+      PRAZO_LEITURA,
+    )
+    if (!r.chefe) throw new ApiError(502, 'O servidor não informou o chefe de equipe da obra.')
+    return { dt: r.dt ?? dt, chefe: r.chefe, caminhoes: lista(r.caminhoes) }
+  },
+
+  /** Serviços que o caminhão pode lançar na data (itens de contrato de carreteiro vigentes). */
+  async carreteiroServicos(
+    obraId: string,
+    mveId: number,
+    dt: string,
+  ): Promise<ServicoCarreteiro[]> {
+    const r = await sigaCampo<{ servicos?: unknown }>(
+      'carreteiro_servicos',
+      obraId,
+      { mve_id: mveId, dt },
+      PRAZO_LEITURA,
+    )
+    return lista<ServicoCarreteiro>(r.servicos)
+  },
+
+  /** Regras de cabeçalho (medição, transferência, contrato, retroativo) sem gravar. */
+  async carreteiroPrecheck(
+    obraId: string,
+    obraSigaId: number,
+    mveId: number,
+    dt: string,
+  ): Promise<PrecheckCarreteiro> {
+    const r = await sigaCampo<Partial<PrecheckCarreteiro>>(
+      'carreteiro_precheck',
+      obraId,
+      { obra_siga_id: obraSigaId, mve_id: mveId, dt },
+      PRAZO_LEITURA,
+    )
+    return {
+      ok: r.ok === true,
+      proprio: r.proprio === true,
+      chefe: r.chefe ?? null,
+      transferenciaId: r.transferenciaId ?? null,
+      bloqueios: lista(r.bloqueios),
+      avisos: lista(r.avisos),
+    }
+  },
+
+  /**
+   * Grava a ficha no SIGA (ou só confere, na obra em simulação). Só vale como gravada com `ok: true` na resposta;
+   * qualquer outra coisa é tentada de novo, sem risco: reenviar o mesmo id não duplica (o servidor devolve o que
+   * respondeu da primeira vez).
+   */
+  async carreteiroEnviar(
+    obraId: string,
+    ficha: FichaCarreteiroSigaDto,
+  ): Promise<EnvioCarreteiroResposta> {
+    const r = await sigaCampo<EnvioCarreteiroResposta>(
+      'carreteiro_enviar',
+      obraId,
+      { ficha },
+      PRAZO_ENVIO,
+    )
+    if (r.ok !== true) {
+      throw new ApiError(502, 'O servidor respondeu sem confirmar a gravação da ficha.')
+    }
+    return r
   },
 }

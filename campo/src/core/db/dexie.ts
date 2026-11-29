@@ -1,9 +1,12 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type {
+  CacheSiga,
   CatCatalogo,
   CatObra,
   CatPainel,
+  DraftCarreteiroSiga,
   DraftFicha,
+  OutCarreteiroSiga,
   OutFicha,
   OutFoto,
   OutProducao,
@@ -24,6 +27,9 @@ class CampoDatabase extends Dexie {
   out_foto!: EntityTable<OutFoto, 'id'>
   draft_ficha!: EntityTable<DraftFicha, 'id'>
   cat_painel!: EntityTable<CatPainel, 'obraId'>
+  draft_carreteiro_siga!: EntityTable<DraftCarreteiroSiga, 'id'>
+  out_carreteiro_siga!: EntityTable<OutCarreteiroSiga, 'id'>
+  cache_siga!: EntityTable<CacheSiga, 'key'>
 
   constructor() {
     super('infrawork_campo')
@@ -37,6 +43,13 @@ class CampoDatabase extends Dexie {
     })
     // v2: retrato da visão estratégica (só leitura; as filas de envio não mudam)
     this.version(2).stores({ cat_painel: '&obraId' })
+    // v3: Carreteiro do SIGA (obra ligada ao SIGA): rascunhos, fila de envio e cache das listas do SIGA.
+    // Só acrescenta tabelas; as que já existiam ficam como estão.
+    this.version(3).stores({
+      draft_carreteiro_siga: '&id, obraId, lastUpdatedAt',
+      out_carreteiro_siga: '&id, syncStatus, obraId, dt, capturedAt',
+      cache_siga: '&key',
+    })
   }
 }
 

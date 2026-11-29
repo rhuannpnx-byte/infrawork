@@ -22,7 +22,8 @@ import { podeVerPainel } from '@/features/painel/papel'
  *  1. Barra: logo + operador + sync + sair
  *  2. Obra atual (abre a escolha da obra)
  *  3. Pendências de envio e situação dos dados offline da obra
- *  4. Módulos: Visão estratégica (só engenheiro, adm e god), Produção, Viagens, Fotos
+ *  4. Módulos: Visão estratégica (só engenheiro, adm e god), Produção, Viagens, Fotos. Na obra ligada ao SIGA, no
+ *     lugar de Viagens entra o Carreteiro (a ficha do caminhão de terceiro é gravada no SIGA)
  *  5. Tema (claro, escuro ou o do sistema)
  */
 export function HomeRoute() {
@@ -80,6 +81,11 @@ export function HomeRoute() {
   const pronto = temObra && !!catalogo
   const nViagens = servicosPorModo(catalogo, 'viagens').length
   const motivo = !temObra ? 'Escolha a obra primeiro' : 'Os dados da obra ainda não foram baixados'
+  // obra ligada ao SIGA: as viagens são as do Carreteiro de lá (quando o módulo está em simulação ou ligado)
+  const obraDoSiga = !!catalogo?.obra?.producao_externa
+  const modoCarreteiro = catalogo?.obra?.carreteiro_externo
+  const carreteiroLigado = modoCarreteiro === 'simulacao' || modoCarreteiro === 'ligada'
+  const carreteiroDesligado = 'O Carreteiro desta obra ainda não está ligado'
 
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
@@ -134,6 +140,9 @@ export function HomeRoute() {
                 outbox.fichas > 0
                   ? contar(outbox.fichas, 'ficha de viagens', 'fichas de viagens')
                   : null,
+                outbox.carreteiroSiga > 0
+                  ? contar(outbox.carreteiroSiga, 'ficha do Carreteiro', 'fichas do Carreteiro')
+                  : null,
                 outbox.fotos > 0 ? contar(outbox.fotos, 'foto', 'fotos') : null,
               ]
                 .filter(Boolean)
@@ -146,6 +155,7 @@ export function HomeRoute() {
                   {[
                     outbox.recusadosProducao > 0 ? 'Produção' : null,
                     outbox.recusadosFichas > 0 ? 'Viagens' : null,
+                    outbox.recusadosCarreteiroSiga > 0 ? 'Carreteiro' : null,
                   ]
                     .filter(Boolean)
                     .join(' e ')}
@@ -191,20 +201,36 @@ export function HomeRoute() {
             motivo={pronto ? 'A produção desta obra é lançada no SIGA' : motivo}
             onClick={() => navigate('/producao')}
           />
-          <ModuleCard
-            icon={<Truck className="h-5 w-5" strokeWidth={1.8} />}
-            title="Viagens"
-            subtitle={
-              pronto && nViagens === 0
-                ? 'Nenhum serviço da obra é lançado por viagens'
-                : 'Ficha do caminhão e as viagens'
-            }
-            badge={outbox?.fichas ?? 0}
-            recusados={outbox?.recusadosFichas ?? 0}
-            enabled={pronto && nViagens > 0}
-            motivo={pronto ? 'Nenhum serviço da obra é lançado por viagens' : motivo}
-            onClick={() => navigate('/carreteiro')}
-          />
+          {obraDoSiga ? (
+            <ModuleCard
+              icon={<Truck className="h-5 w-5" strokeWidth={1.8} />}
+              title="Carreteiro"
+              subtitle={
+                pronto && !carreteiroLigado ? carreteiroDesligado : 'Ficha do caminhão e as viagens'
+              }
+              badge={outbox?.carreteiroSiga ?? 0}
+              recusados={outbox?.recusadosCarreteiroSiga ?? 0}
+              enabled={pronto && carreteiroLigado}
+              motivo={pronto ? carreteiroDesligado : motivo}
+              onClick={() => navigate('/carreteiro-siga')}
+              testId="card-carreteiro-siga"
+            />
+          ) : (
+            <ModuleCard
+              icon={<Truck className="h-5 w-5" strokeWidth={1.8} />}
+              title="Viagens"
+              subtitle={
+                pronto && nViagens === 0
+                  ? 'Nenhum serviço da obra é lançado por viagens'
+                  : 'Ficha do caminhão e as viagens'
+              }
+              badge={outbox?.fichas ?? 0}
+              recusados={outbox?.recusadosFichas ?? 0}
+              enabled={pronto && nViagens > 0}
+              motivo={pronto ? 'Nenhum serviço da obra é lançado por viagens' : motivo}
+              onClick={() => navigate('/carreteiro')}
+            />
+          )}
           <ModuleCard
             icon={<Camera className="h-5 w-5" strokeWidth={1.8} />}
             title="Fotos"

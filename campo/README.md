@@ -13,6 +13,12 @@ Módulos:
   material, DMT (padrão = rota cadastrada) e NF/ticket. A produção do dia do serviço é a soma das viagens (calculada no
   banco).
 - **Fotos** — câmera ou galeria, GPS no EXIF e marca d'água (data, serviço, encarregado, equipe, coordenadas).
+- **Carreteiro** (só em obra ligada ao SIGA, no lugar de Viagens) — o Carreteiro do Monito, para caminhão de terceiro:
+  ficha (obra do SIGA dentro do projeto ligado, chefe de equipe, caminhão), "padrão do dia", viagens e revisão, com
+  as regras do SIGA rodando no aparelho (`carreteiroSiga/carreteiroRegras.ts`, cópia idêntica à do servidor). Fala só
+  com a Edge Function `siga-campo`, que confere e grava no SIGA. Aparece quando `campo_catalogo` diz
+  `carreteiro_externo` = `simulacao` ou `ligada`; em simulação a ficha é conferida e não é gravada lá. Sem sinal, usa as
+  últimas listas do SIGA guardadas no aparelho (`cache_siga`); depois de enviada, a ficha só muda no SIGA.
 
 Quem usa: o papel **apontador** (criado em Gerencial › Usuários e liberado nas obras), além de engenheiro, apoio, adm e
 god. O apontador não entra no sistema web.
@@ -65,8 +71,10 @@ InfraWork Web — trocar se o projeto Supabase mudar). Variáveis do projeto: `V
 ## Estrutura
 
 - `src/core/api` — chamadas ao Supabase (`campo_obras`, `campo_catalogo`, `campo_sync_producao`, `campo_sync_ficha`,
-  upload ao bucket `acompanhamento-fotos` + `campo_registrar_foto`).
-- `src/core/db` — Dexie (`infrawork_campo`): catálogo por obra e filas `out_producao`, `out_ficha`, `out_foto`.
+  upload ao bucket `acompanhamento-fotos` + `campo_registrar_foto`) e à função `siga-campo` (`sigaCampoEndpoints`).
+- `src/core/db` — Dexie (`infrawork_campo`): catálogo por obra e filas `out_producao`, `out_ficha`, `out_foto`; do
+  Carreteiro do SIGA, `draft_carreteiro_siga`, `out_carreteiro_siga` e `cache_siga`.
 - `src/core/sync` — motor de envio (`foregroundSync`) e cada fila.
-- `src/features`, `src/routes` — Produção, Viagens (`carreteiro`), Fotos.
+- `src/features`, `src/routes` — Produção, Viagens (`carreteiro`), Fotos e Carreteiro do SIGA (`carreteiroSiga`,
+  `carreteiro-siga`).
 - `src/lib/posicao.ts` — estacas (a mesma regra do web).

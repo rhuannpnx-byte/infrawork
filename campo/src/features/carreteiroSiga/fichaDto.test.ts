@@ -1,0 +1,313 @@
+import { describe, expect, it } from 'vitest'
+import {
+  cloneViagem,
+  errosDoPadrao,
+  guessNextNf,
+  newViagemFromDefaults,
+  normalizarEstado,
+  totalValor,
+  type CarreteiroSigaFichaState,
+  type ViagemDraft,
+} from './carreteiroSigaStore'
+import { montarFichaDto, montarViagemDto } from './fichaDto'
+import type { ServicoCarreteiro } from './tipos'
+
+const servico: ServicoCarreteiro = {
+  id: 901,
+  nome: 'Transporte de material de jazida',
+  inativo: false,
+  unidade: 'm³xkm',
+  material: 'Cascalho',
+  contratoItemId: 1001,
+  contratoGarantia: 5,
+  contratoPreco: 2.5,
+  contratoDtInicio: '2026-01-01',
+  contratoDtFinal: '2026-12-31',
+  contratoItensVigentes: 1,
+}
+
+const viagem = (p: Partial<ViagemDraft> = {}): ViagemDraft => ({
+  id: '0196f0c0-0000-7000-8000-000000000001',
+  servico,
+  localCargaId: 301,
+  localCargaNome: 'Jazida — J1',
+  localCargaOrigem: 'J',
+  cargaHora: '07:10',
+  cargaEstacaOrigem: '100',
+  cargaDtFixo: 2,
+  localDescargaId: 401,
+  localDescargaNome: 'Pista',
+  localDescargaDeposito: 'P',
+  descargaHora: '07:40',
+  descargaEstacaDescarga: '150',
+  descargaBairro: null,
+  descargaRua: null,
+  descargaLargura: null,
+  descargaComprimento: null,
+  descargaPosicao: 'LD',
+  volume: 10,
+  nf: null,
+  ...p,
+})
+
+const ficha = (p: Partial<CarreteiroSigaFichaState> = {}): CarreteiroSigaFichaState =>
+  normalizarEstado({
+    id: '0196f0c0-0000-7000-8000-0000000000f1',
+    obraId: 'obra-infrawork',
+    obraCodigo: '6.508',
+    obraSigaId: 77,
+    obraSigaNome: 'Lote 1',
+    tipo: 'R',
+    mveId: 501,
+    mvePrefixo: 'CB-01',
+    mvePlaca: 'ABC1D23',
+    dt: '2026-11-29',
+    kmInicial: 1200,
+    kmFinal: 1290,
+    fichaConcreto: 'N',
+    viagens: [viagem()],
+    ...p,
+  })
+
+describe('montarFichaDto', () => {
+  it('ficha rodoviária sem NF: o DTO do Monito, com a obra do SIGA e as chapas vazias', () => {
+    const dto = montarFichaDto(ficha(), '2026-11-29T10:00:00.000Z')
+    expect(dto).toEqual({
+      id: '0196f0c0-0000-7000-8000-0000000000f1',
+      tipo: 'R',
+      mveId: 501,
+      obraId: 77,
+      dtMovimentacao: '2026-11-29',
+      kmInicial: 1200,
+      kmFinal: 1290,
+      chapaEncarregado: null,
+      chapaMotorista: null,
+      fichaConcreto: 'N',
+      capturedAt: '2026-11-29T10:00:00.000Z',
+      viagens: [
+        {
+          id: '0196f0c0-0000-7000-8000-000000000001',
+          servicoExecutadoId: 901,
+          servicoExecutadoNome: 'Transporte de material de jazida',
+          mveId: 501,
+          localCargaId: 301,
+          localCargaNome: 'Jazida — J1',
+          cargaChapaApontador: null,
+          cargaHora: '07:10',
+          cargaEstacaOrigem: '100',
+          cargaDtFixo: 2,
+          localDescargaId: 401,
+          localDescargaNome: 'Pista',
+          descargaChapaApontador: null,
+          descargaHora: '07:40',
+          descargaEstacaDescarga: '150',
+          descargaBairro: null,
+          descargaRua: null,
+          descargaLargura: null,
+          descargaComprimento: null,
+          descargaPosicao: 'LD',
+          concreto: 'N',
+          nf: null,
+          volume: 10,
+        },
+      ],
+    })
+  })
+
+  it('sem NF: NF, largura e comprimento não vão, mesmo que a viagem os tenha guardado', () => {
+    const v = montarViagemDto(
+      { tipo: 'R', fichaConcreto: 'N', mveId: 501 },
+      viagem({ nf: '123', descargaLargura: 3.5, descargaComprimento: 20 }),
+    )
+    expect([v.nf, v.descargaLargura, v.descargaComprimento, v.concreto]).toEqual([
+      null,
+      null,
+      null,
+      'N',
+    ])
+  })
+
+  it('com NF: o concreto da ficha vai em cada viagem, com NF e medidas', () => {
+    const dto = montarFichaDto(
+      ficha({
+        fichaConcreto: 'S',
+        viagens: [viagem({ nf: '00123', descargaLargura: 3.5, descargaComprimento: 20 })],
+      }),
+      '2026-11-29T10:00:00.000Z',
+    )
+    expect(dto.fichaConcreto).toBe('S')
+    expect(dto.viagens[0]).toMatchObject({
+      concreto: 'S',
+      nf: '00123',
+      descargaLargura: 3.5,
+      descargaComprimento: 20,
+    })
+  })
+
+  it('posição só com destino que a permite (pista no rodoviário)', () => {
+    const v = montarViagemDto(
+      { tipo: 'R', fichaConcreto: 'N', mveId: 501 },
+      viagem({ localDescargaDeposito: 'CE', descargaPosicao: 'LD' }),
+    )
+    expect(v.descargaPosicao).toBeNull()
+  })
+
+  it('ficha urbana: sem estacas e sem quilometragem; bairro e rua vão; a chapa continua vazia', () => {
+    const dto = montarFichaDto(
+      ficha({
+        tipo: 'U',
+        viagens: [
+          viagem({
+            localDescargaDeposito: 'R',
+            cargaDtFixo: 4,
+            cargaEstacaOrigem: '100',
+            descargaEstacaDescarga: '150',
+            descargaBairro: ' Centro ',
+            descargaRua: 'Rua das Acácias',
+            descargaPosicao: 'PD-LE',
+          }),
+        ],
+      }),
+      '2026-11-29T10:00:00.000Z',
+    )
+    expect([dto.kmInicial, dto.kmFinal]).toEqual([null, null])
+    expect(dto.viagens[0]).toMatchObject({
+      cargaEstacaOrigem: null,
+      descargaEstacaDescarga: null,
+      descargaBairro: 'Centro',
+      descargaRua: 'Rua das Acácias',
+      descargaPosicao: 'PD-LE',
+      // nas regras do SIGA o apontador urbano vazio vira '000000'; isso fica com o servidor
+      cargaChapaApontador: null,
+      descargaChapaApontador: null,
+    })
+  })
+
+  it('textos cortados no tamanho das colunas do SIGA', () => {
+    const v = montarViagemDto(
+      { tipo: 'R', fichaConcreto: 'S', mveId: 501 },
+      viagem({
+        servico: { ...servico, nome: 'S'.repeat(90) },
+        nf: '12345678901234',
+        cargaHora: '07:10:00',
+      }),
+    )
+    expect(v.servicoExecutadoNome).toHaveLength(75)
+    expect(v.nf).toBe('1234567890')
+    expect(v.cargaHora).toBe('07:10')
+  })
+
+  it('ficha incompleta ou com viagem inválida não vira DTO', () => {
+    expect(() => montarFichaDto(ficha({ obraSigaId: null }), 'x')).toThrow(/obra e o caminhão/)
+    expect(() => montarFichaDto(ficha({ viagens: [] }), 'x')).toThrow(/não tem viagens/)
+    expect(() =>
+      montarFichaDto(ficha({ viagens: [viagem(), viagem({ id: 'v2', volume: 0 })] }), 'x'),
+    ).toThrow('Viagem 2: Preencha o volume!')
+  })
+})
+
+describe('ficha em construção', () => {
+  it('próxima NF: numérica soma 1 mantendo os zeros; com letra, repete', () => {
+    expect(guessNextNf('00129')).toBe('00130')
+    expect(guessNextNf('999')).toBe('1000')
+    expect(guessNextNf('A-12')).toBe('A-12')
+    expect(guessNextNf('  ')).toBeNull()
+    expect(guessNextNf(null)).toBeNull()
+  })
+
+  it('padrão do dia: aponta o que falta, sem cobrar o que é de cada viagem', () => {
+    const vazia = ficha({ viagens: [] })
+    expect(errosDoPadrao(vazia).map((e) => e.campo)).toEqual(['servico', 'origem', 'destino'])
+    const pista = ficha({
+      viagens: [],
+      defaults: {
+        servico,
+        localCargaId: 301,
+        localCargaNome: 'Jazida',
+        localCargaOrigem: 'J',
+        localDescargaId: 401,
+        localDescargaNome: 'Pista',
+        localDescargaDeposito: 'P',
+        cargaEstacaOrigem: null,
+        cargaDtFixo: null,
+        volume: null,
+      },
+    })
+    // destino pista exige a estaca de origem; hora, quantidade e estaca de descarga são da viagem
+    expect(errosDoPadrao(pista).map((e) => e.campo)).toEqual(['estacaOrigem'])
+  })
+
+  it('viagem nova herda o padrão, e da última viagem o destino, a quantidade e a NF + 1', () => {
+    const base = ficha({
+      fichaConcreto: 'S',
+      viagens: [],
+      defaults: {
+        servico,
+        localCargaId: 301,
+        localCargaNome: 'Jazida',
+        localCargaOrigem: 'J',
+        localDescargaId: 401,
+        localDescargaNome: 'Pista',
+        localDescargaDeposito: 'P',
+        cargaEstacaOrigem: '100',
+        cargaDtFixo: 2,
+        volume: 8,
+      },
+    })
+    const ultima = viagem({
+      localDescargaId: 402,
+      localDescargaNome: 'Bota-fora',
+      localDescargaDeposito: 'BF',
+      nf: '0041',
+      volume: 12,
+    })
+    const nova = newViagemFromDefaults(base, ultima)
+    expect(nova).toMatchObject({
+      servico,
+      localCargaId: 301,
+      cargaEstacaOrigem: '100',
+      cargaDtFixo: 2,
+      localDescargaId: 402,
+      localDescargaDeposito: 'BF',
+      descargaEstacaDescarga: null,
+      descargaPosicao: null,
+      // com NF a quantidade vem do ticket
+      volume: null,
+      nf: '0042',
+    })
+    expect(nova.id).not.toBe(ultima.id)
+    expect(nova.cargaHora).toMatch(/^\d{2}:\d{2}$/)
+    // sem NF: repete a quantidade da última
+    expect(newViagemFromDefaults({ ...base, fichaConcreto: 'N' }, ultima)).toMatchObject({
+      volume: 12,
+      nf: null,
+    })
+  })
+
+  it('repetir última: id novo e NF + 1; o resto igual', () => {
+    const origem = viagem({ nf: '7', descargaEstacaDescarga: '180' })
+    const copia = cloneViagem(origem, 'S')
+    expect(copia.id).not.toBe(origem.id)
+    expect(copia).toMatchObject({ nf: '8', descargaEstacaDescarga: '180', volume: 10 })
+    expect(cloneViagem(origem, 'N').nf).toBeNull()
+  })
+
+  it('valor estimado: quantidade × distância paga (garantia do contrato) × preço', () => {
+    // DT calculado = |150 − 100| × 0,02 + 2 = 3 km; a garantia paga 5 km; 10 × 5 × 2,5 = 125
+    expect(totalValor(ficha())).toBe(125)
+    expect(
+      totalValor(ficha({ viagens: [viagem({ servico: { ...servico, contratoPreco: null } })] })),
+    ).toBeNull()
+  })
+
+  it('estado gravado sem os campos novos abre com eles vazios, e viagem sem serviço sai', () => {
+    const s = normalizarEstado({
+      id: 'f',
+      obraId: 'o',
+      viagens: [{ id: 'a', servico }, { id: 'sem-servico' }],
+    })
+    expect(s.viagens.map((v) => v.id)).toEqual(['a'])
+    expect(s).toMatchObject({ tipo: 'R', fichaConcreto: 'N', obraSigaId: null, rejeicao: null })
+    expect(s.viagens[0]).toMatchObject({ volume: null, cargaHora: null, descargaPosicao: null })
+  })
+})

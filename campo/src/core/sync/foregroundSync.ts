@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { pushProducaoOutbox } from './producaoSync'
 import { pushFichaOutbox } from './fichaSync'
 import { pushFotoOutbox } from './fotoSync'
+import { pushCarreteiroSigaOutbox } from './carreteiroSigaSync'
 import { refreshAllCatalogs } from './catalogSync'
 import { refreshPainelDaObraAtual } from './painelSync'
 import { isBackendReachable } from '@/core/network/onlineProbe'
@@ -16,7 +17,8 @@ import { contar, listar } from '@/lib/texto'
  *  - `focus`
  *  - heartbeat de 60s com o app visível (iOS não tem Background Sync)
  *
- * Cada ciclo: probe do servidor → envia produção, fichas e fotos → renova os catálogos em segundo plano.
+ * Cada ciclo: probe do servidor → envia produção, fichas (as de viagens e as do Carreteiro do SIGA) e fotos →
+ * renova os catálogos em segundo plano.
  * Mutex em cada `push*` evita corrida; cooldown de 20s entre ciclos.
  */
 const HEARTBEAT_MS = 60_000
@@ -76,17 +78,31 @@ async function doSync(reason: string): Promise<void> {
     console.warn('[fgSync] produção falhou:', e)
     return null
   })
-  const [fichas, fotos] = await Promise.allSettled([pushFichaOutbox(), pushFotoOutbox()])
+  const [fichas, fotos, carreteiro] = await Promise.allSettled([
+    pushFichaOutbox(),
+    pushFotoOutbox(),
+    pushCarreteiroSigaOutbox(),
+  ])
   const nFichas = fichas.status === 'fulfilled' ? fichas.value.accepted : 0
   const nFotos = fotos.status === 'fulfilled' ? fotos.value.accepted : 0
+  // Carreteiro do SIGA: a ficha de obra em simulação foi conferida, mas não gravada lá; o aviso diz qual é qual
+  const carr = carreteiro.status === 'fulfilled' ? carreteiro.value : null
+  const nSimuladas = carr?.simulated ?? 0
+  const nCarreteiro = (carr?.accepted ?? 0) - nSimuladas
   const aceitos = [
     prod?.accepted ? contar(prod.accepted, 'lançamento', 'lançamentos') : null,
     nFichas ? contar(nFichas, 'ficha', 'fichas') : null,
+    nCarreteiro ? contar(nCarreteiro, 'ficha do Carreteiro', 'fichas do Carreteiro') : null,
+    nSimuladas
+      ? contar(nSimuladas, 'ficha do Carreteiro simulada', 'fichas do Carreteiro simuladas')
+      : null,
     nFotos ? contar(nFotos, 'foto', 'fotos') : null,
   ].filter((x): x is string => x != null)
   if (aceitos.length) dispatchToast('ok', `Enviado: ${listar(aceitos)}.`)
   const recusados =
-    (prod?.rejected ?? 0) + (fichas.status === 'fulfilled' ? fichas.value.rejected : 0)
+    (prod?.rejected ?? 0) +
+    (fichas.status === 'fulfilled' ? fichas.value.rejected : 0) +
+    (carr?.rejected ?? 0)
   if (recusados > 0)
     dispatchToast(
       'bad',

@@ -1,4 +1,8 @@
 import type { CatalogoDto, ObraDto, PainelDto } from '@/types/dtos'
+import type {
+  EnvioCarreteiroResposta,
+  FichaCarreteiroSigaDto,
+} from '@/features/carreteiroSiga/tipos'
 
 /**
  * Entidades do banco local (IndexedDB via Dexie).
@@ -10,6 +14,9 @@ import type { CatalogoDto, ObraDto, PainelDto } from '@/types/dtos'
  *  - out_foto       fotos com o JPEG (marca d'água já queimada)
  *  - draft_ficha    fichas em andamento (várias em paralelo; sobrevivem a recarregar o app)
  *  - cat_painel     último retrato da visão estratégica por obra (`campo_painel`; só god/adm/engenheiro)
+ *  - draft_carreteiro_siga  fichas do Carreteiro do SIGA em andamento (obra ligada ao SIGA)
+ *  - out_carreteiro_siga    fichas do Carreteiro do SIGA na fila de envio (a ficha com as viagens dentro)
+ *  - cache_siga             últimas listas lidas do SIGA (obras, caminhões, serviços), para lançar sem sinal
  */
 
 export type SyncStatus = 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
@@ -159,4 +166,70 @@ export interface OutFoto {
   lastSyncAttempt?: number | null
   failureReason?: string | null
   retryCount?: number
+}
+
+// ─── Carreteiro do SIGA (obra ligada ao SIGA) ─────────────────────────────────────────────────────────────────
+
+/** Motivo de uma recusa do servidor, guardado para mostrar na lista e destacar o campo ao reabrir a ficha. */
+export interface RejeicaoCarreteiroSiga {
+  code: string
+  message: string
+  viagemId: string | null
+  campo: string | null
+  /** false: editar a ficha não resolve (medição gerada, módulo desligado…); só resta descartar */
+  corrigivel: boolean
+}
+
+/**
+ * Ficha do Carreteiro em andamento. `state` é o estado completo (JSON); os outros campos existem para a lista
+ * mostrar o rascunho sem abrir o JSON.
+ */
+export interface DraftCarreteiroSiga {
+  id: string // uuid = o id da ficha (o mesmo que vai ao servidor)
+  /** obra do InfraWork */
+  obraId: string
+  obraSigaId: number | null
+  obraSigaNome: string
+  mveId: number | null
+  mvePrefixo: string | null
+  mvePlaca: string | null
+  dt: string
+  tipo: 'R' | 'U'
+  viagensCount: number
+  lastUpdatedAt: number
+  state: string
+}
+
+/** Ficha do Carreteiro na fila de envio: um envio = uma ficha com as viagens dentro. */
+export interface OutCarreteiroSiga {
+  id: string
+  /** obra do InfraWork (é com ela que a função `siga-campo` é chamada) */
+  obraId: string
+  obraSigaId: number
+  obraSigaNome: string
+  tipo: 'R' | 'U'
+  mveId: number
+  mvePrefixo: string | null
+  mvePlaca: string | null
+  dt: string
+  /** o que vai ao servidor, já conferido e normalizado ao gravar */
+  ficha: FichaCarreteiroSigaDto
+  /** estado completo da ficha (JSON): reabre como rascunho se o servidor recusar */
+  draftState: string
+  capturedAt: string
+  cadastradorNome: string
+  syncStatus: SyncStatus
+  lastSyncAttempt?: number | null
+  failureReason?: string | null
+  retryCount?: number
+  rejeicao?: RejeicaoCarreteiroSiga | null
+  /** o que o servidor respondeu ao aceitar (número e valor da ficha; `simulado` = conferida, não gravada no SIGA) */
+  resposta?: EnvioCarreteiroResposta | null
+}
+
+/** Cache chave/valor das listas do SIGA: `catalogo:<obra>`, `caminhoes:<obra>:<obraSiga>:<dia>`, `servicos:<caminhão>:<dia>`. */
+export interface CacheSiga {
+  key: string
+  value: unknown
+  fetchedAt: number
 }

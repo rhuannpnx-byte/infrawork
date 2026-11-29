@@ -21,6 +21,7 @@ em MySQL, com as mesmas tabelas. Estes roteiros só rodam contra o stack local (
 |---|---|
 | `node scripts/siga-local/carreteiro-teste.mjs <obra>` | Carreteiro de terceiros: catálogos, conferência, modo desligado, simulação, gravação com os cálculos do SIGA, numeração da ficha, reenvio sem duplicar, ficha urbana e cada recusa |
 | `node scripts/siga-local/viagens-producao-teste.mjs <obra>` | As viagens do SIGA de um serviço marcado como "lançado por viagens" viram produção (roda depois do anterior) |
+| `node scripts/siga-local/campo-carreteiro.mjs <obra> <simulacao\|ligada\|reenvio> <pasta>` | O app de campo de ponta a ponta, no navegador: entra com o usuário do SIGA, lança a ficha e confere o que ficou no InfraWork e no SIGA. Pede o app no ar (`npm run dev -- --port 5183` em `campo/`, com `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` do stack local) |
 
 `mvt-local.sql` tem a estrutura **provisória** das tabelas `mvt_*`, tirada dos documentos do Monito. Quando o
 diagnóstico ampliado rodar em produção, a estrutura passa a ser a real (ver `docs/siga/MAPEAMENTO.md`).

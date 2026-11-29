@@ -1,0 +1,293 @@
+// Carreteiro do SIGA no app de campo, de ponta a ponta no stack local: app (vite na 5183, com VITE_SUPABASE_URL do
+// stack local) → função siga-campo → cópia local do SIGA (MySQL sigateste). Entra com o usuário do SIGA (login falso
+// na 5599). Três cenários: simulacao (confere e não grava), ligada (grava e confere as colunas) e reenvio (módulo
+// desligado com a ficha digitada: recusa, e a mesma ficha vai de novo). O que o roteiro grava, ele apaga no fim.
+//   node scripts/siga-local/campo-carreteiro.mjs <obra> <simulacao|ligada|reenvio> <pasta das capturas>
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+const require = createRequire(new URL('../../package.json', import.meta.url))
+const { chromium } = require('playwright')
+const { AxeBuilder } = require('@axe-core/playwright')
+
+const [OBRA, MODO, S] = process.argv.slice(2)
+const BASE = process.env.E2E_CAMPO_URL ?? 'http://localhost:5183'
+const sql = (q) =>
+  execFileSync(
+    'docker',
+    [
+      'exec',
+      '-i',
+      'supabase_db_infrawork-web',
+      'psql',
+      '-U',
+      'postgres',
+      '-At',
+      '-F',
+      '|',
+      '-c',
+      q
+    ],
+    { encoding: 'utf8' }
+  ).trim()
+const mysql = (q) =>
+  execFileSync(
+    'docker',
+    ['exec', 'sigateste', 'mysql', '-uroot', '-praiz-de-teste', 'siga', '-N', '-e', q],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+  ).trim()
+let falhas = 0
+const check = (nome, cond, info = '') => {
+  console.log(`${cond ? 'ok    ' : 'FALHOU'} ${nome}${info ? ` — ${info}` : ''}`)
+  if (!cond) falhas++
+}
+const contagem = () =>
+  mysql(
+    'select concat((select count(*) from mvt_carreteiro), "/", (select count(*) from mvt_carreteiro_rodoviario))'
+  )
+
+sql('delete from integracao_login_tentativa')
+const SERVIDOR = MODO === 'reenvio' ? 'simulacao' : MODO
+const modoNoServidor = (m) =>
+  sql(`update integracao_obra set gravacao_carreteiro = '${m}' where obra_id = '${OBRA}'`)
+modoNoServidor(SERVIDOR)
+const docsAntes = new Set(
+  sql(`select id from integracao_documento where obra_id = '${OBRA}'`).split('\n').filter(Boolean)
+)
+const antes = contagem()
+
+const browser = await chromium.launch()
+const ctx = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  locale: 'pt-BR',
+  timezoneId: 'America/Sao_Paulo',
+  hasTouch: true
+})
+const page = await ctx.newPage()
+const erros = []
+page.on('pageerror', (e) => erros.push(String(e)))
+page.on('dialog', (d) => d.accept())
+page.setDefaultTimeout(15000)
+const foto = (nome) => page.screenshot({ path: `${S}/campo_${MODO}_${nome}.png` })
+const visivel = async (texto, timeout = 15000) => {
+  try {
+    await page.getByText(texto, { exact: false }).first().waitFor({ state: 'visible', timeout })
+    return true
+  } catch {
+    return false
+  }
+}
+async function escolher(campo, item) {
+  await page.getByRole('button', { name: campo }).first().click()
+  await page.getByRole('dialog').last().getByRole('button', { name: item }).first().click()
+}
+const axe = async (nome) => {
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+  const graves = r.violations.filter((v) => ['serious', 'critical'].includes(v.impact))
+  check(
+    `axe: ${nome}`,
+    graves.length === 0,
+    graves.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes[0]?.target}`).join('; ')
+  )
+}
+
+try {
+  await page.goto(`${BASE}/login`)
+  await page.fill('#email', 'apontador01')
+  await page.fill('#senha', 'senha-certa')
+  await page.getByRole('button', { name: 'Entrar' }).click()
+  await page.waitForURL(`${BASE}/`)
+  if (!(await visivel('Funciona sem sinal', 4000))) {
+    await page.getByText('Selecionar obra').first().click()
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /6\.508/ })
+      .first()
+      .click()
+  }
+  const cartao = page.getByTestId('card-carreteiro-siga')
+  await cartao.waitFor()
+  check(
+    'home: cartão Carreteiro no lugar de Viagens',
+    (await page.getByRole('heading', { name: 'Viagens' }).count()) === 0
+  )
+  check(
+    'home: cartão habilitado',
+    await cartao.isEnabled(),
+    (await cartao.innerText()).replace(/\s+/g, ' ')
+  )
+  await foto('1_home')
+  await cartao.click()
+  await page.waitForURL(`${BASE}/carreteiro-siga`)
+  if (SERVIDOR === 'simulacao')
+    check('lista: aviso de simulação', await visivel('Simulação: a ficha é conferida pelo SIGA'))
+  check('lista: pré-carga para uso sem sinal', await visivel('Pronto para usar sem sinal', 40000))
+  await axe('lista')
+
+  await page.getByRole('button', { name: 'Nova ficha' }).click()
+  await page.waitForURL(`${BASE}/carreteiro-siga/step0`)
+  await escolher(/Obra do SIGA/, /Rota Verde/)
+  check(
+    'ficha: tipo e chefe vêm do SIGA',
+    (await visivel('Ficha rodoviária')) && (await visivel('Chefe Administrativo'))
+  )
+  await page.getByRole('button', { name: /Caminhão/ }).click()
+  const folha = page.getByRole('dialog').last()
+  await folha.getByRole('button', { name: /CT-01/ }).waitFor()
+  check(
+    'ficha: só caminhão de terceiro na lista (o próprio CB-10 fica fora)',
+    (await folha.getByRole('button', { name: /CB-10/ }).count()) === 0
+  )
+  await foto('2_caminhoes')
+  check(
+    'ficha: caminhão com contrato vencido (CT-03) não entra na lista',
+    (await folha.getByRole('button', { name: /CT-03/ }).count()) === 0
+  )
+  await folha.getByRole('button', { name: /CT-01/ }).click()
+  const continuar = page.getByRole('button', { name: 'Continuar para as viagens' })
+  await continuar.waitFor()
+  await page
+    .waitForFunction(
+      () => !document.querySelector('button[disabled]')?.textContent?.includes('Conferindo'),
+      null,
+      { timeout: 20000 }
+    )
+    .catch(() => {})
+  await foto('4_ficha')
+  await axe('ficha')
+  await continuar.click()
+  await page.waitForURL(`${BASE}/carreteiro-siga/step1`)
+
+  await escolher(/Serviço/, /Transporte de material de jazida/)
+  await escolher(/Origem/, /Jazida/)
+  await escolher(/Destino padrão/, /Pista/)
+  await page.getByLabel('DT fixo (km)').fill('2')
+  await page.getByLabel('Estaca de origem').fill('100')
+  await page.getByLabel('Quantidade padrão').fill('10')
+  await page.getByRole('button', { name: 'Adicionar viagem' }).click()
+  await page.getByRole('dialog').waitFor()
+  const hora =
+    MODO === 'simulacao'
+      ? ['06:10', '06:40']
+      : MODO === 'ligada'
+        ? ['09:10', '09:40']
+        : ['11:10', '11:40']
+  await page.getByLabel('Hora da carga').fill(hora[0])
+  await page.getByLabel('Hora da descarga').fill(hora[1])
+  await page.getByLabel('Estaca de descarga').fill('150')
+  await page.getByRole('dialog').getByRole('button', { name: 'Adicionar viagem' }).click()
+  check(
+    'viagens: a viagem entrou com o valor estimado pelo contrato (10 × DT pago 5 × 2,50 = 125,00)',
+    (await visivel(`#1 · ${hora[0]}`)) && (await visivel('125,00'))
+  )
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await foto('5_viagens')
+  await axe('viagens')
+  await page.getByRole('button', { name: /Revisar e salvar/ }).click()
+  await page.waitForURL(`${BASE}/carreteiro-siga/step2`)
+  await page
+    .getByText('Conferindo as regras do SIGA')
+    .waitFor({ state: 'hidden' })
+    .catch(() => {})
+  await foto('6_revisao')
+  await axe('revisão')
+  // reenvio: o administrador desliga o módulo com a ficha já digitada
+  if (MODO === 'reenvio') modoNoServidor('desligada')
+  await page.getByRole('button', { name: /Salvar ficha \(1 viagem\)/ }).click()
+  await page.waitForURL(`${BASE}/carreteiro-siga/success`)
+  if (MODO === 'reenvio') {
+    check(
+      'recusa: módulo desligado no meio do dia vira "Ficha recusada", com o que fazer',
+      (await visivel('Ficha recusada', 30000)) &&
+        (await visivel('algo que o administrador resolve')),
+      (await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 260)
+    )
+    await foto('8_recusada')
+    await page.getByRole('button', { name: 'Ver fichas' }).click()
+    await page.waitForURL(`${BASE}/carreteiro-siga`)
+    const cartao2 = page.getByRole('button', { name: /Quem resolve é o administrador/ })
+    check(
+      'lista: a recusada diz que dá para enviar de novo',
+      await cartao2.waitFor({ timeout: 15000 }).then(
+        () => true,
+        () => false
+      )
+    )
+    await foto('9_lista_recusada')
+    await axe('lista com recusada')
+    modoNoServidor('simulacao')
+    await cartao2.click()
+    await cartao2.waitFor({ state: 'detached', timeout: 30000 })
+    check(
+      'reenvio: a mesma ficha foi de novo e saiu das recusadas',
+      (await page.getByText('Quem resolve é o administrador').count()) === 0
+    )
+    await foto('10_reenviada')
+  }
+  const titulo = MODO === 'ligada' ? 'Ficha gravada' : 'Ficha simulada'
+  if (MODO !== 'reenvio')
+    check(
+      `sucesso: "${titulo}" com o valor que o SIGA calculou`,
+      (await visivel(titulo, 30000)) && (await visivel('125,00')),
+      (await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 200)
+    )
+  await foto('7_sucesso')
+  await axe('sucesso')
+} catch (e) {
+  falhas++
+  await page.screenshot({ path: `${S}/campo_${MODO}_erro.png` })
+  console.log('FALHOU (exceção)', String(e.message).split('\n')[0])
+  console.log('tela:', (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 700))
+}
+await browser.close()
+
+// o que ficou no servidor
+const novos = sql(
+  `select id || '|' || estado || '|' || coalesce(resposta->>'numeroFicha','') || '|' || coalesce(resposta->>'valorFicha','') || '|' || coalesce(resposta->>'carreteiroId', resposta->>'id', '') || '|' || coalesce(rotulo,'') from integracao_documento where obra_id = '${OBRA}' order by created_at`
+)
+  .split('\n')
+  .filter(Boolean)
+  .filter((l) => !docsAntes.has(l.split('|')[0]))
+console.log('documentos novos:', novos)
+const depois = contagem()
+if (MODO !== 'ligada') {
+  check(
+    'servidor: a ficha ficou registrada como simulada e nada foi gravado no SIGA',
+    novos.length === 1 && novos[0].split('|')[1] === 'simulado' && antes === depois,
+    `${antes} → ${depois}`
+  )
+} else {
+  check(
+    'servidor: a ficha ficou registrada como enviada',
+    novos.length === 1 && novos[0].split('|')[1] === 'enviado'
+  )
+  const [c0, v0] = antes.split('/').map(Number)
+  const [c1, v1] = depois.split('/').map(Number)
+  check(
+    'SIGA: uma ficha e uma viagem a mais',
+    c1 === c0 + 1 && v1 === v0 + 1,
+    `${antes} → ${depois}`
+  )
+  const linha = mysql(
+    'select concat_ws("|", c.carreteiro_id, c.carreteiro_ficha, c.carreteiro_valor_ficha, c.carreteiro_cadastrador_nome, r.carreteiro_rodoviario_dtcalc, r.carreteiro_rodoviario_dtpg, r.carreteiro_rodoviario_vpgcar, r.carreteiro_rodoviario_carga_hora) from mvt_carreteiro c join mvt_carreteiro_rodoviario r on r.carreteiro_rodoviario_carreteiro_id = c.carreteiro_id order by c.carreteiro_id desc limit 1'
+  )
+  console.log('linha no SIGA:', linha)
+  const p = linha.split('|')
+  check(
+    'SIGA: cadastrador, DT calculado 3, DT pago 5 (garantia) e valor 125',
+    p[3] === 'Apontador01-6.508' &&
+      Number(p[4]) === 3 &&
+      Number(p[5]) === 5 &&
+      Number(p[6]) === 125 &&
+      Number(p[2]) === 125,
+    linha
+  )
+  // limpeza do que este roteiro gravou na cópia local
+  mysql(
+    `delete from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${Number(p[0])}; delete from mvt_carreteiro where carreteiro_id = ${Number(p[0])}`
+  )
+}
+for (const l of novos) sql(`delete from integracao_documento where id = '${l.split('|')[0]}'`)
+modoNoServidor('desligada')
+console.log('erros de página', erros.slice(0, 3), '| SIGA no fim', contagem())
+process.exit(falhas ? 1 : 0)

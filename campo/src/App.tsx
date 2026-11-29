@@ -12,6 +12,13 @@ import { CarreteiroStep2Route } from '@/routes/carreteiro/step2'
 import { CarreteiroSuccessRoute } from '@/routes/carreteiro/success'
 import { useCarreteiroStore } from '@/features/carreteiro/carreteiroStore'
 import { bootstrapAutoSave } from '@/features/carreteiro/draftCarreteiroRepo'
+import { CarreteiroSigaIndexRoute } from '@/routes/carreteiro-siga/index'
+import { CarreteiroSigaStep0Route } from '@/routes/carreteiro-siga/step0'
+import { CarreteiroSigaStep1Route } from '@/routes/carreteiro-siga/step1'
+import { CarreteiroSigaStep2Route } from '@/routes/carreteiro-siga/step2'
+import { CarreteiroSigaSuccessRoute } from '@/routes/carreteiro-siga/success'
+import { useCarreteiroSigaStore } from '@/features/carreteiroSiga/carreteiroSigaStore'
+import { bootstrapAutoSaveCarreteiroSiga } from '@/features/carreteiroSiga/draftCarreteiroSigaRepo'
 import { FotosListRoute } from '@/routes/fotos/list'
 import { FotosCaptureRoute } from '@/routes/fotos/capture'
 import { useIsAuthenticated, useSession, useTokenValid } from '@/core/auth/SessionStore'
@@ -113,10 +120,11 @@ export function App() {
   // No Chrome também temos Background Sync via SW; iOS depende disso aqui.
   useForegroundSyncListeners(authed)
 
-  // Auto-save das fichas de viagens em andamento (várias em paralelo, sobrevivem a recarregar o app) e o relógio da
-  // sessão acompanhando a renovação de token do Supabase.
+  // Auto-save das fichas em andamento, as de viagens e as do Carreteiro do SIGA (várias em paralelo, sobrevivem a
+  // recarregar o app), e o relógio da sessão acompanhando a renovação de token do Supabase.
   useEffect(() => {
     bootstrapAutoSave(useCarreteiroStore)
+    bootstrapAutoSaveCarreteiroSiga(useCarreteiroSigaStore)
     return ligarRenovacaoDeToken()
   }, [])
 
@@ -154,6 +162,12 @@ export function App() {
         <Route path="/carreteiro/step1" element={<CarreteiroStep1Route />} />
         <Route path="/carreteiro/step2" element={<CarreteiroStep2Route />} />
         <Route path="/carreteiro/success" element={<CarreteiroSuccessRoute />} />
+        {/* Carreteiro do SIGA: só nas obras ligadas ao SIGA (nelas o "Viagens" acima não aparece) */}
+        <Route path="/carreteiro-siga" element={<CarreteiroSigaIndexRoute />} />
+        <Route path="/carreteiro-siga/step0" element={<CarreteiroSigaStep0Route />} />
+        <Route path="/carreteiro-siga/step1" element={<CarreteiroSigaStep1Route />} />
+        <Route path="/carreteiro-siga/step2" element={<CarreteiroSigaStep2Route />} />
+        <Route path="/carreteiro-siga/success" element={<CarreteiroSigaSuccessRoute />} />
         <Route path="/fotos" element={<FotosListRoute />} />
         <Route path="/fotos/capture" element={<FotosCaptureRoute />} />
         <Route

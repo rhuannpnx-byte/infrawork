@@ -1,0 +1,183 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }))
+vi.mock('@/core/supabase', () => ({
+  SUPABASE_URL: 'https://projeto.supabase.co',
+  SUPABASE_ANON_KEY: 'chave-anonima',
+  BUCKET_FOTOS: 'fotos',
+  supabase: { auth: { getSession } },
+}))
+
+import { sigaCampoEndpoints } from './endpoints'
+import { ApiError } from './fetchClient'
+import type { FichaCarreteiroSigaDto } from '@/features/carreteiroSiga/tipos'
+
+const resposta = (status: number, corpo: unknown): Response =>
+  ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => {
+      if (corpo === undefined) throw new Error('sem JSON')
+      return corpo
+    },
+  }) as unknown as Response
+
+const fetchFalso = vi.fn()
+
+async function erroDe(p: Promise<unknown>): Promise<ApiError> {
+  try {
+    await p
+  } catch (e) {
+    return e as ApiError
+  }
+  throw new Error('era para falhar')
+}
+
+beforeEach(() => {
+  fetchFalso.mockReset()
+  getSession.mockReset()
+  getSession.mockResolvedValue({
+    data: { session: { access_token: 'token-da-sessao' } },
+    error: null,
+  })
+  vi.stubGlobal('fetch', fetchFalso)
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('função siga-campo', () => {
+  it('toda chamada é um POST com a ação, a obra do InfraWork e a sessão do usuário', async () => {
+    fetchFalso.mockResolvedValue(
+      resposta(200, { ok: true, dt: '2026-11-29', chefe: { id: 2, nome: 'Chefe' }, caminhoes: [] }),
+    )
+    const r = await sigaCampoEndpoints.carreteiroCaminhoes('obra-uuid', 77, '2026-11-29')
+    expect(r).toEqual({ dt: '2026-11-29', chefe: { id: 2, nome: 'Chefe' }, caminhoes: [] })
+    const [url, init] = fetchFalso.mock.calls[0]!
+    expect(url).toBe('https://projeto.supabase.co/functions/v1/siga-campo')
+    expect(init.method).toBe('POST')
+    expect(init.headers).toEqual({
+      'Content-Type': 'application/json',
+      apikey: 'chave-anonima',
+      Authorization: 'Bearer token-da-sessao',
+    })
+    expect(JSON.parse(init.body)).toEqual({
+      acao: 'carreteiro_caminhoes',
+      obra_id: 'obra-uuid',
+      obra_siga_id: 77,
+      dt: '2026-11-29',
+    })
+  })
+
+  it('cada ação do Carreteiro manda os campos que o servidor espera', async () => {
+    fetchFalso.mockResolvedValue(resposta(200, { ok: true }))
+    await sigaCampoEndpoints.carreteiroCatalogo('o')
+    await sigaCampoEndpoints.carreteiroServicos('o', 501, '2026-11-29')
+    await sigaCampoEndpoints.carreteiroPrecheck('o', 77, 501, '2026-11-29')
+    const ficha = { id: 'f', viagens: [] } as unknown as FichaCarreteiroSigaDto
+    await sigaCampoEndpoints.carreteiroEnviar('o', ficha)
+    expect(fetchFalso.mock.calls.map((c) => JSON.parse(c[1].body))).toEqual([
+      { acao: 'carreteiro_catalogo', obra_id: 'o' },
+      { acao: 'carreteiro_servicos', obra_id: 'o', mve_id: 501, dt: '2026-11-29' },
+      {
+        acao: 'carreteiro_precheck',
+        obra_id: 'o',
+        obra_siga_id: 77,
+        mve_id: 501,
+        dt: '2026-11-29',
+      },
+      { acao: 'carreteiro_enviar', obra_id: 'o', ficha: { id: 'f', viagens: [] } },
+    ])
+  })
+
+  it('catálogo e conferência: lista que não veio entra vazia', async () => {
+    fetchFalso.mockResolvedValue(resposta(200, { ok: true, projeto_id: 12, modo: 'simulacao' }))
+    expect(await sigaCampoEndpoints.carreteiroCatalogo('o')).toEqual({
+      projeto_id: 12,
+      modo: 'simulacao',
+      hoje: '',
+      obras: [],
+      locais_carga: [],
+      destinos_rodoviario: [],
+      destinos_urbana: [],
+    })
+    fetchFalso.mockResolvedValue(
+      resposta(200, { ok: false, bloqueios: [{ code: 'MEDICAO_GERADA', message: 'm' }] }),
+    )
+    expect(await sigaCampoEndpoints.carreteiroPrecheck('o', 77, 501, '2026-11-29')).toEqual({
+      ok: false,
+      proprio: false,
+      chefe: null,
+      transferenciaId: null,
+      bloqueios: [{ code: 'MEDICAO_GERADA', message: 'm' }],
+      avisos: [],
+    })
+  })
+
+  it('recusa do servidor vira ApiError com o status, o código e a viagem apontada', async () => {
+    fetchFalso.mockResolvedValue(
+      resposta(422, {
+        error: {
+          code: 'OBRA_SEM_CHEFE',
+          message: 'A obra selecionada não possue chefe de equipe vinculado, no dia 29/11/2026',
+        },
+      }),
+    )
+    const semChefe = await erroDe(sigaCampoEndpoints.carreteiroCaminhoes('o', 77, '2026-11-29'))
+    expect(semChefe).toBeInstanceOf(ApiError)
+    expect([semChefe.status, semChefe.code]).toEqual([422, 'OBRA_SEM_CHEFE'])
+    expect(semChefe.message).toContain('não possue chefe')
+
+    fetchFalso.mockResolvedValue(
+      resposta(422, {
+        error: { code: 'VIAGEM_INVALIDA', message: 'Viagem 1: x', viagemId: 'v1', campo: 'volume' },
+      }),
+    )
+    const ficha = { id: 'f', viagens: [] } as unknown as FichaCarreteiroSigaDto
+    const invalida = await erroDe(sigaCampoEndpoints.carreteiroEnviar('o', ficha))
+    expect(invalida.details).toMatchObject({ viagemId: 'v1', campo: 'volume' })
+  })
+
+  it('sem resposta (rede caiu) é offline, nunca recusa', async () => {
+    fetchFalso.mockRejectedValue(new TypeError('Failed to fetch'))
+    expect((await erroDe(sigaCampoEndpoints.carreteiroCatalogo('o'))).status).toBe(0)
+    fetchFalso.mockRejectedValue(new Error('erro estranho do navegador'))
+    expect((await erroDe(sigaCampoEndpoints.carreteiroCatalogo('o'))).status).toBe(0)
+  })
+
+  it('sem sessão: 401 (pede login) e nem chama o servidor; sessão sem rede para renovar: offline', async () => {
+    getSession.mockResolvedValue({ data: { session: null }, error: null })
+    expect((await erroDe(sigaCampoEndpoints.carreteiroCatalogo('o'))).status).toBe(401)
+    getSession.mockResolvedValue({
+      data: { session: null },
+      error: { name: 'AuthRetryableFetchError', message: 'Failed to fetch' },
+    })
+    expect((await erroDe(sigaCampoEndpoints.carreteiroCatalogo('o'))).status).toBe(0)
+    // refresh token recusado pelo Auth (400): é sessão vencida, não recusa da ficha
+    getSession.mockResolvedValue({
+      data: { session: null },
+      error: { name: 'AuthApiError', status: 400, message: 'Invalid Refresh Token' },
+    })
+    expect((await erroDe(sigaCampoEndpoints.carreteiroCatalogo('o'))).status).toBe(401)
+    expect(fetchFalso).not.toHaveBeenCalled()
+  })
+
+  it('2xx sem a resposta da função (sem `ok`) não vale: vira erro de servidor, que é tentado de novo', async () => {
+    const ficha = { id: 'f', viagens: [] } as unknown as FichaCarreteiroSigaDto
+    // corpo que não é JSON (uma página de erro de um proxy, por exemplo)
+    fetchFalso.mockResolvedValue(resposta(200, undefined))
+    expect((await erroDe(sigaCampoEndpoints.carreteiroEnviar('o', ficha))).status).toBe(502)
+    expect((await erroDe(sigaCampoEndpoints.carreteiroCatalogo('o'))).status).toBe(502)
+    fetchFalso.mockResolvedValue(resposta(200, { qualquer: 'coisa' }))
+    expect((await erroDe(sigaCampoEndpoints.carreteiroEnviar('o', ficha))).status).toBe(502)
+  })
+
+  it('a ficha só vale como gravada com ok: true', async () => {
+    const ficha = { id: 'f', viagens: [] } as unknown as FichaCarreteiroSigaDto
+    fetchFalso.mockResolvedValue(resposta(200, { ok: false }))
+    expect((await erroDe(sigaCampoEndpoints.carreteiroEnviar('o', ficha))).status).toBe(502)
+    fetchFalso.mockResolvedValue(resposta(200, { ok: true, numeroFicha: '00007', simulado: true }))
+    expect(await sigaCampoEndpoints.carreteiroEnviar('o', ficha)).toMatchObject({
+      numeroFicha: '00007',
+      simulado: true,
+    })
+  })
+})

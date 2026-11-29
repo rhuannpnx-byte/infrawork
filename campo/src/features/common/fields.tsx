@@ -104,6 +104,7 @@ export function LabeledInput({
   placeholder,
   inputMode,
   autoComplete,
+  maxLength,
   erro,
   hint,
 }: {
@@ -114,6 +115,8 @@ export function LabeledInput({
   /** teclado do celular; estaca e km usam `tecladoPosicao` (lib/estaca) */
   inputMode?: InputHTMLAttributes<HTMLInputElement>['inputMode']
   autoComplete?: string
+  /** tamanho máximo do texto (o da coluna onde ele é gravado) */
+  maxLength?: number
   erro?: string | null
   hint?: string
 }) {
@@ -128,6 +131,7 @@ export function LabeledInput({
         placeholder={placeholder}
         inputMode={inputMode}
         autoComplete={autoComplete}
+        maxLength={maxLength}
         {...(inputMode ? { autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false } : {})}
         aria-required={obrigatorio(label) || undefined}
         aria-invalid={erro ? true : undefined}
@@ -143,10 +147,12 @@ export function TimeField({
   label,
   value,
   onChange,
+  erro,
 }: {
   label: string
   value: string
   onChange: (v: string) => void
+  erro?: string | null
 }) {
   const id = useId()
   return (
@@ -157,8 +163,15 @@ export function TimeField({
         type="time"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="tabular mt-1 block min-h-touch w-full rounded-md border border-border-strong bg-bg-panel px-3 text-base text-on-surface focus-visible:border-accent focus-visible:outline-none focus-visible:ring-0"
+        aria-required={obrigatorio(label) || undefined}
+        aria-invalid={erro ? true : undefined}
+        aria-describedby={erro ? `${id}-apoio` : undefined}
+        className={cn(
+          'tabular mt-1 block min-h-touch w-full rounded-md border border-border-strong bg-bg-panel px-3 text-base text-on-surface focus-visible:border-accent focus-visible:outline-none focus-visible:ring-0',
+          erro && BORDA_ERRO,
+        )}
       />
+      <Apoio id={`${id}-apoio`} erro={erro} />
     </div>
   )
 }

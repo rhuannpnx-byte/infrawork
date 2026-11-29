@@ -66,7 +66,10 @@ export function ModuleCard({
             </span>
           )}
         </div>
-        <p className="mt-0.5 truncate text-xs text-on-surface-dim">{subtitle}</p>
+        {/* desabilitado, o subtítulo é o motivo: aparece inteiro (cortado, o operador não saberia por quê) */}
+        <p className={cn('mt-0.5 text-xs text-on-surface-dim', enabled && 'truncate')}>
+          {subtitle}
+        </p>
       </div>
       <div className="flex items-center pr-4 text-on-surface-muted">
         <ChevronRight className="h-5 w-5" />

@@ -17,6 +17,10 @@ export interface ObraDto {
   producao_externa?: 'siga' | null
   /** nessa obra: desligada = a produção é lançada lá; simulacao e ligada = o app lança */
   gravacao_externa?: 'desligada' | 'simulacao' | 'ligada' | null
+  /** Carreteiro do outro sistema nesta obra: simulacao e ligada = o app lança a ficha; ausente = catálogo antigo */
+  carreteiro_externo?: 'desligada' | 'simulacao' | 'ligada' | null
+  /** Parte Diária do outro sistema nesta obra (o módulo ainda não existe no app) */
+  parte_diaria_externa?: 'desligada' | 'simulacao' | 'ligada' | null
 }
 
 export interface MaterialServicoDto {

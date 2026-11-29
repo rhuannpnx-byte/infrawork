@@ -56,7 +56,7 @@ InfraWork. O app de campo é o mesmo de todas as empresas: quem leva o lançamen
 | E. Gravação | Fila de saída que grava no SIGA o que é lançado no web e no app | feita no local (migração 0073); em produção depende de autorização e do piloto na 6.508 |
 | F. Fotos | Fotos do SIGA para cá e daqui para lá; alerta de falha | a fazer |
 | G0. Reconhecimento | Diagnóstico lê as tabelas de movimentação (`mvt_*`), as visões e uma amostra do projeto | função em produção; falta rodar a leitura na tela |
-| G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | conector feito no local (migração 0074, função `siga-campo`); falta o app |
+| G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | pronta no local (migração 0074, função `siga-campo`, app e web); falta produção |
 | G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) | a fazer |
 | G3. Frota própria e pequeno porte | Viagens do caminhão próprio na linha da Parte Diária; `mvt_equipamento_pequeno` | a fazer |
 
@@ -157,6 +157,13 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
   volumes do dia vezes o fator. A fonte é o SIGA, lido a cada 10 minutos (`siga_aplicar_viagens`): entram as
   fichas do nosso app, do Monito e do SIGA web, e a ficha excluída lá sai daqui. O "Viagens" do InfraWork não
   aparece em obra do SIGA.
+- **No app** (`campo/src/features/carreteiroSiga/`, `routes/carreteiro-siga/`): em obra do SIGA o cartão Carreteiro
+  entra no lugar de Viagens. Lista, ficha, viagens (padrão do dia, viagem rápida, repetir última) e revisão, com
+  rascunho automático, fila local e as listas do SIGA guardadas para uso sem sinal. Recusa corrigível reabre a
+  ficha no campo; recusa que o administrador resolve (módulo desligado, usuário sem vínculo) deixa reenviar a
+  mesma ficha.
+- **No web**: uma linha por módulo na seção Gravação no SIGA, o selo Carreteiro na aba Serviços (com "Vira
+  produção" ou "Não vira produção") e a consulta Acompanhamento › Lançamentos no SIGA.
 - Roteiros de teste contra a cópia local: `scripts/siga-local/`.
 
 Regras que valem sempre:

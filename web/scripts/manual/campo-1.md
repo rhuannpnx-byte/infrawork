@@ -43,7 +43,9 @@ O aplicativo é aberto pelo navegador do celular, no endereço informado pela su
 
 Se a sua empresa lança a produção no SIGA, entre com o **usuário e a senha do SIGA**, sem "@". Não é preciso cadastro: no primeiro acesso o aplicativo já mostra as obras dos projetos liberados para você no SIGA.
 
-Nessas obras a **Produção** só fica disponível quando a empresa liga a gravação no SIGA. Enquanto não liga, o cartão mostra "A produção desta obra é lançada no SIGA"; viagens e fotos funcionam normalmente. Com a gravação ligada, a Produção oferece só as equipes, os encarregados e os locais que existem no SIGA.
+Nessas obras a **Produção** só fica disponível quando a empresa liga a gravação no SIGA. Enquanto não liga, o cartão mostra "A produção desta obra é lançada no SIGA"; as fotos funcionam normalmente. Com a gravação ligada, a Produção oferece só as equipes, os encarregados e os locais que existem no SIGA.
+
+No lugar de Viagens, a obra do SIGA tem o módulo **Carreteiro**, que grava a ficha do caminhão no SIGA (veja o capítulo **Carreteiro**).
 
 As mensagens mais comuns ao entrar:
 
@@ -121,6 +123,8 @@ A tela inicial mostra a obra em uso, o que está esperando para ser enviado e os
 - **Rodapé:** a hora da última sincronização e a versão do aplicativo.
 
 Um cartão apagado não pode ser aberto ainda. Os motivos são: nenhuma obra escolhida, dados da obra ainda não baixados, ou, no caso de Viagens, nenhum serviço da obra lançado por viagens.
+
+Na obra ligada ao SIGA, o cartão [[Carreteiro]] aparece no lugar de [[Viagens]]. Ele fica apagado, com "O Carreteiro desta obra ainda não está ligado", até a empresa ligar o módulo.
 
 ## O indicador de envio
 
@@ -311,6 +315,76 @@ A tela seguinte acompanha o envio:
 | Ficha gravada, envio com erro | O aplicativo tenta de novo sozinho. |
 | Ficha recusada | O servidor não aceitou. Toque em [[Corrigir a ficha]], ajuste conforme o motivo e grave de novo. |
 
+# Carreteiro
+
+O módulo **Carreteiro** só existe nas obras ligadas ao SIGA. Ele registra a ficha do caminhão de terceiro com as viagens do dia, e a ficha é gravada no SIGA, onde serve ao pagamento do carreteiro. As regras são as do SIGA: o aplicativo confere a ficha lá antes de salvar.
+
+:::nota
+O caminhão de frota própria ainda não é lançado por aqui: a lista só mostra os caminhões de terceiros, com contrato vigente, do chefe de equipe da obra.
+:::
+
+## Lista de fichas
+
+A lista mostra as fichas **em andamento** (ainda não salvas) e as **recusadas pelo servidor**. Toque em [[Nova ficha]] para começar. Uma ficha em andamento fica guardada no aparelho e pode ser retomada depois, mesmo fechando o aplicativo.
+
+A frase **Pronto para usar sem sinal** diz que as listas do SIGA (obras, caminhões, serviços, origens e destinos) já estão no aparelho. Abra o módulo com internet no começo do dia para o aplicativo guardar as listas.
+
+Com o aviso **Simulação**, a ficha é conferida pelo SIGA mas não é gravada lá: a empresa está testando o módulo.
+
+## 1. A ficha
+
+1. A **Data** é sempre a de hoje.
+2. Escolha a **Obra do SIGA**. O aplicativo mostra se a ficha é rodoviária ou urbana e o **Chefe de equipe** da obra na data.
+3. Escolha o **Caminhão**.
+4. Toque em [[Continuar para as viagens]].
+
+Ao escolher o caminhão, o aplicativo confere a ficha no SIGA. Se houver impedimento (medição do mês já gerada, caminhão transferido, contrato fora da vigência, obra sem chefe na data), a mensagem do SIGA aparece na tela e a ficha não continua.
+
+## 2. As viagens
+
+Comece pelo **Padrão do dia**, que vale para todas as viagens da ficha e evita repetir os mesmos dados:
+
+| Campo | O que é |
+|---|---|
+| Serviço | O serviço de transporte, entre os que o caminhão tem em contrato |
+| Origem | O local de carga |
+| Destino padrão | O local de descarga mais usado no dia |
+| DT fixo (km) | A distância fixa do contrato, quando houver |
+| Estaca de origem | Obrigatória quando o destino é a pista (ficha rodoviária) |
+| Quantidade padrão | O volume ou o peso de cada viagem |
+| NF ou ticket | Marque quando cada viagem tem nota ou ticket de balança |
+
+Depois, para cada viagem:
+
+1. Toque em [[Adicionar viagem]].
+2. Informe a **Hora da carga**, a **Hora da descarga** e a **Estaca de descarga** (na ficha urbana, o destino com bairro e rua).
+3. Toque em [[Adicionar viagem]] na folha.
+
+[[Repetir última]] cria outra viagem igual à anterior, com a hora de agora. Tocar numa viagem da lista abre o formulário completo, onde dá para mudar a quantidade, o destino, a posição, a largura e o comprimento. O **X** exclui a viagem.
+
+O quadro do alto soma as viagens, a quantidade, a **produção** (quantidade × distância paga) e o **valor estimado** pelo contrato. **KM inicial** e **KM final** do caminhão são opcionais.
+
+## 3. Revisar e salvar
+
+1. Toque em [[Revisar e salvar]]. O aplicativo confere de novo as regras do SIGA e marca cada viagem como conferida ou com erro.
+2. Toque em [[Salvar ficha]].
+
+| Resultado | Significado |
+|---|---|
+| Ficha gravada | Está no SIGA, com o número e o valor da ficha. Para alterar ou excluir, use o SIGA |
+| Ficha simulada | O módulo está em simulação: a ficha foi conferida e calculada, mas não gravada |
+| Ficha salva no aparelho | Sem rede: sai sozinha quando a rede voltar |
+| Ficha salva, envio com erro | O aplicativo tenta de novo sozinho |
+| Ficha recusada | O SIGA não aceitou. Veja abaixo |
+
+## Fichas recusadas
+
+A ficha recusada aparece na lista, em **Recusadas pelo servidor**, com o motivo:
+
+- **Toque para corrigir**: a ficha reabre na viagem e no campo com problema. Corrija e salve de novo.
+- **Quem resolve é o administrador**: o módulo foi desligado, ou o seu usuário perdeu a ligação com o SIGA. Depois que o administrador resolver, toque na ficha para enviar de novo, sem redigitar.
+- **Não tem correção pelo app**: o motivo é do SIGA (medição gerada, contrato vencido). A ficha só pode ser descartada, pela lixeira.
+
 # Fotos
 
 O módulo **Fotos** registra o andamento da obra com data, local e uma marca d'água com o serviço, o encarregado e a equipe. As fotos aparecem no sistema web em **Acompanhamento › Fotos e mapa**, sobre o mapa da obra.
@@ -443,6 +517,8 @@ Com internet, o acesso se renova sozinho. Se o servidor pedir um novo login, apa
 | Nenhuma obra aparece | Peça ao engenheiro para liberar a obra em Gerencial › Usuários. Depois toque em Atualizar. |
 | Um serviço não aparece na Produção | Ele é lançado por viagens: use o módulo Viagens. Se estiver errado, o engenheiro ajusta em Planejamento › Parametrização; depois toque em Sincronizar agora. |
 | O módulo Viagens está apagado | Nenhum serviço da obra é lançado por viagens. |
+| O módulo Carreteiro está apagado | A empresa ainda não ligou o Carreteiro nesta obra. Quem liga é o administrador, no sistema web. |
+| O caminhão não aparece na lista do Carreteiro | A lista traz os caminhões de terceiros do chefe de equipe da obra, com contrato vigente na data. O cadastro é corrigido no SIGA. |
 | O caminhão não aparece | O veículo precisa estar cadastrado e ativo em Gerencial › Frota, no sistema web. Escavadeiras e carregadeiras aparecem só em "Carregado por". |
 | A viagem mostra "Sem DMT" | Falta o cadastro da estaca de acesso ou da distância fixa. Avise o engenheiro ou informe a DMT pelo lápis. |
 | O GPS demora | Vá para uma área aberta e confira a permissão de localização. Depois de 20 segundos a foto sai sem coordenadas. |
