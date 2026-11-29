@@ -2,7 +2,9 @@
 // Da empresa (god informa empresa_id; adm usa a sua):
 //   { acao: 'conectar', host, porta?, banco, usuario, senha }  testa a conexão e guarda a credencial no Vault
 //   { acao: 'desconectar' }                                    apaga a credencial
-//   { acao: 'diagnostico' }                                    lê a estrutura das tabelas e guarda o resultado (só god)
+//   { acao: 'diagnostico' }                                    lê a estrutura das tabelas e guarda o resultado (só god);
+//                                                              inclui as tabelas de movimentação (mvt_*) e, das obras
+//                                                              vinculadas, uma amostra dos cadastros do projeto
 //   { acao: 'usuarios' }                                       os usuários ativos do SIGA e os já ligados aos do InfraWork
 //   { acao: 'vincular_usuario', user_id, externo_id | null }   liga um usuário do InfraWork ao do SIGA (null desfaz)
 // Da obra (quem planeja a obra; informa obra_id):
@@ -40,6 +42,7 @@ import {
 } from '../_shared/siga.ts'
 import { listarUsuarios, projetosDoUsuario, situacaoDosUsuarios, usuarioPorId } from '../_shared/siga-usuario.ts'
 import { enviarFila, type ResumoEnvio } from '../_shared/siga-saida.ts'
+import { amostraDoProjeto, estruturaDaMovimentacao } from '../_shared/siga-reconhecimento.ts'
 
 const TIPO = 'siga'
 // tabelas de cadastro que interessam para gravar a produção (além das que as tabelas do Monito referenciam)
@@ -604,11 +607,34 @@ Deno.serve(async (req) => {
   try {
     con = await abrirSiga(segredoParaCredencial(guardado.segredo))
     const resumo = await diagnosticar(con)
-    await admin
+    // Carreteiro e Parte Diária: as tabelas de movimentação e, das obras já vinculadas, a amostra do projeto
+    const movimentacao = await estruturaDaMovimentacao(con).catch((e) => ({
+      erro: e instanceof Error ? e.message : String(e)
+    }))
+    const { data: ligadas } = await admin
+      .from('integracao_obra')
+      .select('externo_projeto_id')
+      .eq('integracao_id', guardado.integracao_id)
+      .limit(3)
+    const amostras: Array<Record<string, unknown>> = []
+    for (const l of ligadas ?? []) amostras.push(await amostraDoProjeto(con, Number(l.externo_projeto_id)))
+    const terminado_em = new Date().toISOString()
+    const { error: grande } = await admin
       .from('integracao_execucao')
-      .update({ ok: true, resumo, terminado_em: new Date().toISOString() })
+      .update({ ok: true, resumo: { ...resumo, movimentacao, amostras }, terminado_em })
       .eq('id', exec.id)
-    return json({ ok: true, execucao_id: exec.id, resumo })
+    // se a amostra não coube, a estrutura fica guardada sem ela (e a tela não fica esperando)
+    if (grande)
+      await admin
+        .from('integracao_execucao')
+        .update({ ok: true, resumo: { ...resumo, movimentacao, amostras_erro: grande.message }, terminado_em })
+        .eq('id', exec.id)
+    // a resposta leva o resumo de sempre; a movimentação e as amostras ficam guardadas na execução
+    return json({
+      ok: true,
+      execucao_id: exec.id,
+      resumo: { ...resumo, amostras_de_projetos: amostras.map((a) => a.projeto) }
+    })
   } catch (e) {
     const erro = (e as { code?: string })?.code ? motivoDoErroSiga(e) : e instanceof Error ? e.message : String(e)
     await admin
