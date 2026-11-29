@@ -19,7 +19,7 @@ export interface ObraDto {
   gravacao_externa?: 'desligada' | 'simulacao' | 'ligada' | null
   /** Carreteiro do outro sistema nesta obra: simulacao e ligada = o app lança a ficha; ausente = catálogo antigo */
   carreteiro_externo?: 'desligada' | 'simulacao' | 'ligada' | null
-  /** Parte Diária do outro sistema nesta obra (o módulo ainda não existe no app) */
+  /** Parte Diária do outro sistema nesta obra: simulacao e ligada = o app lança; ausente = catálogo antigo */
   parte_diaria_externa?: 'desligada' | 'simulacao' | 'ligada' | null
 }
 

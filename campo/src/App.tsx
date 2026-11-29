@@ -19,6 +19,13 @@ import { CarreteiroSigaStep2Route } from '@/routes/carreteiro-siga/step2'
 import { CarreteiroSigaSuccessRoute } from '@/routes/carreteiro-siga/success'
 import { useCarreteiroSigaStore } from '@/features/carreteiroSiga/carreteiroSigaStore'
 import { bootstrapAutoSaveCarreteiroSiga } from '@/features/carreteiroSiga/draftCarreteiroSigaRepo'
+import { ParteDiariaSigaIndexRoute } from '@/routes/parte-diaria-siga/index'
+import { ParteDiariaSigaStep0Route } from '@/routes/parte-diaria-siga/step0'
+import { ParteDiariaSigaStep1Route } from '@/routes/parte-diaria-siga/step1'
+import { ParteDiariaSigaStep2Route } from '@/routes/parte-diaria-siga/step2'
+import { ParteDiariaSigaSuccessRoute } from '@/routes/parte-diaria-siga/success'
+import { useParteDiariaSigaStore } from '@/features/parteDiariaSiga/parteDiariaSigaStore'
+import { bootstrapAutoSaveParteDiariaSiga } from '@/features/parteDiariaSiga/draftParteDiariaSigaRepo'
 import { FotosListRoute } from '@/routes/fotos/list'
 import { FotosCaptureRoute } from '@/routes/fotos/capture'
 import { useIsAuthenticated, useSession, useTokenValid } from '@/core/auth/SessionStore'
@@ -120,11 +127,12 @@ export function App() {
   // No Chrome também temos Background Sync via SW; iOS depende disso aqui.
   useForegroundSyncListeners(authed)
 
-  // Auto-save das fichas em andamento, as de viagens e as do Carreteiro do SIGA (várias em paralelo, sobrevivem a
-  // recarregar o app), e o relógio da sessão acompanhando a renovação de token do Supabase.
+  // Auto-save das fichas em andamento, as de viagens e as do Carreteiro do SIGA, e das partes diárias do SIGA (várias
+  // em paralelo, sobrevivem a recarregar o app), e o relógio da sessão acompanhando a renovação de token do Supabase.
   useEffect(() => {
     bootstrapAutoSave(useCarreteiroStore)
     bootstrapAutoSaveCarreteiroSiga(useCarreteiroSigaStore)
+    bootstrapAutoSaveParteDiariaSiga(useParteDiariaSigaStore)
     return ligarRenovacaoDeToken()
   }, [])
 
@@ -168,6 +176,12 @@ export function App() {
         <Route path="/carreteiro-siga/step1" element={<CarreteiroSigaStep1Route />} />
         <Route path="/carreteiro-siga/step2" element={<CarreteiroSigaStep2Route />} />
         <Route path="/carreteiro-siga/success" element={<CarreteiroSigaSuccessRoute />} />
+        {/* Parte Diária do SIGA: só nas obras ligadas ao SIGA */}
+        <Route path="/parte-diaria-siga" element={<ParteDiariaSigaIndexRoute />} />
+        <Route path="/parte-diaria-siga/step0" element={<ParteDiariaSigaStep0Route />} />
+        <Route path="/parte-diaria-siga/step1" element={<ParteDiariaSigaStep1Route />} />
+        <Route path="/parte-diaria-siga/step2" element={<ParteDiariaSigaStep2Route />} />
+        <Route path="/parte-diaria-siga/success" element={<ParteDiariaSigaSuccessRoute />} />
         <Route path="/fotos" element={<FotosListRoute />} />
         <Route path="/fotos/capture" element={<FotosCaptureRoute />} />
         <Route

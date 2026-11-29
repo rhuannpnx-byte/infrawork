@@ -6,9 +6,11 @@ import type {
   CatPainel,
   DraftCarreteiroSiga,
   DraftFicha,
+  DraftParteDiariaSiga,
   OutCarreteiroSiga,
   OutFicha,
   OutFoto,
+  OutParteDiariaSiga,
   OutProducao,
   SyncStatus,
 } from './entities'
@@ -178,6 +180,34 @@ export function useFichasCarreteiroSiga(
   }, [obraId])
 }
 
+// ─── parte diária do SIGA ─────────────────────────────────────────────────────
+export interface PartesDiariasSiga {
+  /** lançamentos em andamento, o mexido por último primeiro */
+  drafts: DraftParteDiariaSiga[]
+  /** lançamentos que o servidor recusou, o mais recente primeiro */
+  recusadas: OutParteDiariaSiga[]
+  /** lançamentos gravados que ainda não foram enviados */
+  aguardando: OutParteDiariaSiga[]
+}
+
+/** Partes diárias do SIGA da obra: rascunhos, recusadas e as que esperam o envio. */
+export function usePartesDiariasSiga(
+  obraId: string | null | undefined,
+): PartesDiariasSiga | undefined {
+  return useLiveQuery(async (): Promise<PartesDiariasSiga> => {
+    if (!obraId) return { drafts: [], recusadas: [], aguardando: [] }
+    const [drafts, fila] = await Promise.all([
+      db.draft_parte_diaria_siga.where('obraId').equals(obraId).reverse().sortBy('lastUpdatedAt'),
+      db.out_parte_diaria_siga.where('obraId').equals(obraId).reverse().sortBy('capturedAt'),
+    ])
+    return {
+      drafts,
+      recusadas: fila.filter((f) => f.syncStatus === 'REJEITADA'),
+      aguardando: fila.filter((f) => f.syncStatus !== 'SYNCED' && f.syncStatus !== 'REJEITADA'),
+    }
+  }, [obraId])
+}
+
 // ─── fotos ────────────────────────────────────────────────────────────────────
 export interface FotosFeed {
   /** fotos ainda não enviadas (o foco do app é o que falta enviar) */
@@ -202,46 +232,55 @@ export interface OutboxCounts {
   fotos: number
   /** fichas do Carreteiro do SIGA */
   carreteiroSiga: number
+  /** partes diárias do SIGA */
+  parteDiariaSiga: number
   recusados: number
   /** recusados por módulo, para a tela inicial dizer onde corrigir */
   recusadosProducao: number
   recusadosFichas: number
   recusadosCarreteiroSiga: number
+  recusadosParteDiariaSiga: number
   total: number
 }
 
 /** Pendências de envio (o que ainda não chegou ao servidor). Recusados contam à parte: esperam correção. */
 export function useOutboxCounts(): OutboxCounts | undefined {
   return useLiveQuery(async () => {
-    const [p, f, fo, c, rp, rf, rc] = await Promise.all([
-      db.out_producao.where('syncStatus').anyOf('PENDING', 'SYNCING', 'FAILED').count(),
-      db.out_ficha.where('syncStatus').anyOf('PENDING', 'SYNCING', 'FAILED').count(),
-      db.out_foto.where('syncStatus').anyOf('PENDING', 'SYNCING', 'FAILED').count(),
-      db.out_carreteiro_siga.where('syncStatus').anyOf('PENDING', 'SYNCING', 'FAILED').count(),
+    const fila = ['PENDING', 'SYNCING', 'FAILED']
+    const [p, f, fo, c, pd, rp, rf, rc, rpd] = await Promise.all([
+      db.out_producao.where('syncStatus').anyOf(fila).count(),
+      db.out_ficha.where('syncStatus').anyOf(fila).count(),
+      db.out_foto.where('syncStatus').anyOf(fila).count(),
+      db.out_carreteiro_siga.where('syncStatus').anyOf(fila).count(),
+      db.out_parte_diaria_siga.where('syncStatus').anyOf(fila).count(),
       db.out_producao.where('syncStatus').equals('REJEITADA').count(),
       db.out_ficha.where('syncStatus').equals('REJEITADA').count(),
       db.out_carreteiro_siga.where('syncStatus').equals('REJEITADA').count(),
+      db.out_parte_diaria_siga.where('syncStatus').equals('REJEITADA').count(),
     ])
     return {
       producao: p,
       fichas: f,
       fotos: fo,
       carreteiroSiga: c,
-      recusados: rp + rf + rc,
+      parteDiariaSiga: pd,
+      recusados: rp + rf + rc + rpd,
       recusadosProducao: rp,
       recusadosFichas: rf,
       recusadosCarreteiroSiga: rc,
-      total: p + f + fo + c,
+      recusadosParteDiariaSiga: rpd,
+      total: p + f + fo + c + pd,
     }
   }, [])
 }
 
 export async function contarNaoEnviados(): Promise<number> {
-  const [p, f, fo, c] = await Promise.all([
+  const [p, f, fo, c, pd] = await Promise.all([
     db.out_producao.where('syncStatus').notEqual('SYNCED').count(),
     db.out_ficha.where('syncStatus').notEqual('SYNCED').count(),
     db.out_foto.where('syncStatus').notEqual('SYNCED').count(),
     db.out_carreteiro_siga.where('syncStatus').notEqual('SYNCED').count(),
+    db.out_parte_diaria_siga.where('syncStatus').notEqual('SYNCED').count(),
   ])
-  return p + f + fo + c
+  return p + f + fo + c + pd
 }

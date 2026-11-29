@@ -17,6 +17,26 @@ import type {
   ServicoCarreteiro,
 } from '@/features/carreteiroSiga/tipos'
 import { lerErroSigaCampo } from '@/features/carreteiroSiga/recusa'
+import {
+  lerContexto,
+  lerEquipe,
+  lerItens,
+  lerMves,
+  lerObra,
+  lerPacote,
+  lerServico,
+} from '@/features/parteDiariaSiga/leitura'
+import type {
+  ContextoParteDiaria,
+  EnvioParteDiariaResposta,
+  EquipeParte,
+  LancamentoEppDto,
+  LancamentoMveDto,
+  MvesParteDiaria,
+  ObraParte,
+  PacoteParteDiaria,
+  ServicoParteDto,
+} from '@/features/parteDiariaSiga/tipos'
 import { ApiError, comPrazo, paraApiError } from './fetchClient'
 
 /**
@@ -27,6 +47,8 @@ import { ApiError, comPrazo, paraApiError } from './fetchClient'
 const PRAZO_LEITURA = 20_000
 const PRAZO_ENVIO = 90_000
 const PRAZO_UPLOAD = 5 * 60_000
+/** o pacote da Parte Diária junta várias consultas ao SIGA numa resposta só */
+const PRAZO_PACOTE = 60_000
 
 async function rpc<T>(nome: string, args: Record<string, unknown>, prazo: number): Promise<T> {
   try {
@@ -262,7 +284,10 @@ async function sigaCampo<T>(
 
 const lista = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
 
-/** Carreteiro do SIGA (só caminhão de terceiro). `dt` ausente = hoje, no fuso de São Paulo (o servidor decide). */
+/**
+ * Módulos do SIGA no app: o Carreteiro (só caminhão de terceiro) e a Parte Diária. `dt` ausente = hoje, no fuso de
+ * São Paulo (o servidor decide).
+ */
 export const sigaCampoEndpoints = {
   /** Obras do projeto do SIGA ligado à obra, locais de carga, destinos e o modo do módulo. */
   async carreteiroCatalogo(obraId: string, dt?: string): Promise<CatalogoCarreteiro> {
@@ -354,6 +379,116 @@ export const sigaCampoEndpoints = {
     )
     if (r.ok !== true) {
       throw new ApiError(502, 'O servidor respondeu sem confirmar a gravação da ficha.')
+    }
+    return r
+  },
+
+  // ─── Parte Diária (máquina e veículo por horímetro; equipamento de pequeno porte por período) ───────────────
+  // `dt` ausente = hoje, no fuso de São Paulo (o servidor decide). Toda leitura traz o modo do módulo na obra.
+
+  /** Equipamentos do mês de `dt` que o usuário pode lançar, com a situação de cada um. */
+  async parteDiariaMves(obraId: string, dt?: string): Promise<MvesParteDiaria> {
+    return lerMves(await sigaCampo<unknown>('parte_diaria_mves', obraId, { dt }, PRAZO_LEITURA))
+  },
+
+  /**
+   * Tudo que o lançamento do equipamento precisa na data: contrato, obras, linhas do mês, o dia (novo, frações ou
+   * bloqueado), o horímetro inicial e os bloqueios do SIGA. É a conferência do módulo, sem gravar.
+   */
+  async parteDiariaContexto(
+    obraId: string,
+    mveId: number,
+    dt?: string,
+  ): Promise<ContextoParteDiaria> {
+    const contexto = lerContexto(
+      await sigaCampo<unknown>(
+        'parte_diaria_contexto',
+        obraId,
+        { mve_id: mveId, dt },
+        PRAZO_LEITURA,
+      ),
+    )
+    if (!contexto) {
+      throw new ApiError(502, 'O servidor respondeu de um jeito inesperado. Tente de novo.')
+    }
+    return contexto
+  },
+
+  /** Obras do SIGA em que dá para lançar (só as do projeto ligado à obra). */
+  async parteDiariaObras(obraId: string, mveId?: number): Promise<ObraParte[]> {
+    const r = await sigaCampo<unknown>(
+      'parte_diaria_obras',
+      obraId,
+      { mve_id: mveId },
+      PRAZO_LEITURA,
+    )
+    return lerItens(r, lerObra)
+  },
+
+  /** Serviços que o equipamento pode lançar na obra do SIGA. */
+  async parteDiariaServicos(
+    obraId: string,
+    mveId: number,
+    obraSigaId: number,
+  ): Promise<ServicoParteDto[]> {
+    const r = await sigaCampo<unknown>(
+      'parte_diaria_servicos',
+      obraId,
+      { mve_id: mveId, obra_siga_id: obraSigaId },
+      PRAZO_LEITURA,
+    )
+    return lerItens(r, lerServico)
+  },
+
+  /** Equipes do projeto da obra do SIGA, com o encarregado de cada uma. */
+  async parteDiariaEquipes(obraId: string, obraSigaId: number): Promise<EquipeParte[]> {
+    const r = await sigaCampo<unknown>(
+      'parte_diaria_equipes',
+      obraId,
+      { obra_siga_id: obraSigaId },
+      PRAZO_LEITURA,
+    )
+    return lerItens(r, lerEquipe)
+  },
+
+  /** Pacote para uso sem sinal: equipamentos, obras, equipes, serviços e o resumo do dia, numa chamada. */
+  async parteDiariaPacote(obraId: string, dt?: string): Promise<PacoteParteDiaria> {
+    return lerPacote(await sigaCampo<unknown>('parte_diaria_pacote', obraId, { dt }, PRAZO_PACOTE))
+  },
+
+  /**
+   * Grava o dia do equipamento no SIGA (ou só confere, na obra em simulação). Só vale como gravado com `ok: true`;
+   * qualquer outra coisa é tentada de novo, sem risco: o servidor reconhece o lançamento que já entrou.
+   */
+  async parteDiariaEnviarMve(
+    obraId: string,
+    lancamento: LancamentoMveDto,
+  ): Promise<EnvioParteDiariaResposta> {
+    const r = await sigaCampo<EnvioParteDiariaResposta>(
+      'parte_diaria_enviar_mve',
+      obraId,
+      { lancamento },
+      PRAZO_ENVIO,
+    )
+    if (r.ok !== true) {
+      throw new ApiError(502, 'O servidor respondeu sem confirmar a gravação da parte diária.')
+    }
+    return r
+  },
+
+  /** Grava o período do equipamento de pequeno porte no SIGA (ou só confere, na obra em simulação). */
+  async parteDiariaEnviarEpp(
+    obraId: string,
+    lancamento: LancamentoEppDto,
+  ): Promise<EnvioParteDiariaResposta> {
+    const r = await sigaCampo<EnvioParteDiariaResposta>(
+      'parte_diaria_enviar_epp',
+      obraId,
+      { lancamento },
+      PRAZO_ENVIO,
+    )
+    if (r.ok !== true) {
+      throw new ApiError(502, 'O servidor respondeu sem confirmar a gravação da parte diária.')
     }
     return r
   },

@@ -6,9 +6,11 @@ import type {
   CatPainel,
   DraftCarreteiroSiga,
   DraftFicha,
+  DraftParteDiariaSiga,
   OutCarreteiroSiga,
   OutFicha,
   OutFoto,
+  OutParteDiariaSiga,
   OutProducao,
 } from './entities'
 
@@ -30,6 +32,8 @@ class CampoDatabase extends Dexie {
   draft_carreteiro_siga!: EntityTable<DraftCarreteiroSiga, 'id'>
   out_carreteiro_siga!: EntityTable<OutCarreteiroSiga, 'id'>
   cache_siga!: EntityTable<CacheSiga, 'key'>
+  draft_parte_diaria_siga!: EntityTable<DraftParteDiariaSiga, 'id'>
+  out_parte_diaria_siga!: EntityTable<OutParteDiariaSiga, 'id'>
 
   constructor() {
     super('infrawork_campo')
@@ -49,6 +53,12 @@ class CampoDatabase extends Dexie {
       draft_carreteiro_siga: '&id, obraId, lastUpdatedAt',
       out_carreteiro_siga: '&id, syncStatus, obraId, dt, capturedAt',
       cache_siga: '&key',
+    })
+    // v4: Parte Diária do SIGA (obra ligada ao SIGA): rascunhos e fila de envio. As listas do SIGA dela ficam em
+    // `cache_siga` (chaves `pd:…`). Só acrescenta tabelas; as que já existiam ficam como estão.
+    this.version(4).stores({
+      draft_parte_diaria_siga: '&id, obraId, lastUpdatedAt',
+      out_parte_diaria_siga: '&id, syncStatus, obraId, mveId, dt, capturedAt',
     })
   }
 }

@@ -58,6 +58,8 @@ export interface ErroSigaCampo {
   code: string
   message: string
   viagemId: string | null
+  /** linha do dia apontada pelo servidor (Parte Diária) */
+  linhaId: string | null
   campo: string | null
   problemas: ProblemaValidacao[]
 }
@@ -67,8 +69,9 @@ const objeto = (v: unknown): Record<string, unknown> =>
   v != null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 
 /**
- * Corpo de uma resposta de erro → código, mensagem e, quando o servidor aponta, a viagem e o campo.
- * Formatos: `{ error: { code, message, viagemId?, campo?, details? } }` (recusa da função), `{ error: 'texto' }`
+ * Corpo de uma resposta de erro → código, mensagem e, quando o servidor aponta, a viagem (ou a linha da parte
+ * diária) e o campo.
+ * Formatos: `{ error: { code, message, viagemId?, linhaId?, campo?, details? } }` (recusa da função), `{ error: 'texto' }`
  * (sessão) e `{ message }` (o próprio Supabase, antes de a função rodar).
  */
 export function lerErroSigaCampo(status: number, corpo: unknown): ErroSigaCampo {
@@ -98,6 +101,7 @@ export function lerErroSigaCampo(status: number, corpo: unknown): ErroSigaCampo 
       texto(raiz.msg) ??
       `O servidor não aceitou o pedido (erro ${status}).`,
     viagemId: texto(erro.viagemId) ?? texto(detalhes.viagemId),
+    linhaId: texto(erro.linhaId) ?? texto(detalhes.linhaId),
     campo: texto(erro.campo) ?? texto(detalhes.campo),
     problemas,
   }

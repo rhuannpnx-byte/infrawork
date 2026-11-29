@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { Camera, ChevronRight, HardHat, LineChart, LogOut, Truck } from 'lucide-react'
+import {
+  Camera,
+  ChevronRight,
+  ClipboardList,
+  HardHat,
+  LineChart,
+  LogOut,
+  Truck,
+} from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useAuth } from '@/features/auth/useAuth'
 import { sessionStore, useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
@@ -13,9 +21,10 @@ import { refreshAllCatalogs, refreshCatalogo } from '@/core/sync/catalogSync'
 import { cn } from '@/lib/cn'
 import { ModuleCard } from '@/features/common/ModuleCard'
 import { SeletorTema } from '@/features/common/SeletorTema'
-import { contar, plural } from '@/lib/texto'
+import { contar, listar, plural } from '@/lib/texto'
 import { producaoLancadaFora } from '@/lib/equipes'
 import { podeVerPainel } from '@/features/painel/papel'
+import { PARTE_DIARIA_NAO_LIGADA } from '@/features/parteDiariaSiga/avisos'
 
 /**
  * Home — hub do app de campo.
@@ -23,7 +32,8 @@ import { podeVerPainel } from '@/features/painel/papel'
  *  2. Obra atual (abre a escolha da obra)
  *  3. Pendências de envio e situação dos dados offline da obra
  *  4. Módulos: Visão estratégica (só engenheiro, adm e god), Produção, Viagens, Fotos. Na obra ligada ao SIGA, no
- *     lugar de Viagens entra o Carreteiro (a ficha do caminhão de terceiro é gravada no SIGA)
+ *     lugar de Viagens entra o Carreteiro (a ficha do caminhão de terceiro é gravada no SIGA) e aparece a Parte
+ *     Diária (máquinas, veículos e equipamentos de pequeno porte, também gravada no SIGA)
  *  5. Tema (claro, escuro ou o do sistema)
  */
 export function HomeRoute() {
@@ -86,6 +96,9 @@ export function HomeRoute() {
   const modoCarreteiro = catalogo?.obra?.carreteiro_externo
   const carreteiroLigado = modoCarreteiro === 'simulacao' || modoCarreteiro === 'ligada'
   const carreteiroDesligado = 'O Carreteiro desta obra ainda não está ligado'
+  // a Parte Diária só existe na obra ligada ao SIGA; desligada, o cartão aparece apagado, com o motivo
+  const modoParteDiaria = catalogo?.obra?.parte_diaria_externa
+  const parteDiariaLigada = modoParteDiaria === 'simulacao' || modoParteDiaria === 'ligada'
 
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
@@ -143,6 +156,9 @@ export function HomeRoute() {
                 outbox.carreteiroSiga > 0
                   ? contar(outbox.carreteiroSiga, 'ficha do Carreteiro', 'fichas do Carreteiro')
                   : null,
+                outbox.parteDiariaSiga > 0
+                  ? contar(outbox.parteDiariaSiga, 'parte diária', 'partes diárias')
+                  : null,
                 outbox.fotos > 0 ? contar(outbox.fotos, 'foto', 'fotos') : null,
               ]
                 .filter(Boolean)
@@ -152,13 +168,14 @@ export function HomeRoute() {
                 <span className="text-bad">
                   {outbox.total > 0 ? ' · ' : ''}
                   {contar(outbox.recusados, 'recusado', 'recusados')} em{' '}
-                  {[
-                    outbox.recusadosProducao > 0 ? 'Produção' : null,
-                    outbox.recusadosFichas > 0 ? 'Viagens' : null,
-                    outbox.recusadosCarreteiroSiga > 0 ? 'Carreteiro' : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' e ')}
+                  {listar(
+                    [
+                      outbox.recusadosProducao > 0 ? 'Produção' : null,
+                      outbox.recusadosFichas > 0 ? 'Viagens' : null,
+                      outbox.recusadosCarreteiroSiga > 0 ? 'Carreteiro' : null,
+                      outbox.recusadosParteDiariaSiga > 0 ? 'Parte Diária' : null,
+                    ].filter((x): x is string => x != null),
+                  )}
                   : abra e corrija
                 </span>
               )}
@@ -229,6 +246,23 @@ export function HomeRoute() {
               enabled={pronto && nViagens > 0}
               motivo={pronto ? 'Nenhum serviço da obra é lançado por viagens' : motivo}
               onClick={() => navigate('/carreteiro')}
+            />
+          )}
+          {obraDoSiga && (
+            <ModuleCard
+              icon={<ClipboardList className="h-5 w-5" strokeWidth={1.8} />}
+              title="Parte Diária"
+              subtitle={
+                pronto && !parteDiariaLigada
+                  ? PARTE_DIARIA_NAO_LIGADA
+                  : 'Máquinas, veículos e pequeno porte'
+              }
+              badge={outbox?.parteDiariaSiga ?? 0}
+              recusados={outbox?.recusadosParteDiariaSiga ?? 0}
+              enabled={pronto && parteDiariaLigada}
+              motivo={pronto ? PARTE_DIARIA_NAO_LIGADA : motivo}
+              onClick={() => navigate('/parte-diaria-siga')}
+              testId="card-parte-diaria-siga"
             />
           )}
           <ModuleCard

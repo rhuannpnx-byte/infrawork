@@ -19,6 +19,15 @@ Módulos:
   com a Edge Function `siga-campo`, que confere e grava no SIGA. Aparece quando `campo_catalogo` diz
   `carreteiro_externo` = `simulacao` ou `ligada`; em simulação a ficha é conferida e não é gravada lá. Sem sinal, usa as
   últimas listas do SIGA guardadas no aparelho (`cache_siga`); depois de enviada, a ficha só muda no SIGA.
+- **Parte Diária** (só em obra ligada ao SIGA) — a Parte Diária do Monito: o dia de uma máquina ou veículo, com
+  horímetro ou odômetro (a linha principal e as frações do mesmo dia, cada uma partindo do término da anterior), e o
+  período de um equipamento de pequeno porte. Três passos (data e equipamento, linhas ou período, revisão), com as
+  regras do SIGA rodando no aparelho (`parteDiariaSiga/parteDiariaRegras.ts`, cópia idêntica à do servidor). Fala só
+  com a função `siga-campo` (ações `parte_diaria_*`). Aparece quando `campo_catalogo` diz `parte_diaria_externa` =
+  `simulacao` ou `ligada`; desligada, o cartão fica apagado. Lança hoje e ontem. Ao abrir o módulo com rede, o app
+  guarda um pacote (equipamentos, obras, equipes, serviços e o horímetro inicial de cada equipamento) para lançar sem
+  sinal; o que fica na fila empurra o início do lançamento seguinte do mesmo equipamento. As viagens de caminhão de
+  frota própria penduradas na linha do dia ainda não entram por aqui.
 
 Quem usa: o papel **apontador** (criado em Gerencial › Usuários e liberado nas obras), além de engenheiro, apoio, adm e
 god. O apontador não entra no sistema web.
@@ -30,7 +39,8 @@ god. O apontador não entra no sistema web.
 - Lançamentos, fichas e fotos vão para filas locais e sobem sozinhos (ao voltar a rede, ao abrir o app, a cada 60 s).
   Todo envio é idempotente pelo UUID gerado no aparelho — reenviar não duplica.
 - Recusa do servidor (ex.: estaca fora do eixo, material obrigatório) vira "recusado" com o motivo; o operador abre,
-  corrige e grava de novo.
+  corrige e grava de novo. Nos módulos do SIGA, a recusa que o administrador resolve (módulo desligado, usuário sem
+  vínculo) deixa enviar de novo o mesmo lançamento, e a que não tem correção (medição gerada) só pode ser descartada.
 - Sessão: o Supabase renova o token sozinho com rede; sem rede o app segue lançando e pede novo login só para enviar.
 
 ## Rodar
@@ -73,8 +83,9 @@ InfraWork Web — trocar se o projeto Supabase mudar). Variáveis do projeto: `V
 - `src/core/api` — chamadas ao Supabase (`campo_obras`, `campo_catalogo`, `campo_sync_producao`, `campo_sync_ficha`,
   upload ao bucket `acompanhamento-fotos` + `campo_registrar_foto`) e à função `siga-campo` (`sigaCampoEndpoints`).
 - `src/core/db` — Dexie (`infrawork_campo`): catálogo por obra e filas `out_producao`, `out_ficha`, `out_foto`; do
-  Carreteiro do SIGA, `draft_carreteiro_siga`, `out_carreteiro_siga` e `cache_siga`.
+  Carreteiro do SIGA, `draft_carreteiro_siga`, `out_carreteiro_siga` e `cache_siga`; da Parte Diária do SIGA,
+  `draft_parte_diaria_siga` e `out_parte_diaria_siga` (as listas dela ficam em `cache_siga`, com a chave `pd:…`).
 - `src/core/sync` — motor de envio (`foregroundSync`) e cada fila.
-- `src/features`, `src/routes` — Produção, Viagens (`carreteiro`), Fotos e Carreteiro do SIGA (`carreteiroSiga`,
-  `carreteiro-siga`).
+- `src/features`, `src/routes` — Produção, Viagens (`carreteiro`), Fotos, Carreteiro do SIGA (`carreteiroSiga`,
+  `carreteiro-siga`) e Parte Diária do SIGA (`parteDiariaSiga`, `parte-diaria-siga`).
 - `src/lib/posicao.ts` — estacas (a mesma regra do web).

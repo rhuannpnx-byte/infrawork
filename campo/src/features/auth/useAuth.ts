@@ -7,6 +7,7 @@ import { contarNaoEnviados } from '@/core/db/daos'
 import { deleteDatabase } from '@/core/db/dexie'
 import { CHAVE_RASCUNHO_PRODUCAO, useProducaoStore } from '@/features/producao/producaoStore'
 import { useCarreteiroSigaStore } from '@/features/carreteiroSiga/carreteiroSigaStore'
+import { useParteDiariaSigaStore } from '@/features/parteDiariaSiga/parteDiariaSigaStore'
 import { refreshAllCatalogs } from '@/core/sync/catalogSync'
 import { contar, plural } from '@/lib/texto'
 
@@ -24,8 +25,9 @@ async function limparDadosLocais() {
     console.warn('[auth] falha ao limpar o banco local:', e)
   }
   useProducaoStore.getState().reset()
-  // a ficha do Carreteiro que estava aberta era do usuário anterior
+  // a ficha do Carreteiro e a parte diária que estavam abertas eram do usuário anterior
   useCarreteiroSigaStore.getState().reset()
+  useParteDiariaSigaStore.getState().reset()
   try {
     localStorage.removeItem(CHAVE_RASCUNHO_PRODUCAO)
   } catch {

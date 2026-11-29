@@ -3,6 +3,11 @@ import type {
   EnvioCarreteiroResposta,
   FichaCarreteiroSigaDto,
 } from '@/features/carreteiroSiga/tipos'
+import type {
+  EnvioParteDiariaResposta,
+  LancamentoEppDto,
+  LancamentoMveDto,
+} from '@/features/parteDiariaSiga/tipos'
 
 /**
  * Entidades do banco local (IndexedDB via Dexie).
@@ -16,7 +21,10 @@ import type {
  *  - cat_painel     último retrato da visão estratégica por obra (`campo_painel`; só god/adm/engenheiro)
  *  - draft_carreteiro_siga  fichas do Carreteiro do SIGA em andamento (obra ligada ao SIGA)
  *  - out_carreteiro_siga    fichas do Carreteiro do SIGA na fila de envio (a ficha com as viagens dentro)
- *  - cache_siga             últimas listas lidas do SIGA (obras, caminhões, serviços), para lançar sem sinal
+ *  - cache_siga             últimas listas lidas do SIGA (obras, caminhões, serviços), para lançar sem sinal; as da
+ *                           Parte Diária ficam aqui também, com a chave começando por `pd:`
+ *  - draft_parte_diaria_siga  partes diárias do SIGA em andamento (o dia de uma máquina ou o período de um EPP)
+ *  - out_parte_diaria_siga    partes diárias do SIGA na fila de envio (um envio = um dia ou um período)
  */
 
 export type SyncStatus = 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
@@ -227,7 +235,69 @@ export interface OutCarreteiroSiga {
   resposta?: EnvioCarreteiroResposta | null
 }
 
-/** Cache chave/valor das listas do SIGA: `catalogo:<obra>`, `caminhoes:<obra>:<obraSiga>:<dia>`, `servicos:<caminhão>:<dia>`. */
+// ─── Parte Diária do SIGA (obra ligada ao SIGA) ───────────────────────────────────────────────────────────────
+
+/** Motivo de uma recusa do servidor, guardado para mostrar na lista e destacar o campo ao reabrir o lançamento. */
+export interface RejeicaoParteDiariaSiga {
+  code: string
+  message: string
+  /** linha do dia que o servidor apontou (máquina ou veículo) */
+  linhaId: string | null
+  campo: string | null
+  /** false: editar não resolve (medição gerada, dia bloqueado, módulo desligado…); só resta descartar */
+  corrigivel: boolean
+}
+
+/**
+ * Parte diária em andamento. `state` é o estado completo (JSON); os outros campos existem para a lista mostrar o
+ * rascunho sem abrir o JSON.
+ */
+export interface DraftParteDiariaSiga {
+  id: string // uuid = o id do lançamento (o mesmo que vai ao servidor)
+  /** obra do InfraWork */
+  obraId: string
+  modulo: 'MVE' | 'EPP' | null
+  mveId: number | null
+  mvePrefixo: string | null
+  mveDescricao: string | null
+  dt: string
+  /** linhas do dia (máquina) ou 1 quando o período do EPP já tem data */
+  linhasCount: number
+  lastUpdatedAt: number
+  state: string
+}
+
+/** Parte diária na fila de envio: o dia de uma máquina (principal e frações) ou um período de EPP. */
+export interface OutParteDiariaSiga {
+  id: string
+  /** obra do InfraWork (é com ela que a função `siga-campo` é chamada) */
+  obraId: string
+  modulo: 'MVE' | 'EPP'
+  mveId: number
+  mvePrefixo: string | null
+  mveDescricao: string | null
+  /** dia do lançamento (máquina) ou o dia em que o período foi gravado (EPP) */
+  dt: string
+  /** o que vai ao servidor, já conferido ao gravar: um dos dois, conforme o módulo */
+  mve: LancamentoMveDto | null
+  epp: LancamentoEppDto | null
+  /** estado completo do lançamento (JSON): reabre como rascunho se o servidor recusar */
+  draftState: string
+  capturedAt: string
+  cadastradorNome: string
+  syncStatus: SyncStatus
+  lastSyncAttempt?: number | null
+  failureReason?: string | null
+  retryCount?: number
+  rejeicao?: RejeicaoParteDiariaSiga | null
+  /** o que o servidor respondeu ao aceitar (`simulado` = conferido, não gravado no SIGA) */
+  resposta?: EnvioParteDiariaResposta | null
+}
+
+/**
+ * Cache chave/valor das listas do SIGA. Carreteiro: `catalogo:<obra>`, `caminhoes:<obra>:<obraSiga>:<dia>`,
+ * `servicos:<caminhão>:<dia>`. Parte Diária: chaves `pd:…` (ver `parteDiariaSiga/parteDiariaCache.ts`).
+ */
 export interface CacheSiga {
   key: string
   value: unknown

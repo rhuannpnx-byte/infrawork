@@ -176,6 +176,49 @@ export function TimeField({
   )
 }
 
+/** Data (o seletor do próprio aparelho), com os limites do que dá para escolher. */
+export function DateField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  erro,
+  hint,
+}: {
+  label: string
+  /** YYYY-MM-DD ou vazio */
+  value: string
+  onChange: (v: string) => void
+  min?: string
+  max?: string
+  erro?: string | null
+  hint?: string
+}) {
+  const id = useId()
+  return (
+    <div>
+      <RotuloCampo htmlFor={id}>{label}</RotuloCampo>
+      <input
+        id={id}
+        type="date"
+        value={value}
+        min={min}
+        max={max}
+        onChange={(e) => onChange(e.target.value)}
+        aria-required={obrigatorio(label) || undefined}
+        aria-invalid={erro ? true : undefined}
+        aria-describedby={erro || hint ? `${id}-apoio` : undefined}
+        className={cn(
+          'tabular mt-1 block min-h-touch w-full rounded-md border border-border-strong bg-bg-panel px-3 text-base text-on-surface focus-visible:border-accent focus-visible:outline-none focus-visible:ring-0',
+          erro && BORDA_ERRO,
+        )}
+      />
+      <Apoio id={`${id}-apoio`} erro={erro} hint={hint} />
+    </div>
+  )
+}
+
 /**
  * Linha read-only com label uppercase + valor. Usada pra unidade do serviço,
  * material vinculado e unidade do material — campos que o operador não escolhe,
