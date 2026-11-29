@@ -32,7 +32,7 @@ import { PARTE_DIARIA_NAO_LIGADA } from '@/features/parteDiariaSiga/avisos'
  *  2. Obra atual (abre a escolha da obra)
  *  3. Pendências de envio e situação dos dados offline da obra
  *  4. Módulos: Visão estratégica (só engenheiro, adm e god), Produção, Viagens, Fotos. Na obra ligada ao SIGA, no
- *     lugar de Viagens entra o Carreteiro (a ficha do caminhão de terceiro é gravada no SIGA) e aparece a Parte
+ *     lugar de Viagens entra o Carreteiro (as viagens do caminhão, de terceiro ou próprio, vão para o SIGA) e aparece a Parte
  *     Diária (máquinas, veículos e equipamentos de pequeno porte, também gravada no SIGA)
  *  5. Tema (claro, escuro ou o do sistema)
  */

@@ -158,8 +158,9 @@ export function CarreteiroSigaStep1Route() {
             semListas={!cat.loading && cat.catalogo == null}
           />
 
-          {/* Quilometragem: só na ficha rodoviária, opcional (o SIGA web não pede) */}
-          {store.tipo === 'R' && <Quilometragem />}
+          {/* Quilometragem: só na ficha rodoviária do caminhão de terceiro, opcional (o SIGA web não pede). No da
+              frota própria o hodômetro é o da parte diária. */}
+          {store.tipo === 'R' && !store.mveProprio && <Quilometragem />}
 
           {temViagens && <Totais ficha={store} />}
 

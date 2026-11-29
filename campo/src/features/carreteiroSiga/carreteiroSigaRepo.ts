@@ -1,4 +1,6 @@
 import { db } from '@/core/db/dexie'
+import { sigaCampoEndpoints } from '@/core/api/endpoints'
+import { ApiError } from '@/core/api/fetchClient'
 import { sessionStore } from '@/core/auth/SessionStore'
 import type { OutCarreteiroSiga } from '@/core/db/entities'
 import { pushCarreteiroSigaOutbox, type PushSummary } from '@/core/sync/carreteiroSigaSync'
@@ -10,6 +12,8 @@ import {
 } from './carreteiroSigaStore'
 import { gravarRascunhoNaTransacao } from './draftCarreteiroSigaRepo'
 import { montarFichaDto } from './fichaDto'
+import { acertosDoServidor, fichasEsperando } from './frotaPropria'
+import type { FichasPropriasNoServidor } from './tipos'
 
 /**
  * Grava a ficha na fila de envio e tenta enviar na hora.
@@ -36,6 +40,7 @@ export async function salvarFichaCarreteiroSiga(
     mveId: ficha.mveId,
     mvePrefixo: state.mvePrefixo,
     mvePlaca: state.mvePlaca,
+    proprio: state.mveProprio,
     dt: state.dt,
     ficha,
     draftState: JSON.stringify(dadosDaFicha({ ...state, rejeicao: null })),
@@ -103,6 +108,43 @@ export async function reenviarFichaRecusada(id: string): Promise<boolean> {
   })
   if (voltou) void triggerForegroundSync('reenviar-carreteiro-siga', { ignoreCooldown: true })
   return voltou
+}
+
+/**
+ * Pergunta ao servidor como estão as fichas de frota própria do usuário (as que esperam a parte diária e as que ele
+ * não conseguiu gravar) e acerta, no aparelho, a situação das que este aparelho tem como "aguardando": a que já
+ * entrou no SIGA ganha o número e o valor da ficha, a que foi encerrada guarda o motivo. null quando não deu para
+ * perguntar (sem rede, sessão vencida, servidor fora): a tela fica com o que o aparelho sabe.
+ */
+export async function consultarFichasProprias(
+  obraId: string,
+): Promise<FichasPropriasNoServidor | null> {
+  const daObra = await db.out_carreteiro_siga.where('obraId').equals(obraId).toArray()
+  let servidor: FichasPropriasNoServidor
+  try {
+    servidor = await sigaCampoEndpoints.carreteiroPendentes(
+      obraId,
+      fichasEsperando(daObra).map((f) => f.id),
+    )
+  } catch (e) {
+    if (!(e instanceof ApiError && e.isOffline)) {
+      console.warn('[carreteiroSigaRepo] consulta das fichas de frota própria falhou:', e)
+    }
+    return null
+  }
+  const acertos = acertosDoServidor(daObra, servidor)
+  if (acertos.length > 0) {
+    await db.transaction('rw', db.out_carreteiro_siga, async () => {
+      for (const a of acertos) {
+        // só a ficha que continua enviada: se foi reaberta ou descartada nesse meio-tempo, fica como está
+        const row = await db.out_carreteiro_siga.get(a.id)
+        if (row?.syncStatus === 'SYNCED') {
+          await db.out_carreteiro_siga.update(a.id, { resposta: a.resposta })
+        }
+      }
+    })
+  }
+  return servidor
 }
 
 /** Tira de vez da fila uma ficha recusada (as viagens são perdidas). Ficha enviada ou aguardando envio não sai. */

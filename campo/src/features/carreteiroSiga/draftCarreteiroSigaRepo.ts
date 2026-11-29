@@ -30,6 +30,7 @@ function paraRascunho(state: CarreteiroSigaFichaState): DraftCarreteiroSiga | nu
     mveId: state.mveId,
     mvePrefixo: state.mvePrefixo,
     mvePlaca: state.mvePlaca,
+    mveProprio: state.mveProprio,
     dt: state.dt,
     tipo: state.tipo,
     viagensCount: state.viagens.length,

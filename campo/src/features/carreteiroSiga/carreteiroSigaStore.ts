@@ -20,7 +20,7 @@ import {
 import type { ServicoCarreteiro } from './tipos'
 
 /**
- * Ficha do Carreteiro do SIGA em construção (só caminhão de terceiro). Portado do Monito Mobile.
+ * Ficha do Carreteiro do SIGA em construção (caminhão de terceiro ou da frota própria). Portado do Monito Mobile.
  *
  * "Padrão do dia": dentro de uma ficha, quase tudo se repete de uma viagem para a outra (serviço, origem, destino,
  * DT fixo, estaca de origem). Esses campos ficam em `FichaDefaults`; cada viagem nasce deles e guarda só o que muda.
@@ -32,8 +32,11 @@ import type { ServicoCarreteiro } from './tipos'
  *    dependem deles e precisam rodar sem sinal;
  *  - a data da ficha é a de hoje no fuso de São Paulo (`hojeSP`).
  *
+ *  - caminhão da frota própria (`mveProprio`): as viagens entram na linha do dia da Parte Diária, não numa ficha de
+ *    carreteiro. A ficha não leva quilometragem (o hodômetro é o da parte diária) e o número é dado pelo servidor.
+ *
  * Diferenças do Monito: a obra da sessão é a do InfraWork (`obraId`, uuid) e a ficha escolhe a obra do SIGA dentro
- * do projeto ligado (`obraSigaId`); não há frota própria nem chapa de usuário.
+ * do projeto ligado (`obraSigaId`); não há chapa de usuário.
  */
 
 export type TipoCarreteiro = TipoFicha
@@ -96,6 +99,8 @@ export interface CarreteiroSigaFichaState {
   mveId: number | null
   mvePrefixo: string | null
   mvePlaca: string | null
+  /** caminhão da frota própria (retrato da lista do SIGA; quem decide o destino da gravação é o servidor) */
+  mveProprio: boolean
   /** chefe do projeto da obra na data. Informativo: o servidor recalcula. */
   chefeEquipeId: number | null
   chefeEquipeNome: string | null
@@ -117,7 +122,12 @@ interface CarreteiroSigaStore extends CarreteiroSigaFichaState {
   nova: (obraId: string, obraCodigo: string) => void
   setObraSiga: (id: number, nome: string, tipo: TipoCarreteiro) => void
   setChefe: (id: number | null, nome: string | null, fonte: 'live' | 'cache' | null) => void
-  setMve: (id: number | null, prefixo: string | null, placa: string | null) => void
+  setMve: (
+    id: number | null,
+    prefixo: string | null,
+    placa: string | null,
+    proprio?: boolean,
+  ) => void
   setKmInicial: (v: number | null) => void
   setKmFinal: (v: number | null) => void
   setDefaults: (patch: Partial<FichaDefaults>) => void
@@ -158,6 +168,7 @@ function makeInitial(): CarreteiroSigaFichaState {
     mveId: null,
     mvePrefixo: null,
     mvePlaca: null,
+    mveProprio: false,
     chefeEquipeId: null,
     chefeEquipeNome: null,
     chefeFonte: null,
@@ -187,6 +198,7 @@ export const useCarreteiroSigaStore = create<CarreteiroSigaStore>((set) => ({
       mveId: null,
       mvePrefixo: null,
       mvePlaca: null,
+      mveProprio: false,
       kmInicial: null,
       kmFinal: null,
       defaults: makeDefaults(),
@@ -201,14 +213,17 @@ export const useCarreteiroSigaStore = create<CarreteiroSigaStore>((set) => ({
         ? s
         : { chefeEquipeId, chefeEquipeNome, chefeFonte },
     ),
-  setMve: (mveId, mvePrefixo, mvePlaca) =>
+  setMve: (mveId, mvePrefixo, mvePlaca, proprio = false) =>
     set({
       mveId,
       mvePrefixo,
       mvePlaca,
+      mveProprio: proprio,
       // trocou de caminhão: serviço e contrato deixam de valer (a vigência é do caminhão)
       defaults: makeDefaults(),
       viagens: [],
+      // frota própria: a ficha não leva quilometragem (o hodômetro é o da parte diária)
+      ...(proprio ? { kmInicial: null, kmFinal: null } : {}),
     }),
   setKmInicial: (kmInicial) => set({ kmInicial }),
   setKmFinal: (kmFinal) => set({ kmFinal }),
@@ -265,6 +280,7 @@ export function dadosDaFicha(s: CarreteiroSigaFichaState): CarreteiroSigaFichaSt
     mveId: s.mveId,
     mvePrefixo: s.mvePrefixo,
     mvePlaca: s.mvePlaca,
+    mveProprio: s.mveProprio,
     chefeEquipeId: s.chefeEquipeId,
     chefeEquipeNome: s.chefeEquipeNome,
     chefeFonte: s.chefeFonte,
@@ -326,12 +342,14 @@ export function normalizarEstado(raw: unknown): CarreteiroSigaFichaState {
     mveId: s.mveId ?? null,
     mvePrefixo: s.mvePrefixo ?? null,
     mvePlaca: s.mvePlaca ?? null,
+    // ficha gravada antes de existir a frota própria no app: era de terceiro
+    mveProprio: s.mveProprio === true,
     chefeEquipeId: s.chefeEquipeId ?? null,
     chefeEquipeNome: s.chefeEquipeNome ?? null,
     chefeFonte: s.chefeFonte ?? (s.chefeEquipeId != null ? 'cache' : null),
     dt: s.dt ?? base.dt,
-    kmInicial: s.kmInicial ?? null,
-    kmFinal: s.kmFinal ?? null,
+    kmInicial: s.mveProprio === true ? null : (s.kmInicial ?? null),
+    kmFinal: s.mveProprio === true ? null : (s.kmFinal ?? null),
     fichaConcreto,
     defaults: {
       servico: d.servico ?? null,

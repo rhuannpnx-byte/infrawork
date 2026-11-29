@@ -398,9 +398,17 @@ export function LinhaMveFormSheet({ state, initial, destaque, onSave, onDismiss 
             </div>
           </Secao>
 
-          {/* Etapa G3: no Monito, o caminhão com viagens (frota própria) avisa aqui que a ficha é lançada no
-              Carreteiro e entra nesta linha sozinha. Essa ligação ainda não existe no InfraWork. */}
           <Secao titulo="Outros">
+            {/* Caminhão da frota própria ("M+C"): as viagens são lançadas no Carreteiro e o servidor as pendura
+                nesta linha, com o número da ficha. Aqui não se digita nada disso. */}
+            {state.mveTipo === 'M+C' && (
+              <Aviso tom="info" titulo="Caminhão com viagens">
+                <p>
+                  Lance a ficha no módulo <strong>Carreteiro</strong>. O número da ficha e as
+                  viagens entram nesta linha automaticamente.
+                </p>
+              </Aviso>
+            )}
             <LabeledInput
               label="Observação"
               value={linha.observacao ?? ''}

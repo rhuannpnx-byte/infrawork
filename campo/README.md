@@ -13,12 +13,16 @@ Módulos:
   material, DMT (padrão = rota cadastrada) e NF/ticket. A produção do dia do serviço é a soma das viagens (calculada no
   banco).
 - **Fotos** — câmera ou galeria, GPS no EXIF e marca d'água (data, serviço, encarregado, equipe, coordenadas).
-- **Carreteiro** (só em obra ligada ao SIGA, no lugar de Viagens) — o Carreteiro do Monito, para caminhão de terceiro:
-  ficha (obra do SIGA dentro do projeto ligado, chefe de equipe, caminhão), "padrão do dia", viagens e revisão, com
-  as regras do SIGA rodando no aparelho (`carreteiroSiga/carreteiroRegras.ts`, cópia idêntica à do servidor). Fala só
-  com a Edge Function `siga-campo`, que confere e grava no SIGA. Aparece quando `campo_catalogo` diz
-  `carreteiro_externo` = `simulacao` ou `ligada`; em simulação a ficha é conferida e não é gravada lá. Sem sinal, usa as
-  últimas listas do SIGA guardadas no aparelho (`cache_siga`); depois de enviada, a ficha só muda no SIGA.
+- **Carreteiro** (só em obra ligada ao SIGA, no lugar de Viagens) — o Carreteiro do Monito, para caminhão de terceiro
+  e da frota própria: ficha (obra do SIGA dentro do projeto ligado, chefe de equipe, caminhão), "padrão do dia",
+  viagens e revisão, com as regras do SIGA rodando no aparelho (`carreteiroSiga/carreteiroRegras.ts`, cópia idêntica à
+  do servidor). Fala só com a Edge Function `siga-campo`, que confere e grava no SIGA. Aparece quando `campo_catalogo`
+  diz `carreteiro_externo` = `simulacao` ou `ligada`; em simulação a ficha é conferida e não é gravada lá. Sem sinal,
+  usa as últimas listas do SIGA guardadas no aparelho (`cache_siga`); depois de enviada, a ficha só muda no SIGA.
+  O caminhão da frota própria vem marcado na lista: as viagens dele entram na linha do dia da Parte Diária (não há
+  quilometragem na ficha e o número é dado pelo servidor). Se a parte diária do dia ainda não foi lançada, o servidor
+  aceita e guarda a ficha, que aparece como "Aguardando a Parte Diária" (não é recusa nem volta para a fila) e entra
+  sozinha depois; ao abrir a lista, o app pergunta ao servidor como estão essas fichas (`carreteiro_pendentes`).
 - **Parte Diária** (só em obra ligada ao SIGA) — a Parte Diária do Monito: o dia de uma máquina ou veículo, com
   horímetro ou odômetro (a linha principal e as frações do mesmo dia, cada uma partindo do término da anterior), e o
   período de um equipamento de pequeno porte. Três passos (data e equipamento, linhas ou período, revisão), com as
@@ -26,8 +30,9 @@ Módulos:
   com a função `siga-campo` (ações `parte_diaria_*`). Aparece quando `campo_catalogo` diz `parte_diaria_externa` =
   `simulacao` ou `ligada`; desligada, o cartão fica apagado. Lança hoje e ontem. Ao abrir o módulo com rede, o app
   guarda um pacote (equipamentos, obras, equipes, serviços e o horímetro inicial de cada equipamento) para lançar sem
-  sinal; o que fica na fila empurra o início do lançamento seguinte do mesmo equipamento. As viagens de caminhão de
-  frota própria penduradas na linha do dia ainda não entram por aqui.
+  sinal; o que fica na fila empurra o início do lançamento seguinte do mesmo equipamento. As viagens do caminhão da
+  frota própria não são lançadas aqui: a linha dele avisa que a ficha vai pelo Carreteiro, e o servidor pendura as
+  viagens (e o número da ficha) na linha do dia.
 
 Quem usa: o papel **apontador** (criado em Gerencial › Usuários e liberado nas obras), além de engenheiro, apoio, adm e
 god. O apontador não entra no sistema web.

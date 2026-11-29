@@ -1,17 +1,21 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { carreteiroEnviar, sessao } = vi.hoisted(() => ({
+const { carreteiroEnviar, carreteiroPendentes, sessao } = vi.hoisted(() => ({
   carreteiroEnviar: vi.fn(),
+  carreteiroPendentes: vi.fn(),
   sessao: { current: vi.fn(() => ({ userNome: 'Apontador' })), markTokenExpired: vi.fn() },
 }))
-vi.mock('@/core/api/endpoints', () => ({ sigaCampoEndpoints: { carreteiroEnviar } }))
+vi.mock('@/core/api/endpoints', () => ({
+  sigaCampoEndpoints: { carreteiroEnviar, carreteiroPendentes },
+}))
 vi.mock('@/core/auth/SessionStore', () => ({ sessionStore: sessao }))
 vi.mock('@/core/sync/foregroundSync', () => ({ triggerForegroundSync: vi.fn() }))
 
 import { db } from '@/core/db/dexie'
 import { ApiError } from '@/core/api/fetchClient'
 import {
+  consultarFichasProprias,
   descartarFichaRecusada,
   reabrirFichaRecusada,
   salvarFichaCarreteiroSiga,
@@ -82,6 +86,7 @@ beforeEach(async () => {
   await db.out_carreteiro_siga.clear()
   await db.draft_carreteiro_siga.clear()
   carreteiroEnviar.mockReset()
+  carreteiroPendentes.mockReset()
   sessao.markTokenExpired.mockReset()
 })
 
@@ -256,6 +261,146 @@ describe('salvar e enviar a ficha do Carreteiro', () => {
   })
 })
 
+describe('caminhão da frota própria', () => {
+  const SEM_LINHA = 'A parte diária deste caminhão em 29/11/2026 ainda não foi lançada.'
+  const propria = (): CarreteiroSigaFichaState =>
+    ficha({ mveId: 601, mvePrefixo: 'CB-10', mvePlaca: 'PRO1P10', mveProprio: true })
+  const aceitaEGuardada = {
+    ok: true,
+    proprio: true,
+    aguardandoParteDiaria: true,
+    motivo: SEM_LINHA,
+    viagensInseridas: 0,
+  }
+
+  it('sem a parte diária do dia: o servidor aceita e guarda; a ficha fica enviada, marcada, e não volta para a fila', async () => {
+    const f = propria()
+    await gravarRascunho(f)
+    carreteiroEnviar.mockResolvedValue(aceitaEGuardada)
+    const { pushResult } = await salvarFichaCarreteiroSiga(f)
+    expect(pushResult).toMatchObject({
+      attempted: 1,
+      accepted: 1,
+      aguardandoParteDiaria: 1,
+      simulated: 0,
+      failed: 0,
+      rejected: 0,
+    })
+    // a ficha vai sem quilometragem e sem dizer que é própria: quem decide é o SIGA
+    const enviada = carreteiroEnviar.mock.calls[0]![1]
+    expect([enviada.mveId, enviada.kmInicial, enviada.kmFinal]).toEqual([601, null, null])
+    expect(enviada).not.toHaveProperty('proprio')
+    const row = (await db.out_carreteiro_siga.get(f.id))!
+    expect([row.syncStatus, row.proprio, row.rejeicao, row.failureReason]).toEqual([
+      'SYNCED',
+      true,
+      null,
+      null,
+    ])
+    expect(row.resposta).toMatchObject({ aguardandoParteDiaria: true, motivo: SEM_LINHA })
+    expect(await db.draft_carreteiro_siga.get(f.id)).toBeUndefined()
+    // aceita não é reenviada
+    carreteiroEnviar.mockClear()
+    expect((await pushCarreteiroSigaOutbox()).attempted).toBe(0)
+    expect(carreteiroEnviar).not.toHaveBeenCalled()
+  })
+
+  it('com a parte diária já lançada: entra na hora, com a linha do dia e o número da ficha', async () => {
+    const f = propria()
+    carreteiroEnviar.mockResolvedValue({
+      ok: true,
+      proprio: true,
+      sigaMveId: 48,
+      numeroFicha: '00077',
+      valorFicha: 72,
+      viagensInseridas: 1,
+    })
+    const { pushResult } = await salvarFichaCarreteiroSiga(f)
+    expect(pushResult).toMatchObject({ accepted: 1 })
+    expect(pushResult?.aguardandoParteDiaria).toBeUndefined()
+    expect((await db.out_carreteiro_siga.get(f.id))?.resposta).toMatchObject({
+      sigaMveId: 48,
+      numeroFicha: '00077',
+    })
+  })
+
+  it('perguntar ao servidor: a ficha que entrou ganha o número, a encerrada guarda o motivo, e a que espera acompanha o que falta', async () => {
+    const [entrou, expirou, espera, terceiro] = [propria(), propria(), propria(), ficha()]
+    carreteiroEnviar
+      .mockResolvedValueOnce(aceitaEGuardada)
+      .mockResolvedValueOnce(aceitaEGuardada)
+      .mockResolvedValueOnce(aceitaEGuardada)
+      .mockResolvedValueOnce({ ok: true, carreteiroId: 9, numeroFicha: '00001' })
+    for (const f of [entrou, expirou, espera, terceiro]) await salvarFichaCarreteiroSiga(f)
+
+    const outraFracao =
+      'As linhas do dia já têm outra ficha de viagens. Falta uma fração para esta ficha.'
+    const doServidor = {
+      pendentes: [{ id: espera.id, motivo: outraFracao }],
+      recusadas: [{ id: expirou.id, resultado: 'Expirou: 60 dias sem a parte diária do dia.' }],
+      gravadas: [
+        {
+          id: entrou.id,
+          resposta: {
+            ok: true,
+            proprio: true,
+            sigaMveId: 47,
+            numeroFicha: '00003',
+            valorFicha: 162,
+          },
+        },
+      ],
+    }
+    carreteiroPendentes.mockResolvedValue(doServidor)
+    expect(await consultarFichasProprias('obra-1')).toBe(doServidor)
+    // o app pergunta pelas fichas que ele tem como esperando (a de terceiro não entra)
+    const [obra, ids] = carreteiroPendentes.mock.calls[0]!
+    expect(obra).toBe('obra-1')
+    expect([...ids].sort()).toEqual([entrou.id, expirou.id, espera.id].sort())
+
+    const de = async (f: CarreteiroSigaFichaState) => (await db.out_carreteiro_siga.get(f.id))!
+    expect(await de(entrou)).toMatchObject({
+      syncStatus: 'SYNCED',
+      resposta: { aguardandoParteDiaria: false, sigaMveId: 47, numeroFicha: '00003' },
+    })
+    expect(await de(expirou)).toMatchObject({
+      syncStatus: 'SYNCED',
+      resposta: {
+        aguardandoParteDiaria: false,
+        naoGravada: 'Expirou: 60 dias sem a parte diária do dia.',
+      },
+    })
+    expect((await de(espera)).resposta).toMatchObject({
+      aguardandoParteDiaria: true,
+      motivo: outraFracao,
+    })
+    expect((await de(terceiro)).resposta).toEqual({
+      ok: true,
+      carreteiroId: 9,
+      numeroFicha: '00001',
+    })
+  })
+
+  it('sem rede (ou com o servidor fora) a consulta não muda nada no aparelho', async () => {
+    const f = propria()
+    carreteiroEnviar.mockResolvedValue(aceitaEGuardada)
+    await salvarFichaCarreteiroSiga(f)
+    carreteiroPendentes.mockRejectedValue(new ApiError(0, 'Sem conexão com o servidor'))
+    expect(await consultarFichasProprias('obra-1')).toBeNull()
+    // falha que não é falta de rede fica registrada no console (aqui, calado)
+    const aviso = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    carreteiroPendentes.mockRejectedValue(
+      recusa(502, { error: { code: 'SIGA_INDISPONIVEL', message: 'SIGA fora do ar' } }),
+    )
+    expect(await consultarFichasProprias('obra-1')).toBeNull()
+    expect(aviso).toHaveBeenCalledTimes(1)
+    aviso.mockRestore()
+    expect((await db.out_carreteiro_siga.get(f.id))?.resposta).toMatchObject({
+      aguardandoParteDiaria: true,
+    })
+  })
+})
+
 describe('rascunho da ficha', () => {
   it('ficha sem nada escolhido não vira rascunho; com obra do SIGA, vira', async () => {
     await gravarRascunho(ficha({ obraSigaId: null, mveId: null, viagens: [] }))
@@ -263,7 +408,13 @@ describe('rascunho da ficha', () => {
     const f = ficha({ mveId: null, viagens: [] })
     await gravarRascunho(f)
     const row = (await db.draft_carreteiro_siga.get(f.id))!
-    expect(row).toMatchObject({ obraId: 'obra-1', obraSigaId: 77, viagensCount: 0, tipo: 'R' })
+    expect(row).toMatchObject({
+      obraId: 'obra-1',
+      obraSigaId: 77,
+      viagensCount: 0,
+      tipo: 'R',
+      mveProprio: false,
+    })
     expect((await carregarRascunho(f.id))?.obraSigaNome).toBe('Lote 1')
   })
 

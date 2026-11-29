@@ -202,7 +202,10 @@ export interface LinhaMveDto {
   obraId: number
   servicoExecutadoId: number
   equipeId: number | null
-  /** número da ficha de papel do caminhão com viagens: fica para a etapa das viagens de frota própria */
+  /**
+   * Número da ficha de papel do caminhão com viagens (frota própria). O app não manda: a ficha é lançada no
+   * Carreteiro e o servidor numera ao pendurar as viagens na linha. O servidor ainda aceita o campo (app antigo).
+   */
   ficha: null
   /** informativo: o servidor recalcula o início */
   medicaoInicio: number | null

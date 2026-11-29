@@ -17,8 +17,9 @@ import { FRESCO_MS } from './useCatalogoCarreteiro'
  * Chefe da ficha e caminhões que podem lançar na obra do SIGA, na data.
  *
  * Regra do SIGA (resolvida no servidor): o chefe é o do projeto da obra NA DATA (histórico), e os caminhões são os
- * de terceiro que ele recebeu por transferência vigente, com contrato de carreteiro vigente. Obra sem chefe na data
- * bloqueia, com a mensagem do SIGA.
+ * que ele recebeu por transferência vigente: os de terceiro, com contrato de carreteiro vigente, e os da frota
+ * própria (contrato de locação e de produção no mês), que vêm com `proprio: true`. Obra sem chefe na data bloqueia,
+ * com a mensagem do SIGA.
  *
  * Sem rede: vale a lista guardada do dia; faltando ela, a mais recente da mesma obra (a tela diz de que dia é).
  * Vínculo e contrato são conferidos de novo no envio.

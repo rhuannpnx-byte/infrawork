@@ -13,6 +13,7 @@ import type {
   CatalogoCarreteiro,
   EnvioCarreteiroResposta,
   FichaCarreteiroSigaDto,
+  FichasPropriasNoServidor,
   PrecheckCarreteiro,
   ServicoCarreteiro,
 } from '@/features/carreteiroSiga/tipos'
@@ -285,8 +286,8 @@ async function sigaCampo<T>(
 const lista = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
 
 /**
- * Módulos do SIGA no app: o Carreteiro (só caminhão de terceiro) e a Parte Diária. `dt` ausente = hoje, no fuso de
- * São Paulo (o servidor decide).
+ * Módulos do SIGA no app: o Carreteiro (caminhão de terceiro e da frota própria) e a Parte Diária. `dt` ausente =
+ * hoje, no fuso de São Paulo (o servidor decide).
  */
 export const sigaCampoEndpoints = {
   /** Obras do projeto do SIGA ligado à obra, locais de carga, destinos e o modo do módulo. */
@@ -365,7 +366,8 @@ export const sigaCampoEndpoints = {
   /**
    * Grava a ficha no SIGA (ou só confere, na obra em simulação). Só vale como gravada com `ok: true` na resposta;
    * qualquer outra coisa é tentada de novo, sem risco: reenviar o mesmo id não duplica (o servidor devolve o que
-   * respondeu da primeira vez).
+   * respondeu da primeira vez). Caminhão de frota própria sem a parte diária do dia: o servidor aceita e guarda a
+   * ficha (`aguardandoParteDiaria`).
    */
   async carreteiroEnviar(
     obraId: string,
@@ -381,6 +383,24 @@ export const sigaCampoEndpoints = {
       throw new ApiError(502, 'O servidor respondeu sem confirmar a gravação da ficha.')
     }
     return r
+  },
+
+  /**
+   * Fichas de frota própria do usuário no servidor: as que esperam a parte diária do dia e as que ele não conseguiu
+   * gravar. `ids` são as que o aparelho tem como "aguardando a parte diária": das que já entraram volta a resposta.
+   */
+  async carreteiroPendentes(obraId: string, ids: string[]): Promise<FichasPropriasNoServidor> {
+    const r = await sigaCampo<Partial<FichasPropriasNoServidor>>(
+      'carreteiro_pendentes',
+      obraId,
+      { ids },
+      PRAZO_LEITURA,
+    )
+    return {
+      pendentes: lista(r.pendentes),
+      recusadas: lista(r.recusadas),
+      gravadas: lista(r.gravadas),
+    }
   },
 
   // ─── Parte Diária (máquina e veículo por horímetro; equipamento de pequeno porte por período) ───────────────

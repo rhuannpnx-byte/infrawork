@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   cloneViagem,
+  dadosDaFicha,
   errosDoPadrao,
   guessNextNf,
   newViagemFromDefaults,
   normalizarEstado,
   totalValor,
+  useCarreteiroSigaStore,
   type CarreteiroSigaFichaState,
   type ViagemDraft,
 } from './carreteiroSigaStore'
@@ -197,6 +199,18 @@ describe('montarFichaDto', () => {
     expect(v.cargaHora).toBe('07:10')
   })
 
+  it('caminhão da frota própria: a ficha vai sem quilometragem e sem marca de "próprio" (quem decide é o SIGA)', () => {
+    const dto = montarFichaDto(
+      // estado como um rascunho mal formado o deixaria: próprio, mas com a quilometragem guardada
+      { ...ficha(), mveId: 601, mveProprio: true, kmInicial: 1200, kmFinal: 1290 },
+      '2026-11-29T10:00:00.000Z',
+    )
+    expect([dto.mveId, dto.kmInicial, dto.kmFinal]).toEqual([601, null, null])
+    expect(dto).not.toHaveProperty('proprio')
+    expect(dto).not.toHaveProperty('ficha')
+    expect(dto.viagens[0]).toMatchObject({ mveId: 601, cargaEstacaOrigem: '100' })
+  })
+
   it('ficha incompleta ou com viagem inválida não vira DTO', () => {
     expect(() => montarFichaDto(ficha({ obraSigaId: null }), 'x')).toThrow(/obra e o caminhão/)
     expect(() => montarFichaDto(ficha({ viagens: [] }), 'x')).toThrow(/não tem viagens/)
@@ -309,5 +323,42 @@ describe('ficha em construção', () => {
     expect(s.viagens.map((v) => v.id)).toEqual(['a'])
     expect(s).toMatchObject({ tipo: 'R', fichaConcreto: 'N', obraSigaId: null, rejeicao: null })
     expect(s.viagens[0]).toMatchObject({ volume: null, cargaHora: null, descargaPosicao: null })
+    // ficha gravada antes de existir a frota própria no app: era de terceiro
+    expect(s.mveProprio).toBe(false)
+  })
+
+  it('frota própria: o estado gravado guarda a marca e abre sem quilometragem', () => {
+    const s = normalizarEstado({
+      id: 'f',
+      obraId: 'o',
+      mveId: 601,
+      mveProprio: true,
+      kmInicial: 10,
+    })
+    expect([s.mveProprio, s.kmInicial, s.kmFinal]).toEqual([true, null, null])
+    expect(dadosDaFicha(s).mveProprio).toBe(true)
+  })
+
+  it('escolher o caminhão: o próprio zera a quilometragem; trocar de caminhão ou de obra desfaz a marca', () => {
+    const store = useCarreteiroSigaStore
+    store.getState().nova('obra-infrawork', '6.508')
+    store.getState().setObraSiga(77, 'Lote 1', 'R')
+    store.getState().setMve(501, 'CT-01', 'ABC1D23')
+    store.getState().setKmInicial(1200)
+    expect([store.getState().mveProprio, store.getState().kmInicial]).toEqual([false, 1200])
+    store.getState().setMve(601, 'CB-10', 'PRO1P10', true)
+    expect(store.getState()).toMatchObject({
+      mveId: 601,
+      mveProprio: true,
+      kmInicial: null,
+      kmFinal: null,
+      viagens: [],
+    })
+    store.getState().setMve(502, 'CT-02', null)
+    expect(store.getState().mveProprio).toBe(false)
+    store.getState().setMve(601, 'CB-10', 'PRO1P10', true)
+    store.getState().setObraSiga(78, 'Lote 2', 'R')
+    expect([store.getState().mveId, store.getState().mveProprio]).toEqual([null, false])
+    store.getState().reset()
   })
 })

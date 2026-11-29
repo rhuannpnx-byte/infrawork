@@ -160,14 +160,19 @@ export interface FichasCarreteiroSiga {
   recusadas: OutCarreteiroSiga[]
   /** fichas gravadas que ainda não foram enviadas */
   aguardando: OutCarreteiroSiga[]
+  /**
+   * fichas já enviadas e aceitas (as que o aparelho ainda guarda): é delas que a lista tira as de frota própria que
+   * o servidor está guardando à espera da parte diária
+   */
+  enviadas: OutCarreteiroSiga[]
 }
 
-/** Fichas do Carreteiro do SIGA da obra: rascunhos, recusadas e as que esperam o envio. */
+/** Fichas do Carreteiro do SIGA da obra: rascunhos, recusadas, as que esperam o envio e as enviadas. */
 export function useFichasCarreteiroSiga(
   obraId: string | null | undefined,
 ): FichasCarreteiroSiga | undefined {
   return useLiveQuery(async (): Promise<FichasCarreteiroSiga> => {
-    if (!obraId) return { drafts: [], recusadas: [], aguardando: [] }
+    if (!obraId) return { drafts: [], recusadas: [], aguardando: [], enviadas: [] }
     const [drafts, fila] = await Promise.all([
       db.draft_carreteiro_siga.where('obraId').equals(obraId).reverse().sortBy('lastUpdatedAt'),
       db.out_carreteiro_siga.where('obraId').equals(obraId).reverse().sortBy('capturedAt'),
@@ -176,6 +181,7 @@ export function useFichasCarreteiroSiga(
       drafts,
       recusadas: fila.filter((f) => f.syncStatus === 'REJEITADA'),
       aguardando: fila.filter((f) => f.syncStatus !== 'SYNCED' && f.syncStatus !== 'REJEITADA'),
+      enviadas: fila.filter((f) => f.syncStatus === 'SYNCED'),
     }
   }, [obraId])
 }

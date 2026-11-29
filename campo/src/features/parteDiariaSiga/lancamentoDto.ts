@@ -63,7 +63,8 @@ export function montarLancamentoMve(
         obraId: l.obraId,
         servicoExecutadoId: l.servico.id,
         equipeId: l.equipeId,
-        // etapa G3: o número da ficha e as viagens do caminhão de frota própria ainda não entram pela parte diária
+        // Caminhão da frota própria: o número da ficha não é digitado aqui. A ficha é lançada no Carreteiro e o
+        // servidor numera ao pendurar as viagens nesta linha (como no Monito; o campo só existe por app antigo).
         ficha: null,
         medicaoInicio: inicios[i] ?? null,
         medicaoTermino: l.medicaoTermino,

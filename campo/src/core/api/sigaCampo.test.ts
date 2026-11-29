@@ -112,6 +112,40 @@ describe('função siga-campo', () => {
     })
   })
 
+  it('frota própria: a ficha aceita e guardada volta como veio, e a consulta das guardadas manda os ids do aparelho', async () => {
+    const ficha = { id: 'f', viagens: [] } as unknown as FichaCarreteiroSigaDto
+    const guardada = {
+      ok: true,
+      proprio: true,
+      aguardandoParteDiaria: true,
+      motivo: 'A parte diária deste caminhão em 29/11/2026 ainda não foi lançada.',
+      viagensInseridas: 0,
+    }
+    fetchFalso.mockResolvedValue(resposta(200, guardada))
+    expect(await sigaCampoEndpoints.carreteiroEnviar('o', ficha)).toEqual(guardada)
+
+    fetchFalso.mockResolvedValue(
+      resposta(200, {
+        ok: true,
+        modo: 'ligada',
+        pendentes: [{ id: 'a', motivo: 'm' }],
+        gravadas: [{ id: 'b', resposta: { ok: true, numeroFicha: '00003' } }],
+        reprocessadas: { anexadas: 1, aguardando: 1, recusadas: 0, erros: 0 },
+      }),
+    )
+    // lista que não veio entra vazia
+    expect(await sigaCampoEndpoints.carreteiroPendentes('o', ['a', 'b'])).toEqual({
+      pendentes: [{ id: 'a', motivo: 'm' }],
+      recusadas: [],
+      gravadas: [{ id: 'b', resposta: { ok: true, numeroFicha: '00003' } }],
+    })
+    expect(JSON.parse(fetchFalso.mock.calls[1]![1].body)).toEqual({
+      acao: 'carreteiro_pendentes',
+      obra_id: 'o',
+      ids: ['a', 'b'],
+    })
+  })
+
   it('recusa do servidor vira ApiError com o status, o código e a viagem apontada', async () => {
     fetchFalso.mockResolvedValue(
       resposta(422, {

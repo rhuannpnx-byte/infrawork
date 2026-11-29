@@ -201,6 +201,8 @@ export interface DraftCarreteiroSiga {
   mveId: number | null
   mvePrefixo: string | null
   mvePlaca: string | null
+  /** caminhão da frota própria (rascunho antigo não tem o campo: era de terceiro) */
+  mveProprio?: boolean
   dt: string
   tipo: 'R' | 'U'
   viagensCount: number
@@ -219,6 +221,8 @@ export interface OutCarreteiroSiga {
   mveId: number
   mvePrefixo: string | null
   mvePlaca: string | null
+  /** caminhão da frota própria: as viagens entram na linha do dia da Parte Diária (ficha antiga não tem o campo) */
+  proprio?: boolean
   dt: string
   /** o que vai ao servidor, já conferido e normalizado ao gravar */
   ficha: FichaCarreteiroSigaDto
@@ -231,7 +235,11 @@ export interface OutCarreteiroSiga {
   failureReason?: string | null
   retryCount?: number
   rejeicao?: RejeicaoCarreteiroSiga | null
-  /** o que o servidor respondeu ao aceitar (número e valor da ficha; `simulado` = conferida, não gravada no SIGA) */
+  /**
+   * O que o servidor respondeu ao aceitar (número e valor da ficha; `simulado` = conferida, não gravada no SIGA;
+   * `aguardandoParteDiaria` = frota própria guardada no servidor até a parte diária do dia existir). Na ficha que
+   * espera, é atualizado quando o app pergunta ao servidor como ela está.
+   */
   resposta?: EnvioCarreteiroResposta | null
 }
 

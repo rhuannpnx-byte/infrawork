@@ -55,11 +55,15 @@ export interface CaminhaoSiga {
   placa: string | null
   marca: string | null
   modelo: string | null
-  /** sempre false por enquanto: a lista traz só caminhão de terceiro */
+  /**
+   * Caminhão da frota própria (no SIGA, "M+C": contrato de locação e de produção no mês). As viagens dele não viram
+   * ficha de carreteiro: entram na linha do dia da Parte Diária. Quem decide é o cadastro do SIGA; a marca aqui é
+   * só para a tela.
+   */
   proprio: boolean
 }
 
-/** `carreteiro_caminhoes`: o chefe da obra na data e os caminhões dele com contrato de carreteiro. */
+/** `carreteiro_caminhoes`: o chefe da obra na data e os caminhões dele (de terceiro e da frota própria). */
 export interface CaminhoesCarreteiro {
   dt: string
   chefe: ChefeSiga
@@ -137,7 +141,13 @@ export interface FichaCarreteiroSigaDto {
   viagens: ViagemCarreteiroSigaDto[]
 }
 
-/** Resposta de `carreteiro_enviar` quando o servidor aceita. Em simulação nada é gravado no SIGA. */
+/**
+ * Resposta de `carreteiro_enviar` quando o servidor aceita. Em simulação nada é gravado no SIGA.
+ *
+ * Caminhão de frota própria (`proprio`): as viagens entram na linha do dia da Parte Diária (`sigaMveId`). Se ela
+ * ainda não existe, o servidor GUARDA a ficha (`aguardandoParteDiaria`, com o `motivo`) e grava sozinho depois: para
+ * o aparelho o envio terminou, não é recusa nem volta para a fila.
+ */
 export interface EnvioCarreteiroResposta {
   ok?: boolean
   appUuid?: string
@@ -153,4 +163,44 @@ export interface EnvioCarreteiroResposta {
   syncedAt?: string
   simulado?: boolean
   jaGravado?: boolean
+  /** caminhão de frota própria */
+  proprio?: boolean
+  /** linha do dia da Parte Diária que recebeu (ou, em simulação, receberia) as viagens */
+  sigaMveId?: number | null
+  /** o servidor está guardando a ficha até a parte diária do dia existir */
+  aguardandoParteDiaria?: boolean
+  /** em simulação: se fosse gravada, a ficha ficaria esperando a parte diária */
+  aguardariaParteDiaria?: boolean
+  /** o que falta para a ficha entrar (ou, em simulação, o que faltaria) */
+  motivo?: string | null
+  /** a espera terminou sem gravar (expirou, ou o SIGA recusou na hora de anexar): o motivo, para a tela */
+  naoGravada?: string | null
+}
+
+/** Ficha de frota própria que está no servidor: guardada à espera da parte diária, ou encerrada sem gravar. */
+export interface FichaPropriaNoServidor {
+  id: string
+  dtMovimentacao: string
+  mveId: number
+  obraId: number
+  ficha: string | null
+  viagens: number
+  recebidaEm: string
+  /** o que falta para entrar */
+  motivo: string | null
+  /** por que não foi gravada (só nas encerradas) */
+  resultado?: string
+  /** "29/11/2026 · CB-10 (frota própria) · 2 viagens" */
+  rotulo: string | null
+}
+
+/**
+ * `carreteiro_pendentes`: as fichas de frota própria do usuário que o servidor guarda (`pendentes`), as que ele não
+ * conseguiu gravar nos últimos 30 dias (`recusadas`) e, das que o aparelho perguntou, as que já entraram no SIGA
+ * (`gravadas`, com a resposta que o envio teria recebido).
+ */
+export interface FichasPropriasNoServidor {
+  pendentes: FichaPropriaNoServidor[]
+  recusadas: FichaPropriaNoServidor[]
+  gravadas: { id: string; resposta: EnvioCarreteiroResposta }[]
 }

@@ -29,8 +29,9 @@ const rotuloCaminhao = (prefixo: string | null, placa: string | null): string =>
  *    urbana) é o da obra. Obra de outro tipo aparece como indisponível;
  *  - o chefe é o do projeto da obra NA DATA (histórico do SIGA), só leitura. Sem chefe na data, bloqueia com a
  *    mensagem do SIGA;
- *  - os caminhões são os de terceiro que o chefe recebeu por transferência vigente na data, com contrato de
- *    carreteiro vigente;
+ *  - os caminhões são os que o chefe recebeu por transferência vigente na data: os de terceiro, com contrato de
+ *    carreteiro vigente, e os da frota própria (locação e produção no mês), que vêm marcados. As viagens do próprio
+ *    entram na parte diária do caminhão no dia; se ela ainda não foi lançada, o servidor guarda a ficha;
  *  - com o caminhão escolhido, confere as regras do SIGA (medição gerada, transferência, retroativo, vigência)
  *    antes de lançar as viagens. Sem rede a conferência vira aviso.
  *
@@ -123,7 +124,7 @@ export function CarreteiroSigaStep0Route() {
     setPicker(null)
     if (m.id === store.mveId) return
     if (!podeTrocar('o caminhão')) return
-    store.setMve(m.id, m.prefixo, m.placa ? m.placa.toUpperCase().trim() : null)
+    store.setMve(m.id, m.prefixo, m.placa ? m.placa.toUpperCase().trim() : null, m.proprio === true)
   }
 
   const semListaDeObras = !cat.loading && cat.catalogo == null
@@ -137,7 +138,7 @@ export function CarreteiroSigaStep0Route() {
           ? cam.recusa
           : cam.source == null
             ? 'Sem rede e sem a lista de caminhões desta obra no aparelho. Conecte-se à internet e tente de novo.'
-            : `Nenhum caminhão de terceiro ligado ao chefe desta obra com contrato de carreteiro vigente em ${dataBR(store.dt)}.`
+            : `Nenhum caminhão, de terceiro ou da frota própria, ligado ao chefe desta obra com contrato de carreteiro vigente em ${dataBR(store.dt)}.`
 
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
@@ -245,7 +246,9 @@ export function CarreteiroSigaStep0Route() {
         <PickerField
           label="Caminhão *"
           value={
-            store.mveId != null ? rotuloCaminhao(store.mvePrefixo, store.mvePlaca) : 'Selecionar…'
+            store.mveId != null
+              ? `${rotuloCaminhao(store.mvePrefixo, store.mvePlaca)}${store.mveProprio ? ' · frota própria' : ''}`
+              : 'Selecionar…'
           }
           onClick={() => setPicker('mve')}
           empty={store.mveId == null}
@@ -266,6 +269,16 @@ export function CarreteiroSigaStep0Route() {
                   : undefined
           }
         />
+
+        {store.mveId != null && store.mveProprio && (
+          <Aviso tom="info" titulo="Caminhão da frota própria">
+            <p>
+              As viagens entram na parte diária deste caminhão no dia. Se ela ainda não foi lançada,
+              o servidor guarda a ficha e grava sozinho quando for. O número da ficha é dado pelo
+              servidor, como nos caminhões de terceiro.
+            </p>
+          </Aviso>
+        )}
 
         {/* Conferência das regras do SIGA para o caminhão escolhido */}
         {conferindo && (
@@ -353,7 +366,10 @@ export function CarreteiroSigaStep0Route() {
           title="Caminhão"
           items={podeEscolherCaminhao ? cam.caminhoes : []}
           label={(m) => rotuloCaminhao(m.prefixo, m.placa)}
-          sublabel={(m) => [m.marca, m.modelo].filter(Boolean).join(' · ') || null}
+          sublabel={(m) =>
+            [m.proprio ? 'Frota própria' : null, m.marca, m.modelo].filter(Boolean).join(' · ') ||
+            null
+          }
           onPick={escolherCaminhao}
           onDismiss={() => setPicker(null)}
           searchHint="Buscar por prefixo ou placa"

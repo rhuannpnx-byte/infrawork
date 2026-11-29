@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronRight, Clock, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { useCatalogo, useFichasCarreteiroSiga, useObra } from '@/core/db/daos'
@@ -21,6 +21,13 @@ import {
   reabrirFichaRecusada,
 } from '@/features/carreteiroSiga/carreteiroSigaRepo'
 import { useCarreteiroSigaStore } from '@/features/carreteiroSiga/carreteiroSigaStore'
+import {
+  ROTULO_AGUARDANDO,
+  esperandoParaALista,
+  fichasEsperando,
+  naoGravadasParaALista,
+  type FichaPropriaNaLista,
+} from '@/features/carreteiroSiga/frotaPropria'
 import { recusaPodeReenviar } from '@/features/carreteiroSiga/recusa'
 import {
   carregarRascunho,
@@ -30,15 +37,21 @@ import {
   useCatalogoCarreteiro,
   useModoCarreteiro,
 } from '@/features/carreteiroSiga/useCatalogoCarreteiro'
+import { useFichasPropriasNoServidor } from '@/features/carreteiroSiga/useFichasPropriasNoServidor'
+import { cn } from '@/lib/cn'
 import { contar, plural } from '@/lib/texto'
 
 const NAO_LIGADO = 'O Carreteiro desta obra ainda não está ligado'
 
 /**
- * Carreteiro (obra ligada ao SIGA, só caminhão de terceiro). A lista do módulo:
+ * Carreteiro (obra ligada ao SIGA: caminhão de terceiro e da frota própria). A lista do módulo:
  *  - "Recusadas pelo servidor": fichas que o SIGA não aceitou (medição gerada, contrato, viagem inválida…). Não são
  *    reenviadas. Tocar reabre como rascunho, com o erro marcado; recusa sem correção só pode ser descartada;
+ *  - "O servidor não conseguiu gravar": fichas de frota própria que ficaram guardadas no servidor e não entraram
+ *    (expiraram, ou o SIGA recusou na hora de anexar). As viagens precisam ser lançadas de novo;
  *  - "Em andamento": os rascunhos. O operador pode manter várias fichas e alternar entre elas;
+ *  - "Aguardando a Parte Diária": fichas de frota própria que o servidor ACEITOU e está guardando até a parte
+ *    diária do caminhão no dia existir. Não há o que fazer com elas: entram sozinhas;
  *  - "Nova ficha".
  * A ficha gravada sai da tela (depois de enviada só muda no SIGA); a que ainda espera o envio vira uma linha.
  *
@@ -56,6 +69,13 @@ export function CarreteiroSigaIndexRoute() {
   const fichas = useFichasCarreteiroSiga(obraId)
   const [preCarga, setPreCarga] = useState<PreCargaCarreteiro | null>(null)
   const [guardando, setGuardando] = useState(false)
+  // Frota própria: pergunta ao servidor como estão as fichas que ele guarda (uma vez, ao abrir a lista). Com o
+  // módulo desligado só pergunta se o aparelho sabe de alguma esperando.
+  const esperandoNoAparelho = fichas ? fichasEsperando(fichas.enviadas).length : 0
+  const noServidor = useFichasPropriasNoServidor(
+    obraId,
+    fichas != null && (modo === 'simulacao' || modo === 'ligada' || esperandoNoAparelho > 0),
+  )
 
   // Com o catálogo confirmado online, guarda os caminhões e os serviços de hoje (uma vez por dia por obra).
   const catalogoAoVivo = cat.source === 'live' && !cat.loading ? cat.catalogo : null
@@ -93,6 +113,8 @@ export function CarreteiroSigaIndexRoute() {
   const recusadas = fichas?.recusadas ?? []
   const aguardando = fichas?.aguardando ?? []
   const ultimaFalha = aguardando.find((f) => (f.retryCount ?? 0) > 0 && f.failureReason)
+  const esperandoParteDiaria = esperandoParaALista(fichas?.enviadas ?? [], noServidor)
+  const naoGravadas = naoGravadasParaALista(noServidor)
   const motivoSemNova = cat.recusa
     ? 'O SIGA não liberou o Carreteiro para o seu usuário'
     : modo === undefined
@@ -215,6 +237,24 @@ export function CarreteiroSigaIndexRoute() {
           </section>
         )}
 
+        {naoGravadas.length > 0 && (
+          <section data-testid="fichas-nao-gravadas">
+            <p className="rotulo mb-2 text-bad">
+              Frota própria: o servidor não conseguiu gravar ({naoGravadas.length})
+            </p>
+            <ul className="space-y-2">
+              {naoGravadas.map((f) => (
+                <li key={f.id}>
+                  <FichaPropriaCard ficha={f} tom="bad" />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-on-surface-dim">
+              Essas viagens precisam ser lançadas de novo (ou direto no SIGA).
+            </p>
+          </section>
+        )}
+
         {drafts.length > 0 && (
           <section>
             <p className="rotulo mb-2">Em andamento</p>
@@ -241,6 +281,26 @@ export function CarreteiroSigaIndexRoute() {
               ' Toque em "Nova ficha" para lançar as viagens de um caminhão.'}
           </p>
         ) : null}
+
+        {esperandoParteDiaria.length > 0 && (
+          <section data-testid="fichas-aguardando-parte-diaria">
+            <p className="rotulo mb-2 text-info">
+              {ROTULO_AGUARDANDO} ({esperandoParteDiaria.length})
+            </p>
+            <ul className="space-y-2">
+              {esperandoParteDiaria.map((f) => (
+                <li key={f.id}>
+                  <FichaPropriaCard ficha={f} tom="info" />
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-on-surface-dim">
+              Fichas de caminhão da frota própria já aceitas pelo servidor. Não há o que fazer aqui:
+              as viagens entram sozinhas no SIGA quando a parte diária do caminhão for lançada (o
+              número da ficha sai nessa hora).
+            </p>
+          </section>
+        )}
 
         {aguardando.length > 0 && (
           <p role="status" className="text-xs text-on-surface-dim">
@@ -351,7 +411,8 @@ function RecusadaCard({
             <span className={SELO_TIPO}>{ficha.tipo === 'R' ? 'Rodoviária' : 'Urbana'}</span>
           </div>
           <p className="mt-1 truncate text-sm text-on-surface-dim">
-            {rotuloCaminhao(ficha.mvePrefixo, ficha.mvePlaca)} · {ficha.obraSigaNome || 'sem obra'}
+            {rotuloCaminhao(ficha.mvePrefixo, ficha.mvePlaca)}
+            {ficha.proprio ? ' (frota própria)' : ''} · {ficha.obraSigaNome || 'sem obra'}
           </p>
           <p className="tabular mt-1 text-sm text-on-surface">
             {contar(ficha.ficha.viagens.length, 'viagem', 'viagens')}
@@ -383,6 +444,31 @@ function RecusadaCard({
   )
 }
 
+/** Ficha de frota própria que está no servidor: esperando a parte diária (info) ou encerrada sem gravar (bad). */
+function FichaPropriaCard({ ficha, tom }: { ficha: FichaPropriaNaLista; tom: 'info' | 'bad' }) {
+  const Icone = tom === 'info' ? Clock : AlertTriangle
+  return (
+    <div
+      className={cn(
+        'card-surface flex items-start gap-3 p-4',
+        tom === 'bad' ? 'border-bad/60' : 'border-info/40',
+      )}
+    >
+      <Icone
+        className={cn('mt-0.5 h-5 w-5 flex-shrink-0', tom === 'bad' ? 'text-bad' : 'text-info')}
+        aria-hidden
+      />
+      <div className="min-w-0 flex-1">
+        <p className="tabular font-medium text-on-surface">{ficha.titulo}</p>
+        <p className={cn('mt-1 text-xs', tom === 'bad' ? 'text-bad' : 'text-on-surface-dim')}>
+          {tom === 'bad' ? 'Motivo: ' : 'O que falta: '}
+          {ficha.detalhe}
+        </p>
+      </div>
+    </div>
+  )
+}
+
 function RascunhoCard({
   rascunho,
   onOpen,
@@ -403,8 +489,8 @@ function RascunhoCard({
             )}
           </div>
           <p className="mt-1 truncate text-sm text-on-surface-dim">
-            {rotuloCaminhao(rascunho.mvePrefixo, rascunho.mvePlaca)} ·{' '}
-            {rascunho.obraSigaNome || 'sem obra'}
+            {rotuloCaminhao(rascunho.mvePrefixo, rascunho.mvePlaca)}
+            {rascunho.mveProprio ? ' (frota própria)' : ''} · {rascunho.obraSigaNome || 'sem obra'}
           </p>
           <p className="tabular mt-1 text-sm text-on-surface">
             {contar(rascunho.viagensCount, 'viagem', 'viagens')}

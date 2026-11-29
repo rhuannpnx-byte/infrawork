@@ -80,16 +80,18 @@ export function montarFichaDto(
     throw new Error(`Viagem ${erro.indice + 1}: ${erro.erros[0]?.mensagem ?? 'dados inválidos'}`)
   }
   const mveId = state.mveId
-  const rodoviario = state.tipo === 'R'
+  // quilometragem só existe na ficha rodoviária do caminhão de terceiro: no da frota própria as viagens entram na
+  // linha do dia da Parte Diária, que tem o próprio hodômetro. (O servidor não recebe "é próprio": quem decide é o
+  // cadastro do caminhão no SIGA.)
+  const comKm = state.tipo === 'R' && !state.mveProprio
   return {
     id: state.id,
     tipo: state.tipo,
     mveId,
     obraId: state.obraSigaId,
     dtMovimentacao: state.dt,
-    // quilometragem só existe na ficha rodoviária
-    kmInicial: rodoviario ? inteiro(state.kmInicial) : null,
-    kmFinal: rodoviario ? inteiro(state.kmFinal) : null,
+    kmInicial: comKm ? inteiro(state.kmInicial) : null,
+    kmFinal: comKm ? inteiro(state.kmFinal) : null,
     chapaEncarregado: null,
     chapaMotorista: null,
     fichaConcreto: state.fichaConcreto,

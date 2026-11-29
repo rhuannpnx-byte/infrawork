@@ -26,7 +26,9 @@ import { contar } from '@/lib/texto'
  *  - todas as viagens passam pelas regras do SIGA; com erro, a tela lista por viagem e não salva;
  *  - com rede, repete a conferência do cabeçalho (medição, transferência, retroativo, vigência): a situação pode
  *    ter mudado desde o passo 1. Sem rede vira aviso;
- *  - salvar grava na fila e tenta enviar na hora. Depois de enviada, a ficha só muda no SIGA.
+ *  - salvar grava na fila e tenta enviar na hora. Depois de enviada, a ficha só muda no SIGA;
+ *  - caminhão da frota própria: a conferência avisa se a parte diária do dia já foi lançada (as viagens entram
+ *    nela) ou não (o servidor guarda a ficha até lá).
  */
 export function CarreteiroSigaStep2Route() {
   const authed = useIsAuthenticated()
@@ -172,11 +174,19 @@ export function CarreteiroSigaStep2Route() {
               rotulo="Caminhão"
               valor={[store.mvePrefixo, store.mvePlaca].filter(Boolean).join(' · ')}
             />
-            {store.tipo === 'R' && (store.kmInicial != null || store.kmFinal != null) && (
-              <Linha
-                rotulo="KM inicial → final"
-                valor={`${store.kmInicial ?? '—'} → ${store.kmFinal ?? '—'}`}
-              />
+            {store.mveProprio ? (
+              <>
+                <Linha rotulo="Frota" valor="Própria: as viagens entram na parte diária do dia" />
+                <Linha rotulo="Nº da ficha" valor="Dado pelo servidor" />
+              </>
+            ) : (
+              store.tipo === 'R' &&
+              (store.kmInicial != null || store.kmFinal != null) && (
+                <Linha
+                  rotulo="KM inicial → final"
+                  valor={`${store.kmInicial ?? '—'} → ${store.kmFinal ?? '—'}`}
+                />
+              )
             )}
           </dl>
         </section>

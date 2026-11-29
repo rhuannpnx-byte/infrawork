@@ -130,7 +130,6 @@ describe('classificarFalhaEnvio', () => {
       'USUARIO_INATIVO',
       'SEM_PERMISSAO',
       'OBRA_SEM_VINCULO',
-      'FROTA_PROPRIA_INDISPONIVEL',
       'TIPO_DIFERENTE_DA_OBRA',
     ])
   })
@@ -224,7 +223,7 @@ describe('recusa que o administrador resolve', () => {
     }
     for (const code of [
       'MEDICAO_GERADA',
-      'FROTA_PROPRIA_INDISPONIVEL',
+      'TIPO_DIFERENTE_DA_OBRA',
       'VIAGEM_INVALIDA',
       '',
       null,

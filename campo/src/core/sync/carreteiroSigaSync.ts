@@ -3,6 +3,7 @@ import { sigaCampoEndpoints } from '@/core/api/endpoints'
 import { ApiError } from '@/core/api/fetchClient'
 import { sessionStore } from '@/core/auth/SessionStore'
 import type { OutCarreteiroSiga } from '@/core/db/entities'
+import { aguardaParteDiaria } from '@/features/carreteiroSiga/frotaPropria'
 import { classificarFalhaEnvio } from '@/features/carreteiroSiga/recusa'
 
 /**
@@ -11,7 +12,9 @@ import { classificarFalhaEnvio } from '@/features/carreteiroSiga/recusa'
  * respondeu da primeira vez).
  *
  * Resultado de cada envio:
- *  - 2xx: SYNCED, com o número e o valor da ficha (em obra em simulação, conferida e não gravada no SIGA);
+ *  - 2xx: SYNCED, com o número e o valor da ficha (em obra em simulação, conferida e não gravada no SIGA). Ficha de
+ *    caminhão da frota própria sem a parte diária do dia: o servidor ACEITA e guarda (`aguardandoParteDiaria`), e
+ *    grava sozinho quando a parte diária existir. Para o aparelho o envio terminou: nada de reenviar;
  *  - sem rede, 401, 408, 429 e 5xx: volta para PENDING e sai no próximo ciclo;
  *  - os outros 4xx: REJEITADA. É recusa do servidor (medição gerada, contrato, viagem inválida…): reenviar não
  *    resolve, então a ficha sai da fila e aparece em "Recusadas pelo servidor" na lista do módulo.
@@ -26,6 +29,8 @@ export interface PushSummary {
   accepted: number
   /** das aceitas, as de obra em simulação (conferidas, não gravadas no SIGA) */
   simulated: number
+  /** das aceitas, as de frota própria que o servidor guardou à espera da parte diária do dia (só o Carreteiro) */
+  aguardandoParteDiaria?: number
   /** falhas que serão reenviadas (rede, sessão, servidor) */
   failed: number
   /** recusas do servidor: não são reenviadas */
@@ -81,6 +86,9 @@ async function doPush(): Promise<PushSummary> {
       })
       summary.accepted += 1
       if (resposta.simulado === true) summary.simulated += 1
+      if (aguardaParteDiaria(resposta)) {
+        summary.aguardandoParteDiaria = (summary.aguardandoParteDiaria ?? 0) + 1
+      }
     } catch (err) {
       const parar = await tratarFalha(f, err, summary)
       if (parar) break
