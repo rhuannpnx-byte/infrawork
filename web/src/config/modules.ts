@@ -311,6 +311,15 @@ export const MODULES: ModuleConfig[] = [
             route: '/acompanhamento/estoque',
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
+          },
+          {
+            // só para empresa com o SIGA: fichas de carreteiro e partes diárias enviadas pelo app de campo
+            icon: 'clipboard-pen',
+            label: 'Lançamentos no SIGA',
+            route: '/acompanhamento/siga-lancamentos',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'integracao_siga'
           }
         ]
       },

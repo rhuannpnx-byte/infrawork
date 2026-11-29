@@ -808,6 +808,21 @@ try {
       filaSem.length === 0,
     `${gravacaoSem.texto.slice(0, 80)} / ${JSON.stringify(filaSem).slice(0, 40)}`
   )
+  const documentosSem = await chamar('integracoes', { acao: 'documentos', obra_id: O })
+  const carreteiroSem = await tentar('integracoes', {
+    acao: 'gravacao',
+    obra_id: O,
+    modo: 'simulacao',
+    modulo: 'carreteiro'
+  })
+  check(
+    'integracoes: obra sem vínculo não tem documento enviado ao SIGA nem Carreteiro a ligar',
+    Array.isArray(documentosSem) &&
+      documentosSem.length === 0 &&
+      carreteiroSem.erro &&
+      /SIGA/.test(carreteiroSem.texto),
+    `${JSON.stringify(documentosSem).slice(0, 40)} / ${carreteiroSem.texto.slice(0, 80)}`
+  )
   const usuariosSiga = await tentar('integracoes', { acao: 'usuarios', obra_id: O })
   check(
     'integracoes: usuários do SIGA em empresa sem a integração é recusado com o motivo',

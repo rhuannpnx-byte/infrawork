@@ -350,19 +350,44 @@ Escolha o registro do InfraWork na linha; a mudança é gravada na hora e vale t
 
 Um serviço do SIGA que não faz parte do orçamento pode ser marcado como **Fora do orçamento**: a produção dele continua aparecendo, mas não conta como pendência.
 
+Os serviços com o selo **Carreteiro** são os das fichas de carreteiro, e o número ao lado conta viagens. Eles não são pendência: ficam como **Só no SIGA** até você decidir acompanhar algum por viagem. Para as viagens de um deles virarem produção da obra:
+
+1. Em **Planejamento › Parametrização**, marque o serviço do orçamento como **lançado por viagens**.
+2. Aqui, na aba Serviços, ligue o serviço do carreteiro a esse serviço do orçamento e informe o **Fator**, se as unidades forem diferentes.
+
+A situação passa a **Vira produção**: a cada leitura, a produção do dia é a soma dos volumes das viagens daquele serviço vezes o fator. Contam as fichas lançadas pelo aplicativo de campo e as lançadas direto no SIGA; ficha excluída lá deixa de contar. **Não vira produção** avisa que o serviço do orçamento ligado ainda não está marcado como lançado por viagens.
+
 :::atencao
 Produção de serviço sem vínculo entra com o nome que veio do SIGA e não conta no previsto e realizado. Vincule os serviços antes de analisar o avanço.
 :::
 
 ### Gravação no SIGA
 
-A seção **Gravação no SIGA** diz se a obra recebe lançamento pelo InfraWork. Só o administrador da empresa muda o modo.
+A seção **Gravação no SIGA** diz o que a obra grava no SIGA pelo InfraWork. Cada módulo tem o seu modo, e só o administrador da empresa muda:
+
+| Módulo | O que é |
+|---|---|
+| Produção | O lançamento de produção, no web e no aplicativo de campo |
+| Carreteiro | A ficha do caminhão com as viagens do dia, no aplicativo de campo. Serve ao pagamento do carreteiro |
+| Parte Diária | O boletim diário do equipamento, no aplicativo de campo (ainda não disponível) |
+
+Na Produção:
 
 | Modo | O que acontece |
 |---|---|
 | Desligada | A produção é lançada no SIGA. O web e o aplicativo de campo só consultam |
 | Simulação | O web e o aplicativo aceitam lançamento, mas nada vai para o SIGA: a lista mostra a linha que seria gravada. Serve para conferir antes de ligar |
 | Ligada | O que é lançado, alterado ou excluído aqui é gravado no SIGA, com o nome do usuário de lá |
+
+No Carreteiro:
+
+| Modo | O que acontece |
+|---|---|
+| Desligada | O cartão **Carreteiro** fica apagado no aplicativo de campo |
+| Simulação | O aplicativo confere a ficha no SIGA e calcula o valor, mas não grava. O resultado aparece em **Lançamentos no SIGA** |
+| Ligada | A ficha enviada pelo aplicativo é gravada no SIGA, com o número e o valor calculados lá |
+
+Um módulo não depende do outro: a obra pode ter o Carreteiro ligado e a Produção ainda lançada no SIGA.
 
 Para lançar em obra com a gravação ligada ou em simulação:
 
@@ -389,3 +414,14 @@ Nada é apagado no SIGA. Excluir um lançamento aqui marca o lançamento como ex
 :::atencao
 Em simulação o lançamento fica só no InfraWork e conta na produção da obra. Exclua os lançamentos de teste depois de conferir.
 :::
+
+## Lançamentos no SIGA
+
+Em **Acompanhamento › Lançamentos no SIGA** (só em empresa com a integração) ficam as fichas de carreteiro que o aplicativo de campo enviou nesta obra: quando, quem lançou, o número e o valor da ficha, e a situação.
+
+| Situação | Significado |
+|---|---|
+| Gravado no SIGA | A ficha está no SIGA, com o número e o valor mostrados |
+| Simulado | O Carreteiro está em simulação: a ficha foi conferida e calculada, sem gravar |
+
+**ver as viagens** mostra cada viagem com o volume, o DT calculado, o DT pago e o valor, como foram gravados (ou como seriam, em simulação); **Linha completa** traz todos os campos. A página é só de consulta: depois de enviada, a ficha é alterada ou excluída no SIGA.

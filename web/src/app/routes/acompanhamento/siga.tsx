@@ -339,7 +339,11 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
   }, [cadastros.data, dePara.data])
   const faltam = (tipo: TipoDePara): number =>
     (porAba[tipo] ?? []).filter(
-      (l) => l.externo.lancamentos > 0 && !l.atual?.interno_id && !l.atual?.ignorado
+      (l) =>
+        l.externo.lancamentos > 0 &&
+        !l.atual?.interno_id &&
+        !l.atual?.ignorado &&
+        !l.externo.carreteiro
     ).length
 
   if (cadastros.isLoading || dePara.isLoading || internos.isLoading)
@@ -472,10 +476,22 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
               {linhas.map((l) => {
                 const nome = `${l.externo.nome}${l.externo.unidade ? ` (${l.externo.unidade})` : ''}`
                 const ligado = !!l.atual?.interno_id
+                // serviço do carreteiro: as viagens só viram produção se o serviço daqui for lançado por viagens
+                const porViagens =
+                  ligado && opcoes.some((o) => o.id === l.atual?.interno_id && o.porViagens)
                 return (
                   <tr key={l.externo.id} className="border-b border-border last:border-b-0">
                     <td className="px-4 py-2">
                       <span className="font-medium text-text">{nome}</span>
+                      {l.externo.carreteiro ? (
+                        <Badge
+                          variant="outline"
+                          className="ml-2 align-middle"
+                          title="Serviço do Carreteiro: o número ao lado conta viagens. Ligado a um serviço do orçamento lançado por viagens, as viagens viram produção."
+                        >
+                          Carreteiro
+                        </Badge>
+                      ) : null}
                       {l.externo.encarregado ? (
                         <span className="block text-xs text-text-muted">
                           Encarregado: {l.externo.encarregado}
@@ -543,6 +559,19 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
                     <td className="whitespace-nowrap px-4 py-2">
                       {l.atual?.ignorado ? (
                         <Badge variant="outline">Fora do orçamento</Badge>
+                      ) : l.externo.carreteiro && ligado ? (
+                        porViagens ? (
+                          <Badge variant="success">Vira produção</Badge>
+                        ) : (
+                          <Badge
+                            variant="warn"
+                            title="Para as viagens virarem produção, marque o serviço do orçamento como lançado por viagens em Planejamento › Parametrização."
+                          >
+                            Não vira produção
+                          </Badge>
+                        )
+                      ) : l.externo.carreteiro ? (
+                        <span className="text-text-muted">Só no SIGA</span>
                       ) : ligado ? (
                         <Badge variant="success">Vinculado</Badge>
                       ) : l.externo.lancamentos > 0 ? (

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +15,7 @@ import {
   useGravacaoSigaAcao,
   type EnvioSiga,
   type ModoGravacaoSiga,
+  type ModuloSiga,
   type VinculoSiga
 } from './hooks'
 
@@ -21,28 +23,68 @@ const MODOS: Array<{ valor: ModoGravacaoSiga; rotulo: string; titulo: string }> 
   {
     valor: 'desligada',
     rotulo: 'Desligada',
-    titulo: 'A produção é lançada no SIGA; o InfraWork só lê'
+    titulo: 'O InfraWork não grava no SIGA'
   },
   {
     valor: 'simulacao',
     rotulo: 'Simulação',
-    titulo: 'O InfraWork aceita lançamento e mostra o que gravaria, sem gravar no SIGA'
+    titulo: 'Aceita o lançamento e mostra o que gravaria, sem gravar no SIGA'
   },
   {
     valor: 'ligada',
     rotulo: 'Ligada',
-    titulo: 'O que é lançado, alterado ou excluído aqui é gravado no SIGA'
+    titulo: 'O que é lançado aqui é gravado no SIGA'
   }
 ]
 
-const EXPLICA: Record<ModoGravacaoSiga, string> = {
-  desligada:
-    'A produção desta obra é lançada no SIGA. O InfraWork só lê: o web e o app de campo não aceitam lançamento de produção nesta obra.',
+const EXPLICA: Record<Exclude<ModoGravacaoSiga, 'desligada'>, string> = {
   simulacao:
     'O web e o app de campo aceitam lançamento nesta obra, mas nada é gravado no SIGA: a lista abaixo mostra o que seria gravado. O lançamento de teste fica só aqui, então exclua-o depois de conferir. O que veio do SIGA continua só de leitura.',
   ligada:
     'O que é lançado, alterado ou excluído nesta obra, no web e no app de campo, é gravado no SIGA com o nome do usuário de lá. Nada é apagado no SIGA: a exclusão vira uma marca.'
 }
+
+/** O que grava no SIGA nesta obra: cada um com o seu modo, para cada um passar pela sua simulação. */
+const MODULOS: Array<{
+  modulo: ModuloSiga
+  nome: string
+  campo: 'gravacao' | 'gravacao_carreteiro' | 'gravacao_parte_diaria'
+  /** Módulo que ainda não existe no app de campo: aparece, mas não liga. */
+  emBreve?: boolean
+  resumo: Record<ModoGravacaoSiga, string>
+}> = [
+  {
+    modulo: 'producao',
+    nome: 'Produção',
+    campo: 'gravacao',
+    resumo: {
+      desligada: 'Só leitura: a produção é lançada no SIGA.',
+      simulacao: 'Aceita lançamento e mostra o que gravaria, sem gravar.',
+      ligada: 'Lançar, alterar e excluir aqui grava no SIGA.'
+    }
+  },
+  {
+    modulo: 'carreteiro',
+    nome: 'Carreteiro',
+    campo: 'gravacao_carreteiro',
+    resumo: {
+      desligada: 'O cartão Carreteiro fica apagado no app de campo.',
+      simulacao: 'O app confere a ficha no SIGA e mostra o resultado, sem gravar.',
+      ligada: 'As fichas lançadas no app de campo são gravadas no SIGA.'
+    }
+  },
+  {
+    modulo: 'parte_diaria',
+    nome: 'Parte Diária',
+    campo: 'gravacao_parte_diaria',
+    emBreve: true,
+    resumo: {
+      desligada: 'Ainda não disponível no app de campo.',
+      simulacao: 'Ainda não disponível no app de campo.',
+      ligada: 'Ainda não disponível no app de campo.'
+    }
+  }
+]
 
 const ESTADO: Record<
   EnvioSiga['estado'],
@@ -103,27 +145,29 @@ export function GravacaoSiga({
   const fila = useFilaSiga(obraId, vinculo.gravacao !== 'desligada')
   const [aberto, setAberto] = useState<number | null>(null)
 
-  const mudarModo = async (modo: ModoGravacaoSiga): Promise<void> => {
-    if (modo === vinculo.gravacao) return
+  const mudarModo = async (m: (typeof MODULOS)[number], modo: ModoGravacaoSiga): Promise<void> => {
+    if (modo === vinculo[m.campo]) return
     if (modo === 'ligada') {
       const ok = await confirm({
-        title: 'Ligar a gravação no SIGA?',
+        title: `Ligar a gravação no SIGA: ${m.nome}?`,
         description:
-          'A partir de agora, o que for lançado, alterado ou excluído nesta obra, no web e no app de campo, é gravado no SIGA de produção. Confira antes, em simulação, que a linha simulada está como a de um lançamento feito no SIGA.',
+          m.modulo === 'producao'
+            ? 'A partir de agora, o que for lançado, alterado ou excluído nesta obra, no web e no app de campo, é gravado no SIGA de produção. Confira antes, em simulação, que a linha simulada está como a de um lançamento feito no SIGA.'
+            : `A partir de agora, o que for lançado em ${m.nome} no app de campo, nesta obra, é gravado no SIGA de produção. Confira antes, em simulação, que o resultado está como o de um lançamento feito no SIGA.`,
         confirmLabel: 'Ligar a gravação'
       })
       if (!ok) return
     }
     acao.mutate(
-      { acao: 'modo', obra_id: obraId, modo },
+      { acao: 'modo', obra_id: obraId, modo, modulo: m.modulo },
       {
         onSuccess: () =>
           toast.success(
             modo === 'ligada'
-              ? 'Gravação no SIGA ligada.'
+              ? `${m.nome}: gravação no SIGA ligada.`
               : modo === 'simulacao'
-                ? 'Obra em simulação: nada é gravado no SIGA.'
-                : 'Gravação no SIGA desligada.'
+                ? `${m.nome} em simulação: nada é gravado no SIGA.`
+                : `${m.nome}: gravação no SIGA desligada.`
           ),
         onError: (e) => toast.error(e.message)
       }
@@ -181,25 +225,50 @@ export function GravacaoSiga({
       }
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Segmentado
-            rotulo="Gravação no SIGA"
-            valor={vinculo.gravacao}
-            opcoes={MODOS.map((m) => ({
-              ...m,
-              desabilitado: !podeMudar || acao.isPending
-            }))}
-            aoMudar={(m) => void mudarModo(m)}
-          />
-          {!podeMudar ? (
-            <span className="text-xs text-text-dim">
-              Só o administrador da empresa muda a gravação.
-            </span>
-          ) : null}
-        </div>
-        <p className="max-w-3xl text-sm text-text-muted" data-testid="siga-gravacao-explica">
-          {EXPLICA[vinculo.gravacao]}
-        </p>
+        <ul className="divide-y divide-border rounded-md border border-border">
+          {MODULOS.map((m) => (
+            <li key={m.modulo} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5">
+              <div className="min-w-56 flex-1">
+                <p className="text-sm font-medium text-text">{m.nome}</p>
+                <p className="text-xs text-text-muted">
+                  {m.resumo[vinculo[m.campo]]}
+                  {m.modulo === 'carreteiro' && vinculo[m.campo] !== 'desligada' ? (
+                    <>
+                      {' '}
+                      <Link
+                        to="/acompanhamento/siga-lancamentos"
+                        className="text-accent underline-offset-2 hover:underline"
+                      >
+                        Ver os lançamentos
+                      </Link>
+                    </>
+                  ) : null}
+                </p>
+              </div>
+              <Segmentado
+                rotulo={`Gravação no SIGA: ${m.nome}`}
+                valor={vinculo[m.campo]}
+                tamanho="sm"
+                opcoes={MODOS.map((o) => ({
+                  ...o,
+                  desabilitado: !podeMudar || acao.isPending || !!m.emBreve
+                }))}
+                aoMudar={(modo) => void mudarModo(m, modo)}
+              />
+            </li>
+          ))}
+        </ul>
+        {!podeMudar ? (
+          <p className="text-xs text-text-dim">Só o administrador da empresa muda a gravação.</p>
+        ) : null}
+        {vinculo.gravacao === 'desligada' ? null : (
+          <div className="space-y-1 pt-2">
+            <h3 className="text-sm font-semibold text-text">Envios da produção</h3>
+            <p className="max-w-3xl text-sm text-text-muted" data-testid="siga-gravacao-explica">
+              {EXPLICA[vinculo.gravacao]}
+            </p>
+          </div>
+        )}
 
         {vinculo.gravacao === 'desligada' ? null : fila.error ? (
           <ErroConsulta

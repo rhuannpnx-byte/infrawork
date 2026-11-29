@@ -165,6 +165,10 @@ const AcompanhamentoSigaPage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/siga'),
   'AcompanhamentoSigaPage'
 )
+const AcompanhamentoSigaLancamentosPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/siga-lancamentos'),
+  'AcompanhamentoSigaLancamentosPage'
+)
 const AcompanhamentoLancarAtalho = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/lancar'),
   'AcompanhamentoLancarAtalho'
@@ -482,6 +486,11 @@ function buildRouteTree() {
       getParentRoute: () => acompanhamentoLayout,
       path: 'siga',
       component: AcompanhamentoSigaPage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'siga-lancamentos',
+      component: AcompanhamentoSigaLancamentosPage
     }),
     createRoute({
       getParentRoute: () => acompanhamentoLayout,

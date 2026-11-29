@@ -204,6 +204,10 @@ export interface VinculoSiga {
   externo_projeto_codigo: string | null
   data_corte: string | null
   gravacao: 'desligada' | 'simulacao' | 'ligada'
+  /** Carreteiro do SIGA no app de campo (cada módulo tem o seu modo). */
+  gravacao_carreteiro: 'desligada' | 'simulacao' | 'ligada'
+  /** Parte Diária do SIGA no app de campo. */
+  gravacao_parte_diaria: 'desligada' | 'simulacao' | 'ligada'
   ultimo_sync_em: string | null
   ultimo_sync_ok: boolean | null
   ultimo_sync_resumo: ResumoSyncSiga | null
@@ -221,7 +225,7 @@ export function useVinculoSiga(
       const { data, error } = await supabase
         .from('integracao_obra')
         .select(
-          'obra_id, externo_projeto_id, externo_projeto_codigo, data_corte, gravacao, ultimo_sync_em, ultimo_sync_ok, ultimo_sync_resumo, ultimo_sync_erro'
+          'obra_id, externo_projeto_id, externo_projeto_codigo, data_corte, gravacao, gravacao_carreteiro, gravacao_parte_diaria, ultimo_sync_em, ultimo_sync_ok, ultimo_sync_resumo, ultimo_sync_erro'
         )
         .eq('obra_id', obraId!)
         .maybeSingle()
@@ -278,6 +282,8 @@ export interface CadastroSiga {
   material?: string | null
   encarregado_id?: number | null
   encarregado?: string | null
+  /** Serviço do Carreteiro (viagens), e não da Produção: `lancamentos` conta as viagens. */
+  carreteiro?: boolean
 }
 export interface CadastrosSiga {
   servicos: CadastroSiga[]
@@ -322,6 +328,8 @@ export function useProjetosSiga(
 export interface OpcaoInterna {
   id: string
   nome: string
+  /** Serviço do orçamento parametrizado como "lançado por viagens" (recebe as viagens do carreteiro como produção). */
+  porViagens?: boolean
 }
 
 /** Os cadastros do InfraWork que recebem o vínculo: serviços do orçamento com composição, equipes, encarregados e locais. */
@@ -345,10 +353,18 @@ export function useInternosDaObra(
         supabase.from('obra_trecho').select('id, nome').eq('obra_id', obraId!).order('ordem')
       ])
       for (const r of [servicos, equipes, encarregados, locais]) if (r.error) throw r.error
+      const viagens = await supabase
+        .from('servico_parametro')
+        .select('item_orcamentario_id')
+        .eq('obra_id', obraId!)
+        .eq('modo_lancamento', 'viagens')
+      if (viagens.error) throw viagens.error
+      const porViagens = new Set((viagens.data ?? []).map((v) => v.item_orcamentario_id as string))
       return {
         servico: (servicos.data ?? []).map((s) => ({
           id: s.id as string,
-          nome: `${s.descricao}${s.unidade_referencia ? ` (${s.unidade_referencia})` : ''}`
+          nome: `${s.descricao}${s.unidade_referencia ? ` (${s.unidade_referencia})` : ''}`,
+          porViagens: porViagens.has(s.id as string)
         })),
         equipe: (equipes.data ?? []) as OpcaoInterna[],
         encarregado: (encarregados.data ?? []) as OpcaoInterna[],
@@ -483,6 +499,8 @@ export function useVincularUsuarioSiga(): ReturnType<
 // ── Gravação no SIGA: modo da obra e fila de envios ────────────────────────────────────────────────────────
 
 export type ModoGravacaoSiga = VinculoSiga['gravacao']
+/** O que grava no SIGA: a Produção (web e app) e os dois módulos do app de campo. */
+export type ModuloSiga = 'producao' | 'carreteiro' | 'parte_diaria'
 
 export interface EnvioSiga {
   id: number
@@ -523,7 +541,7 @@ export function useFilaSiga(
 }
 
 export type AcaoGravacaoSiga =
-  | { acao: 'modo'; obra_id: string; modo: ModoGravacaoSiga }
+  | { acao: 'modo'; obra_id: string; modo: ModoGravacaoSiga; modulo?: ModuloSiga }
   | { acao: 'enviar'; obra_id: string }
   | { acao: 'reenviar'; obra_id: string; id?: number }
   | { acao: 'descartar'; obra_id: string; id: number }
@@ -539,7 +557,11 @@ export function useGravacaoSigaAcao(): ReturnType<
         return chamarSiga<{ resumo: ResumoEnvioSiga }>({ acao: 'enviar', obra_id: a.obra_id })
       const { error } =
         a.acao === 'modo'
-          ? await supabase.rpc('siga_gravacao_definir', { _obra_id: a.obra_id, _modo: a.modo })
+          ? await supabase.rpc('siga_gravacao_definir', {
+              _obra_id: a.obra_id,
+              _modo: a.modo,
+              _modulo: a.modulo ?? 'producao'
+            })
           : a.acao === 'reenviar'
             ? await supabase.rpc('siga_saida_reenviar', { _obra_id: a.obra_id, _id: a.id ?? null })
             : await supabase.rpc('siga_saida_descartar', { _obra_id: a.obra_id, _id: a.id })
@@ -562,4 +584,43 @@ export interface ResumoEnvioSiga {
   simulados: number
   erros: number
   falhas: Array<{ id: number; erro: string }>
+}
+
+// ── Carreteiro e Parte Diária: o que o app de campo enviou ao SIGA ─────────────────────────────────────────
+
+export interface DocumentoSiga {
+  id: string
+  tipo: 'carreteiro' | 'parte_diaria_mve' | 'parte_diaria_epp'
+  data: string | null
+  estado: 'enviado' | 'simulado' | 'aguardando'
+  rotulo: string | null
+  /** O que foi respondido ao app: número e valor da ficha, números no SIGA. */
+  resposta: Record<string, unknown> | null
+  /** As linhas gravadas (ou, em simulação, as que seriam). */
+  enviado: Record<string, unknown> | null
+  created_at: string
+  usuario: { nome: string } | null
+}
+
+/** As fichas de carreteiro e partes diárias que o app de campo enviou para a obra. */
+export function useDocumentosSiga(
+  obraId: string | null | undefined,
+  ativo: boolean
+): ReturnType<typeof useQuery<DocumentoSiga[]>> {
+  return useQuery({
+    queryKey: ['siga', 'documentos', obraId],
+    enabled: !!obraId && ativo,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('integracao_documento')
+        .select(
+          'id, tipo, data, estado, rotulo, resposta, enviado, created_at, usuario:usuario_id ( nome )'
+        )
+        .eq('obra_id', obraId!)
+        .order('created_at', { ascending: false })
+        .limit(300)
+      if (error) throw error
+      return (data ?? []) as unknown as DocumentoSiga[]
+    }
+  })
 }
