@@ -592,11 +592,19 @@ export interface DocumentoSiga {
   id: string
   tipo: 'carreteiro' | 'parte_diaria_mve' | 'parte_diaria_epp'
   data: string | null
-  estado: 'enviado' | 'simulado' | 'aguardando'
+  /**
+   * enviado (gravado no SIGA), simulado (conferido, sem gravar), aguardando (ficha de carreteiro de frota própria
+   * guardada até a parte diária do dia existir) ou recusado (a espera terminou sem gravar: expirou, ou o SIGA
+   * recusou na hora de anexar).
+   */
+  estado: 'enviado' | 'simulado' | 'aguardando' | 'recusado'
   rotulo: string | null
-  /** O que foi respondido ao app: número e valor da ficha, números no SIGA. */
+  /**
+   * O que foi respondido ao app: número e valor da ficha, números no SIGA. Na ficha que espera, `motivo` (o que
+   * falta); na recusada, `error` (código e mensagem).
+   */
   resposta: Record<string, unknown> | null
-  /** As linhas gravadas (ou, em simulação, as que seriam). */
+  /** As linhas gravadas (ou, em simulação e na espera, as que seriam). */
   enviado: Record<string, unknown> | null
   created_at: string
   usuario: { nome: string } | null

@@ -281,6 +281,12 @@ export interface ResumoSync {
   erros: Array<{ externo_id: number; erro: string }>
   /** Produção que veio das viagens do carreteiro (serviços marcados como lançados por viagens). */
   viagens?: { novos: number; alterados: number; removidos: number } | { erro: string }
+  /**
+   * Fichas de carreteiro de frota própria que esperavam a parte diária do dia (quem preenche é a função siga, depois
+   * da leitura): as que entraram no SIGA nesta rodada, as que continuam esperando, as que expiraram ou foram
+   * recusadas e as que não puderam ser tentadas.
+   */
+  frota_propria?: { anexadas: number; aguardando: number; recusadas: number; erros: number } | { erro: string }
 }
 
 async function assinar(o: unknown): Promise<string> {

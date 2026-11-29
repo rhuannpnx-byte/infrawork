@@ -51,6 +51,7 @@ import {
   updateValoresEpp,
   type MveParteDiariaRow
 } from './monito/siga-parte-diaria-db.ts'
+import { reprocessarFichasProprias } from './siga-frota-propria.ts'
 
 export type ModoModulo = 'desligada' | 'simulacao' | 'ligada'
 
@@ -63,6 +64,8 @@ export interface PedidoParteDiaria {
   projeto: number
   /** integracao_obra.gravacao_parte_diaria */
   modo: ModoModulo
+  /** integracao_obra.gravacao_carreteiro: as fichas de frota própria que esperam a linha do dia só entram com ele ligado */
+  modoCarreteiro: ModoModulo
   /** O usuário do SIGA de quem chama: é o nome dele que vai gravado. */
   usuario: { sub: number; nome: string; projetos: number[] }
   /** O usuário do InfraWork (integracao_documento.usuario_id). */
@@ -334,14 +337,22 @@ async function enviarMve(p: PedidoParteDiaria): Promise<Response> {
   }
 
   const gravadas = await withTransaction((conn) => gravarLinhasMve(conn, ctx, av.linhas, insertMvtMve))
-  // Etapa G3 (fica fora desta): no Monito, a linha do dia que acabou de nascer recebe aqui as fichas de carreteiro
-  // de frota própria que estavam guardadas para este caminhão e dia (`processarPendentes` de carreteiro/proprio.ts).
-  // Até lá o caminhão próprio não lança viagem pelo app (siga-campo recusa com FROTA_PROPRIA_INDISPONIVEL).
   const ids = gravadas.map((g) => g.sigaMveId)
   const kms = gravadas.map((g) => g.kmReal)
   const resposta = corpo(ids, kms)
   // se o registro falhar depois de gravado no SIGA, o reenvio é reconhecido pelo conteúdo
   await registrar('enviado', resposta, { cabecalho, linhas: linhasEnviadas(ids, kms) })
+  // A linha do dia passou a existir: as fichas de carreteiro de frota própria guardadas para este caminhão e dia
+  // podem entrar agora (`processarPendentes` do Monito). Aqui é na mesma requisição, e uma falha não derruba a
+  // resposta: a parte diária já está gravada e a rodada de 10 minutos tenta as fichas de novo.
+  if (ctx.mve.apresentarFicha && p.modoCarreteiro === 'ligada') {
+    try {
+      const fichas = await reprocessarFichasProprias(p.admin, { obraId: p.obraId, projeto: p.projeto }, { mveId: l.mveId, dt: l.dtMovimentacao })
+      if (fichas.anexadas + fichas.aguardando + fichas.recusadas + fichas.erros > 0) return json({ ...resposta, fichasDeViagens: fichas })
+    } catch (e) {
+      console.warn('[parte diária] anexar as fichas de frota própria falhou:', e instanceof Error ? e.message : String(e))
+    }
+  }
   return json(resposta)
 }
 

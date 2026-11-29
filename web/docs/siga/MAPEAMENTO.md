@@ -91,8 +91,8 @@ não no do web. `foto_controle_producao_id` é sempre nulo: a foto não é ligad
 
 ## Carreteiro: `mvt_carreteiro`, `mvt_carreteiro_rodoviario`, `mvt_carreteiro_urbana`
 
-Estrutura pelos documentos e pelo código do Monito (que grava nessas tabelas em produção); os tipos exatos das
-colunas das viagens serão conferidos com o diagnóstico ampliado antes de ligar a gravação.
+Estrutura pelos documentos e pelo código do Monito (que grava nessas tabelas em produção), conferida com a leitura
+da estrutura real de 29/11/2026 (ver "Conferência com a estrutura real", no fim).
 
 | Tabela | O que é | Quem preenche |
 |---|---|---|
@@ -112,6 +112,36 @@ calculado e a garantia do contrato; `_producao` é volume × DT pago; `_vpgcar` 
 
 Leitura para a produção por viagens: as viagens não excluídas do projeto, do terceiro (pela ficha) e da frota
 própria (pela linha do dia em `mvt_mve`), somadas por dia e por serviço.
+
+### Frota própria: viagens com o pai `mvt_mve`
+
+O caminhão próprio (`cdt_mve.mve_tp` diferente de `'C'`, com contrato de locação e de produção no mês: o `M+C`) não
+tem ficha em `mvt_carreteiro`. As viagens dele vão para as mesmas `mvt_carreteiro_rodoviario` e
+`mvt_carreteiro_urbana`, penduradas na **linha do dia da Parte Diária**. Quem decide o caminho é o cadastro do
+caminhão no SIGA, nunca uma marca vinda do app. O conector só insere as viagens e marca a linha
+(`siga-campo`, ação `carreteiro_enviar`; regras em `_shared/monito/carreteiro-proprio.ts`).
+
+| Coluna | O que vai | Quem preenche |
+|---|---|---|
+| `carreteiro_rodoviario_mvt_mve_id`, `carreteiro_urbana_mvt_mve_id` | o número da linha do dia (`mvt_mve.mve_id`) que recebe a ficha | conector |
+| `carreteiro_*_carreteiro_id` | nulo (a coluna não entra no `INSERT`): nenhuma viagem tem os dois pais | conector |
+| `carreteiro_*_mve_id` | nulo, como no terceiro: o caminhão é o da linha (`mvt_mve.mve_mve_id`) | conector |
+| `carreteiro_*_contrato_item_id` | item de contrato de produção (forma `C`) vigente do caminhão para o serviço, o de maior número; o item de locação não tem serviço e não entra | conector |
+| as demais colunas da viagem | as mesmas do terceiro, com as mesmas validações e o mesmo cálculo (`_dtcalc`, `_dtpg`, `_producao`, `_vpgcar`, `_mtransp`, `_qde_vg`) | o app e o conector |
+| `mvt_mve.mve_ficha` | o número da ficha: o que a linha já tiver (posto no SIGA web ou vindo de app antigo); senão, o próximo da série da obra no ano, que é uma só para `carreteiro_ficha` e `mve_ficha` (cinco dígitos) | conector |
+| `mvt_mve.mve_ficha_concreto` | `'S'` se as viagens são com NF, `'N'` se não (a ficha é toda de um tipo) | conector |
+| `mvt_mve.mve_alterador_nome`, `mve_alterador_dh` | nome do usuário do SIGA de quem lançou a ficha e o `NOW()` do servidor, ao marcar a linha | conector |
+
+A linha que recebe a ficha é a primeira do caminhão no dia que seja da obra da ficha, de obra do mesmo tipo
+(rodoviária ou urbana), com serviço produtivo (fora dos grupos improdutividade e manutenção), sem viagens e sem a
+medição gerada. Cada linha recebe uma ficha: a segunda ficha do dia precisa de uma fração. A linha é relida e
+travada dentro da transação antes de receber as viagens. `mve_valor_ficha` não é gravado (no SIGA ele não é lido
+por nada: o total da produção do próprio é a soma de `_vpgcar`).
+
+Se não há linha que sirva, **nada é gravado no SIGA**: a ficha fica guardada no InfraWork
+(`integracao_documento`, estado `aguardando`) e entra quando a linha aparecer. Quem anexa segura uma trava de
+sessão do MySQL (`GET_LOCK`, por caminhão e dia), que não grava nada e serve só para duas funções não anexarem a
+mesma ficha ao mesmo tempo.
 
 ## Parte Diária: `mvt_mve` e `mvt_equipamento_pequeno`
 
@@ -143,14 +173,15 @@ equipamento e a mesma data.
 | `mve_km_real` | km real da linha anterior (`mvt_movimentacao_historico`) mais a diferença, só em equipamento com `cdt_mve.envia_km_rabbot = 'S'` e com histórico; senão 0 | conector |
 | `mve_chapa` | chapa do operador; vazia vira `000000` | o app |
 | `mve_h_inicio`, `mve_h_fim` | horário trabalhado (`HH:MM`) | o app |
-| `mve_ficha` | número da ficha de papel, só no caminhão próprio (`M+C`); nos outros fica nulo | o app |
+| `mve_ficha` | número da ficha de viagens, só no caminhão próprio (`M+C`); nos outros fica nulo. Nasce nulo na parte diária (o app não digita; o conector ainda aceita o número de um app antigo) e é preenchido quando a ficha do Carreteiro é pendurada na linha | conector (ver "Frota própria: viagens com o pai `mvt_mve`") |
 | `mve_observacao` | texto livre, gravado sem acento | o app |
 | `mve_medicao_gerada` | `'N'` | conector |
 | `mve_cadastrador_nome`, `mve_cadastrador_dh` | nome do usuário do SIGA de quem lançou (corta em 100) e o `NOW()` do servidor do SIGA | conector |
 | `mve_deletado` | `'N'` | conector |
-| `mve_ficha_concreto`, `mve_valor_ficha` | preenchidas quando o caminhão próprio recebe as viagens na linha do dia (etapa G3) | não gravadas aqui |
+| `mve_ficha_concreto` | nulo na inserção; `'S'` ou `'N'` quando o caminhão próprio recebe as viagens na linha do dia | conector, ao pendurar a ficha |
+| `mve_valor_ficha` | no SIGA não é lido por nada | não gravada |
 | `mve_ca` … `mve_vr`, `mve_fr` | o cálculo da medição do SIGA | não gravadas aqui (ficam no padrão) |
-| `mve_chapa_encarregado`, `mve_alterador_*`, `mve_excluidor_*` | edição e exclusão no SIGA web | não gravadas aqui |
+| `mve_chapa_encarregado`, `mve_alterador_*`, `mve_excluidor_*` | edição e exclusão no SIGA web | não gravadas aqui (o `mve_alterador_*` só é gravado ao pendurar a ficha do caminhão próprio) |
 
 ### `mvt_equipamento_pequeno`: um período por linha
 
@@ -166,8 +197,41 @@ equipamento e a mesma data.
 | `_medicao_gerada`, `_deletado` | `'N'` | conector |
 | `_cadastrador_nome`, `_cadastrador_dh` | nome do usuário do SIGA de quem lançou e o `NOW()` do servidor do SIGA | conector |
 
-O que ainda depende do diagnóstico ampliado em produção, antes de ligar a gravação: a estrutura de `cdt_grupo`
-(o conector usa `grupo_id` e `grupo_nome`; os grupos 3 e 4, improdutividade e manutenção, exigem horímetro
-inicial igual ao final) e o tipo de `cdt_forma_remuneracao.forma_remuneracao_tp`: a lista de equipamentos junta
-os tipos dos contratos em ordem e espera `C` antes de `MVE`, como a consulta do SIGA web e a do Monito.
+Confirmado pela leitura de 29/11/2026: `cdt_grupo` tem `grupo_id` e `grupo_nome` (os grupos 3 e 4, improdutividade
+e manutenção, exigem horímetro inicial igual ao final), e `cdt_forma_remuneracao.forma_remuneracao_tp` é
+`enum('C','MVE','A','EPP')`: a lista de equipamentos junta os tipos dos contratos em ordem e espera `C` antes de
+`MVE`, como a consulta do SIGA web e a do Monito.
+
+## Conferência com a estrutura real (29/11/2026)
+
+A leitura ampliada (Gerencial › Integrações › Ler a estrutura) trouxe as tabelas `mvt_*`, as visões, os cadastros que
+os dois módulos usam e uma amostra do projeto 174. O que ela confirmou:
+
+- **Colunas**: nenhuma coluna citada pelo SQL do conector falta no SIGA, e cada `INSERT` cobre as colunas
+  obrigatórias de `mvt_carreteiro`, `mvt_carreteiro_rodoviario`, `mvt_carreteiro_urbana`, `mvt_mve` e
+  `mvt_equipamento_pequeno`.
+- **Servidor**: MySQL 5.7 no fuso `-03` (o `NOW()` dos carimbos é a hora de São Paulo) e em modo estrito
+  (`STRICT_TRANS_TABLES`): texto maior que a coluna e valor fora da lista dão erro, em vez de serem cortados. O
+  conector corta os nomes (40 e 100 caracteres) e o esquema do envio limita os campos nos tamanhos reais.
+- **Listas de valores**: posição da descarga (10 valores no rodoviário, 4 na urbana), tipo do equipamento
+  (`M`, `V`, `E`, `C`) e perfis (`AC`, `AD`, `AS`, `SU`, `UC`, `CE`) são os que as regras usam.
+- **Chaves estrangeiras**: equipamento, obra, serviço, item de contrato, transferência, chefe (`sys_usuario`),
+  equipe e local de descarga. A viagem aponta para a ficha (`mvt_carreteiro`) ou para a linha do dia (`mvt_mve`); a
+  outra coluna fica nula.
+- **Sem gatilhos e sem índice único** nas tabelas `mvt_*`: quem evita a duplicata é o conector.
+
+Os lançamentos reais da amostra foram recalculados com as regras do conector, sem gravar nada:
+
+| O que | Resultado |
+|---|---|
+| Viagens rodoviárias (67) | iguais em todas depois do ajuste de arredondamento abaixo (65 antes) |
+| Parte diária, início encadeado (219 pares de linhas) | iguais em todos |
+| Parte diária, km real (206 pares) | iguais em 191; os outros 15 são de um equipamento sem rastreio cujas linhas têm km real acumulado (a procedure `proc_km_real_atualiza`, que roda em alteração e exclusão, não olha a marca de rastreio) |
+| Pequeno porte (75 períodos) | iguais em 69; os outros vêm de mês incompleto na amostra ou de preço de contrato alterado depois |
+
+**Arredondamento da viagem.** O SIGA web manda a produção e o valor com 4 casas e a coluna, que tem 2, arredonda de
+novo, sempre meio para cima. O Monito arredondava direto para 2 casas e ficava 1 centavo diferente quando a conta
+caía no meio (21,25 × 90,38 = 1920,575). O conector segue o SIGA web (`arred2Siga`, em `carreteiro-regras.ts`); é o
+único ponto em que essas regras deixaram de ser as do Monito. O valor da ficha é a soma das viagens sem arredondar,
+arredondada uma vez, como está gravado no SIGA (pode ficar 1 centavo abaixo da soma dos valores gravados).
 

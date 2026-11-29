@@ -55,10 +55,10 @@ InfraWork. O app de campo é o mesmo de todas as empresas: quem leva o lançamen
 | D. Usuários | Apontador entra no app com o usuário do SIGA; usuário do web ligado ao do SIGA | em produção (migração 0072, função `siga-login`) |
 | E. Gravação | Fila de saída que grava no SIGA o que é lançado no web e no app | em produção desde 29/11/2026 (migração 0073), com a gravação desligada; falta o piloto na 6.508 |
 | F. Fotos | Fotos do SIGA para cá e daqui para lá; alerta de falha | a fazer |
-| G0. Reconhecimento | Diagnóstico lê as tabelas de movimentação (`mvt_*`), as visões e uma amostra do projeto | função em produção; falta rodar a leitura na tela |
+| G0. Reconhecimento | Diagnóstico lê as tabelas de movimentação (`mvt_*`), as visões e uma amostra do projeto | concluída: leitura rodada em 29/11/2026 e conferida com o conector (ver `docs/siga/MAPEAMENTO.md`) |
 | G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | em produção desde 29/11/2026 (migração 0074, funções `siga` e `siga-campo`, web e app), com o módulo desligado; falta a simulação na 6.508 |
 | G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) e período de pequeno porte (`mvt_equipamento_pequeno`) | em produção desde 29/11/2026 (ações `parte_diaria_*` da função `siga-campo`, app e web, sem migração nova), com o módulo desligado; falta a simulação na 6.508 |
-| G3. Frota própria | Viagens do caminhão próprio na linha do dia da Parte Diária | a fazer |
+| G3. Frota própria | Viagens do caminhão próprio na linha do dia da Parte Diária; a ficha que chega antes da parte diária fica guardada e entra sozinha | em produção desde 29/11/2026 (migração 0075, funções `siga` e `siga-campo`, app e web), com o Carreteiro desligado; falta a simulação na 6.508 |
 
 ### Vínculos
 
@@ -144,14 +144,44 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
 - **Só insere.** Alterar e excluir depois de enviado continua no SIGA web.
 - **Registro de cada envio** em `integracao_documento` (id gerado no aparelho, o que veio, o que foi gravado, os
   números no SIGA). O SIGA não tem coluna para o id do envio: reenviar o mesmo id devolve a resposta guardada, e a
-  conferência pelo conteúdo, que o Monito já fazia, cobre o resto.
+  conferência pelo conteúdo, que o Monito já fazia, cobre o resto. Estados: `enviado`, `simulado`, `aguardando` e
+  `recusado` (os dois últimos são da frota própria, abaixo).
 - **Modo por módulo e por obra** (`integracao_obra.gravacao_carreteiro`, `gravacao_parte_diaria`; mudados por
   `siga_gravacao_definir` com o módulo): desligada, simulacao (confere e calcula contra o SIGA de verdade, guarda
   as linhas, não grava) ou ligada. Cada módulo nasce desligado, mesmo em obra com a Produção ligada.
 - **Carreteiro de terceiros**: cabeçalho em `mvt_carreteiro` (chefe da obra na data, transferência, número e valor
   da ficha) e viagens em `mvt_carreteiro_rodoviario` ou `_urbana` (item de contrato, DT calculado e pago, valor
-  por viagem), numa transação. O caminhão de frota própria é recusado até a etapa G3 (a viagem dele é filha da
-  linha do dia em `mvt_mve`, que a Parte Diária grava).
+  por viagem), numa transação.
+- **Carreteiro de frota própria** (etapa G3; regras portadas em `_shared/monito/carreteiro-proprio.ts`, o que é
+  nosso em `_shared/siga-frota-propria.ts`). O caminhão próprio (`mve_tp` diferente de `'C'`, com contrato de
+  locação e de produção no mês: o "M+C" da Parte Diária) não tem ficha em `mvt_carreteiro`: as viagens são filhas
+  da **linha do dia** em `mvt_mve`, que a Parte Diária grava. Quem decide é o cadastro do caminhão no SIGA.
+  - `carreteiro_caminhoes` traz os caminhões de terceiro e os próprios do chefe (`proprio: true`);
+    `carreteiro_servicos` e `carreteiro_precheck` valem para os dois (a conferência do próprio usa a lista "M+C"
+    do chefe no mês e avisa se a parte diária do dia já foi lançada);
+  - `carreteiro_enviar` com caminhão próprio: se existe linha do dia que sirva (da obra da ficha, do mesmo tipo,
+    com serviço produtivo, sem viagens e sem medição gerada), as viagens são anexadas a ela numa transação, e a
+    linha recebe o número da ficha (`mve_ficha`: o que ela já tiver ou o próximo da série da obra no ano, que é a
+    mesma do terceiro) e o tipo (`mve_ficha_concreto`). A resposta é a do Monito: `proprio`, `sigaMveId`,
+    `numeroFicha`, `viagensInseridas`, `valorFicha`. A ficha não leva quilometragem e o app não digita o número;
+  - se não há linha que sirva, **nada vai para o SIGA**: a ficha fica em `integracao_documento` com o estado
+    `aguardando` (a ficha, a hora da captura e o usuário do SIGA de quem lançou) e a resposta é
+    `{ ok, proprio, aguardandoParteDiaria: true, motivo }`. Para o app o envio terminou. No Monito essa espera
+    ficava em arquivos;
+  - a ficha que espera é tentada de novo: quando `parte_diaria_enviar_mve` grava a linha do dia do caminhão (na
+    mesma requisição, sem derrubar a resposta), quando outra ficha do mesmo caminhão e dia entra, quando o
+    apontador abre a lista do Carreteiro (`carreteiro_pendentes`) e na rodada de 10 minutos (`sincronizar` da
+    função `siga`, depois da leitura da produção: cobre a linha lançada no SIGA web). Só com o Carreteiro da
+    obra ligado. Quem anexa segura uma trava de sessão do MySQL (`GET_LOCK`, por caminhão e dia), no lugar do
+    processo único do Monito;
+  - a espera termina sem gravar em dois casos, e o registro passa a `recusado`, com o motivo em `resposta.error`:
+    60 dias sem a parte diária do dia (`EXPIRADA`, a validade do Monito) ou recusa do SIGA na hora de anexar
+    (medição do mês gerada, serviço sem contrato). Aparece no app ("O servidor não conseguiu gravar") e em
+    Lançamentos no SIGA ("Não gravado"); as viagens precisam ser lançadas de novo;
+  - simulação: confere e calcula, registra `simulado` e diz se a ficha entraria numa linha (`sigaMveId`) ou se
+    ficaria esperando (`aguardariaParteDiaria`, `motivo`); nada é gravado e nada fica esperando;
+  - reenvio: o mesmo id já enviado devolve a resposta guardada; as mesmas viagens já penduradas numa linha do dia
+    são reconhecidas pelo conteúdo, com a gravação ligada.
 - **Parte Diária** (ações `parte_diaria_*`, em `_shared/siga-parte-diaria.ts`; regras e SQL portados em
   `_shared/monito/parte-diaria-*.ts` e `siga-parte-diaria-db.ts`). As respostas são as das rotas do Monito, mais
   `ok` e, nas leituras, o `modo` do módulo:
@@ -182,7 +212,9 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
   entra no lugar de Viagens. Lista, ficha, viagens (padrão do dia, viagem rápida, repetir última) e revisão, com
   rascunho automático, fila local e as listas do SIGA guardadas para uso sem sinal. Recusa corrigível reabre a
   ficha no campo; recusa que o administrador resolve (módulo desligado, usuário sem vínculo) deixa reenviar a
-  mesma ficha.
+  mesma ficha. O caminhão da frota própria vem marcado; a ficha que o servidor guardou aparece como "Aguardando a
+  Parte Diária", com o que falta, e sai da lista quando entra. Na Parte Diária, a linha do caminhão com viagens
+  avisa que a ficha é lançada no Carreteiro.
 - **No web**: uma linha por módulo na seção Gravação no SIGA, o selo Carreteiro na aba Serviços (com "Vira
   produção" ou "Não vira produção") e a consulta Acompanhamento › Lançamentos no SIGA.
 - Roteiros de teste contra a cópia local: `scripts/siga-local/`.
@@ -205,7 +237,10 @@ Regras que valem sempre:
 - `desconectar`: apaga a credencial.
 - `projetos`, `cadastros`, `sincronizar` (com `obra_id`): quem planeja a obra. Lista os projetos, os cadastros do
   projeto (com quantos lançamentos usam cada um) e lê a produção agora. Sem `obra_id` e com a chave de serviço
-  (o `pg_cron`, a cada 10 minutos), `sincronizar` percorre todas as obras vinculadas.
+  (o `pg_cron`, a cada 10 minutos), `sincronizar` percorre todas as obras vinculadas. Depois da leitura de cada
+  obra, tenta gravar as fichas de carreteiro de frota própria que esperam a parte diária; o resumo da obra traz
+  `frota_propria` (`anexadas`, `aguardando`, `recusadas`, `erros`) e a resposta da rodada, a soma. Uma falha
+  aqui não desfaz a leitura.
 - `enviar` (com `obra_id`): quem lança na obra. Processa a fila de saída da obra agora. Com a chave de serviço
   (o aviso da fila), envia o que está pendente em todas as empresas.
 - `usuarios`, `vincular_usuario` (`user_id`, `externo_id` ou nulo para desfazer): god ou adm. O nome e o login

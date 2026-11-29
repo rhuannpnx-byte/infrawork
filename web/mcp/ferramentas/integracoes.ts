@@ -71,7 +71,10 @@ export const integracoes = ferramenta({
     'Gravação: gravacao (modo: desligada | simulacao | ligada; modulo: producao (padrão) | carreteiro | ' +
     'parte_diaria; só god e adm) define se a obra recebe lançamento pelo InfraWork. O Carreteiro e a Parte Diária ' +
     'são módulos do app de campo que gravam no SIGA como o Monito (só inserem), cada um com o seu modo; documentos ' +
-    'lista as fichas e partes diárias enviadas pelo app (enviado, simulado ou aguardando), com o que foi gravado. ' +
+    'lista as fichas e partes diárias enviadas pelo app, com o que foi gravado e o estado: enviado (gravado no ' +
+    'SIGA), simulado, aguardando (ficha de carreteiro de caminhão da frota própria guardada até a parte diária do ' +
+    'caminhão no dia existir; resposta.motivo diz o que falta; entra sozinha depois) ou recusado (a espera terminou ' +
+    'sem gravar: passou de 60 dias ou o SIGA recusou ao anexar; resposta.error diz o motivo). ' +
     'As viagens do carreteiro do SIGA viram produção quando o serviço do carreteiro está ligado (salvar_de_para) a ' +
     'um serviço do orçamento parametrizado como lançado por viagens. Desligada: só leitura. Simulação: aceita o lançamento e guarda o que gravaria, sem gravar. ' +
     'Ligada: o que é lançado, alterado ou excluído na obra (pelas ferramentas de produção) vai para o SIGA por uma ' +

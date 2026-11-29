@@ -1,6 +1,7 @@
 -- Cópia local do SIGA (MySQL de teste): as tabelas do Carreteiro e da Parte Diária que o diagnóstico de 27/11 não
--- leu. Estrutura PROVISÓRIA, tirada dos documentos do Monito (Anexo C do estudo, notas de schema, schema Prisma);
--- será trocada pela real quando o diagnóstico ampliado rodar em produção. Os dados são de teste.
+-- leu. A estrutura veio dos documentos do Monito (Anexo C do estudo, notas de schema, schema Prisma) e foi conferida
+-- com a leitura da estrutura real de 29/11/2026: as colunas que o conector usa batem, e os tipos que mudam o
+-- comportamento (as listas de valores abaixo) seguem os de produção. Os dados são de teste.
 -- Vêm do dump de produção citado no estudo (ESTUDO-LANCAMENTO-MVE-EPP-APP.md, Anexos C e D): mvt_mve,
 -- mvt_equipamento_pequeno, cdt_mve_transferencia e as visões. O resto (cdt_grupo, cdt_forma_remuneracao, sys_*)
 -- tem só as colunas que as consultas usam.
@@ -24,10 +25,11 @@ create table if not exists cdt_mve (
 -- do SIGA web e a do Monito dependem disso); o tipo real da coluna ainda não foi lido pelo diagnóstico.
 create table if not exists cdt_forma_remuneracao (
   forma_remuneracao_id int primary key auto_increment, forma_remuneracao_unidade_contrato_id int null,
-  forma_remuneracao_tp enum('C','MVE','EPP','A') not null, forma_remuneracao_formulario_medicao enum('MVE','P') null,
+  forma_remuneracao_tp enum('C','MVE','A','EPP') not null, forma_remuneracao_formulario_medicao enum('MVE','P') null,
   forma_remuneracao_nome varchar(60) null);
 -- cópia criada antes da Parte Diária tinha 'MVE' na frente: a troca preserva os valores pelo nome
-alter table cdt_forma_remuneracao modify forma_remuneracao_tp enum('C','MVE','EPP','A') not null;
+-- a ordem é a de produção: a lista de equipamentos junta os tipos em ordem e espera 'CMVE' para o caminhão próprio
+alter table cdt_forma_remuneracao modify forma_remuneracao_tp enum('C','MVE','A','EPP') not null;
 create table if not exists cdt_contrato_item (
   contrato_item_id int primary key auto_increment, contrato_item_mve_id int null, contrato_item_projeto_id int not null,
   contrato_item_forma_remuneracao_id int null, contrato_item_unidade_contrato_id int null,
@@ -108,7 +110,7 @@ create table if not exists mvt_carreteiro_rodoviario (
   carreteiro_rodoviario_carga_chapa_apontador char(6) null, carreteiro_rodoviario_descarga_hora time null,
   carreteiro_rodoviario_descarga_estaca_descarga char(6) null, carreteiro_rodoviario_descarga_largura decimal(10,2) not null default 0,
   carreteiro_rodoviario_descarga_comprimento decimal(10,2) not null default 0,
-  carreteiro_rodoviario_descarga_posicao varchar(10) null, carreteiro_rodoviario_descarga_chapa_apontador char(6) null,
+  carreteiro_rodoviario_descarga_posicao enum('LD','LE','PD-LD','PD-LE','3-FX-LD','3-FX-LE','AC-PD-LD','AC-PD-LE','AC-LD','AC-LE') null, carreteiro_rodoviario_descarga_chapa_apontador char(6) null,
   carreteiro_rodoviario_qde_vg int null, carreteiro_rodoviario_producao decimal(10,2) null,
   carreteiro_rodoviario_dtcalc decimal(13,4) null, carreteiro_rodoviario_dtpg decimal(13,4) null,
   carreteiro_rodoviario_vpgcar decimal(10,2) null, carreteiro_rodoviario_mtransp decimal(13,4) not null default 0,
@@ -126,7 +128,7 @@ create table if not exists mvt_carreteiro_urbana (
   carreteiro_urbana_carga_dt_fixo decimal(10,2) null, carreteiro_urbana_carga_chapa_apontador char(6) null,
   carreteiro_urbana_descarga_hora time null, carreteiro_urbana_descarga_bairro varchar(50) null,
   carreteiro_urbana_descarga_rua varchar(50) null, carreteiro_urbana_descarga_largura decimal(10,2) not null default 0,
-  carreteiro_urbana_descarga_comprimento decimal(10,2) not null default 0, carreteiro_urbana_descarga_posicao varchar(10) null,
+  carreteiro_urbana_descarga_comprimento decimal(10,2) not null default 0, carreteiro_urbana_descarga_posicao enum('LD','LE','PD-LD','PD-LE') null,
   carreteiro_urbana_descarga_chapa_apontador char(6) null, carreteiro_urbana_qde_vg int null,
   carreteiro_urbana_producao decimal(10,2) null, carreteiro_urbana_dtcalc decimal(13,4) null,
   carreteiro_urbana_dtpg decimal(13,4) null, carreteiro_urbana_vpgcar decimal(10,2) null,
@@ -236,6 +238,12 @@ create or replace view mvt_movimentacao_historico as
    where mm.mve_deletado = 'N'
    order by mm.mve_dt_movimentacao, mm.mve_id;
 
+-- Em cópia criada antes da conferência de 29/11/2026 a posição era texto livre: em produção é lista de valores, e
+-- o servidor (modo estrito) recusa o que não está nela.
+alter table mvt_carreteiro_rodoviario modify carreteiro_rodoviario_descarga_posicao
+  enum('LD','LE','PD-LD','PD-LE','3-FX-LD','3-FX-LE','AC-PD-LD','AC-PD-LE','AC-LD','AC-LE') null;
+alter table mvt_carreteiro_urbana modify carreteiro_urbana_descarga_posicao enum('LD','LE','PD-LD','PD-LE') null;
+
 -- ── dados de teste (projeto 174) ──
 replace into cdt_obra_tp_projeto (obra_tp_projeto_id, obra_tp_projeto_nome) values (1, 'Pavimentação urbana'), (2, 'Pavimentação rodoviária');
 update cdt_obra set obra_obra_tp_projeto_id = 2, obra_chefe_administrativo_id = 2 where obra_id = 1;
@@ -333,6 +341,10 @@ replace into cdt_mve (mve_id, mve_subgrupo_id, mve_chefe_equipe_id, mve_tp, mve_
   (705, 2, 2, 'M', 'ES-15', 'Volvo', 'EC210', 100, 'N'),
   (801, 4, 2, 'E', 'PV-30', 'Wacker', 'DPU 6555', null, 'N');
 -- o caminhão próprio ("M+C") é o CB-10 da etapa G1: contratos 1005 (MVE, por km) e 1006 (carreteiro)
+-- Etapa G3 (viagens de frota própria na linha do dia): os roteiros frota-propria-teste.mjs e campo-frota-propria.mjs
+-- usam só o que já está aqui. O CB-10 lança o serviço 901 pelo item 1006 (R$ 2,40, sem garantia), a linha do dia dele
+-- usa o 913 (produtivo), o 921 (improdutividade: não recebe viagem) ou o 923 (coringa, na obra urbana 2), e a
+-- escavadeira 701, só de locação, é o equipamento próprio que NÃO lança viagem.
 update cdt_mve set mve_primeiro_horimetro = 45000 where mve_id = 601;
 replace into cdt_mve_transferencia (mve_transferencia_id, mve_transferencia_mve_id, mve_transferencia_chefe_equipe_destino_id, mve_transferencia_situacao, mve_transferencia_dt, mve_transferencia_ultimo_hodometro) values
   (20, 701, 2, 'S', '2026-01-01', 1250.00), (21, 702, 2, 'S', '2026-01-01', null), (22, 703, 2, 'S', '2026-01-01', null),

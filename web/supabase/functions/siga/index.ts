@@ -16,8 +16,13 @@
 // Do serviço: { acao: 'sincronizar' } sem obra (pg_cron) envia a fila, percorre todas as obras vinculadas e
 // confere, no SIGA, quem dos usuários ligados continua ativo e com quais projetos; { acao: 'enviar' } (aviso da
 // fila) só envia.
+// `sincronizar` também tenta gravar as fichas de carreteiro de frota própria que esperam a parte diária do dia
+// (a linha pode ter sido lançada no SIGA web): o resumo da obra traz `frota_propria`, com o que entrou, o que
+// continua esperando e o que expirou ou foi recusado.
 // A empresa precisa ter a capacidade `integracao_siga`. A gravação no SIGA só acontece em obra com a gravação
-// ligada, e só inclui ou altera linhas de pnj_controle_producao (nunca apaga, nunca toca em cadastro).
+// ligada, e só inclui ou altera linhas de pnj_controle_producao (nunca apaga, nunca toca em cadastro). A exceção
+// são essas fichas de frota própria, e só com o Carreteiro da obra ligado: as viagens entram em
+// mvt_carreteiro_rodoviario ou _urbana e a linha do dia (mvt_mve) recebe o número da ficha, como em siga-campo.
 // A entrada do apontador com o usuário do SIGA é a função siga-login.
 
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2'
@@ -43,6 +48,8 @@ import {
 import { listarUsuarios, projetosDoUsuario, situacaoDosUsuarios, usuarioPorId } from '../_shared/siga-usuario.ts'
 import { enviarFila, type ResumoEnvio } from '../_shared/siga-saida.ts'
 import { amostraDoProjeto, estruturaDaMovimentacao } from '../_shared/siga-reconhecimento.ts'
+import { comConexao } from '../_shared/monito/ctx.ts'
+import { reprocessarFichasProprias } from '../_shared/siga-frota-propria.ts'
 
 const TIPO = 'siga'
 // tabelas de cadastro que interessam para gravar a produção (além das que as tabelas do Monito referenciam)
@@ -176,6 +183,38 @@ async function credencialDaEmpresa(
   return (data as { integracao_id: string; segredo: string } | null) ?? null
 }
 
+/**
+ * Fichas de carreteiro de frota própria que esperam a parte diária do dia: tenta gravar as que já têm linha do dia no
+ * SIGA e encerra as que expiraram. Usa a conexão já aberta e nunca lança: a leitura da produção vale mesmo que isto
+ * falhe. Com o Carreteiro da obra fora de 'ligada', nada vai para o SIGA (só a validade é conferida).
+ */
+async function reprocessarFrotaPropria(
+  admin: SupabaseClient,
+  con: ConexaoSiga,
+  v: VinculoObra,
+  resumo: ResumoSync
+): Promise<void> {
+  try {
+    const { data: vinc, error } = await admin
+      .from('integracao_obra')
+      .select('gravacao_carreteiro')
+      .eq('obra_id', v.obra_id)
+      .maybeSingle()
+    if (error) throw new Error(error.message)
+    const r = await comConexao(con, () =>
+      reprocessarFichasProprias(
+        admin,
+        { obraId: v.obra_id, projeto: v.externo_projeto_id },
+        {},
+        { anexar: vinc?.gravacao_carreteiro === 'ligada' }
+      )
+    )
+    if (r.anexadas + r.aguardando + r.recusadas + r.erros > 0) resumo.frota_propria = r
+  } catch (e) {
+    resumo.frota_propria = { erro: e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200) }
+  }
+}
+
 /** Grava o resultado da sincronização na obra e, quando houve mudança, erro ou foi pedida à mão, no histórico. */
 async function registrarSync(
   admin: SupabaseClient,
@@ -197,7 +236,11 @@ async function registrarSync(
       updated_at: agora
     })
     .eq('obra_id', v.obra_id)
-  const mudou = !!resumo && (resumo.novos > 0 || resumo.alterados > 0 || resumo.removidos > 0 || resumo.erros.length > 0)
+  const fp = resumo?.frota_propria
+  const fichasMudaram = !!fp && ('erro' in fp || fp.anexadas > 0 || fp.recusadas > 0 || fp.erros > 0)
+  const mudou =
+    !!resumo &&
+    (resumo.novos > 0 || resumo.alterados > 0 || resumo.removidos > 0 || resumo.erros.length > 0 || fichasMudaram)
   if (origem === 'manual' || erro || mudou)
     await admin.from('integracao_execucao').insert({
       integracao_id: v.integracao_id,
@@ -235,6 +278,8 @@ async function sincronizarTodas(admin: SupabaseClient): Promise<Record<string, u
     porIntegracao.set(v.integracao_id, lista)
   }
   const obras: Array<Record<string, unknown>> = []
+  // fichas de carreteiro de frota própria que esperavam a parte diária, somadas de todas as obras
+  const frotaPropria = { anexadas: 0, aguardando: 0, recusadas: 0, erros: 0 }
   for (const lista of porIntegracao.values()) {
     let con: ConexaoSiga | null = null
     let falhaConexao: string | null = null
@@ -252,8 +297,16 @@ async function sincronizarTodas(admin: SupabaseClient): Promise<Record<string, u
       try {
         if (!con) throw new Error(falhaConexao ?? 'Sem conexão com o SIGA')
         const resumo = await sincronizarObra(admin, con, v)
+        await reprocessarFrotaPropria(admin, con, v, resumo)
         await registrarSync(admin, v, 'cron', null, iniciado, resumo, null)
         obras.push({ obra_id: v.obra_id, ok: true, ...resumo, erros: resumo.erros.length })
+        const fp = resumo.frota_propria
+        if (fp && !('erro' in fp)) {
+          frotaPropria.anexadas += fp.anexadas
+          frotaPropria.aguardando += fp.aguardando
+          frotaPropria.recusadas += fp.recusadas
+          frotaPropria.erros += fp.erros
+        } else if (fp) frotaPropria.erros += 1
       } catch (e) {
         const erro = e instanceof Error ? e.message : String(e)
         await registrarSync(admin, v, 'cron', null, iniciado, null, erro)
@@ -277,7 +330,7 @@ async function sincronizarTodas(admin: SupabaseClient): Promise<Record<string, u
     }
     await con?.end().catch(() => undefined)
   }
-  return { ok: true, obras }
+  return { ok: true, obras, frota_propria: frotaPropria }
 }
 
 /** O aviso da fila: envia o que está pendente em todas as integrações, uma conexão por empresa. */
@@ -457,6 +510,7 @@ Deno.serve(async (req) => {
       }
       try {
         const resumo = await sincronizarObra(admin, con, v)
+        await reprocessarFrotaPropria(admin, con, v, resumo)
         await registrarSync(admin, v, 'manual', caller.id, iniciado, resumo, null)
         return json({ ok: true, resumo })
       } catch (e) {

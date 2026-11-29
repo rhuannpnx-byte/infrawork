@@ -368,7 +368,7 @@ A seção **Gravação no SIGA** diz o que a obra grava no SIGA pelo InfraWork. 
 | Módulo | O que é |
 |---|---|
 | Produção | O lançamento de produção, no web e no aplicativo de campo |
-| Carreteiro | A ficha do caminhão com as viagens do dia, no aplicativo de campo. Serve ao pagamento do carreteiro |
+| Carreteiro | A ficha do caminhão com as viagens do dia, no aplicativo de campo. A do caminhão de terceiro serve ao pagamento do carreteiro; as viagens do caminhão da frota própria entram na linha do dia da Parte Diária dele |
 | Parte Diária | O boletim diário do equipamento, no aplicativo de campo: as linhas do dia da máquina ou do veículo (por horímetro ou odômetro) e o período do equipamento de pequeno porte. Serve à medição de locação |
 
 Na Produção:
@@ -425,5 +425,9 @@ Em **Acompanhamento › Lançamentos no SIGA** (só em empresa com a integraçã
 |---|---|
 | Gravado no SIGA | O lançamento está no SIGA, com os valores mostrados |
 | Simulado | O módulo está em simulação: o lançamento foi conferido e calculado, sem gravar |
+| Aguardando | Ficha de caminhão da frota própria que chegou antes da parte diária do caminhão no dia. Está guardada no InfraWork e entra sozinha no SIGA quando a parte diária for lançada; a linha diz o que falta |
+| Não gravado | A ficha esperou a parte diária e não entrou: passou de 60 dias, ou o SIGA recusou na hora de entrar (a linha diz o motivo). As viagens precisam ser lançadas de novo |
+
+As viagens do caminhão da frota própria não têm ficha de carreteiro no SIGA: ficam na linha do dia da parte diária do caminhão, e o número da ficha vai nessa linha. O lançamento aparece aqui com **(frota própria)** ao lado do caminhão. A ficha que espera é gravada quando a parte diária é enviada pelo aplicativo ou, se a parte diária for lançada no SIGA, na leitura automática de 10 minutos.
 
 **ver as viagens** mostra cada viagem com o volume, o DT calculado, o DT pago e o valor, como foram gravados (ou como seriam, em simulação). Na parte diária, **ver as linhas** mostra o horário, a medição inicial e a final e o km real de cada linha do dia; no pequeno porte, **ver o período** mostra as datas, o valor e a quantidade de dias. **Linha completa** traz todos os campos. A página é só de consulta: depois de enviado, o lançamento é alterado ou excluído no SIGA.

@@ -25,7 +25,7 @@ const TIPO: Record<DocumentoSiga['tipo'], string> = {
 }
 const ESTADO: Record<
   DocumentoSiga['estado'],
-  { rotulo: string; variante: 'success' | 'accent' | 'warn'; titulo: string }
+  { rotulo: string; variante: 'success' | 'accent' | 'warn' | 'danger'; titulo: string }
 > = {
   enviado: { rotulo: 'Gravado no SIGA', variante: 'success', titulo: 'Está gravado no SIGA' },
   simulado: {
@@ -36,8 +36,34 @@ const ESTADO: Record<
   aguardando: {
     rotulo: 'Aguardando',
     variante: 'warn',
-    titulo: 'Guardado: entra no SIGA quando a Parte Diária do equipamento for lançada'
+    titulo:
+      'Ficha de caminhão da frota própria, guardada: entra no SIGA sozinha quando a Parte Diária do caminhão no dia for lançada'
+  },
+  recusado: {
+    rotulo: 'Não gravado',
+    variante: 'danger',
+    titulo:
+      'A ficha esperou a Parte Diária e não entrou no SIGA (expirou, ou o SIGA recusou). As viagens precisam ser lançadas de novo'
   }
+}
+
+/**
+ * O que explica a situação de uma ficha de frota própria: o que falta para entrar (aguardando), por que não entrou
+ * (não gravado) ou, em simulação, o que aconteceria com ela. null nos outros lançamentos.
+ */
+function notaDaSituacao(d: DocumentoSiga): string | null {
+  const r = d.resposta ?? {}
+  const motivo = typeof r.motivo === 'string' && r.motivo.trim() !== '' ? r.motivo : null
+  if (d.estado === 'aguardando') return motivo ? `Falta: ${motivo}` : 'Falta a Parte Diária do dia.'
+  if (d.estado === 'recusado') {
+    const erro = (r.error ?? {}) as { message?: unknown }
+    return typeof erro.message === 'string' ? `Motivo: ${erro.message}` : null
+  }
+  if (d.estado === 'simulado' && r.proprio === true)
+    return r.aguardariaParteDiaria === true
+      ? `Se fosse gravada, ficaria aguardando a Parte Diária. ${motivo ?? ''}`.trim()
+      : 'Se fosse gravada, entraria na Parte Diária do dia, já lançada.'
+  return null
 }
 const CABECALHO =
   'border-b border-border bg-bg-elevated text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
@@ -143,6 +169,7 @@ function Inner(): ReactNode {
                   <tbody>
                     {linhas.map((d) => {
                       const r = d.resposta ?? {}
+                      const nota = notaDaSituacao(d)
                       const valor =
                         typeof r.valorFicha === 'number'
                           ? r.valorFicha
@@ -179,6 +206,13 @@ function Inner(): ReactNode {
                                   <Linhas tipo={d.tipo} enviado={d.enviado} />
                                 ) : null}
                               </>
+                            ) : null}
+                            {nota ? (
+                              <p
+                                className={`mt-1 max-w-2xl text-xs ${d.estado === 'recusado' ? 'text-danger' : 'text-text-muted'}`}
+                              >
+                                {nota}
+                              </p>
                             ) : null}
                           </td>
                           <td className="tabular whitespace-nowrap px-3 py-2 text-text-muted">
@@ -247,7 +281,15 @@ function quadroDe(tipo: DocumentoSiga['tipo'], enviado: Record<string, unknown>)
   const chefe = texto(cabecalho.chefeEquipeNome)
   if (tipo === 'carreteiro')
     return {
-      resumo: chefe ? `Chefe da obra na data: ${chefe}` : '',
+      resumo: junta(
+        chefe ? `Chefe da obra na data: ${chefe}` : '',
+        // frota própria: as viagens não têm ficha em mvt_carreteiro; são filhas da linha do dia da Parte Diária
+        cabecalho.proprio === true
+          ? numero(cabecalho.sigaMveId) != null
+            ? `Frota própria: viagens na linha do dia nº ${texto(cabecalho.sigaMveId)} da Parte Diária`
+            : 'Frota própria: as viagens entram na linha do dia da Parte Diária'
+          : ''
+      ),
       colunas: [
         { titulo: 'Carga' },
         { titulo: 'Descarga' },

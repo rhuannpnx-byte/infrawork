@@ -237,7 +237,7 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   siga_saida_concluir:
     'fila de saída: só o conector (Edge Function siga) grava o resultado do envio',
   siga_documento_gravar:
-    'registro das fichas de carreteiro e partes diárias: só o conector (Edge Function siga-campo) grava; a IA lê por integracoes.documentos',
+    'registro das fichas de carreteiro e partes diárias: só o conector grava (Edge Function siga-campo; a siga também, quando a rodada de 10 minutos grava uma ficha de frota própria que esperava a parte diária); a IA lê por integracoes.documentos',
   siga_aplicar_viagens:
     'viagens do carreteiro lidas do SIGA que viram produção: só o conector (Edge Function siga) aplica, na leitura',
   siga_login_registrar: 'limite de tentativas da entrada pelo SIGA: só a função siga-login',
@@ -251,7 +251,7 @@ export const RPCS_IGNORADAS: Record<string, string> = {
 export const FUNCOES_IGNORADAS: Record<string, string> = {
   me: 'perfil da sessão do web; o MCP usa quem_sou',
   'siga-campo':
-    'Carreteiro e Parte Diária do SIGA no app de campo (catálogos, conferência e envio com as regras do SIGA): são lançados pelo apontador no app; a IA lê os documentos por integracoes.documentos',
+    'Carreteiro (terceiro e frota própria) e Parte Diária do SIGA no app de campo (catálogos, conferência, envio com as regras do SIGA e a consulta das fichas de frota própria que esperam a parte diária): são lançados pelo apontador no app; a IA lê os documentos por integracoes.documentos',
   'siga-login':
     'entrada do apontador no app de campo com o usuário e a senha do SIGA: não é operação de IA (e a senha nunca passa por ela)'
 }

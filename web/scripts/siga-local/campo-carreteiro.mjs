@@ -2,6 +2,7 @@
 // stack local) → função siga-campo → cópia local do SIGA (MySQL sigateste). Entra com o usuário do SIGA (login falso
 // na 5599). Três cenários: simulacao (confere e não grava), ligada (grava e confere as colunas) e reenvio (módulo
 // desligado com a ficha digitada: recusa, e a mesma ficha vai de novo). O que o roteiro grava, ele apaga no fim.
+// A ficha é de caminhão de terceiro; a do caminhão da frota própria é o roteiro campo-frota-propria.mjs.
 //   node scripts/siga-local/campo-carreteiro.mjs <obra> <simulacao|ligada|reenvio> <pasta das capturas>
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -135,8 +136,9 @@ try {
   const folha = page.getByRole('dialog').last()
   await folha.getByRole('button', { name: /CT-01/ }).waitFor()
   check(
-    'ficha: só caminhão de terceiro na lista (o próprio CB-10 fica fora)',
-    (await folha.getByRole('button', { name: /CB-10/ }).count()) === 0
+    'ficha: o caminhão da frota própria (CB-10) entra na lista marcado, e o de terceiro não leva a marca',
+    /Frota própria/.test(await folha.getByRole('button', { name: /CB-10/ }).innerText()) &&
+      !/Frota própria/.test(await folha.getByRole('button', { name: /CT-01/ }).innerText())
   )
   await foto('2_caminhoes')
   check(

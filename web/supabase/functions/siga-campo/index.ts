@@ -3,10 +3,16 @@
 // Toda ação leva `obra_id` (a obra do InfraWork, ligada a um projeto do SIGA) e exige: poder lançar na obra e
 // estar ligado a um usuário do SIGA.
 //   { acao: 'carreteiro_catalogo', dt? }                       obras do projeto, locais de carga e destinos
-//   { acao: 'carreteiro_caminhoes', obra_siga_id, dt? }        chefe da obra na data e os caminhões dele
+//   { acao: 'carreteiro_caminhoes', obra_siga_id, dt? }        chefe da obra na data e os caminhões dele: os de
+//                                                              terceiro e os da frota própria (`proprio: true`)
 //   { acao: 'carreteiro_servicos', mve_id, dt? }               serviços do caminhão por contrato
 //   { acao: 'carreteiro_precheck', obra_siga_id, mve_id, dt? } as regras de cabeçalho, sem gravar
-//   { acao: 'carreteiro_enviar', ficha }                       grava a ficha (ou simula, conforme o modo da obra)
+//   { acao: 'carreteiro_enviar', ficha }                       grava a ficha (ou simula, conforme o modo da obra).
+//                                                              Caminhão próprio: as viagens entram na linha do dia
+//                                                              da Parte Diária; sem ela, a ficha fica guardada
+//                                                              (`aguardandoParteDiaria`) e entra sozinha depois
+//   { acao: 'carreteiro_pendentes', ids? }                     fichas de frota própria de quem chama que esperam a
+//                                                              parte diária e as que o servidor não conseguiu gravar
 // Parte Diária (_shared/siga-parte-diaria.ts), com os corpos das rotas do Monito mais `ok` e, nas leituras, `modo`:
 //   { acao: 'parte_diaria_mves', dt? }                         equipamentos do chefe no mês, com o estado
 //   { acao: 'parte_diaria_contexto', mve_id, dt? }             tudo que o formulário precisa e os bloqueios
@@ -34,17 +40,22 @@ import { fichaCarreteiroSchema } from '../_shared/monito/carreteiro-schema.ts'
 import { autorizarObra, avaliarCabecalho, avisosContratoDuplicado } from '../_shared/monito/carreteiro-cabecalho.ts'
 import { prepararViagens } from '../_shared/monito/carreteiro-viagens.ts'
 import { dataBR, hojeSP, valorFicha } from '../_shared/monito/carreteiro-regras.ts'
+import { primeiroDiaDoMes, ultimoDiaDoMes } from '../_shared/monito/parte-diaria-regras.ts'
 import {
   findFichaCarreteiroJaGravada,
   getChefeObraNaData,
   getMveTp,
   getObraResumo,
+  getPlacasMves,
   insertCarreteiro,
   insertViagensRodoviario,
   insertViagensUrbana,
+  listLinhasDoDiaParaFicha,
   listMvesDoChefeNaData,
   nextCarreteiroFicha
 } from '../_shared/monito/siga-db.ts'
+import { listMvesParteDiaria } from '../_shared/monito/siga-parte-diaria-db.ts'
+import { enviarFichaPropria, fichasPropriasDoUsuario, reprocessarFichasProprias } from '../_shared/siga-frota-propria.ts'
 import { parteDiaria, type ModoModulo } from '../_shared/siga-parte-diaria.ts'
 
 type Modo = ModoModulo
@@ -146,13 +157,20 @@ Deno.serve(async (req) => {
         const chefe = await getChefeObraNaData(obraSiga, dt)
         if (!chefe)
           return recusa(422, 'OBRA_SEM_CHEFE', `A obra selecionada não possue chefe de equipe vinculado, no dia ${dataBR(dt)}`)
-        // Só terceiros por enquanto: a frota própria depende da Parte Diária (a viagem é filha da linha do dia).
+        // Terceiros (mve_tp 'C', contrato 'C') e FROTA PRÓPRIA ("M+C" do mês: mve_tp != 'C' com contratos de locação
+        // e de produção). O operador lança os dois no mesmo módulo; quem decide o destino da gravação é o cadastro do
+        // caminhão no SIGA.
         const caminhoes = await listMvesDoChefeNaData(chefe.id, dt)
+        const proprios = await listMvesParteDiaria(chefe.id, primeiroDiaDoMes(dt), ultimoDiaDoMes(dt), { tipos: ['M+C'] })
+        const placas = await getPlacasMves(proprios.map((m) => m.id))
         return json({
           ok: true,
           dt,
           chefe,
-          caminhoes: caminhoes.map((m) => ({ id: m.id, prefixo: m.prefixo, placa: m.placa, marca: m.marca, modelo: m.modelo, proprio: false }))
+          caminhoes: [
+            ...caminhoes.map((m) => ({ id: m.id, prefixo: m.prefixo, placa: m.placa, marca: m.marca, modelo: m.modelo, proprio: false })),
+            ...proprios.map((m) => ({ id: m.id, prefixo: m.prefixo, placa: placas.get(m.id) ?? null, marca: m.marca, modelo: m.modelo, proprio: true }))
+          ]
         })
       }
 
@@ -173,13 +191,19 @@ Deno.serve(async (req) => {
         if ('recusa' in auth)
           return json({ ok: false, chefe: null, transferenciaId: null, bloqueios: [{ code: auth.recusa.code, message: auth.recusa.message }], avisos: [] })
         const proprio = ((await getMveTp(mveId)) ?? 'C') !== 'C'
-        if (proprio)
-          return json({
-            ok: false, proprio, chefe: null, transferenciaId: null, avisos: [],
-            bloqueios: [{ code: 'FROTA_PROPRIA_INDISPONIVEL', message: 'Caminhão de frota própria: o lançamento entra junto com a Parte Diária, que ainda não está disponível neste app.' }]
-          })
-        const cab = await avaliarCabecalho({ usuarioId: usuario.sub, obraId: obraSiga, mveId, dt, pararNoPrimeiro: false })
+        const cab = await avaliarCabecalho({ usuarioId: usuario.sub, obraId: obraSiga, mveId, dt, pararNoPrimeiro: false, proprio })
         const avisos = await avisosContratoDuplicado(mveId, dt)
+        if (proprio) {
+          const linhas = await listLinhasDoDiaParaFicha(mveId, dt)
+          // os avisos são os do Monito; em simulação nada fica guardado, então a frase diz o que aconteceria
+          cab.avisos.push(
+            linhas.length > 0
+              ? `Frota própria: as viagens entram na linha da parte diária de ${dataBR(dt)} (já lançada).`
+              : modo === 'simulacao'
+                ? `Frota própria: a parte diária deste caminhão em ${dataBR(dt)} ainda não foi lançada. Com o módulo ligado, as viagens ficariam guardadas no servidor e entrariam sozinhas quando ela fosse lançada.`
+                : `Frota própria: a parte diária deste caminhão em ${dataBR(dt)} ainda não foi lançada. As viagens ficam guardadas no servidor e entram sozinhas quando ela for lançada.`
+          )
+        }
         return json({
           ok: cab.bloqueios.length === 0,
           proprio,
@@ -190,11 +214,25 @@ Deno.serve(async (req) => {
         })
       }
 
+      // Frota própria: o que o servidor está guardando à espera da parte diária e o que ele não conseguiu gravar
+      // (GET /carreteiro/proprio/pendentes do Monito). Quem consulta quer ver a situação de agora: com o módulo
+      // ligado, tenta anexar antes de listar.
+      if (acao === 'carreteiro_pendentes') {
+        const ids = Array.isArray(body.ids) ? body.ids.filter((v): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v)) : []
+        let reprocessadas = null
+        try {
+          reprocessadas = await reprocessarFichasProprias(admin, { obraId, projeto }, {}, { anexar: modo === 'ligada' })
+        } catch (e) {
+          console.warn('[siga-campo] reprocessar as fichas de frota própria falhou:', e instanceof Error ? e.message : String(e))
+        }
+        return json({ ok: true, modo, ...(await fichasPropriasDoUsuario(admin, obraId, caller.id, ids)), reprocessadas })
+      }
+
       // a Parte Diária tem o seu modo e as suas ações
       if (acao.startsWith('parte_diaria_'))
         return await parteDiaria({
           acao, body, obraId, integracaoId: vinc.integracao_id, projeto, modo: vinc.gravacao_parte_diaria as Modo,
-          usuario, callerId: caller.id, admin
+          modoCarreteiro: modo, usuario, callerId: caller.id, admin
         })
 
       if (acao !== 'carreteiro_enviar') return recusa(400, 'ACAO_DESCONHECIDA', 'Ação desconhecida.')
@@ -231,11 +269,17 @@ Deno.serve(async (req) => {
       if (tipoDaObra !== ficha.tipo)
         return recusa(422, 'TIPO_DIFERENTE_DA_OBRA', 'O tipo da ficha (rodoviária ou urbana) não é o da obra escolhida.')
 
+      const [caminhao] = await consultar<{ prefixo: unknown }>(conexao, 'select mve_prefixo as prefixo from cdt_mve where mve_id = ?', [ficha.mveId])
+      // Frota própria (mve_tp != 'C'): as viagens são filhas da linha do dia da Parte Diária, não de uma ficha em
+      // mvt_carreteiro. Quem decide é o cadastro do caminhão no SIGA, nunca uma marca vinda do app.
       const mveTp = await getMveTp(ficha.mveId)
       if (mveTp != null && mveTp !== 'C')
-        return recusa(422, 'FROTA_PROPRIA_INDISPONIVEL', 'Caminhão de frota própria: o lançamento entra junto com a Parte Diária, que ainda não está disponível neste app.')
+        return await enviarFichaPropria({
+          admin, obraId, integracaoId: vinc.integracao_id, projeto, modo, usuario, callerId: caller.id, ficha,
+          prefixo: caminhao?.prefixo != null ? String(caminhao.prefixo) : null,
+          anterior: anterior ? { estado: String(anterior.estado), resposta: anterior.resposta } : null
+        })
 
-      const [caminhao] = await consultar<{ prefixo: unknown }>(conexao, 'select mve_prefixo as prefixo from cdt_mve where mve_id = ?', [ficha.mveId])
       const rotulo = `${dataBR(dt)} · ${String(caminhao?.prefixo ?? `caminhão ${ficha.mveId}`).trim()} · ${ficha.viagens.length} ${ficha.viagens.length === 1 ? 'viagem' : 'viagens'}`
       const registrar = async (estado: 'enviado' | 'simulado', resposta: Record<string, unknown>, enviado: unknown): Promise<string | null> => {
         const { error } = await admin.rpc('siga_documento_gravar', {

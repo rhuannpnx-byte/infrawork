@@ -272,7 +272,11 @@ describe('datas e sync', () => {
 
 // Viagens reais do projeto 174, lidas do SIGA em 29/11/2026 (gravadas pelo SIGA web): produção e valor.
 describe('arredondamento da produção e do valor igual ao do SIGA web', () => {
-  const real = (volume: string, origem: string, descarga: string) =>
+  const real = (
+    volume: string,
+    origem: string,
+    descarga: string
+  ): ReturnType<typeof arredondarParaGravar> =>
     arredondarParaGravar(
       'R',
       calcularViagem(

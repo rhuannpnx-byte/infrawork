@@ -5,6 +5,8 @@
  * APP-CARRETEIRO-ALINHAMENTO-SIGA.md). Usadas pelo `POST /sync/carreteiro`
  * (para no primeiro bloqueio) e pelo `GET /carreteiro/precheck` (lista todos).
  */
+import { listMvesParteDiaria } from './siga-parte-diaria-db.ts';
+import { primeiroDiaDoMes, ultimoDiaDoMes } from './parte-diaria-regras.ts';
 import {
   getAcessoUsuario,
   getChefeAtualDoMve,
@@ -109,9 +111,9 @@ export async function avaliarCabecalho(input: {
 
   // 6.3 Caminhão vinculado ao chefe (transferência) e com contrato 'C' na data.
   if (res.chefe != null) {
-    // Frota própria (lista "M+C" do chefe no mês) entra com a Parte Diária: até lá a ficha de caminhão próprio
-    // é recusada antes de chegar aqui (siga-campo), e esta lista fica vazia por segurança.
-    const mves = input.proprio ? [] : await listMvesDoChefeNaData(res.chefe.id, dt, mveId);
+    const mves = input.proprio
+      ? await listMvesParteDiaria(res.chefe.id, primeiroDiaDoMes(dt), ultimoDiaDoMes(dt), { mveId, tipos: ['M+C'] })
+      : await listMvesDoChefeNaData(res.chefe.id, dt, mveId);
     if (
       mves.length === 0 &&
       bloquear(

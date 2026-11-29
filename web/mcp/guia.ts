@@ -95,7 +95,13 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   dessas obras são lançados no app de campo e gravados direto no SIGA, com as regras de lá; cada módulo tem o seu
   modo (integracoes.gravacao com modulo: desligada recusa o envio, simulacao confere e calcula contra o SIGA sem
   gravar, ligada grava) e o que foi enviado fica em integracoes.documentos (tipo carreteiro, parte_diaria_mve ou
-  parte_diaria_epp, com as linhas gravadas ou, em simulação, as que seriam). A Parte Diária tem dois lançamentos:
+  parte_diaria_epp, com as linhas gravadas ou, em simulação, as que seriam). O Carreteiro atende caminhão de
+  terceiro (ficha com cabeçalho e viagens) e caminhão da frota própria: as viagens do próprio não têm ficha no
+  SIGA, são penduradas na linha do dia da Parte Diária do caminhão. Se a parte diária do dia ainda não foi
+  lançada, a ficha é aceita e fica com o estado aguardando (resposta.motivo diz o que falta); ela entra sozinha
+  quando a parte diária é lançada pelo app ou, se for lançada no SIGA web, na leitura de 10 minutos. Depois de 60
+  dias esperando, ou se o SIGA recusar na hora de anexar (medição do mês gerada, contrato que deixou de valer), o
+  estado passa a recusado (resposta.error) e as viagens precisam ser lançadas de novo. A Parte Diária tem dois lançamentos:
   máquina e veículo, por dia (linhas com obra, serviço, equipe, horário e horímetro ou km final; o inicial é o
   último do SIGA, a primeira linha do dia é a principal e as outras são frações; só hoje e ontem), e equipamento
   de pequeno porte, por período dentro do mês (o valor de todos os períodos do mês é recalculado a cada inserção).

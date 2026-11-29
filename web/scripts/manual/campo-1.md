@@ -317,15 +317,18 @@ A tela seguinte acompanha o envio:
 
 # Carreteiro
 
-O módulo **Carreteiro** só existe nas obras ligadas ao SIGA. Ele registra a ficha do caminhão de terceiro com as viagens do dia, e a ficha é gravada no SIGA, onde serve ao pagamento do carreteiro. As regras são as do SIGA: o aplicativo confere a ficha lá antes de salvar.
+O módulo **Carreteiro** só existe nas obras ligadas ao SIGA. Ele registra a ficha do caminhão com as viagens do dia, e a ficha é gravada no SIGA. As regras são as do SIGA: o aplicativo confere a ficha lá antes de salvar.
 
-:::nota
-O caminhão de frota própria ainda não é lançado por aqui: a lista só mostra os caminhões de terceiros, com contrato vigente, do chefe de equipe da obra.
-:::
+A lista de caminhões traz os do chefe de equipe da obra, de dois tipos:
+
+- **de terceiro**, com contrato de carreteiro vigente: a ficha serve ao pagamento do carreteiro;
+- **da frota própria**, marcados na lista: as viagens entram na parte diária do caminhão no dia (veja **Caminhão da frota própria**, abaixo).
 
 ## Lista de fichas
 
 A lista mostra as fichas **em andamento** (ainda não salvas) e as **recusadas pelo servidor**. Toque em [[Nova ficha]] para começar. Uma ficha em andamento fica guardada no aparelho e pode ser retomada depois, mesmo fechando o aplicativo.
+
+As fichas de caminhão da frota própria que esperam a parte diária aparecem em **Aguardando a Parte Diária**, com o que falta para cada uma entrar.
 
 A frase **Pronto para usar sem sinal** diz que as listas do SIGA (obras, caminhões, serviços, origens e destinos) já estão no aparelho. Abra o módulo com internet no começo do dia para o aplicativo guardar as listas.
 
@@ -335,7 +338,7 @@ Com o aviso **Simulação**, a ficha é conferida pelo SIGA mas não é gravada 
 
 1. A **Data** é sempre a de hoje.
 2. Escolha a **Obra do SIGA**. O aplicativo mostra se a ficha é rodoviária ou urbana e o **Chefe de equipe** da obra na data.
-3. Escolha o **Caminhão**.
+3. Escolha o **Caminhão**. O da frota própria vem com a marca **Frota própria**.
 4. Toque em [[Continuar para as viagens]].
 
 Ao escolher o caminhão, o aplicativo confere a ficha no SIGA. Se houver impedimento (medição do mês já gerada, caminhão transferido, contrato fora da vigência, obra sem chefe na data), a mensagem do SIGA aparece na tela e a ficha não continua.
@@ -362,7 +365,7 @@ Depois, para cada viagem:
 
 [[Repetir última]] cria outra viagem igual à anterior, com a hora de agora. Tocar numa viagem da lista abre o formulário completo, onde dá para mudar a quantidade, o destino, a posição, a largura e o comprimento. O **X** exclui a viagem.
 
-O quadro do alto soma as viagens, a quantidade, a **produção** (quantidade × distância paga) e o **valor estimado** pelo contrato. **KM inicial** e **KM final** do caminhão são opcionais.
+O quadro do alto soma as viagens, a quantidade, a **produção** (quantidade × distância paga) e o **valor estimado** pelo contrato. **KM inicial** e **KM final** do caminhão são opcionais, e só existem na ficha do caminhão de terceiro.
 
 ## 3. Revisar e salvar
 
@@ -372,10 +375,30 @@ O quadro do alto soma as viagens, a quantidade, a **produção** (quantidade × 
 | Resultado | Significado |
 |---|---|
 | Ficha gravada | Está no SIGA, com o número e o valor da ficha. Para alterar ou excluir, use o SIGA |
+| Aguardando a Parte Diária | Caminhão da frota própria: o servidor aceitou a ficha e a guarda até a parte diária do caminhão no dia ser lançada. Não é preciso enviar de novo |
 | Ficha simulada | O módulo está em simulação: a ficha foi conferida e calculada, mas não gravada |
 | Ficha salva no aparelho | Sem rede: sai sozinha quando a rede voltar |
 | Ficha salva, envio com erro | O aplicativo tenta de novo sozinho |
 | Ficha recusada | O SIGA não aceitou. Veja abaixo |
+
+## Caminhão da frota própria
+
+No SIGA, as viagens do caminhão da frota própria ficam na **parte diária** do caminhão: cada ficha entra na linha do dia dele. Por isso:
+
+- a ficha não pede quilometragem (o odômetro é o da parte diária) e o número da ficha é dado pelo servidor;
+- se a parte diária do caminhão no dia **já foi lançada**, a ficha entra na hora e a tela mostra **Ficha gravada**;
+- se **ainda não foi**, a tela mostra **Aguardando a Parte Diária**. O envio foi aceito: a ficha fica guardada no servidor e entra sozinha no SIGA quando a parte diária for lançada, pelo aplicativo ou no SIGA. Não é preciso enviar de novo.
+
+A lista do módulo mostra, em **Aguardando a Parte Diária**, o que falta para cada ficha:
+
+| O que falta | O que fazer |
+|---|---|
+| A parte diária do caminhão no dia ainda não foi lançada | Lançar a parte diária do caminhão (módulo Parte Diária) |
+| A linha do dia está como improdutividade ou manutenção | Lançar uma fração produtiva no dia: dia parado não tem viagem |
+| As linhas do dia já têm outra ficha de viagens | Lançar mais uma fração no dia: cada linha recebe uma ficha |
+| A parte diária do dia foi lançada em outra obra | Lançar uma linha do dia na obra da ficha |
+
+A ficha que passa de 60 dias sem a parte diária, ou que o SIGA recusa na hora de entrar (por exemplo, com a medição do mês já gerada), aparece em **O servidor não conseguiu gravar**, com o motivo. Essas viagens precisam ser lançadas de novo, ou direto no SIGA.
 
 ## Fichas recusadas
 
@@ -417,6 +440,8 @@ O aplicativo busca no SIGA a situação do equipamento no dia. Se houver impedim
 5. Toque em [[Adicionar linha]] na folha.
 
 A primeira linha do dia é a **principal**. [[Adicionar fração do dia]] cria as seguintes, quando o equipamento mudou de obra, de serviço ou parou: cada fração começa na medição e na hora em que a anterior terminou. Equipamento parado ou em manutenção é uma fração com o serviço correspondente e a mesma medição no início e no término.
+
+Na linha do caminhão da frota própria aparece o aviso **Caminhão com viagens**: as viagens dele são lançadas no módulo **Carreteiro**, e o número da ficha e as viagens entram na linha sozinhos. Se o apontador já lançou as fichas do dia, elas entram no SIGA assim que a parte diária é salva. Cada linha recebe uma ficha: com duas fichas no dia, lance também uma fração.
 
 Se o dia já tem linhas no SIGA, o aplicativo avisa e as novas entram como frações.
 
