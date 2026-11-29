@@ -260,13 +260,33 @@ export function calcularViagem(tipo: TipoFicha, v: ViagemRegra, contrato: Contra
 }
 
 /** Escala das colunas: producao/vpgcar decimal(10,2); dtcalc/dtpg/mtransp decimal(13,4). */
+/**
+ * Arredonda "meio para cima" sobre o número decimal (e não sobre o binário, como `Math.round`): 1920.575 → 1920.58.
+ * É como o MySQL arredonda um valor ao guardá-lo numa coluna DECIMAL.
+ */
+export function meioParaCima(n: number, casas: number): number {
+  if (!Number.isFinite(n)) return 0
+  const [inteiro = '0', fracao = ''] = Math.abs(n).toFixed(10).split('.')
+  const sobe = fracao.charCodeAt(casas) >= 53 // '5'
+  const v = (Number(inteiro + fracao.slice(0, casas)) + (sobe ? 1 : 0)) / 10 ** casas
+  return n < 0 ? -v : v
+}
+
+/**
+ * Produção e valor da viagem como o SIGA web grava: o valor vai ao banco com 4 casas e a coluna, que tem 2,
+ * arredonda de novo. Diferente do Monito (que arredondava direto para 2 casas): conferido em 29/11/2026 com as
+ * viagens reais do projeto 174, os dois passos reproduzem todas, e o arredondamento direto errava 1 centavo
+ * quando a conta caía no meio (21,25 × 90,38 = 1920,575 → 1920,58).
+ */
+export const arred2Siga = (n: number): number => meioParaCima(meioParaCima(n, 4), 2)
+
 export function arredondarParaGravar(tipo: TipoFicha, r: ResultadoCalculo): ResultadoCalculo {
   const casas = tipo === 'U' ? arred2 : arred4
   return {
     dtcalc: casas(r.dtcalc),
     dtpg: casas(r.dtpg),
-    producao: arred2(r.producao),
-    vpgcar: arred2(r.vpgcar),
+    producao: arred2Siga(r.producao),
+    vpgcar: arred2Siga(r.vpgcar),
     mtransp: r.mtransp == null ? null : arred4(r.mtransp),
     qdeVg: 1,
   }

@@ -3,11 +3,14 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
+  arred2Siga,
+  arredondarParaGravar,
   bloqueadoPorTransferencia,
   calcularViagem,
   classificarFalhaSync,
   concretoDivergente,
   hojeSP,
+  meioParaCima,
   normalizarViagem,
   validarViagem,
   valorFicha,
@@ -264,5 +267,55 @@ describe('datas e sync', () => {
   it('11. erro de negócio vira REJEITADA; rede e 5xx reenviam', () => {
     for (const s of [400, 403, 404, 409, 422]) expect(classificarFalhaSync(s)).toBe('REJEITADA')
     for (const s of [0, 401, 408, 429, 500, 503]) expect(classificarFalhaSync(s)).toBe('REENVIAR')
+  })
+})
+
+// Viagens reais do projeto 174, lidas do SIGA em 29/11/2026 (gravadas pelo SIGA web): produção e valor.
+describe('arredondamento da produção e do valor igual ao do SIGA web', () => {
+  const real = (volume: string, origem: string, descarga: string) =>
+    arredondarParaGravar(
+      'R',
+      calcularViagem(
+        'R',
+        {
+          volume,
+          cargaDtFixo: null,
+          cargaEstacaOrigem: origem,
+          descargaEstacaDescarga: descarga
+        } as never,
+        { preco: 0.75, garantia: 0 }
+      )
+    )
+  it('21,25 × 90,38 = 1920,575 grava 1920,58 (o arredondamento direto dava 1920,57)', () => {
+    const r = real('21.25', '01150', '05669')
+    expect([r.dtcalc, r.dtpg, r.producao, r.vpgcar, r.mtransp]).toEqual([
+      90.38, 90.38, 1920.58, 1440.43, 111.63
+    ])
+  })
+  it('22,79 × 90,54 × 0,75 = 1547,55495 grava 1547,56 (4 casas e depois 2)', () => {
+    const r = real('22.79', '01150', '05677')
+    expect([r.dtcalc, r.dtpg, r.producao, r.vpgcar, r.mtransp]).toEqual([
+      90.54, 90.54, 2063.41, 1547.56, 113.33
+    ])
+  })
+  it('meio para cima sobre o decimal, com sinal e com valor já redondo', () => {
+    expect(meioParaCima(1920.575, 2)).toBe(1920.58)
+    expect(meioParaCima(1.005, 2)).toBe(1.01)
+    expect(meioParaCima(-1.005, 2)).toBe(-1.01)
+    expect(meioParaCima(125, 2)).toBe(125)
+    expect(arred2Siga(0)).toBe(0)
+  })
+  it('o valor da ficha continua sendo a soma sem arredondar, arredondada uma vez (ficha real: 1547,55)', () => {
+    const cru = calcularViagem(
+      'R',
+      {
+        volume: '22.79',
+        cargaDtFixo: null,
+        cargaEstacaOrigem: '01150',
+        descargaEstacaDescarga: '05677'
+      } as never,
+      { preco: 0.75, garantia: 0 }
+    )
+    expect(valorFicha([cru])).toBe(1547.55)
   })
 })
