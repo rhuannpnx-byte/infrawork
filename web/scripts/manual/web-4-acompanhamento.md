@@ -369,7 +369,7 @@ A seção **Gravação no SIGA** diz o que a obra grava no SIGA pelo InfraWork. 
 |---|---|
 | Produção | O lançamento de produção, no web e no aplicativo de campo |
 | Carreteiro | A ficha do caminhão com as viagens do dia, no aplicativo de campo. Serve ao pagamento do carreteiro |
-| Parte Diária | O boletim diário do equipamento, no aplicativo de campo (ainda não disponível) |
+| Parte Diária | O boletim diário do equipamento, no aplicativo de campo: as linhas do dia da máquina ou do veículo (por horímetro ou odômetro) e o período do equipamento de pequeno porte. Serve à medição de locação |
 
 Na Produção:
 
@@ -379,15 +379,17 @@ Na Produção:
 | Simulação | O web e o aplicativo aceitam lançamento, mas nada vai para o SIGA: a lista mostra a linha que seria gravada. Serve para conferir antes de ligar |
 | Ligada | O que é lançado, alterado ou excluído aqui é gravado no SIGA, com o nome do usuário de lá |
 
-No Carreteiro:
+No Carreteiro e na Parte Diária:
 
 | Modo | O que acontece |
 |---|---|
-| Desligada | O cartão **Carreteiro** fica apagado no aplicativo de campo |
-| Simulação | O aplicativo confere a ficha no SIGA e calcula o valor, mas não grava. O resultado aparece em **Lançamentos no SIGA** |
-| Ligada | A ficha enviada pelo aplicativo é gravada no SIGA, com o número e o valor calculados lá |
+| Desligada | O cartão do módulo fica apagado no aplicativo de campo |
+| Simulação | O aplicativo confere o lançamento no SIGA e calcula os valores, mas não grava. O resultado aparece em **Lançamentos no SIGA** |
+| Ligada | O que o aplicativo envia é gravado no SIGA, com o que é calculado lá (número e valor da ficha, medição inicial, km real, valor do período) |
 
 Um módulo não depende do outro: a obra pode ter o Carreteiro ligado e a Produção ainda lançada no SIGA.
+
+Na Parte Diária valem o perfil e as permissões que a pessoa tem no SIGA: lançam o chefe de equipe, o suporte ligado a um chefe e os administradores, e cada um vê os equipamentos transferidos para o seu chefe.
 
 Para lançar em obra com a gravação ligada ou em simulação:
 
@@ -417,11 +419,11 @@ Em simulação o lançamento fica só no InfraWork e conta na produção da obra
 
 ## Lançamentos no SIGA
 
-Em **Acompanhamento › Lançamentos no SIGA** (só em empresa com a integração) ficam as fichas de carreteiro que o aplicativo de campo enviou nesta obra: quando, quem lançou, o número e o valor da ficha, e a situação.
+Em **Acompanhamento › Lançamentos no SIGA** (só em empresa com a integração) ficam as fichas de carreteiro e as partes diárias que o aplicativo de campo enviou nesta obra: quando, quem lançou, o número e o valor (quando houver) e a situação. O filtro do alto separa **Carreteiro** e **Parte Diária**.
 
 | Situação | Significado |
 |---|---|
-| Gravado no SIGA | A ficha está no SIGA, com o número e o valor mostrados |
-| Simulado | O Carreteiro está em simulação: a ficha foi conferida e calculada, sem gravar |
+| Gravado no SIGA | O lançamento está no SIGA, com os valores mostrados |
+| Simulado | O módulo está em simulação: o lançamento foi conferido e calculado, sem gravar |
 
-**ver as viagens** mostra cada viagem com o volume, o DT calculado, o DT pago e o valor, como foram gravados (ou como seriam, em simulação); **Linha completa** traz todos os campos. A página é só de consulta: depois de enviada, a ficha é alterada ou excluída no SIGA.
+**ver as viagens** mostra cada viagem com o volume, o DT calculado, o DT pago e o valor, como foram gravados (ou como seriam, em simulação). Na parte diária, **ver as linhas** mostra o horário, a medição inicial e a final e o km real de cada linha do dia; no pequeno porte, **ver o período** mostra as datas, o valor e a quantidade de dias. **Linha completa** traz todos os campos. A página é só de consulta: depois de enviado, o lançamento é alterado ou excluído no SIGA.

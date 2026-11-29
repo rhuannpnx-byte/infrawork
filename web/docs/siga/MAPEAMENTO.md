@@ -113,3 +113,61 @@ calculado e a garantia do contrato; `_producao` é volume × DT pago; `_vpgcar` 
 Leitura para a produção por viagens: as viagens não excluídas do projeto, do terceiro (pela ficha) e da frota
 própria (pela linha do dia em `mvt_mve`), somadas por dia e por serviço.
 
+## Parte Diária: `mvt_mve` e `mvt_equipamento_pequeno`
+
+Estrutura pelo dump de produção transcrito no estudo do Monito (`ESTUDO-LANCAMENTO-MVE-EPP-APP.md`, Anexo C) e
+pelo código dele, que grava nessas tabelas em produção. O conector só insere (`siga-campo`, ações
+`parte_diaria_enviar_mve` e `parte_diaria_enviar_epp`); alterar, excluir e gerar a medição continua no SIGA web.
+Quem lança precisa do perfil de chefe de equipe, apoio ou administrador (`sys_empresa_tem_usuario`) e da permissão
+do método no SIGA (`mvtMveActionInserir`, `mvtEquipamentoPequenoActionInserir`).
+
+Que equipamento entra em qual tabela sai dos contratos do mês (`cdt_contrato_item` → `cdt_forma_remuneracao`):
+só `MVE` é máquina ou veículo (`M`); `C` + `MVE` é o caminhão próprio (`M+C`); só `EPP` é pequeno porte (`E`). O
+caminhão de terceiro (`cdt_mve.mve_tp = 'C'`) fica no Carreteiro.
+
+### `mvt_mve`: uma linha por dia e por fração
+
+Não há chave única: a primeira linha do dia é a principal e as frações são outras linhas com o mesmo
+equipamento e a mesma data.
+
+| Coluna | De onde vem | Quem preenche |
+|---|---|---|
+| `mve_mve_id` | o equipamento (`cdt_mve`) | o app escolhe; o conector confere se é do chefe no mês |
+| `mve_dt_movimentacao` | a data do lançamento | o app; só o dia da captura ou o anterior |
+| `mve_obra_id`, `mve_servico_executado_id`, `mve_equipe_id` | obra do projeto ligado, serviço do equipamento na obra, equipe do projeto | o app; o conector confere cada um (a equipe é obrigatória só na linha principal) |
+| `mve_contrato_item_id` | item de contrato `MVE` do equipamento vigente na data (o de menor número) | conector |
+| `mve_chefe_equipe_id`, `mve_chefe_equipe_nome` | chefe do projeto da obra na data (`vw_sys_usuario_tem_projeto_historico`); o nome corta em 40 | conector |
+| `mve_transferencia_id`, `mve_transferencia_insercao_id` | a última transferência do equipamento (`cdt_mve_transferencia`); 2 para administrador | conector |
+| `mve_medicao_inicio` (inteiro) | horímetro ou km inicial: o maior entre o último término lançado até a data e o da última transferência ativa; se zero, o primeiro horímetro do cadastro. As linhas seguintes do envio começam no término da anterior. Zero na medição por produção | conector (o app só confirma o que viu; se mudou, `HORIMETRO_INICIAL_DIVERGENTE`) |
+| `mve_medicao_termino` | horímetro ou km final (inteiro), ou a produção (decimal) quando a forma de remuneração mede por produção (`forma_remuneracao_formulario_medicao = 'P'`) | o app |
+| `mve_km_real` | km real da linha anterior (`mvt_movimentacao_historico`) mais a diferença, só em equipamento com `cdt_mve.envia_km_rabbot = 'S'` e com histórico; senão 0 | conector |
+| `mve_chapa` | chapa do operador; vazia vira `000000` | o app |
+| `mve_h_inicio`, `mve_h_fim` | horário trabalhado (`HH:MM`) | o app |
+| `mve_ficha` | número da ficha de papel, só no caminhão próprio (`M+C`); nos outros fica nulo | o app |
+| `mve_observacao` | texto livre, gravado sem acento | o app |
+| `mve_medicao_gerada` | `'N'` | conector |
+| `mve_cadastrador_nome`, `mve_cadastrador_dh` | nome do usuário do SIGA de quem lançou (corta em 100) e o `NOW()` do servidor do SIGA | conector |
+| `mve_deletado` | `'N'` | conector |
+| `mve_ficha_concreto`, `mve_valor_ficha` | preenchidas quando o caminhão próprio recebe as viagens na linha do dia (etapa G3) | não gravadas aqui |
+| `mve_ca` … `mve_vr`, `mve_fr` | o cálculo da medição do SIGA | não gravadas aqui (ficam no padrão) |
+| `mve_chapa_encarregado`, `mve_alterador_*`, `mve_excluidor_*` | edição e exclusão no SIGA web | não gravadas aqui |
+
+### `mvt_equipamento_pequeno`: um período por linha
+
+| Coluna | De onde vem | Quem preenche |
+|---|---|---|
+| `equipamento_pequeno_mve_id`, `_obra_id`, `_servico_executado_id` | o equipamento, a obra do projeto ligado e o serviço | o app; o conector confere |
+| `_dt_inicial`, `_dt_final` | o período: dentro do mês da captura, até o dia dela, sem sobrepor outro período do mês | o app |
+| `_contrato_item_id` | item de contrato `EPP` vigente na data inicial (tem de ser o mesmo na final) | conector |
+| `_chefe_equipe_id`, `_chefe_equipe_nome` | chefe do projeto da obra na data inicial | conector |
+| `_transferencia_id`, `_transferencia_insercao_id` | a última transferência do equipamento; 2 para administrador | conector |
+| `equipamento_valor`, `equipamento_pequeno_qr` | nascem zerados e, na mesma transação, o conector recalcula **todos os períodos do mês** do equipamento pela fórmula do SIGA (`calcularEppMes`): em geral, dias do período × preço do item de contrato da linha ÷ 30; com o mês todo lançado, ÷ dias do mês; serviço isento vale zero | conector |
+| `_observacao` | texto livre, gravado sem acento | o app |
+| `_medicao_gerada`, `_deletado` | `'N'` | conector |
+| `_cadastrador_nome`, `_cadastrador_dh` | nome do usuário do SIGA de quem lançou e o `NOW()` do servidor do SIGA | conector |
+
+O que ainda depende do diagnóstico ampliado em produção, antes de ligar a gravação: a estrutura de `cdt_grupo`
+(o conector usa `grupo_id` e `grupo_nome`; os grupos 3 e 4, improdutividade e manutenção, exigem horímetro
+inicial igual ao final) e o tipo de `cdt_forma_remuneracao.forma_remuneracao_tp`: a lista de equipamentos junta
+os tipos dos contratos em ordem e espera `C` antes de `MVE`, como a consulta do SIGA web e a do Monito.
+

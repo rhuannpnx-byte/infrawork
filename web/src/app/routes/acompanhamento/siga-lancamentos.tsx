@@ -21,7 +21,7 @@ type Filtro = 'todos' | 'carreteiro' | 'parte_diaria'
 const TIPO: Record<DocumentoSiga['tipo'], string> = {
   carreteiro: 'Carreteiro',
   parte_diaria_mve: 'Parte Diária',
-  parte_diaria_epp: 'Parte Diária (pequeno porte)'
+  parte_diaria_epp: 'Pequeno porte'
 }
 const ESTADO: Record<
   DocumentoSiga['estado'],
@@ -123,8 +123,8 @@ function Inner(): ReactNode {
           >
             {linhas.length === 0 ? (
               <Vazio>
-                Nenhum lançamento ainda. As fichas de carreteiro enviadas pelo app de campo aparecem
-                aqui, com o número e o valor que o SIGA calculou.
+                Nenhum lançamento ainda. As fichas de carreteiro e as partes diárias enviadas pelo
+                app de campo aparecem aqui, com o que o SIGA calculou.
               </Vazio>
             ) : (
               <div className="overflow-x-auto rounded-md border border-border">
@@ -143,7 +143,12 @@ function Inner(): ReactNode {
                   <tbody>
                     {linhas.map((d) => {
                       const r = d.resposta ?? {}
-                      const valor = typeof r.valorFicha === 'number' ? r.valorFicha : null
+                      const valor =
+                        typeof r.valorFicha === 'number'
+                          ? r.valorFicha
+                          : d.tipo === 'parte_diaria_epp' && typeof r.valor === 'number'
+                            ? r.valor
+                            : null
                       return (
                         <tr key={d.id} className="border-b border-border align-top last:border-b-0">
                           <td className="tabular whitespace-nowrap px-3 py-2 text-text-muted">
@@ -164,9 +169,15 @@ function Inner(): ReactNode {
                                   onClick={() => setAberto(aberto === d.id ? null : d.id)}
                                 >
                                   {aberto === d.id ? 'ocultar' : 'ver'}{' '}
-                                  {d.tipo === 'carreteiro' ? 'as viagens' : 'as linhas'}
+                                  {d.tipo === 'carreteiro'
+                                    ? 'as viagens'
+                                    : d.tipo === 'parte_diaria_epp'
+                                      ? 'o período'
+                                      : 'as linhas'}
                                 </button>
-                                {aberto === d.id ? <Linhas enviado={d.enviado} /> : null}
+                                {aberto === d.id ? (
+                                  <Linhas tipo={d.tipo} enviado={d.enviado} />
+                                ) : null}
                               </>
                             ) : null}
                           </td>
@@ -176,9 +187,7 @@ function Inner(): ReactNode {
                           <td className="tabular whitespace-nowrap px-3 py-2 text-right text-text-muted">
                             {valor != null ? formatNumber(valor, 2) : '—'}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-2 text-text-muted">
-                            {d.usuario?.nome ?? '—'}
-                          </td>
+                          <td className="px-3 py-2 text-text-muted">{d.usuario?.nome ?? '—'}</td>
                           <td className="whitespace-nowrap px-3 py-2">
                             <Badge
                               variant={ESTADO[d.estado].variante}
@@ -201,83 +210,148 @@ function Inner(): ReactNode {
   )
 }
 
-interface ViagemEnviada {
-  carga: string
-  descarga: string
-  volume: number | null
-  dtCalculado: number | null
-  dtPago: number | null
-  valor: number | null
-}
 const numero = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : null
 const texto = (v: unknown): string =>
   typeof v === 'string' || typeof v === 'number' ? String(v) : ''
 const junta = (...partes: string[]): string => partes.filter(Boolean).join(' · ') || '—'
+const n = (v: unknown, casas: number): string => {
+  const x = numero(v)
+  return x != null ? formatNumber(x, casas) : '—'
+}
+const dia = (iso: unknown): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(texto(iso))
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '—'
+}
+const lista = (v: unknown): Array<Record<string, unknown>> =>
+  Array.isArray(v) ? (v as Array<Record<string, unknown>>) : []
 
-/** As viagens de uma ficha como o conector as gravou (ou gravaria): horário, lugar e o que o SIGA calculou. */
-function viagensDe(enviado: Record<string, unknown>): ViagemEnviada[] {
-  const lista = Array.isArray(enviado.viagens)
-    ? (enviado.viagens as Array<Record<string, unknown>>)
-    : []
-  return lista.map((v) => {
-    const calc = (v.calc ?? {}) as Record<string, unknown>
-    const estacaCarga = texto(v.cargaEstacaOrigem)
-    const estacaDescarga = texto(v.descargaEstacaDescarga)
-    return {
-      carga: junta(texto(v.cargaHora), estacaCarga ? `estaca ${estacaCarga}` : ''),
-      descarga: junta(
-        texto(v.descargaHora),
-        estacaDescarga ? `estaca ${estacaDescarga}` : '',
-        texto(v.descargaBairro),
-        texto(v.descargaRua)
-      ),
-      volume: numero(v.volume),
-      dtCalculado: numero(calc.dtcalc),
-      dtPago: numero(calc.dtpg),
-      valor: numero(calc.vpgcar)
-    }
-  })
+interface Coluna {
+  titulo: string
+  /** número fica à direita */
+  direita?: boolean
+}
+interface Quadro {
+  /** frase acima do quadro: o que vale para o lançamento todo */
+  resumo: string
+  colunas: Coluna[]
+  linhas: string[][]
 }
 
-function Linhas({ enviado }: { enviado: Record<string, unknown> }): ReactNode {
-  const viagens = viagensDe(enviado)
+/**
+ * O que o conector gravou (ou gravaria) em cada lançamento, em quadro: as viagens da ficha do carreteiro, as linhas
+ * do dia da parte diária ou o período do equipamento de pequeno porte, com o que o SIGA calculou.
+ */
+function quadroDe(tipo: DocumentoSiga['tipo'], enviado: Record<string, unknown>): Quadro {
   const cabecalho = (enviado.cabecalho ?? {}) as Record<string, unknown>
   const chefe = texto(cabecalho.chefeEquipeNome)
-  const n = (v: number | null, casas: number): string => (v != null ? formatNumber(v, casas) : '—')
+  if (tipo === 'carreteiro')
+    return {
+      resumo: chefe ? `Chefe da obra na data: ${chefe}` : '',
+      colunas: [
+        { titulo: 'Carga' },
+        { titulo: 'Descarga' },
+        { titulo: 'Volume', direita: true },
+        { titulo: 'DT calculado', direita: true },
+        { titulo: 'DT pago', direita: true },
+        { titulo: 'Valor (R$)', direita: true }
+      ],
+      linhas: lista(enviado.viagens).map((v) => {
+        const calc = (v.calc ?? {}) as Record<string, unknown>
+        const estacaCarga = texto(v.cargaEstacaOrigem)
+        const estacaDescarga = texto(v.descargaEstacaDescarga)
+        return [
+          junta(texto(v.cargaHora), estacaCarga ? `estaca ${estacaCarga}` : ''),
+          junta(
+            texto(v.descargaHora),
+            estacaDescarga ? `estaca ${estacaDescarga}` : '',
+            texto(v.descargaBairro),
+            texto(v.descargaRua)
+          ),
+          n(v.volume, 2),
+          n(calc.dtcalc, 2),
+          n(calc.dtpg, 2),
+          n(calc.vpgcar, 2)
+        ]
+      })
+    }
+  if (tipo === 'parte_diaria_mve')
+    return {
+      resumo: junta(
+        chefe ? `Chefe: ${chefe}` : '',
+        numero(cabecalho.horimetroInicial) != null
+          ? `Medição inicial do dia: ${n(cabecalho.horimetroInicial, 1)}`
+          : ''
+      ),
+      colunas: [
+        { titulo: 'Horário' },
+        { titulo: 'Medição inicial', direita: true },
+        { titulo: 'Medição final', direita: true },
+        { titulo: 'Km real', direita: true }
+      ],
+      linhas: lista(enviado.linhas).map((l) => [
+        junta(
+          [texto(l.hInicio).slice(0, 5), texto(l.hFim).slice(0, 5)].filter(Boolean).join(' a ')
+        ),
+        n(l.medicaoInicio, 1),
+        n(l.medicaoTermino, 1),
+        n(l.kmReal, 1)
+      ])
+    }
+  return {
+    resumo: chefe ? `Chefe: ${chefe}` : '',
+    colunas: [
+      { titulo: 'Período' },
+      { titulo: 'Valor (R$)', direita: true },
+      { titulo: 'Quantidade (dias)', direita: true }
+    ],
+    linhas: lista(enviado.linhas).map((l) => [
+      `${dia(l.dtInicial)} a ${dia(l.dtFinal)}`,
+      n(l.valor, 2),
+      n(l.qr, 4)
+    ])
+  }
+}
+
+function Linhas({
+  tipo,
+  enviado
+}: {
+  tipo: DocumentoSiga['tipo']
+  enviado: Record<string, unknown>
+}): ReactNode {
+  const quadro = quadroDe(tipo, enviado)
   return (
     <div className="mt-2 max-w-2xl space-y-2">
-      {chefe ? <p className="text-xs text-text-muted">Chefe da obra na data: {chefe}</p> : null}
-      {viagens.length > 0 ? (
+      {quadro.resumo && quadro.resumo !== '—' ? (
+        <p className="text-xs text-text-muted">{quadro.resumo}</p>
+      ) : null}
+      {quadro.linhas.length > 0 ? (
         <div className="overflow-x-auto rounded-md border border-border">
           <table className="w-full text-xs">
             <thead>
               <tr className={CABECALHO}>
-                <th className="px-2 py-1.5 text-left">Carga</th>
-                <th className="px-2 py-1.5 text-left">Descarga</th>
-                <th className="px-2 py-1.5 text-right">Volume</th>
-                <th className="px-2 py-1.5 text-right">DT calculado</th>
-                <th className="px-2 py-1.5 text-right">DT pago</th>
-                <th className="px-2 py-1.5 text-right">Valor (R$)</th>
+                {quadro.colunas.map((c) => (
+                  <th
+                    key={c.titulo}
+                    className={`px-2 py-1.5 ${c.direita ? 'text-right' : 'text-left'}`}
+                  >
+                    {c.titulo}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {viagens.map((v, i) => (
+              {quadro.linhas.map((linha, i) => (
                 <tr key={i} className="border-b border-border last:border-b-0">
-                  <td className="tabular px-2 py-1.5 text-text-muted">{v.carga}</td>
-                  <td className="tabular px-2 py-1.5 text-text-muted">{v.descarga}</td>
-                  <td className="tabular px-2 py-1.5 text-right text-text-muted">
-                    {n(v.volume, 2)}
-                  </td>
-                  <td className="tabular px-2 py-1.5 text-right text-text-muted">
-                    {n(v.dtCalculado, 2)}
-                  </td>
-                  <td className="tabular px-2 py-1.5 text-right text-text-muted">
-                    {n(v.dtPago, 2)}
-                  </td>
-                  <td className="tabular px-2 py-1.5 text-right text-text-muted">
-                    {n(v.valor, 2)}
-                  </td>
+                  {linha.map((celula, j) => (
+                    <td
+                      key={j}
+                      className={`tabular px-2 py-1.5 text-text-muted ${quadro.colunas[j]?.direita ? 'text-right' : ''} ${j === 0 && tipo !== 'carreteiro' ? 'whitespace-nowrap' : ''}`}
+                    >
+                      {celula}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>

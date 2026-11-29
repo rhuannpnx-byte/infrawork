@@ -1087,6 +1087,15 @@ await sbAp.auth.signOut()
   check('siga-campo: obra sem vínculo é recusada com o motivo, e outra empresa não passa',
     campoSem.status === 400 && campoSem.j?.error?.code === 'OBRA_SEM_VINCULO' && campoB.status === 403,
     `${campoSem.status} ${campoSem.j?.error?.code ?? ''} / ${campoB.status} ${campoB.j?.error?.code ?? ''}`)
+  // Parte Diária (etapa G2): as mesmas portas da função valem para as ações novas, leitura e envio
+  const parteSem = await fnComo(u.eng.token, 'siga-campo', { acao: 'parte_diaria_mves', obra_id: obraId })
+  const parteEnvioSem = await fnComo(u.eng.token, 'siga-campo', { acao: 'parte_diaria_enviar_mve', obra_id: obraId, lancamento: {} })
+  const parteB = await fnComo(u.admB.token, 'siga-campo', { acao: 'parte_diaria_contexto', obra_id: obraId, mve_id: 1 })
+  const parteEnvioB = await fnComo(u.admB.token, 'siga-campo', { acao: 'parte_diaria_enviar_epp', obra_id: obraId, lancamento: {} })
+  check('siga-campo (Parte Diária): obra sem vínculo é recusada com o motivo, e outra empresa não passa',
+    parteSem.status === 400 && parteSem.j?.error?.code === 'OBRA_SEM_VINCULO' && parteEnvioSem.status === 400 && parteEnvioSem.j?.error?.code === 'OBRA_SEM_VINCULO' &&
+      parteB.status === 403 && parteEnvioB.status === 403,
+    `${parteSem.status} ${parteSem.j?.error?.code ?? ''} / ${parteEnvioSem.status} ${parteEnvioSem.j?.error?.code ?? ''} / ${parteB.status} ${parteB.j?.error?.code ?? ''} / ${parteEnvioB.status} ${parteEnvioB.j?.error?.code ?? ''}`)
   if (process.env.E2E_SIGA) {
     const [host, banco, usuario, senha, projeto] = process.env.E2E_SIGA.split(',')
     const con = await fnComo(token, 'siga', { acao: 'conectar', empresa_id: empresa.id, host, banco, usuario, senha })
@@ -1189,6 +1198,20 @@ await sbAp.auth.signOut()
     check('siga-campo: quem lança na obra e está ligado ao SIGA recebe o catálogo; quem não está ligado, não',
       catCampo.status === 200 && Array.isArray(catCampo.j?.obras) && catCampo.j.modo === 'simulacao' && catAdm.status === 403 && catAdm.j?.error?.code === 'USUARIO_SEM_VINCULO',
       `${catCampo.status} ${JSON.stringify(catCampo.j).slice(0, 120)} / ${catAdm.status} ${catAdm.j?.error?.code ?? ''}`)
+    // Parte Diária: nasce desligada (o envio é recusado sem ler nem gravar nada no SIGA) e pede usuário ligado ao SIGA
+    const parteDesligada = await fnComo(u.eng.token, 'siga-campo', {
+      acao: 'parte_diaria_enviar_mve', obra_id: obraId,
+      lancamento: {
+        id: globalThis.crypto.randomUUID(), mveId: 1, dtMovimentacao: '2026-01-01', capturedAt: new Date().toISOString(), modo: 'DIA_NOVO',
+        linhas: [{ id: globalThis.crypto.randomUUID(), obraId: 1, servicoExecutadoId: 1, medicaoTermino: 1, hInicio: '07:00', hFim: '08:00' }]
+      }
+    })
+    const parteRuim = await fnComo(u.eng.token, 'siga-campo', { acao: 'parte_diaria_enviar_epp', obra_id: obraId, lancamento: { id: 'x' } })
+    const parteAdm = await fnComo(u.admA.token, 'siga-campo', { acao: 'parte_diaria_mves', obra_id: obraId })
+    check('siga-campo (Parte Diária): módulo desligado recusa o envio, corpo malformado não passa e quem não está ligado ao SIGA não lê',
+      parteDesligada.status === 403 && parteDesligada.j?.error?.code === 'MODULO_DESLIGADO' && parteRuim.status === 400 && parteRuim.j?.error?.code === 'VALIDATION_ERROR' &&
+        parteAdm.status === 403 && parteAdm.j?.error?.code === 'USUARIO_SEM_VINCULO',
+      `${parteDesligada.status} ${parteDesligada.j?.error?.code ?? ''} / ${parteRuim.status} ${parteRuim.j?.error?.code ?? ''} / ${parteAdm.status} ${parteAdm.j?.error?.code ?? ''}`)
     await u.admA.c.rpc('siga_gravacao_definir', { _obra_id: obraId, _modo: 'desligada', _modulo: 'carreteiro' })
     const desfazUsu = await fnComo(u.admA.token, 'siga', { acao: 'vincular_usuario', user_id: eng.id, externo_id: null })
     const semVincUsu = await u.eng.c.from('integracao_usuario').select('user_id')

@@ -45,7 +45,7 @@ Se a sua empresa lança a produção no SIGA, entre com o **usuário e a senha d
 
 Nessas obras a **Produção** só fica disponível quando a empresa liga a gravação no SIGA. Enquanto não liga, o cartão mostra "A produção desta obra é lançada no SIGA"; as fotos funcionam normalmente. Com a gravação ligada, a Produção oferece só as equipes, os encarregados e os locais que existem no SIGA.
 
-No lugar de Viagens, a obra do SIGA tem o módulo **Carreteiro**, que grava a ficha do caminhão no SIGA (veja o capítulo **Carreteiro**).
+No lugar de Viagens, a obra do SIGA tem o módulo **Carreteiro**, que grava a ficha do caminhão no SIGA, e o módulo **Parte Diária**, do boletim dos equipamentos (veja os capítulos **Carreteiro** e **Parte Diária**).
 
 As mensagens mais comuns ao entrar:
 
@@ -124,7 +124,7 @@ A tela inicial mostra a obra em uso, o que está esperando para ser enviado e os
 
 Um cartão apagado não pode ser aberto ainda. Os motivos são: nenhuma obra escolhida, dados da obra ainda não baixados, ou, no caso de Viagens, nenhum serviço da obra lançado por viagens.
 
-Na obra ligada ao SIGA, o cartão [[Carreteiro]] aparece no lugar de [[Viagens]]. Ele fica apagado, com "O Carreteiro desta obra ainda não está ligado", até a empresa ligar o módulo.
+Na obra ligada ao SIGA, o cartão [[Carreteiro]] aparece no lugar de [[Viagens]], e há também o cartão [[Parte Diária]]. Cada um fica apagado, com o aviso de que ainda não está ligado, até a empresa ligar o módulo.
 
 ## O indicador de envio
 
@@ -385,6 +385,71 @@ A ficha recusada aparece na lista, em **Recusadas pelo servidor**, com o motivo:
 - **Quem resolve é o administrador**: o módulo foi desligado, ou o seu usuário perdeu a ligação com o SIGA. Depois que o administrador resolver, toque na ficha para enviar de novo, sem redigitar.
 - **Não tem correção pelo app**: o motivo é do SIGA (medição gerada, contrato vencido). A ficha só pode ser descartada, pela lixeira.
 
+# Parte Diária
+
+O módulo **Parte Diária** só existe nas obras ligadas ao SIGA. Ele registra o boletim diário dos equipamentos, gravado no SIGA, onde serve à medição de locação:
+
+- **máquina ou veículo**: as linhas do dia, pelo horímetro ou odômetro;
+- **equipamento de pequeno porte**: o período de datas em que ficou na obra.
+
+Lançam o chefe de equipe, o suporte ligado a um chefe e os administradores, conforme o perfil de cada um no SIGA. A lista traz os equipamentos transferidos para o chefe, com contrato no mês.
+
+## Lista
+
+A lista mostra os lançamentos **em andamento** e os **recusados pelo servidor**. Toque em [[Nova parte diária]] para começar. Abra o módulo com internet no começo do dia: o aplicativo guarda os equipamentos, as obras, os serviços e as equipes para funcionar sem sinal.
+
+Com o aviso **Simulação**, o lançamento é conferido pelo SIGA mas não é gravado lá.
+
+## 1. O equipamento
+
+1. Escolha a data: **Hoje** ou **Ontem**. O equipamento de pequeno porte é sempre lançado por período, com a data de hoje.
+2. Escolha o **Equipamento**. A lista diz se ele é **por horímetro** ou de **pequeno porte (por período)** e se já tem lançamento no mês.
+3. Toque em [[Continuar para as linhas do dia]] ou [[Continuar para o período]].
+
+O aplicativo busca no SIGA a situação do equipamento no dia. Se houver impedimento (medição do mês já gerada, dia bloqueado, equipamento transferido, sem contrato na data), a mensagem aparece na tela e o lançamento não continua.
+
+## 2. As linhas do dia (máquina ou veículo)
+
+1. Toque em [[Adicionar linha]].
+2. Escolha a **Obra**, o **Serviço** e a **Equipe** (o **Encarregado** ajuda a achar a equipe).
+3. Confira o **Início**, que é o que o SIGA sugere a partir do último lançamento, e informe o **Término**. A **Diferença** aparece na hora.
+4. Informe a **Chapa do operador ou motorista**, a **Hora de início** e a **Hora de fim**.
+5. Toque em [[Adicionar linha]] na folha.
+
+A primeira linha do dia é a **principal**. [[Adicionar fração do dia]] cria as seguintes, quando o equipamento mudou de obra, de serviço ou parou: cada fração começa na medição e na hora em que a anterior terminou. Equipamento parado ou em manutenção é uma fração com o serviço correspondente e a mesma medição no início e no término.
+
+Se o dia já tem linhas no SIGA, o aplicativo avisa e as novas entram como frações.
+
+## 2. O período (pequeno porte)
+
+1. Escolha a **Obra** e o **Serviço**.
+2. Informe a **Data inicial** e a **Data final**, dentro do mês.
+3. Se quiser, escreva uma **Observação**.
+
+O quadro mostra os dias, o valor estimado do período e o do mês, pelo preço do contrato guardado no aparelho. O valor oficial é o que o SIGA calcula ao gravar. Os períodos já lançados no mês aparecem abaixo; um período novo não pode se sobrepor a eles.
+
+## 3. Revisar e salvar
+
+1. Toque em [[Revisar e salvar]]. O aplicativo confere de novo com o SIGA e avisa se o dia ou a medição inicial mudaram desde que você abriu o lançamento.
+2. Toque em [[Salvar o dia]] ou [[Salvar o período]].
+
+| Resultado | Significado |
+|---|---|
+| Parte diária gravada | Está no SIGA. Para alterar ou excluir, use o SIGA |
+| Parte diária simulada | O módulo está em simulação: foi conferida e calculada, mas não gravada |
+| Salva no aparelho | Sem rede: sai sozinha quando a rede voltar, na ordem em que foi lançada |
+| Recusada | O SIGA não aceitou. Veja abaixo |
+
+[[Lançar outro equipamento]] começa o próximo sem voltar à lista.
+
+## Partes diárias recusadas
+
+A recusada aparece na lista, em **Recusadas pelo servidor**, com o motivo:
+
+- **Toque para corrigir**: o lançamento reabre na linha e no campo com problema. É o caso de a medição inicial ter mudado no SIGA, ou de o dia já ter sido lançado por outra pessoa: o aplicativo busca a situação de novo e você ajusta.
+- **Quem resolve é o administrador**: o módulo foi desligado, ou o seu usuário perdeu a ligação com o SIGA. Depois de resolvido, toque para enviar de novo, sem redigitar.
+- **Não tem correção pelo app**: o motivo é do SIGA (medição gerada, prazo de lançamento vencido). Só pode ser descartada, pela lixeira.
+
 # Fotos
 
 O módulo **Fotos** registra o andamento da obra com data, local e uma marca d'água com o serviço, o encarregado e a equipe. As fotos aparecem no sistema web em **Acompanhamento › Fotos e mapa**, sobre o mapa da obra.
@@ -517,7 +582,9 @@ Com internet, o acesso se renova sozinho. Se o servidor pedir um novo login, apa
 | Nenhuma obra aparece | Peça ao engenheiro para liberar a obra em Gerencial › Usuários. Depois toque em Atualizar. |
 | Um serviço não aparece na Produção | Ele é lançado por viagens: use o módulo Viagens. Se estiver errado, o engenheiro ajusta em Planejamento › Parametrização; depois toque em Sincronizar agora. |
 | O módulo Viagens está apagado | Nenhum serviço da obra é lançado por viagens. |
-| O módulo Carreteiro está apagado | A empresa ainda não ligou o Carreteiro nesta obra. Quem liga é o administrador, no sistema web. |
+| O módulo Carreteiro ou Parte Diária está apagado | A empresa ainda não ligou o módulo nesta obra. Quem liga é o administrador, no sistema web. |
+| A Parte Diária diz que o meu perfil não pode lançar | Só lançam o chefe de equipe, o suporte ligado a um chefe e os administradores do SIGA. O perfil é ajustado no SIGA. |
+| O equipamento não aparece na Parte Diária | A lista traz os equipamentos transferidos para o chefe de equipe, com contrato no mês. Transferência e contrato são ajustados no SIGA. |
 | O caminhão não aparece na lista do Carreteiro | A lista traz os caminhões de terceiros do chefe de equipe da obra, com contrato vigente na data. O cadastro é corrigido no SIGA. |
 | O caminhão não aparece | O veículo precisa estar cadastrado e ativo em Gerencial › Frota, no sistema web. Escavadeiras e carregadeiras aparecem só em "Carregado por". |
 | A viagem mostra "Sem DMT" | Falta o cadastro da estaca de acesso ou da distância fixa. Avise o engenheiro ou informe a DMT pelo lápis. |

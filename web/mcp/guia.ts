@@ -93,7 +93,15 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   encarregado e do local, e quem lança precisa estar ligado a um usuário ativo do SIGA; a recusa diz o que falta.
   O Carreteiro (ficha do caminhão e viagens, para pagar o carreteiro) e a Parte Diária (boletim do equipamento)
   dessas obras são lançados no app de campo e gravados direto no SIGA, com as regras de lá; cada módulo tem o seu
-  modo (integracoes.gravacao com modulo) e o que foi enviado fica em integracoes.documentos. Um serviço do
+  modo (integracoes.gravacao com modulo: desligada recusa o envio, simulacao confere e calcula contra o SIGA sem
+  gravar, ligada grava) e o que foi enviado fica em integracoes.documentos (tipo carreteiro, parte_diaria_mve ou
+  parte_diaria_epp, com as linhas gravadas ou, em simulação, as que seriam). A Parte Diária tem dois lançamentos:
+  máquina e veículo, por dia (linhas com obra, serviço, equipe, horário e horímetro ou km final; o inicial é o
+  último do SIGA, a primeira linha do dia é a principal e as outras são frações; só hoje e ontem), e equipamento
+  de pequeno porte, por período dentro do mês (o valor de todos os períodos do mês é recalculado a cada inserção).
+  Os equipamentos são os do chefe de equipe de quem lança, e as obras, só as do projeto do SIGA ligado à obra do
+  InfraWork. Esses módulos só inserem, e só pelo app: não há lançamento, alteração nem exclusão deles pelo MCP
+  (alterar e excluir é no SIGA web). Um serviço do
   orçamento parametrizado como lançado por viagens recebe como produção as viagens do carreteiro do SIGA ligadas a
   ele (de-para de serviço): a soma dos volumes do dia, lida do SIGA a cada 10 minutos.
 - **Estacas**: as posições são metros internos do eixo; o rótulo (km, estaca, custom) depende da unidade do trecho.

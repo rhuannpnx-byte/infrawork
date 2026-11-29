@@ -1,7 +1,11 @@
 -- Cópia local do SIGA (MySQL de teste): as tabelas do Carreteiro e da Parte Diária que o diagnóstico de 27/11 não
 -- leu. Estrutura PROVISÓRIA, tirada dos documentos do Monito (Anexo C do estudo, notas de schema, schema Prisma);
 -- será trocada pela real quando o diagnóstico ampliado rodar em produção. Os dados são de teste.
+-- Vêm do dump de produção citado no estudo (ESTUDO-LANCAMENTO-MVE-EPP-APP.md, Anexos C e D): mvt_mve,
+-- mvt_equipamento_pequeno, cdt_mve_transferencia e as visões. O resto (cdt_grupo, cdt_forma_remuneracao, sys_*)
+-- tem só as colunas que as consultas usam.
 -- Aplicar depois de siga_copia_local.sql:  docker exec -i sigateste mysql -uroot -p... siga < mvt-local.sql
+-- Pode ser aplicado de novo: não apaga lançamento, só repõe os cadastros de teste.
 set names utf8mb4;
 set sql_mode = '';
 use siga;
@@ -15,10 +19,15 @@ create table if not exists cdt_mve (
   mve_prefixo varchar(45) null, mve_marca varchar(45) null, mve_modelo varchar(45) null, mve_chassi varchar(45) null,
   mve_capacidade_carga decimal(10,2) null, mve_primeiro_horimetro int null, envia_km_rabbot enum('N','S') not null default 'N',
   mve_inativo enum('N','S') not null default 'N', mve_deletado enum('N','S') not null default 'N');
+-- A ordem do tipo importa: a lista de equipamentos da Parte Diária junta os tipos dos contratos do mês em ordem
+-- (GROUP_CONCAT ... ORDER BY) e espera 'CMVE' para o caminhão próprio. Em produção 'C' vem antes de 'MVE' (a consulta
+-- do SIGA web e a do Monito dependem disso); o tipo real da coluna ainda não foi lido pelo diagnóstico.
 create table if not exists cdt_forma_remuneracao (
   forma_remuneracao_id int primary key auto_increment, forma_remuneracao_unidade_contrato_id int null,
-  forma_remuneracao_tp enum('MVE','EPP','C','A') not null, forma_remuneracao_formulario_medicao enum('MVE','P') null,
+  forma_remuneracao_tp enum('C','MVE','EPP','A') not null, forma_remuneracao_formulario_medicao enum('MVE','P') null,
   forma_remuneracao_nome varchar(60) null);
+-- cópia criada antes da Parte Diária tinha 'MVE' na frente: a troca preserva os valores pelo nome
+alter table cdt_forma_remuneracao modify forma_remuneracao_tp enum('C','MVE','EPP','A') not null;
 create table if not exists cdt_contrato_item (
   contrato_item_id int primary key auto_increment, contrato_item_mve_id int null, contrato_item_projeto_id int not null,
   contrato_item_forma_remuneracao_id int null, contrato_item_unidade_contrato_id int null,
@@ -137,6 +146,68 @@ create table if not exists mvt_mve (
   mve_alterador_nome varchar(100) null, mve_alterador_dh timestamp null,
   mve_excluidor_nome varchar(100) null, mve_excluidor_dh timestamp null, mve_deletado enum('S','N') default 'N');
 
+-- ── Parte Diária (etapa G2) ──
+-- Anexo C: período de equipamento de pequeno porte. O valor e o QR são recalculados para o mês inteiro a cada inserção.
+create table if not exists mvt_equipamento_pequeno (
+  equipamento_pequeno_id int primary key auto_increment, equipamento_pequeno_mve_id int not null,
+  equipamento_pequeno_contrato_item_id int null, equipamento_pequeno_obra_id int not null,
+  equipamento_pequeno_servico_executado_id int not null, equipamento_pequeno_chefe_equipe_id int null,
+  equipamento_pequeno_transferencia_id int null, equipamento_pequeno_transferencia_insercao_id int null,
+  equipamento_pequeno_chefe_equipe_nome char(40) null, equipamento_pequeno_dt_inicial date not null,
+  equipamento_pequeno_dt_final date not null, equipamento_valor decimal(13,4) not null default '0.0000',
+  equipamento_pequeno_observacao text, equipamento_pequeno_medicao_gerada enum('S','N') not null default 'N',
+  equipamento_pequeno_qr decimal(13,4) not null default '0.0000',
+  equipamento_pequeno_cadastrador_nome varchar(100) null, equipamento_pequeno_cadastrador_dh timestamp null,
+  equipamento_pequeno_alterador_nome varchar(100) null, equipamento_pequeno_alterador_dh timestamp null,
+  equipamento_pequeno_excluidor_nome varchar(100) null, equipamento_pequeno_excluidor_dh timestamp null,
+  equipamento_pequeno_deletado enum('N','S') not null default 'N');
+-- PROVISÓRIA: o estudo só cita grupo_id e grupo_nome (3 = improdutividade, 4 = manutencao-e-mecanica).
+create table if not exists cdt_grupo (
+  grupo_id int primary key auto_increment, grupo_nome varchar(100) not null,
+  grupo_inativo enum('N','S') not null default 'N', grupo_deletado enum('N','S') not null default 'N');
+
+-- Colunas do Anexo C que a primeira versão desta cópia não tinha (o MySQL não tem "add column if not exists").
+drop procedure if exists _coluna_se_faltar;
+delimiter //
+create procedure _coluna_se_faltar(in tabela varchar(64), in coluna varchar(64), in definicao varchar(255))
+begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = database() and table_name = tabela and column_name = coluna) then
+    set @ddl = concat('alter table ', tabela, ' add column ', coluna, ' ', definicao);
+    prepare comando from @ddl;
+    execute comando;
+    deallocate prepare comando;
+  end if;
+end//
+delimiter ;
+-- mvt_mve: colunas preenchidas pelo cálculo da medição do SIGA (o lançamento não as informa; ficam no padrão)
+call _coluna_se_faltar('mvt_mve', 'mve_ca', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_capm', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_cahg', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_cahi', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_hia', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_n', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_qr', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_fr', 'char(50) default null');
+call _coluna_se_faltar('mvt_mve', 'mve_pup', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_sca', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_scahim0', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_scahi', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_scapm', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_shia', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_scahg', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_vp', "decimal(16,4) default '0.0000'");
+call _coluna_se_faltar('mvt_mve', 'mve_vr', "decimal(16,4) default '0.0000'");
+-- cdt_mve_transferencia: colunas que o lançamento não usa
+call _coluna_se_faltar('cdt_mve_transferencia', 'mve_transferencia_dt_recebimento', 'date default null');
+call _coluna_se_faltar('cdt_mve_transferencia', 'mve_transferencia_rabbot_integracao', "enum('S','N') not null default 'N'");
+call _coluna_se_faltar('cdt_mve_transferencia', 'mve_transferencia_rabbot_log', 'text');
+call _coluna_se_faltar('cdt_mve_transferencia', 'mve_transferencia_ip_remoto', 'varchar(20) default null');
+call _coluna_se_faltar('cdt_mve_transferencia', 'mve_transferencia_host_remoto', 'varchar(60) default null');
+call _coluna_se_faltar('cdt_mve_transferencia', 'mve_transferencia_email_enviado', "enum('S','N') default 'N'");
+call _coluna_se_faltar('cdt_mve_transferencia', 'mve_transferencia_email_enviado_dh', 'datetime default null');
+drop procedure _coluna_se_faltar;
+
 create or replace view vw_cdt_mve_transferencia as (
   select t.mve_transferencia_id, cm.mve_id, cm.mve_prefixo, cm.mve_marca, cm.mve_modelo, g.subgrupo_nome,
          t.mve_transferencia_chefe_equipe_destino_id,
@@ -157,6 +228,13 @@ create or replace view vw_sys_usuario_tem_projeto_historico as
          ifnull(h.usuario_tem_projeto_historico_dt_final, date(now())) as usuario_tem_projeto_historico_dt_final,
          h.usuario_tem_projeto_historico_dh_cadastro
     from sys_usuario_tem_projeto_historico h;
+-- Anexo D.4: de onde sai o km real da linha anterior (só equipamento com envia_km_rabbot = 'S')
+create or replace view mvt_movimentacao_historico as
+  select mm.mve_id, mm.mve_mve_id, mm.mve_dt_movimentacao, mm.mve_medicao_inicio, mm.mve_medicao_termino,
+         (mm.mve_medicao_termino - mm.mve_medicao_inicio) as mve_medicao_diferenca, mm.mve_km_real
+    from mvt_mve mm
+   where mm.mve_deletado = 'N'
+   order by mm.mve_dt_movimentacao, mm.mve_id;
 
 -- ── dados de teste (projeto 174) ──
 replace into cdt_obra_tp_projeto (obra_tp_projeto_id, obra_tp_projeto_nome) values (1, 'Pavimentação urbana'), (2, 'Pavimentação rodoviária');
@@ -195,3 +273,82 @@ replace into cdt_local_descarga_pavimento_rodoviario (local_descarga_pavimento_r
   (401, 174, 'P', 'Pista BR-452'), (402, 174, 'BF', 'Bota-fora 1');
 insert ignore into cdt_local_descarga_pavimento_urbana (local_descarga_pavimento_urbana_id, local_descarga_pavimento_urbana_projeto_id, local_descarga_pavimento_urbana_deposito, local_descarga_pavimento_urbana_bairro, local_descarga_pavimento_urbana_rua)
 values (451, 174, 'R', 'Centro', 'Rua das Acácias');
+
+-- ── dados de teste da Parte Diária (projeto 174; o chefe é o usuário 2 e o apontador01, usuário 1, é o apoio dele) ──
+-- O chefe também responde por outro projeto: a lista de obras dele traz a obra 3, que o conector tem de esconder.
+insert ignore into cdt_projeto (projeto_id, projeto_codigo) values (999, '9.999 - TESTE');
+insert into sys_usuario_tem_projeto (usuario_tem_projeto_usuario_id, usuario_tem_projeto_projeto_id)
+  select 2, 999 from dual
+   where not exists (select 1 from sys_usuario_tem_projeto where usuario_tem_projeto_usuario_id = 2 and usuario_tem_projeto_projeto_id = 999);
+replace into sys_configuracao (configuracao_id, configuracao_chave, configuracao_valor) values
+  (2, 'MVT_MVE_CONSISTENCIA_CAMPO_HORA_INICIO_FIM', '24'), (3, 'MVT_MVE_CONSISTENCIA_CAMPO_DIFERENCA_KM', '1600'),
+  (4, 'MVT_MVE_CONSISTENCIA_CAMPO_DIFERENCA_HORA', '22');
+-- Permissões por método (Anexo F): lançar MVE, lançar pequeno porte e a isenção do prazo retroativo (ninguém tem).
+replace into sys_pacote (pacote_id) values (1);
+replace into sys_modulo (modulo_id, modulo_pacote_id) values (1, 1), (2, 1);
+replace into sys_metodo (metodo_id, metodo_modulo_id, metodo_nome) values
+  (1, 1, 'mvtMveActionInserir'), (2, 2, 'mvtEquipamentoPequenoActionInserir'), (3, 1, 'mvtMveActionInibirDataRetroativa');
+replace into sys_plano (plano_id) values (1);
+replace into sys_permissao (permissao_id) values (1), (2), (3);
+delete from sys_permissao_tem_metodo where permissao_tem_metodo_permissao_id in (1, 2, 3);
+insert into sys_permissao_tem_metodo (permissao_tem_metodo_permissao_id, permissao_tem_metodo_metodo_id) values (1, 1), (2, 2), (3, 3);
+delete from sys_plano_tem_permissao where plano_tem_permissao_plano_id = 1;
+insert into sys_plano_tem_permissao (plano_tem_permissao_plano_id, plano_tem_permissao_permissao_id) values (1, 1), (1, 2), (1, 3);
+delete from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id in (1, 2);
+insert into sys_usuario_tem_permissao (usuario_tem_permissao_usuario_id, usuario_tem_permissao_empresa_id, usuario_tem_permissao_permissao_id) values
+  (1, 1, 1), (1, 1, 2), (2, 1, 1), (2, 1, 2);
+
+replace into cdt_subgrupo (subgrupo_id, subgrupo_nome) values
+  (2, 'Escavadeira hidráulica'), (3, 'Motoniveladora'), (4, 'Placa vibratória'), (5, 'Rolo compactador');
+replace into cdt_grupo (grupo_id, grupo_nome) values (1, 'producao'), (3, 'improdutividade'), (4, 'manutencao-e-mecanica');
+-- 911–916: serviços de subgrupo; 921 e 922: grupos que exigem diferença zero (922 é isento); 923: coringa.
+replace into cdt_servico_executado (servico_executado_id, servico_executado_unidade_id, servico_executado_grupo_id, servico_executado_tp, servico_executado_servico_coringa, servico_executado_nome, servico_executado_isento, servico_executado_inativo) values
+  (911, (select min(unidade_id) from cdt_unidade), 1, 'MVE', 'N', 'Escavacao de material de 1a categoria', 'N', 'N'),
+  (912, (select min(unidade_id) from cdt_unidade), 1, 'MVE', 'N', 'Regularizacao de subleito', 'N', 'N'),
+  (913, (select min(unidade_id) from cdt_unidade), 1, 'T', 'N', 'Transporte com caminhao proprio', 'N', 'N'),
+  (914, (select min(unidade_id) from cdt_unidade), 1, 'EPP', 'N', 'Compactacao manual', 'N', 'N'),
+  (915, (select min(unidade_id) from cdt_unidade), 1, 'MVE', 'N', 'Servico do subgrupo fora da obra (teste)', 'N', 'N'),
+  (916, (select min(unidade_id) from cdt_unidade), 1, 'MVE', 'N', 'Servico inativo (teste)', 'N', 'S'),
+  (921, (select min(unidade_id) from cdt_unidade), 3, 'MVE', 'N', 'Equipamento parado por chuva', 'N', 'N'),
+  (922, (select min(unidade_id) from cdt_unidade), 4, 'MVE', 'N', 'Manutencao mecanica', 'S', 'N'),
+  (923, (select min(unidade_id) from cdt_unidade), 1, 'MVE', 'S', 'A disposicao da obra', 'N', 'N');
+delete from cdt_subgrupo_tem_servico_executado where subgrupo_tem_servico_executado_servico_executado_id between 911 and 923;
+insert into cdt_subgrupo_tem_servico_executado (subgrupo_tem_servico_executado_subgrupo_id, subgrupo_tem_servico_executado_servico_executado_id) values
+  (2, 911), (2, 912), (2, 915), (2, 916), (3, 911), (3, 912), (5, 912), (1, 913), (4, 914);
+delete from cdt_obra_tem_servico_executado where obra_tem_servico_executado_servico_executado_id between 911 and 923;
+insert into cdt_obra_tem_servico_executado (obra_tem_servico_executado_obra_id, obra_tem_servico_executado_servico_executado_id) values
+  (1, 911), (1, 912), (1, 913), (1, 914), (1, 916), (2, 912), (2, 914);
+
+-- 701 ES-12: máquina por horímetro ("M"); a transferência traz o horímetro 1250
+-- 702 MN-07: com km real (envia_km_rabbot) e uma linha de histórico
+-- 703 RC-03: medida por produção (formulário P: sem início, término decimal)
+-- 704 ES-14: o roteiro de teste gera a medição do mês nela
+-- 705 ES-15: transferida em junho para outro chefe, fora da lista
+-- 801 PV-30: pequeno porte ("E")
+replace into cdt_mve (mve_id, mve_subgrupo_id, mve_chefe_equipe_id, mve_tp, mve_prefixo, mve_marca, mve_modelo, mve_primeiro_horimetro, envia_km_rabbot) values
+  (701, 2, 2, 'M', 'ES-12', 'Caterpillar', '320', 1200, 'N'),
+  (702, 3, 2, 'M', 'MN-07', 'Caterpillar', '140K', 500, 'S'),
+  (703, 5, 2, 'M', 'RC-03', 'Dynapac', 'CA250', 0, 'N'),
+  (704, 2, 2, 'M', 'ES-14', 'Komatsu', 'PC200', 300, 'N'),
+  (705, 2, 2, 'M', 'ES-15', 'Volvo', 'EC210', 100, 'N'),
+  (801, 4, 2, 'E', 'PV-30', 'Wacker', 'DPU 6555', null, 'N');
+-- o caminhão próprio ("M+C") é o CB-10 da etapa G1: contratos 1005 (MVE, por km) e 1006 (carreteiro)
+update cdt_mve set mve_primeiro_horimetro = 45000 where mve_id = 601;
+replace into cdt_mve_transferencia (mve_transferencia_id, mve_transferencia_mve_id, mve_transferencia_chefe_equipe_destino_id, mve_transferencia_situacao, mve_transferencia_dt, mve_transferencia_ultimo_hodometro) values
+  (20, 701, 2, 'S', '2026-01-01', 1250.00), (21, 702, 2, 'S', '2026-01-01', null), (22, 703, 2, 'S', '2026-01-01', null),
+  (23, 704, 2, 'S', '2026-01-01', null), (24, 705, 2, 'S', '2026-01-01', null), (25, 705, 4, 'S', '2026-06-01', null),
+  (26, 801, 2, 'S', '2026-01-01', null);
+replace into cdt_unidade_contrato (unidade_contrato_id, unidade_contrato_nome) values (2, 'h'), (3, 'mês'), (4, 'km'), (5, 'm3');
+update cdt_forma_remuneracao set forma_remuneracao_formulario_medicao = 'MVE', forma_remuneracao_unidade_contrato_id = 4 where forma_remuneracao_id = 2;
+replace into cdt_forma_remuneracao (forma_remuneracao_id, forma_remuneracao_unidade_contrato_id, forma_remuneracao_tp, forma_remuneracao_formulario_medicao, forma_remuneracao_nome) values
+  (4, 2, 'MVE', 'MVE', 'Locação por hora'), (5, 3, 'EPP', null, 'Locação mensal'), (6, 5, 'MVE', 'P', 'Produção');
+replace into cdt_contrato_item (contrato_item_id, contrato_item_mve_id, contrato_item_projeto_id, contrato_item_forma_remuneracao_id, contrato_item_preco_unitario_produtivo, contrato_item_preco_unitario_improdutivo, contrato_item_dt_inicio, contrato_item_dt_final, contrato_item_garantia) values
+  (1101, 701, 174, 4, 180.00, 90.00, '2026-01-01', '2027-12-31', 0.00),
+  (1102, 702, 174, 4, 210.00, 105.00, '2026-01-01', '2027-12-31', 0.00),
+  (1103, 703, 174, 6, 12.00, 0.00, '2026-01-01', '2027-12-31', 0.00),
+  (1104, 704, 174, 4, 180.00, 90.00, '2026-01-01', '2027-12-31', 0.00),
+  (1105, 705, 174, 4, 180.00, 90.00, '2026-01-01', '2027-12-31', 0.00),
+  (1106, 801, 174, 5, 3000.00, 0.00, '2026-01-01', '2027-12-31', 0.00);
+-- histórico da MN-07: é dele que saem o horímetro inicial (520) e o km real da próxima linha (20 + diferença)
+replace into mvt_mve (mve_id, mve_mve_id, mve_contrato_item_id, mve_obra_id, mve_servico_executado_id, mve_chefe_equipe_id, mve_transferencia_id, mve_equipe_id, mve_transferencia_insercao_id, mve_chefe_equipe_nome, mve_dt_movimentacao, mve_medicao_inicio, mve_medicao_termino, mve_km_real, mve_chapa, mve_h_inicio, mve_h_fim, mve_medicao_gerada, mve_cadastrador_nome, mve_cadastrador_dh, mve_deletado) values
+  (1, 702, 1102, 1, 911, 2, 21, 5, 21, 'Chefe Administrativo', '2026-01-10', 500, 520, 20, '000000', '07:00', '17:00', 'S', 'carga de teste', '2026-01-10 18:00:00', 'N');

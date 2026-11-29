@@ -57,8 +57,8 @@ InfraWork. O app de campo é o mesmo de todas as empresas: quem leva o lançamen
 | F. Fotos | Fotos do SIGA para cá e daqui para lá; alerta de falha | a fazer |
 | G0. Reconhecimento | Diagnóstico lê as tabelas de movimentação (`mvt_*`), as visões e uma amostra do projeto | função em produção; falta rodar a leitura na tela |
 | G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | em produção desde 29/11/2026 (migração 0074, funções `siga` e `siga-campo`, web e app), com o módulo desligado; falta a simulação na 6.508 |
-| G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) | a fazer |
-| G3. Frota própria e pequeno porte | Viagens do caminhão próprio na linha da Parte Diária; `mvt_equipamento_pequeno` | a fazer |
+| G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) e período de pequeno porte (`mvt_equipamento_pequeno`) | pronta no local (ações `parte_diaria_*` da função `siga-campo`, app e web, sem migração nova), provada de ponta a ponta na cópia local do SIGA; falta a publicação |
+| G3. Frota própria | Viagens do caminhão próprio na linha do dia da Parte Diária | a fazer |
 
 ### Vínculos
 
@@ -138,9 +138,9 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
   contrato, locais de carga e destinos), conferência do cabeçalho e envio, na hora, com a resposta que o app
   precisa para reabrir a ficha no campo certo. Exige poder lançar na obra e estar ligado a um usuário do SIGA.
 - **Regras portadas**, não reescritas: `_shared/monito/` é o código do Monito (`backend/src/carreteiro`,
-  `db/sigaWrite.ts`) com o encanamento trocado (uma conexão por requisição, entregue por `ctx.ts`). As regras de
-  tela têm uma cópia idêntica no app (`campo/src/features/carreteiroSiga/carreteiroRegras.ts`) e um teste compara
-  as duas.
+  `parteDiaria`, `db/sigaWrite.ts`, `db/sigaParteDiaria.ts`) com o encanamento trocado (uma conexão por
+  requisição, entregue por `ctx.ts`). As regras de tela têm uma cópia idêntica no app
+  (`campo/src/features/carreteiroSiga/carreteiroRegras.ts`) e um teste compara as duas.
 - **Só insere.** Alterar e excluir depois de enviado continua no SIGA web.
 - **Registro de cada envio** em `integracao_documento` (id gerado no aparelho, o que veio, o que foi gravado, os
   números no SIGA). O SIGA não tem coluna para o id do envio: reenviar o mesmo id devolve a resposta guardada, e a
@@ -150,8 +150,29 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
   as linhas, não grava) ou ligada. Cada módulo nasce desligado, mesmo em obra com a Produção ligada.
 - **Carreteiro de terceiros**: cabeçalho em `mvt_carreteiro` (chefe da obra na data, transferência, número e valor
   da ficha) e viagens em `mvt_carreteiro_rodoviario` ou `_urbana` (item de contrato, DT calculado e pago, valor
-  por viagem), numa transação. O caminhão de frota própria é recusado até a Parte Diária existir (a viagem dele é
-  filha da linha do dia em `mvt_mve`).
+  por viagem), numa transação. O caminhão de frota própria é recusado até a etapa G3 (a viagem dele é filha da
+  linha do dia em `mvt_mve`, que a Parte Diária grava).
+- **Parte Diária** (ações `parte_diaria_*`, em `_shared/siga-parte-diaria.ts`; regras e SQL portados em
+  `_shared/monito/parte-diaria-*.ts` e `siga-parte-diaria-db.ts`). As respostas são as das rotas do Monito, mais
+  `ok` e, nas leituras, o `modo` do módulo:
+  - leituras: `parte_diaria_mves` (equipamentos do chefe de quem lança no mês, com o tipo: `M` máquina ou
+    veículo, `M+C` caminhão próprio, `E` pequeno porte), `parte_diaria_contexto` (tudo que o formulário precisa:
+    contrato do mês, horímetro inicial, linhas do mês, dias bloqueados e os bloqueios), `parte_diaria_obras`,
+    `parte_diaria_servicos`, `parte_diaria_equipes` e `parte_diaria_pacote` (tudo de uma vez, para uso sem sinal);
+  - máquina e veículo (`parte_diaria_enviar_mve`): as linhas do dia em `mvt_mve`, numa transação. Quem decide é o
+    conector: o início (o horímetro sugerido, e cada linha começa onde a anterior terminou), o item de contrato do
+    dia, o chefe da obra na data, a transferência e o km real. A primeira linha do dia é a principal; com o dia já
+    lançado, entram frações. Só o dia da captura e o anterior;
+  - pequeno porte (`parte_diaria_enviar_epp`): um período em `mvt_equipamento_pequeno` e, na mesma transação, o
+    valor e o QR de todos os períodos do mês recalculados;
+  - escopo: a obra do InfraWork é ligada a um projeto do SIGA. As listas de obras só trazem as desse projeto e o
+    envio com obra de outro é recusado (`PROJETO_NAO_AUTORIZADO`). Os equipamentos são os do chefe, como no Monito;
+  - simulação: confere tudo contra o SIGA e guarda as linhas que seriam gravadas (com o início encadeado, o km
+    real e, no pequeno porte, o recálculo do mês feito em memória), sem inserir nem atualizar nada;
+  - reenvio: o mesmo id devolve a resposta guardada; as mesmas linhas já gravadas (pelo Monito ou sem o registro
+    ter ficado) são reconhecidas pelo conteúdo, com a gravação ligada;
+  - as regras de tela têm cópia idêntica no app (`campo/src/features/parteDiariaSiga/parteDiariaRegras.ts`), com
+    teste que compara as duas.
 - **Viagens que viram produção**: o serviço do carreteiro ligado, na aba Serviços do vínculo, a um serviço do
   orçamento parametrizado como "lançado por viagens" alimenta a produção da obra (origem `viagens`): a soma dos
   volumes do dia vezes o fator. A fonte é o SIGA, lido a cada 10 minutos (`siga_aplicar_viagens`): entram as

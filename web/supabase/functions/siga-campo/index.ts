@@ -1,4 +1,4 @@
-// POST /functions/v1/siga-campo — os módulos do SIGA no app de campo (Carreteiro; a Parte Diária entra depois).
+// POST /functions/v1/siga-campo — os módulos do SIGA no app de campo: Carreteiro e Parte Diária.
 // O app fala só com esta função; ela é quem fala com o SIGA, com as regras portadas do Monito (_shared/monito).
 // Toda ação leva `obra_id` (a obra do InfraWork, ligada a um projeto do SIGA) e exige: poder lançar na obra e
 // estar ligado a um usuário do SIGA.
@@ -7,7 +7,16 @@
 //   { acao: 'carreteiro_servicos', mve_id, dt? }               serviços do caminhão por contrato
 //   { acao: 'carreteiro_precheck', obra_siga_id, mve_id, dt? } as regras de cabeçalho, sem gravar
 //   { acao: 'carreteiro_enviar', ficha }                       grava a ficha (ou simula, conforme o modo da obra)
-// Recusa de negócio: HTTP 4xx com { error: { code, message, viagemId?, campo?, details } }, como no Monito.
+// Parte Diária (_shared/siga-parte-diaria.ts), com os corpos das rotas do Monito mais `ok` e, nas leituras, `modo`:
+//   { acao: 'parte_diaria_mves', dt? }                         equipamentos do chefe no mês, com o estado
+//   { acao: 'parte_diaria_contexto', mve_id, dt? }             tudo que o formulário precisa e os bloqueios
+//   { acao: 'parte_diaria_obras', mve_id? }                    obras do chefe no projeto ligado
+//   { acao: 'parte_diaria_servicos', mve_id, obra_siga_id }    serviços do equipamento na obra
+//   { acao: 'parte_diaria_equipes', obra_siga_id }             equipes do projeto da obra, com o encarregado
+//   { acao: 'parte_diaria_pacote', dt? }                       tudo de uma vez, para uso sem sinal
+//   { acao: 'parte_diaria_enviar_mve', lancamento }            linhas do dia de máquina ou veículo (mvt_mve)
+//   { acao: 'parte_diaria_enviar_epp', lancamento }            período de pequeno porte (mvt_equipamento_pequeno)
+// Recusa de negócio: HTTP 4xx com { error: { code, message, viagemId?, linhaId?, campo?, details } }, como no Monito.
 // Só insere no SIGA; alterar e excluir continua no SIGA web.
 
 import { handlePreflight, json } from '../_shared/cors.ts'
@@ -36,8 +45,9 @@ import {
   listMvesDoChefeNaData,
   nextCarreteiroFicha
 } from '../_shared/monito/siga-db.ts'
+import { parteDiaria, type ModoModulo } from '../_shared/siga-parte-diaria.ts'
 
-type Modo = 'desligada' | 'simulacao' | 'ligada'
+type Modo = ModoModulo
 
 const recusa = (status: number, code: string, message: string, extra: { viagemId?: string; campo?: string } = {}) =>
   json({ error: { code, message, ...extra, details: extra } }, status)
@@ -70,7 +80,7 @@ Deno.serve(async (req) => {
 
   const { data: vinc } = await admin
     .from('integracao_obra')
-    .select('integracao_id, externo_projeto_id, gravacao_carreteiro, integracao:integracao_id ( empresa_id, ativa )')
+    .select('integracao_id, externo_projeto_id, gravacao_carreteiro, gravacao_parte_diaria, integracao:integracao_id ( empresa_id, ativa )')
     .eq('obra_id', obraId)
     .maybeSingle()
   if (!vinc) return recusa(400, 'OBRA_SEM_VINCULO', 'Esta obra não está ligada a um projeto do SIGA.')
@@ -180,6 +190,13 @@ Deno.serve(async (req) => {
         })
       }
 
+      // a Parte Diária tem o seu modo e as suas ações
+      if (acao.startsWith('parte_diaria_'))
+        return await parteDiaria({
+          acao, body, obraId, integracaoId: vinc.integracao_id, projeto, modo: vinc.gravacao_parte_diaria as Modo,
+          usuario, callerId: caller.id, admin
+        })
+
       if (acao !== 'carreteiro_enviar') return recusa(400, 'ACAO_DESCONHECIDA', 'Ação desconhecida.')
 
       // ── envio da ficha ──
@@ -191,12 +208,15 @@ Deno.serve(async (req) => {
       if (modo === 'desligada')
         return recusa(403, 'MODULO_DESLIGADO', 'O Carreteiro desta obra ainda não está ligado no InfraWork. Fale com o administrador.')
 
-      // o mesmo id já foi gravado: devolve o que foi respondido, sem tocar no SIGA
+      // o mesmo id já foi gravado: devolve o que foi respondido, sem tocar no SIGA. O id nasce no aparelho e só vale
+      // para a mesma obra e o mesmo tipo (ninguém lê nem sobrescreve o registro de outra obra)
       const { data: anterior } = await admin
         .from('integracao_documento')
-        .select('estado, resposta')
+        .select('estado, resposta, obra_id, tipo')
         .eq('id', ficha.id)
         .maybeSingle()
+      if (anterior && (anterior.obra_id !== obraId || anterior.tipo !== 'carreteiro'))
+        return recusa(409, 'ID_EM_USO', 'Esta ficha já foi enviada em outra obra. Lance de novo.')
       if (anterior?.estado === 'enviado') return json({ ...(anterior.resposta as Record<string, unknown>), jaGravado: true })
 
       const fora = await obraDoProjeto(ficha.obraId)
@@ -286,8 +306,10 @@ Deno.serve(async (req) => {
     })
   } catch (e) {
     const mensagem = (e as { code?: string })?.code ? motivoDoErroSiga(e) : e instanceof Error ? e.message : String(e)
-    // 5xx: o app tenta de novo; a ficha não é recusada
-    return json({ error: { code: acao === 'carreteiro_enviar' ? 'CARRETEIRO_INSERT_FAILED' : 'SIGA_INDISPONIVEL', message: mensagem } }, 502)
+    // 5xx: o app tenta de novo; a ficha (ou a parte diária) não é recusada
+    const code =
+      acao === 'carreteiro_enviar' ? 'CARRETEIRO_INSERT_FAILED' : acao.startsWith('parte_diaria_enviar_') ? 'PARTE_DIARIA_INSERT_FAILED' : 'SIGA_INDISPONIVEL'
+    return json({ error: { code, message: mensagem } }, 502)
   } finally {
     await con?.end().catch(() => undefined)
   }

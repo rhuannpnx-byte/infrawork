@@ -49,8 +49,6 @@ const MODULOS: Array<{
   modulo: ModuloSiga
   nome: string
   campo: 'gravacao' | 'gravacao_carreteiro' | 'gravacao_parte_diaria'
-  /** Módulo que ainda não existe no app de campo: aparece, mas não liga. */
-  emBreve?: boolean
   resumo: Record<ModoGravacaoSiga, string>
 }> = [
   {
@@ -77,11 +75,10 @@ const MODULOS: Array<{
     modulo: 'parte_diaria',
     nome: 'Parte Diária',
     campo: 'gravacao_parte_diaria',
-    emBreve: true,
     resumo: {
-      desligada: 'Ainda não disponível no app de campo.',
-      simulacao: 'Ainda não disponível no app de campo.',
-      ligada: 'Ainda não disponível no app de campo.'
+      desligada: 'O cartão Parte Diária fica apagado no app de campo.',
+      simulacao: 'O app confere o lançamento no SIGA e mostra o resultado, sem gravar.',
+      ligada: 'As partes diárias lançadas no app de campo são gravadas no SIGA.'
     }
   }
 ]
@@ -232,7 +229,7 @@ export function GravacaoSiga({
                 <p className="text-sm font-medium text-text">{m.nome}</p>
                 <p className="text-xs text-text-muted">
                   {m.resumo[vinculo[m.campo]]}
-                  {m.modulo === 'carreteiro' && vinculo[m.campo] !== 'desligada' ? (
+                  {m.modulo !== 'producao' && vinculo[m.campo] !== 'desligada' ? (
                     <>
                       {' '}
                       <Link
@@ -251,7 +248,7 @@ export function GravacaoSiga({
                 tamanho="sm"
                 opcoes={MODOS.map((o) => ({
                   ...o,
-                  desabilitado: !podeMudar || acao.isPending || !!m.emBreve
+                  desabilitado: !podeMudar || acao.isPending
                 }))}
                 aoMudar={(modo) => void mudarModo(m, modo)}
               />
