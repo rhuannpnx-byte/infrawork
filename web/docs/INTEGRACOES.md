@@ -57,7 +57,7 @@ InfraWork. O app de campo é o mesmo de todas as empresas: quem leva o lançamen
 | F. Fotos | Fotos do SIGA para cá e daqui para lá; alerta de falha | a fazer |
 | G0. Reconhecimento | Diagnóstico lê as tabelas de movimentação (`mvt_*`), as visões e uma amostra do projeto | função em produção; falta rodar a leitura na tela |
 | G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | em produção desde 29/11/2026 (migração 0074, funções `siga` e `siga-campo`, web e app), com o módulo desligado; falta a simulação na 6.508 |
-| G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) e período de pequeno porte (`mvt_equipamento_pequeno`) | pronta no local (ações `parte_diaria_*` da função `siga-campo`, app e web, sem migração nova), provada de ponta a ponta na cópia local do SIGA; falta a publicação |
+| G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) e período de pequeno porte (`mvt_equipamento_pequeno`) | em produção desde 29/11/2026 (ações `parte_diaria_*` da função `siga-campo`, app e web, sem migração nova), com o módulo desligado; falta a simulação na 6.508 |
 | G3. Frota própria | Viagens do caminhão próprio na linha do dia da Parte Diária | a fazer |
 
 ### Vínculos
