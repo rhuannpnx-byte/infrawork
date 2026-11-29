@@ -53,10 +53,10 @@ InfraWork. O app de campo é o mesmo de todas as empresas: quem leva o lançamen
 | B. Carga do desktop | `scripts/importar-do-desktop.mjs` traz uma obra do InfraWork desktop para o local; `scripts/transferir-obra.py` leva a obra conferida para produção | feita (6.508 em produção desde 28/11/2026) |
 | C. Leitura | Produção do SIGA copiada para o InfraWork a cada 10 minutos | em produção (migração 0071) |
 | D. Usuários | Apontador entra no app com o usuário do SIGA; usuário do web ligado ao do SIGA | em produção (migração 0072, função `siga-login`) |
-| E. Gravação | Fila de saída que grava no SIGA o que é lançado no web e no app | feita no local (migração 0073); em produção depende de autorização e do piloto na 6.508 |
+| E. Gravação | Fila de saída que grava no SIGA o que é lançado no web e no app | em produção desde 29/11/2026 (migração 0073), com a gravação desligada; falta o piloto na 6.508 |
 | F. Fotos | Fotos do SIGA para cá e daqui para lá; alerta de falha | a fazer |
 | G0. Reconhecimento | Diagnóstico lê as tabelas de movimentação (`mvt_*`), as visões e uma amostra do projeto | função em produção; falta rodar a leitura na tela |
-| G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | pronta no local (migração 0074, função `siga-campo`, app e web); falta produção |
+| G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | em produção desde 29/11/2026 (migração 0074, funções `siga` e `siga-campo`, web e app), com o módulo desligado; falta a simulação na 6.508 |
 | G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) | a fazer |
 | G3. Frota própria e pequeno porte | Viagens do caminhão próprio na linha da Parte Diária; `mvt_equipamento_pequeno` | a fazer |
 
