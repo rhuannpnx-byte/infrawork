@@ -80,6 +80,31 @@ export async function projetosDoUsuario(con: ConexaoSiga, id: number): Promise<n
   return projetos.map((p) => Number(p.projeto))
 }
 
+export interface PapelNoSiga {
+  /** suporte: tem chefe; chefe: chefia obra ativa ou tem apoio; admin: nenhum dos dois (vê tudo). */
+  papel: 'suporte' | 'chefe' | 'admin'
+  /** O chefe cujas obras e projetos valem para o usuário; null no administrador. */
+  chefeEfetivo: number | null
+}
+
+/** O papel do usuário como o Monito o deduz do SIGA (a mesma regra de `projetosDoUsuario`). */
+export async function papelDoUsuario(con: ConexaoSiga, id: number): Promise<PapelNoSiga> {
+  const apoio = await consultar<{ chefe: unknown }>(
+    con,
+    `select usuario_tem_usuario_chefe_equipe_id as chefe from sys_usuario_tem_usuario
+      where usuario_tem_usuario_usuario_id = ? limit 1`,
+    [id]
+  )
+  if (apoio[0]) return { papel: 'suporte', chefeEfetivo: Number(apoio[0].chefe) }
+  const chefia = await consultar<{ n: unknown }>(
+    con,
+    `select (select count(*) from cdt_obra where obra_chefe_administrativo_id = ? and obra_status = 'A')
+          + (select count(*) from sys_usuario_tem_usuario where usuario_tem_usuario_chefe_equipe_id = ?) as n`,
+    [id, id]
+  )
+  return Number(chefia[0]?.n ?? 0) > 0 ? { papel: 'chefe', chefeEfetivo: id } : { papel: 'admin', chefeEfetivo: null }
+}
+
 export interface SituacaoUsuario {
   externo_id: number
   ativo: boolean

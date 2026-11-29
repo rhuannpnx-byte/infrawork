@@ -88,3 +88,28 @@ Como o Monito faz, e como o conector faz (`_shared/siga-saida.ts`):
 `foto_accuracy`, `foto_captured_at`, `foto_mime`, `foto_size_bytes`, `foto_storage_bucket` (`monito-fotos`) e
 `foto_storage_key` (`fotos/AAAA/MM/DD/<uuid>.jpg`). O arquivo fica no Storage do projeto Supabase do desktop,
 não no do web. `foto_controle_producao_id` é sempre nulo: a foto não é ligada ao lançamento.
+
+## Carreteiro: `mvt_carreteiro`, `mvt_carreteiro_rodoviario`, `mvt_carreteiro_urbana`
+
+Estrutura pelos documentos e pelo código do Monito (que grava nessas tabelas em produção); os tipos exatos das
+colunas das viagens serão conferidos com o diagnóstico ampliado antes de ligar a gravação.
+
+| Tabela | O que é | Quem preenche |
+|---|---|---|
+| `mvt_carreteiro` | a ficha: caminhão de terceiro (`cdt_mve.mve_tp = 'C'`), obra, data | `siga-campo` (`insertCarreteiro`) |
+| `mvt_carreteiro_rodoviario` | cada viagem de obra rodoviária | `insertViagensRodoviario` |
+| `mvt_carreteiro_urbana` | cada viagem de obra urbana (bairro e rua no lugar das estacas) | `insertViagensUrbana` |
+
+No cabeçalho: `_chefe_equipe_id` e `_nome` são o chefe do projeto da obra na data
+(`vw_sys_usuario_tem_projeto_historico`); `_transferencia_id` é a última transferência do caminhão (2 para
+administrador); `_ficha` é o maior número da obra no ano mais um, com cinco dígitos; `_valor_ficha` é a soma do
+valor das viagens; `_cadastrador_nome` é o nome do usuário do SIGA de quem lançou; `_medicao_gerada` nasce `'N'`.
+
+Na viagem: `_contrato_item_id` é o item de contrato de carreteiro vigente do caminhão para o serviço (o de maior
+número); `_dtcalc` é a distância pelas estacas (diferença × 20 m) mais o DT fixo; `_dtpg` é o maior entre o DT
+calculado e a garantia do contrato; `_producao` é volume × DT pago; `_vpgcar` é volume × DT pago × preço; `_qde_vg`
+é sempre 1. A hora de cadastro é o `NOW()` do servidor do SIGA, no cabeçalho e nas viagens.
+
+Leitura para a produção por viagens: as viagens não excluídas do projeto, do terceiro (pela ficha) e da frota
+própria (pela linha do dia em `mvt_mve`), somadas por dia e por serviço.
+

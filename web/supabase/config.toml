@@ -104,3 +104,7 @@ verify_jwt = true
 # entrada do apontador com o usuário do SIGA: é chamada sem sessão (a própria função confere a senha no SIGA)
 [functions.siga-login]
 verify_jwt = false
+
+# módulos do SIGA no app de campo (Carreteiro, Parte Diária): catálogos, conferência e envio
+[functions.siga-campo]
+verify_jwt = true

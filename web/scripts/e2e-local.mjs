@@ -1072,6 +1072,21 @@ await sbAp.auth.signOut()
     body: JSON.stringify({ usuario: `ninguem-${STAMP}`, senha: 'x' })
   })
   check('siga-login: usuário desconhecido é recusado', [401, 404].includes(entradaSem.status), String(entradaSem.status))
+  // 0074: Carreteiro e Parte Diária do SIGA. O registro dos envios e as viagens que viram produção só pelo conector.
+  const docUsu = await u.admA.c.rpc('siga_documento_gravar', {
+    _id: obraId, _obra_id: obraId, _integracao_id: empresa.id, _tipo: 'carreteiro', _usuario_id: eng.id, _capturado_em: null, _data: null,
+    _payload: {}, _estado: 'enviado', _resposta: {}, _enviado: {}, _rotulo: 'x'
+  })
+  const viagUsu = await u.admA.c.rpc('siga_aplicar_viagens', { _obra_id: obraId, _linhas: [] })
+  const docDireto = await u.admA.c.from('integracao_documento').insert({ id: obraId, obra_id: obraId, integracao_id: empresa.id, tipo: 'carreteiro', payload: {}, estado: 'enviado' })
+  check('siga: o registro de fichas e as viagens que viram produção só entram pelo conector',
+    !!docUsu.error && !!viagUsu.error && !!docDireto.error,
+    `${docUsu.error?.code ?? 'gravou'} / ${viagUsu.error?.code ?? 'aplicou'} / ${docDireto.error?.code ?? 'inseriu'}`)
+  const campoSem = await fnComo(u.eng.token, 'siga-campo', { acao: 'carreteiro_catalogo', obra_id: obraId })
+  const campoB = await fnComo(u.admB.token, 'siga-campo', { acao: 'carreteiro_catalogo', obra_id: obraId })
+  check('siga-campo: obra sem vínculo é recusada com o motivo, e outra empresa não passa',
+    campoSem.status === 400 && campoSem.j?.error?.code === 'OBRA_SEM_VINCULO' && campoB.status === 403,
+    `${campoSem.status} ${campoSem.j?.error?.code ?? ''} / ${campoB.status} ${campoB.j?.error?.code ?? ''}`)
   if (process.env.E2E_SIGA) {
     const [host, banco, usuario, senha, projeto] = process.env.E2E_SIGA.split(',')
     const con = await fnComo(token, 'siga', { acao: 'conectar', empresa_id: empresa.id, host, banco, usuario, senha })
@@ -1162,6 +1177,19 @@ await sbAp.auth.signOut()
       `${apagaLig.error?.message ?? ''} ${JSON.stringify(envDel.j).slice(0, 110)} ${JSON.stringify(filaDel.data)} B=${filaB.data?.length}`)
     if (lancaSim.data?.ids?.[0]) await u.eng.c.from('acompanhamento_producao').delete().eq('id', lancaSim.data.ids[0])
     await u.admA.c.rpc('siga_gravacao_definir', { _obra_id: obraId, _modo: 'desligada' })
+    // 0074: modo por módulo, e o catálogo do Carreteiro para quem está ligado ao SIGA
+    const modEng = await u.eng.c.rpc('siga_gravacao_definir', { _obra_id: obraId, _modo: 'simulacao', _modulo: 'carreteiro' })
+    const modAdm = await u.admA.c.rpc('siga_gravacao_definir', { _obra_id: obraId, _modo: 'simulacao', _modulo: 'carreteiro' })
+    const modos = await q('integracao_obra', (t) => t.select('gravacao, gravacao_carreteiro, gravacao_parte_diaria').eq('obra_id', obraId))
+    check('siga: o modo é por módulo (o do Carreteiro muda sem mexer nos outros) e só o adm muda',
+      !!modEng.error && !modAdm.error && modos[0]?.gravacao === 'desligada' && modos[0]?.gravacao_carreteiro === 'simulacao' && modos[0]?.gravacao_parte_diaria === 'desligada',
+      `${modEng.error?.code ?? 'mudou'} / ${modAdm.error?.message ?? ''} ${JSON.stringify(modos[0] ?? null)}`)
+    const catCampo = await fnComo(u.eng.token, 'siga-campo', { acao: 'carreteiro_catalogo', obra_id: obraId })
+    const catAdm = await fnComo(u.admA.token, 'siga-campo', { acao: 'carreteiro_catalogo', obra_id: obraId })
+    check('siga-campo: quem lança na obra e está ligado ao SIGA recebe o catálogo; quem não está ligado, não',
+      catCampo.status === 200 && Array.isArray(catCampo.j?.obras) && catCampo.j.modo === 'simulacao' && catAdm.status === 403 && catAdm.j?.error?.code === 'USUARIO_SEM_VINCULO',
+      `${catCampo.status} ${JSON.stringify(catCampo.j).slice(0, 120)} / ${catAdm.status} ${catAdm.j?.error?.code ?? ''}`)
+    await u.admA.c.rpc('siga_gravacao_definir', { _obra_id: obraId, _modo: 'desligada', _modulo: 'carreteiro' })
     const desfazUsu = await fnComo(u.admA.token, 'siga', { acao: 'vincular_usuario', user_id: eng.id, externo_id: null })
     const semVincUsu = await u.eng.c.from('integracao_usuario').select('user_id')
     check('siga: desfazer o vínculo do usuário', desfazUsu.status === 200 && (semVincUsu.data ?? []).length === 0, `${desfazUsu.status} ${desfazUsu.j?.error ?? ''}`)

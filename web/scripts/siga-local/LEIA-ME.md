@@ -1,0 +1,26 @@
+# Testes do conector do SIGA contra uma cópia local
+
+O SIGA não tem base de homologação. Antes de qualquer gravação em produção, o conector é provado numa cópia local
+em MySQL, com as mesmas tabelas. Estes roteiros só rodam contra o stack local (`127.0.0.1`).
+
+## O que é preciso
+
+1. O stack local do Supabase no ar, com as funções servidas e a variável
+   `SIGA_LOGIN_URL=http://host.docker.internal:5599/action/action.php` (arquivo passado em `functions serve --env-file`).
+2. Um MySQL de teste na rede do Docker do stack (container `sigateste`, banco `siga`), com a estrutura lida do SIGA
+   pelo diagnóstico e os lançamentos de um projeto.
+3. `mvt-local.sql` aplicado nesse banco: cria as tabelas do Carreteiro e da Parte Diária e os dados de teste
+   (um chefe, um apoio, caminhões com e sem contrato, locais de carga e destinos).
+   `docker exec -i sigateste mysql -uroot -p<senha> siga < scripts/siga-local/mvt-local.sql`
+4. `node scripts/siga-local/login-falso.mjs 5599`: a tela de login de mentira do SIGA (senha `senha-certa`).
+5. Uma obra local ligada ao projeto do SIGA de teste, com o usuário `apontador01` entrando pelo SIGA.
+
+## Roteiros
+
+| Roteiro | O que prova |
+|---|---|
+| `node scripts/siga-local/carreteiro-teste.mjs <obra>` | Carreteiro de terceiros: catálogos, conferência, modo desligado, simulação, gravação com os cálculos do SIGA, numeração da ficha, reenvio sem duplicar, ficha urbana e cada recusa |
+| `node scripts/siga-local/viagens-producao-teste.mjs <obra>` | As viagens do SIGA de um serviço marcado como "lançado por viagens" viram produção (roda depois do anterior) |
+
+`mvt-local.sql` tem a estrutura **provisória** das tabelas `mvt_*`, tirada dos documentos do Monito. Quando o
+diagnóstico ampliado rodar em produção, a estrutura passa a ser a real (ver `docs/siga/MAPEAMENTO.md`).

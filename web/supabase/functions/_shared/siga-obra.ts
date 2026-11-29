@@ -23,6 +23,28 @@ const txt = (v: unknown): string | null => {
   return s === '' ? null : s
 }
 
+/**
+ * As viagens do Carreteiro de um projeto, uma linha por viagem: do terceiro (filhas de mvt_carreteiro) e da frota
+ * própria (filhas da linha do dia em mvt_mve), rodoviárias e urbanas. Só o que não está excluído.
+ */
+const VIAGENS_DO_PROJETO = ['rodoviario', 'urbana']
+  .flatMap((t) => [
+    `select c.carreteiro_dt_movimentacao as dt, v.carreteiro_${t}_servico_executado_id as servico_id,
+            v.carreteiro_${t}_volume as volume
+       from mvt_carreteiro_${t} v
+       join mvt_carreteiro c on c.carreteiro_id = v.carreteiro_${t}_carreteiro_id and c.carreteiro_deletado = 'N'
+       join cdt_obra o on o.obra_id = c.carreteiro_obra_id
+      where o.obra_projeto_id = ? and v.carreteiro_${t}_deletado = 'N'`,
+    `select m.mve_dt_movimentacao as dt, v.carreteiro_${t}_servico_executado_id as servico_id,
+            v.carreteiro_${t}_volume as volume
+       from mvt_carreteiro_${t} v
+       join mvt_mve m on m.mve_id = v.carreteiro_${t}_mvt_mve_id and m.mve_deletado = 'N'
+       join cdt_obra o on o.obra_id = m.mve_obra_id
+      where o.obra_projeto_id = ? and v.carreteiro_${t}_deletado = 'N'`
+  ])
+  .join('\n union all\n')
+const PROJETO_4X = (projeto: number): number[] => [projeto, projeto, projeto, projeto]
+
 export interface ProjetoSiga {
   id: number
   codigo: string
@@ -56,7 +78,15 @@ export interface CadastroSiga {
   ultimo: string | null
 }
 export interface CadastrosSiga {
-  servicos: Array<CadastroSiga & { unidade: string | null; material: string | null; material_unidade: string | null }>
+  servicos: Array<
+    CadastroSiga & {
+      unidade: string | null
+      material: string | null
+      material_unidade: string | null
+      /** serviço do Carreteiro (viagens), e não da Produção: `lancamentos` conta as viagens */
+      carreteiro?: boolean
+    }
+  >
   equipes: Array<CadastroSiga & { encarregado_id: number | null; encarregado: string | null }>
   encarregados: CadastroSiga[]
   locais: CadastroSiga[]
@@ -162,16 +192,56 @@ export async function listarCadastros(con: ConexaoSiga, projeto: number): Promis
     }
     return out
   }
+  // Serviços do Carreteiro do projeto: os que têm item de contrato de carreteiro e os que já tiveram viagem. Ligados
+  // a um serviço do orçamento marcado como "lançado por viagens", as viagens deles viram produção. Se as tabelas
+  // de movimentação não puderem ser lidas, a lista vem sem eles (a tela dos outros vínculos não para por isso).
+  let doCarreteiro: Array<Record<string, unknown>> = []
+  try {
+    doCarreteiro = await consultar<Record<string, unknown>>(
+      con,
+      `select s.servico_executado_id as id, s.servico_executado_nome as nome, u.unidade_nome as unidade,
+              coalesce(x.n, 0) as n, x.ultimo
+         from cdt_servico_executado s
+         left join cdt_unidade u on u.unidade_id = s.servico_executado_unidade_id
+         left join (select y.servico_id, count(*) as n, max(y.dt) as ultimo
+                      from (${VIAGENS_DO_PROJETO}) y group by y.servico_id) x on x.servico_id = s.servico_executado_id
+        where x.servico_id is not null
+           or s.servico_executado_id in (
+                select i.contrato_item_servico_executado_id
+                  from cdt_contrato_item i
+                  join cdt_forma_remuneracao fr on fr.forma_remuneracao_id = i.contrato_item_forma_remuneracao_id
+                 where i.contrato_item_projeto_id = ? and i.contrato_item_deletado = 'N' and fr.forma_remuneracao_tp = 'C')`,
+      [...PROJETO_4X(projeto), projeto]
+    )
+  } catch { /* SIGA sem as tabelas do carreteiro, ou sem acesso a elas */ }
+  const daProducao = comUso(limpo(servicos), usoServico)
+  const jaListados = new Set(daProducao.map((s) => s.id))
+
   return {
-    servicos: comUso(limpo(servicos), usoServico).map((s) => ({
-      id: s.id,
-      nome: s.nome,
-      lancamentos: s.lancamentos,
-      ultimo: s.ultimo,
-      unidade: txt(s.unidade),
-      material: txt(s.material),
-      material_unidade: txt(s.material_unidade)
-    })),
+    servicos: [
+      ...daProducao.map((s) => ({
+        id: s.id,
+        nome: s.nome,
+        lancamentos: s.lancamentos,
+        ultimo: s.ultimo,
+        unidade: txt(s.unidade),
+        material: txt(s.material),
+        material_unidade: txt(s.material_unidade)
+      })),
+      ...limpo(doCarreteiro)
+        .filter((s) => !jaListados.has(s.id))
+        .map((s) => ({
+          id: s.id,
+          nome: s.nome,
+          lancamentos: Number(s.n ?? 0),
+          ultimo: txt(s.ultimo),
+          unidade: txt(s.unidade),
+          material: null,
+          material_unidade: null,
+          carreteiro: true
+        }))
+        .sort((a, b) => b.lancamentos - a.lancamentos || a.nome.localeCompare(b.nome))
+    ],
     equipes: comUso(limpo(equipes), usoEquipe).map((e) => ({
       id: e.id,
       nome: e.nome,
@@ -209,6 +279,8 @@ export interface ResumoSync {
   iguais: number
   removidos: number
   erros: Array<{ externo_id: number; erro: string }>
+  /** Produção que veio das viagens do carreteiro (serviços marcados como lançados por viagens). */
+  viagens?: { novos: number; alterados: number; removidos: number } | { erro: string }
 }
 
 async function assinar(o: unknown): Promise<string> {
@@ -330,6 +402,50 @@ export async function sincronizarObra(
     resumo.iguais += r.iguais
     resumo.removidos += r.removidos
     resumo.erros.push(...(r.erros ?? []))
+  }
+  // Viagens do carreteiro que viram produção: só dos serviços do SIGA ligados a um serviço do orçamento marcado
+  // como "lançado por viagens". O conjunto inteiro é trocado a cada leitura (a ficha excluída no SIGA sai daqui).
+  try {
+    const { data: marcados, error: mErr } = await admin
+      .from('integracao_de_para')
+      .select('externo_id, interno_id')
+      .eq('obra_id', v.obra_id)
+      .eq('tipo', 'servico')
+      .eq('ignorado', false)
+      .not('interno_id', 'is', null)
+    if (mErr) throw new Error(mErr.message)
+    const itens = [...new Set((marcados ?? []).map((m) => m.interno_id as string))]
+    const { data: porViagem, error: pErr } = itens.length
+      ? await admin.from('servico_parametro').select('item_orcamentario_id').eq('modo_lancamento', 'viagens').in('item_orcamentario_id', itens)
+      : { data: [], error: null }
+    if (pErr) throw new Error(pErr.message)
+    const deViagem = new Set((porViagem ?? []).map((x) => x.item_orcamentario_id as string))
+    const servicos = [...new Set((marcados ?? []).filter((m) => deViagem.has(m.interno_id as string)).map((m) => Number(m.externo_id)))]
+    const linhasViagens = servicos.length
+      ? await consultar<Record<string, unknown>>(
+          con,
+          `select date_format(x.dt, '%Y-%m-%d') as data, x.servico_id, sum(x.volume) as volume, count(*) as viagens
+             from (${VIAGENS_DO_PROJETO}) x
+            where x.dt is not null and x.servico_id in (?) ${v.data_corte ? 'and x.dt >= ?' : ''}
+            group by x.dt, x.servico_id`,
+          [...PROJETO_4X(v.externo_projeto_id), servicos, ...(v.data_corte ? [v.data_corte] : [])]
+        )
+      : []
+    const { data: aplicado, error: aErr } = await admin.rpc('siga_aplicar_viagens', {
+      _obra_id: v.obra_id,
+      _linhas: linhasViagens.map((l) => ({
+        data: txt(l.data),
+        servico_id: Number(l.servico_id),
+        volume: num(l.volume) ?? 0,
+        viagens: Number(l.viagens ?? 0)
+      }))
+    })
+    if (aErr) throw new Error(aErr.message)
+    const a = aplicado as { novos: number; alterados: number; removidos: number }
+    if (a.novos + a.alterados + a.removidos > 0 || servicos.length > 0) resumo.viagens = a
+  } catch (e) {
+    // a leitura da produção vale mesmo que a das viagens falhe
+    resumo.viagens = { erro: e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200) }
   }
   return resumo
 }

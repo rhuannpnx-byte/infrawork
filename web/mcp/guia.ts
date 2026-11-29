@@ -91,6 +91,11 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   lançamento e mostra o que gravaria) ou ligada (lançar, alterar e excluir aqui grava no SIGA, por uma fila:
   integracoes.fila). Com a gravação ligada ou em simulação, o lançamento exige de-para do serviço, da equipe, do
   encarregado e do local, e quem lança precisa estar ligado a um usuário ativo do SIGA; a recusa diz o que falta.
+  O Carreteiro (ficha do caminhão e viagens, para pagar o carreteiro) e a Parte Diária (boletim do equipamento)
+  dessas obras são lançados no app de campo e gravados direto no SIGA, com as regras de lá; cada módulo tem o seu
+  modo (integracoes.gravacao com modulo) e o que foi enviado fica em integracoes.documentos. Um serviço do
+  orçamento parametrizado como lançado por viagens recebe como produção as viagens do carreteiro do SIGA ligadas a
+  ele (de-para de serviço): a soma dos volumes do dia, lida do SIGA a cada 10 minutos.
 - **Estacas**: as posições são metros internos do eixo; o rótulo (km, estaca, custom) depende da unidade do trecho.
 
 ## Como usar as ferramentas

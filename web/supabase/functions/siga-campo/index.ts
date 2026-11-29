@@ -1,0 +1,294 @@
+// POST /functions/v1/siga-campo — os módulos do SIGA no app de campo (Carreteiro; a Parte Diária entra depois).
+// O app fala só com esta função; ela é quem fala com o SIGA, com as regras portadas do Monito (_shared/monito).
+// Toda ação leva `obra_id` (a obra do InfraWork, ligada a um projeto do SIGA) e exige: poder lançar na obra e
+// estar ligado a um usuário do SIGA.
+//   { acao: 'carreteiro_catalogo', dt? }                       obras do projeto, locais de carga e destinos
+//   { acao: 'carreteiro_caminhoes', obra_siga_id, dt? }        chefe da obra na data e os caminhões dele
+//   { acao: 'carreteiro_servicos', mve_id, dt? }               serviços do caminhão por contrato
+//   { acao: 'carreteiro_precheck', obra_siga_id, mve_id, dt? } as regras de cabeçalho, sem gravar
+//   { acao: 'carreteiro_enviar', ficha }                       grava a ficha (ou simula, conforme o modo da obra)
+// Recusa de negócio: HTTP 4xx com { error: { code, message, viagemId?, campo?, details } }, como no Monito.
+// Só insere no SIGA; alterar e excluir continua no SIGA web.
+
+import { handlePreflight, json } from '../_shared/cors.ts'
+import { resolveCaller } from '../_shared/auth.ts'
+import { abrirSiga, consultar, motivoDoErroSiga, segredoParaCredencial, type ConexaoSiga } from '../_shared/siga.ts'
+import { papelDoUsuario } from '../_shared/siga-usuario.ts'
+import {
+  destinosDoProjeto,
+  locaisDeCarga,
+  obrasDoProjeto,
+  servicosDoCaminhao
+} from '../_shared/siga-carreteiro-catalogo.ts'
+import { comConexao, pool, withTransaction } from '../_shared/monito/ctx.ts'
+import { fichaCarreteiroSchema } from '../_shared/monito/carreteiro-schema.ts'
+import { autorizarObra, avaliarCabecalho, avisosContratoDuplicado } from '../_shared/monito/carreteiro-cabecalho.ts'
+import { prepararViagens } from '../_shared/monito/carreteiro-viagens.ts'
+import { dataBR, hojeSP, valorFicha } from '../_shared/monito/carreteiro-regras.ts'
+import {
+  findFichaCarreteiroJaGravada,
+  getChefeObraNaData,
+  getMveTp,
+  getObraResumo,
+  insertCarreteiro,
+  insertViagensRodoviario,
+  insertViagensUrbana,
+  listMvesDoChefeNaData,
+  nextCarreteiroFicha
+} from '../_shared/monito/siga-db.ts'
+
+type Modo = 'desligada' | 'simulacao' | 'ligada'
+
+const recusa = (status: number, code: string, message: string, extra: { viagemId?: string; campo?: string } = {}) =>
+  json({ error: { code, message, ...extra, details: extra } }, status)
+const data = (v: unknown): string => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : hojeSP())
+const inteiro = (v: unknown): number | null => {
+  const n = Number(v)
+  return Number.isInteger(n) && n > 0 ? n : null
+}
+
+Deno.serve(async (req) => {
+  const pre = handlePreflight(req)
+  if (pre) return pre
+  if (req.method !== 'POST') return json({ error: { code: 'METODO', message: 'Use POST' } }, 405)
+  let body: Record<string, unknown> = {}
+  try {
+    body = await req.json()
+  } catch { /* sem corpo */ }
+  const acao = String(body.acao ?? '')
+  const obraId = String(body.obra_id ?? '')
+  if (!obraId) return recusa(400, 'OBRA_NAO_INFORMADA', 'Informe a obra.')
+
+  const ctx = await resolveCaller(req)
+  if (ctx instanceof Response) return ctx
+  const { caller, admin } = ctx
+
+  // quem pode: lança produção na obra (a regra é a do banco, com a sessão do usuário)
+  const { data: pode, error: podeErr } = await ctx.authed.rpc('pode_lancar_producao', { _obra_id: obraId })
+  if (podeErr) return recusa(500, 'ERRO_INTERNO', podeErr.message)
+  if (pode !== true) return recusa(403, 'SEM_PERMISSAO', 'Sem permissão para lançar nesta obra.')
+
+  const { data: vinc } = await admin
+    .from('integracao_obra')
+    .select('integracao_id, externo_projeto_id, gravacao_carreteiro, integracao:integracao_id ( empresa_id, ativa )')
+    .eq('obra_id', obraId)
+    .maybeSingle()
+  if (!vinc) return recusa(400, 'OBRA_SEM_VINCULO', 'Esta obra não está ligada a um projeto do SIGA.')
+  const integracao = (vinc as unknown as { integracao: { empresa_id: string; ativa: boolean } | null }).integracao
+  if (!integracao?.ativa) return recusa(400, 'SIGA_NAO_CONECTADO', 'O SIGA não está conectado para esta empresa.')
+  const { data: tem } = await admin.rpc('empresa_tem', {
+    _empresa_id: integracao.empresa_id,
+    _chave: 'integracao_siga',
+    _padrao: false
+  })
+  if (!tem) return recusa(403, 'SEM_INTEGRACAO', 'A integração com o SIGA não está habilitada para esta empresa.')
+  const projeto = Number(vinc.externo_projeto_id)
+  const modo = vinc.gravacao_carreteiro as Modo
+
+  // quem lança é um usuário do SIGA: é o nome dele que vai gravado
+  const { data: quem } = await admin
+    .from('integracao_usuario')
+    .select('externo_id, externo_nome, ativo')
+    .eq('user_id', caller.id)
+    .eq('integracao_id', vinc.integracao_id)
+    .maybeSingle()
+  if (!quem)
+    return recusa(403, 'USUARIO_SEM_VINCULO', 'O seu usuário precisa estar ligado ao usuário do SIGA (Gerencial › Usuários).')
+  if (!quem.ativo) return recusa(403, 'USUARIO_INATIVO', 'O seu usuário está inativo no SIGA.')
+  const usuario = { sub: Number(quem.externo_id), nome: String(quem.externo_nome), projetos: [] as number[] }
+
+  const { data: seg, error: segErr } = await admin
+    .rpc('integracao_segredo', { _empresa_id: integracao.empresa_id, _tipo: 'siga' })
+    .maybeSingle()
+  if (segErr || !seg) return recusa(400, 'SIGA_NAO_CONECTADO', 'O SIGA não está conectado para esta empresa.')
+
+  /** A obra do SIGA tem de ser do projeto ligado a esta obra do InfraWork. */
+  const obraDoProjeto = async (obraSigaId: number): Promise<Response | null> => {
+    const obra = await getObraResumo(obraSigaId)
+    if (!obra) return recusa(404, 'OBRA_NAO_ENCONTRADA', `Obra ${obraSigaId} não encontrada.`)
+    if (obra.projetoId !== projeto)
+      return recusa(403, 'PROJETO_NAO_AUTORIZADO', 'A obra escolhida não é do projeto do SIGA ligado a esta obra.')
+    return null
+  }
+
+  let con: ConexaoSiga | null = null
+  try {
+    con = await abrirSiga(segredoParaCredencial((seg as { segredo: string }).segredo))
+    const conexao = con
+    return await comConexao(conexao, async () => {
+      if (acao === 'carreteiro_catalogo') {
+        const papel = await papelDoUsuario(conexao, usuario.sub)
+        const [obras, locais, rodoviario, urbana] = [
+          await obrasDoProjeto(conexao, projeto, papel.papel === 'admin' ? null : papel.chefeEfetivo),
+          await locaisDeCarga(conexao, projeto),
+          await destinosDoProjeto(conexao, projeto, 'rodoviario'),
+          await destinosDoProjeto(conexao, projeto, 'urbana')
+        ]
+        return json({ ok: true, projeto_id: projeto, modo, hoje: hojeSP(), obras, locais_carga: locais, destinos_rodoviario: rodoviario, destinos_urbana: urbana })
+      }
+
+      if (acao === 'carreteiro_caminhoes') {
+        const obraSiga = inteiro(body.obra_siga_id)
+        if (!obraSiga) return recusa(400, 'OBRA_ID_INVALIDO', 'Informe a obra do SIGA.')
+        const fora = await obraDoProjeto(obraSiga)
+        if (fora) return fora
+        const dt = data(body.dt)
+        const chefe = await getChefeObraNaData(obraSiga, dt)
+        if (!chefe)
+          return recusa(422, 'OBRA_SEM_CHEFE', `A obra selecionada não possue chefe de equipe vinculado, no dia ${dataBR(dt)}`)
+        // Só terceiros por enquanto: a frota própria depende da Parte Diária (a viagem é filha da linha do dia).
+        const caminhoes = await listMvesDoChefeNaData(chefe.id, dt)
+        return json({
+          ok: true,
+          dt,
+          chefe,
+          caminhoes: caminhoes.map((m) => ({ id: m.id, prefixo: m.prefixo, placa: m.placa, marca: m.marca, modelo: m.modelo, proprio: false }))
+        })
+      }
+
+      if (acao === 'carreteiro_servicos') {
+        const mveId = inteiro(body.mve_id)
+        if (!mveId) return recusa(400, 'MVE_ID_INVALIDO', 'Informe o caminhão.')
+        return json({ ok: true, servicos: await servicosDoCaminhao(conexao, mveId, data(body.dt)) })
+      }
+
+      if (acao === 'carreteiro_precheck') {
+        const obraSiga = inteiro(body.obra_siga_id)
+        const mveId = inteiro(body.mve_id)
+        if (!obraSiga || !mveId) return recusa(400, 'PARAMETROS', 'Informe a obra do SIGA e o caminhão.')
+        const dt = data(body.dt)
+        const fora = await obraDoProjeto(obraSiga)
+        if (fora) return fora
+        const auth = await autorizarObra(usuario, obraSiga)
+        if ('recusa' in auth)
+          return json({ ok: false, chefe: null, transferenciaId: null, bloqueios: [{ code: auth.recusa.code, message: auth.recusa.message }], avisos: [] })
+        const proprio = ((await getMveTp(mveId)) ?? 'C') !== 'C'
+        if (proprio)
+          return json({
+            ok: false, proprio, chefe: null, transferenciaId: null, avisos: [],
+            bloqueios: [{ code: 'FROTA_PROPRIA_INDISPONIVEL', message: 'Caminhão de frota própria: o lançamento entra junto com a Parte Diária, que ainda não está disponível neste app.' }]
+          })
+        const cab = await avaliarCabecalho({ usuarioId: usuario.sub, obraId: obraSiga, mveId, dt, pararNoPrimeiro: false })
+        const avisos = await avisosContratoDuplicado(mveId, dt)
+        return json({
+          ok: cab.bloqueios.length === 0,
+          proprio,
+          chefe: cab.chefe,
+          transferenciaId: cab.transferenciaId,
+          bloqueios: cab.bloqueios.map((b) => ({ code: b.code, message: b.message })),
+          avisos: [...cab.avisos, ...avisos, ...(modo === 'simulacao' ? ['Obra em simulação: a ficha é conferida e calculada, mas não é gravada no SIGA.'] : [])]
+        })
+      }
+
+      if (acao !== 'carreteiro_enviar') return recusa(400, 'ACAO_DESCONHECIDA', 'Ação desconhecida.')
+
+      // ── envio da ficha ──
+      const lida = fichaCarreteiroSchema.safeParse(body.ficha)
+      if (!lida.success)
+        return json({ error: { code: 'VALIDATION_ERROR', message: 'Ficha inválida.', details: lida.error.issues.slice(0, 10) } }, 400)
+      const ficha = lida.data
+      const dt = ficha.dtMovimentacao
+      if (modo === 'desligada')
+        return recusa(403, 'MODULO_DESLIGADO', 'O Carreteiro desta obra ainda não está ligado no InfraWork. Fale com o administrador.')
+
+      // o mesmo id já foi gravado: devolve o que foi respondido, sem tocar no SIGA
+      const { data: anterior } = await admin
+        .from('integracao_documento')
+        .select('estado, resposta')
+        .eq('id', ficha.id)
+        .maybeSingle()
+      if (anterior?.estado === 'enviado') return json({ ...(anterior.resposta as Record<string, unknown>), jaGravado: true })
+
+      const fora = await obraDoProjeto(ficha.obraId)
+      if (fora) return fora
+      // 6.1 obra e acesso ao projeto
+      const auth = await autorizarObra(usuario, ficha.obraId)
+      if ('recusa' in auth) return recusa(auth.recusa.status, auth.recusa.code, auth.recusa.message)
+      if (ficha.viagens.length === 0) return recusa(422, 'VIAGEM_INVALIDA', 'Ficha sem viagens.')
+      // o tipo da ficha é o da obra (no Monito o servidor aceitava o que o app mandava)
+      const [tp] = await consultar<{ tp: unknown }>(conexao, 'select obra_obra_tp_projeto_id as tp from cdt_obra where obra_id = ?', [ficha.obraId])
+      const tipoDaObra = Number(tp?.tp) === 1 ? 'U' : Number(tp?.tp) === 2 ? 'R' : null
+      if (tipoDaObra !== ficha.tipo)
+        return recusa(422, 'TIPO_DIFERENTE_DA_OBRA', 'O tipo da ficha (rodoviária ou urbana) não é o da obra escolhida.')
+
+      const mveTp = await getMveTp(ficha.mveId)
+      if (mveTp != null && mveTp !== 'C')
+        return recusa(422, 'FROTA_PROPRIA_INDISPONIVEL', 'Caminhão de frota própria: o lançamento entra junto com a Parte Diária, que ainda não está disponível neste app.')
+
+      const [caminhao] = await consultar<{ prefixo: unknown }>(conexao, 'select mve_prefixo as prefixo from cdt_mve where mve_id = ?', [ficha.mveId])
+      const rotulo = `${dataBR(dt)} · ${String(caminhao?.prefixo ?? `caminhão ${ficha.mveId}`).trim()} · ${ficha.viagens.length} ${ficha.viagens.length === 1 ? 'viagem' : 'viagens'}`
+      const registrar = async (estado: 'enviado' | 'simulado', resposta: Record<string, unknown>, enviado: unknown): Promise<string | null> => {
+        const { error } = await admin.rpc('siga_documento_gravar', {
+          _id: ficha.id, _obra_id: obraId, _integracao_id: vinc.integracao_id, _tipo: 'carreteiro', _usuario_id: caller.id,
+          _capturado_em: ficha.capturedAt, _data: dt, _payload: ficha, _estado: estado, _resposta: resposta, _enviado: enviado, _rotulo: rotulo
+        })
+        return error ? error.message : null
+      }
+
+      // reenvio reconhecido pelo conteúdo (ficha gravada pelo Monito, ou gravada aqui sem o registro ter ficado)
+      if (modo === 'ligada') {
+        const jaGravada = await findFichaCarreteiroJaGravada({
+          tipo: ficha.tipo, obraId: ficha.obraId, mveId: ficha.mveId, dtMovimentacao: dt, cadastradorNome: usuario.nome, viagens: ficha.viagens
+        })
+        if (jaGravada) {
+          const resposta = {
+            ok: true, jaGravado: true, appUuid: ficha.id, carreteiroId: jaGravada.carreteiroId, viagensInseridas: ficha.viagens.length,
+            tipo: ficha.tipo, numeroFicha: jaGravada.numeroFicha, syncedAt: new Date().toISOString()
+          }
+          await registrar('enviado', resposta, null)
+          return json(resposta)
+        }
+      }
+
+      // 6.2–6.7 cabeçalho: chefe, caminhão, medição, transferência, retroativo, vigência
+      const cab = await avaliarCabecalho({ usuarioId: usuario.sub, obraId: ficha.obraId, mveId: ficha.mveId, dt, capturedAt: ficha.capturedAt, pararNoPrimeiro: true })
+      const bloqueio = cab.bloqueios[0]
+      if (bloqueio) return recusa(bloqueio.status, bloqueio.code, bloqueio.message)
+      const chefe = cab.chefe!
+
+      // 6.8–6.10, normalização e cálculo
+      const prep = await prepararViagens({ tipo: ficha.tipo, mveId: ficha.mveId, dt, viagens: ficha.viagens })
+      if ('recusa' in prep) return recusa(prep.recusa.status, prep.recusa.code, prep.recusa.message, prep.recusa.extra)
+      const { fichaConcreto, gravar, calculos } = prep
+      const total = valorFicha(calculos)
+      const cabecalho = {
+        obraId: ficha.obraId, mveId: ficha.mveId, chefeEquipeId: chefe.id, chefeEquipeNome: chefe.nome, dtMovimentacao: dt,
+        kmInicial: ficha.kmInicial ?? null, kmFinal: ficha.kmFinal ?? null, chapaEncarregado: ficha.chapaEncarregado ?? null,
+        fichaConcreto, transferenciaId: cab.transferenciaId, valorFicha: total, cadastradorNome: usuario.nome
+      }
+      const base = {
+        ok: true, appUuid: ficha.id, tipo: ficha.tipo, fichaConcreto, chefeEquipeId: chefe.id, chefeEquipeNome: chefe.nome,
+        transferenciaId: cab.transferenciaId, valorFicha: total
+      }
+
+      if (modo === 'simulacao') {
+        const numeroFicha = await nextCarreteiroFicha(pool(), ficha.obraId, Number(dt.slice(0, 4)))
+        const resposta = { ...base, simulado: true, carreteiroId: null, viagensInseridas: gravar.length, numeroFicha, syncedAt: new Date().toISOString() }
+        const erro = await registrar('simulado', resposta, { cabecalho: { ...cabecalho, ficha: numeroFicha }, viagens: gravar })
+        if (erro) return recusa(500, 'REGISTRO_FALHOU', erro)
+        return json(resposta)
+      }
+
+      const gravado = await withTransaction(async (conn) => {
+        // o SIGA não numera sozinho: o número é o maior da obra no ano, mais um
+        const numeroFicha = await nextCarreteiroFicha(conn, ficha.obraId, Number(dt.slice(0, 4)))
+        const carreteiroId = await insertCarreteiro(conn, { ...cabecalho, ficha: numeroFicha })
+        const viagensInseridas =
+          ficha.tipo === 'R'
+            ? await insertViagensRodoviario(conn, carreteiroId, gravar, usuario.nome)
+            : await insertViagensUrbana(conn, carreteiroId, gravar, usuario.nome)
+        return { carreteiroId, viagensInseridas, numeroFicha }
+      })
+      const resposta = { ...base, ...gravado, syncedAt: new Date().toISOString() }
+      // se o registro falhar depois de gravado no SIGA, o reenvio é reconhecido pelo conteúdo
+      await registrar('enviado', resposta, { cabecalho: { ...cabecalho, ficha: gravado.numeroFicha }, viagens: gravar })
+      return json(resposta)
+    })
+  } catch (e) {
+    const mensagem = (e as { code?: string })?.code ? motivoDoErroSiga(e) : e instanceof Error ? e.message : String(e)
+    // 5xx: o app tenta de novo; a ficha não é recusada
+    return json({ error: { code: acao === 'carreteiro_enviar' ? 'CARRETEIRO_INSERT_FAILED' : 'SIGA_INDISPONIVEL', message: mensagem } }, 502)
+  } finally {
+    await con?.end().catch(() => undefined)
+  }
+})

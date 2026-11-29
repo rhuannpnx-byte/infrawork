@@ -68,8 +68,12 @@ export const integracoes = ferramenta({
     'Para gravar no SIGA o lançamento leva o nome do usuário de lá: o apontador entra no app de campo com o ' +
     'usuário e a senha do SIGA (a conta nasce sozinha, e as obras são as dos projetos liberados para ele lá); ' +
     'engenheiro e apoio seguem com a conta do InfraWork, ligada ao usuário do SIGA por vincular_usuario. ' +
-    'Gravação: gravacao (modo: desligada | simulacao | ligada; só god e adm) define se a obra recebe lançamento ' +
-    'pelo InfraWork. Desligada: só leitura. Simulação: aceita o lançamento e guarda o que gravaria, sem gravar. ' +
+    'Gravação: gravacao (modo: desligada | simulacao | ligada; modulo: producao (padrão) | carreteiro | ' +
+    'parte_diaria; só god e adm) define se a obra recebe lançamento pelo InfraWork. O Carreteiro e a Parte Diária ' +
+    'são módulos do app de campo que gravam no SIGA como o Monito (só inserem), cada um com o seu modo; documentos ' +
+    'lista as fichas e partes diárias enviadas pelo app (enviado, simulado ou aguardando), com o que foi gravado. ' +
+    'As viagens do carreteiro do SIGA viram produção quando o serviço do carreteiro está ligado (salvar_de_para) a ' +
+    'um serviço do orçamento parametrizado como lançado por viagens. Desligada: só leitura. Simulação: aceita o lançamento e guarda o que gravaria, sem gravar. ' +
     'Ligada: o que é lançado, alterado ou excluído na obra (pelas ferramentas de produção) vai para o SIGA por uma ' +
     'fila; nada é apagado lá (exclusão é marca). fila (o que foi, o que falta e o que falhou, com o motivo) | ' +
     'enviar (processa a fila agora) | reenviar (id?: tenta de novo o que falhou) | descartar (id: desiste de um ' +
@@ -92,7 +96,8 @@ export const integracoes = ferramenta({
       'fila',
       'enviar',
       'reenviar',
-      'descartar'
+      'descartar',
+      'documentos'
     ]),
     obra_id: OBRA,
     projeto_id: z.number().int().optional().describe('vincular: id do projeto no SIGA'),
@@ -107,6 +112,10 @@ export const integracoes = ferramenta({
       .enum(['desligada', 'simulacao', 'ligada'])
       .optional()
       .describe('gravacao: o modo da obra'),
+    modulo: z
+      .enum(['producao', 'carreteiro', 'parte_diaria'])
+      .optional()
+      .describe('gravacao: o módulo (padrão producao)'),
     id: z.number().int().optional().describe('reenviar e descartar: id do envio (vem de "fila")'),
     externo_id: z
       .number()
@@ -120,7 +129,13 @@ export const integracoes = ferramenta({
   },
   destrutiva: true,
   cobre: {
-    tabelas: ['integracao_obra', 'integracao_de_para', 'integracao_usuario', 'integracao_saida'],
+    tabelas: [
+      'integracao_obra',
+      'integracao_de_para',
+      'integracao_usuario',
+      'integracao_saida',
+      'integracao_documento'
+    ],
     rpcs: [
       'siga_vincular_obra',
       'siga_desvincular_obra',
@@ -204,15 +219,31 @@ export const integracoes = ferramenta({
       case 'gravacao': {
         const modo = exigir(a.modo, 'modo', a.acao)
         if (modo === 'ligada') {
-          const pedido = pedirConfirmacao(a.confirmar, 'ligar a gravação desta obra no SIGA', {
-            efeito:
-              'o que for lançado, alterado ou excluído nesta obra passa a ser gravado no SIGA de produção'
-          })
+          const pedido = pedirConfirmacao(
+            a.confirmar,
+            `ligar a gravação (${a.modulo ?? 'producao'}) desta obra no SIGA`,
+            {
+              efeito:
+                'o que for lançado, alterado ou excluído nesta obra passa a ser gravado no SIGA de produção'
+            }
+          )
           if (pedido) return pedido
         }
-        await rpc('siga_gravacao_definir', { _obra_id: a.obra_id, _modo: modo })
-        return { gravacao: modo }
+        await rpc('siga_gravacao_definir', {
+          _obra_id: a.obra_id,
+          _modo: modo,
+          _modulo: a.modulo ?? 'producao'
+        })
+        return { modulo: a.modulo ?? 'producao', gravacao: modo }
       }
+      case 'documentos':
+        return ler('integracao_documento', {
+          colunas:
+            'id, tipo, data, estado, rotulo, resposta, enviado, usuario_id, capturado_em, created_at',
+          filtros: obra,
+          ordem: [{ coluna: 'created_at', asc: false }],
+          limite: 100
+        })
       case 'fila':
         return ler('integracao_saida', {
           colunas:

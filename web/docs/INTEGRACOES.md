@@ -55,6 +55,10 @@ InfraWork. O app de campo é o mesmo de todas as empresas: quem leva o lançamen
 | D. Usuários | Apontador entra no app com o usuário do SIGA; usuário do web ligado ao do SIGA | em produção (migração 0072, função `siga-login`) |
 | E. Gravação | Fila de saída que grava no SIGA o que é lançado no web e no app | feita no local (migração 0073); em produção depende de autorização e do piloto na 6.508 |
 | F. Fotos | Fotos do SIGA para cá e daqui para lá; alerta de falha | a fazer |
+| G0. Reconhecimento | Diagnóstico lê as tabelas de movimentação (`mvt_*`), as visões e uma amostra do projeto | função em produção; falta rodar a leitura na tela |
+| G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | conector feito no local (migração 0074, função `siga-campo`); falta o app |
+| G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) | a fazer |
+| G3. Frota própria e pequeno porte | Viagens do caminhão próprio na linha da Parte Diária; `mvt_equipamento_pequeno` | a fazer |
 
 ### Vínculos
 
@@ -123,6 +127,37 @@ adm):
 - A produção das viagens fica só no InfraWork.
 - No app de campo, `campo_catalogo` diz o modo da obra e marca as equipes, os encarregados e os locais que têm
   de-para (`externa`): são os que a Produção oferece. Com a gravação desligada o app não lança produção na obra.
+
+### Carreteiro e Parte Diária
+
+No Monito o apontador tinha quatro módulos: Produção, Fotos, Carreteiro e Parte Diária. Os dois últimos gravam em
+tabelas de movimentação do SIGA que alimentam o pagamento do carreteiro e a medição de locação. Aqui eles são
+módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas regras e a mesma gravação do Monito.
+
+- **Função `siga-campo`**: o app fala só com ela. Catálogos (obras do projeto, caminhões do chefe, serviços por
+  contrato, locais de carga e destinos), conferência do cabeçalho e envio, na hora, com a resposta que o app
+  precisa para reabrir a ficha no campo certo. Exige poder lançar na obra e estar ligado a um usuário do SIGA.
+- **Regras portadas**, não reescritas: `_shared/monito/` é o código do Monito (`backend/src/carreteiro`,
+  `db/sigaWrite.ts`) com o encanamento trocado (uma conexão por requisição, entregue por `ctx.ts`). As regras de
+  tela têm uma cópia idêntica no app (`campo/src/features/carreteiroSiga/carreteiroRegras.ts`) e um teste compara
+  as duas.
+- **Só insere.** Alterar e excluir depois de enviado continua no SIGA web.
+- **Registro de cada envio** em `integracao_documento` (id gerado no aparelho, o que veio, o que foi gravado, os
+  números no SIGA). O SIGA não tem coluna para o id do envio: reenviar o mesmo id devolve a resposta guardada, e a
+  conferência pelo conteúdo, que o Monito já fazia, cobre o resto.
+- **Modo por módulo e por obra** (`integracao_obra.gravacao_carreteiro`, `gravacao_parte_diaria`; mudados por
+  `siga_gravacao_definir` com o módulo): desligada, simulacao (confere e calcula contra o SIGA de verdade, guarda
+  as linhas, não grava) ou ligada. Cada módulo nasce desligado, mesmo em obra com a Produção ligada.
+- **Carreteiro de terceiros**: cabeçalho em `mvt_carreteiro` (chefe da obra na data, transferência, número e valor
+  da ficha) e viagens em `mvt_carreteiro_rodoviario` ou `_urbana` (item de contrato, DT calculado e pago, valor
+  por viagem), numa transação. O caminhão de frota própria é recusado até a Parte Diária existir (a viagem dele é
+  filha da linha do dia em `mvt_mve`).
+- **Viagens que viram produção**: o serviço do carreteiro ligado, na aba Serviços do vínculo, a um serviço do
+  orçamento parametrizado como "lançado por viagens" alimenta a produção da obra (origem `viagens`): a soma dos
+  volumes do dia vezes o fator. A fonte é o SIGA, lido a cada 10 minutos (`siga_aplicar_viagens`): entram as
+  fichas do nosso app, do Monito e do SIGA web, e a ficha excluída lá sai daqui. O "Viagens" do InfraWork não
+  aparece em obra do SIGA.
+- Roteiros de teste contra a cópia local: `scripts/siga-local/`.
 
 Regras que valem sempre:
 
