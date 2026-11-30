@@ -373,8 +373,9 @@ async function roteiro() {
       diferencas.slice(0, 3).join(' · ').slice(0, 700) || `${amostra.map((m) => m.prefixo).join(', ')}`
     )
     check(
-      'escala: a lista de equipamentos de carga do Carreteiro é o cadastro ativo inteiro, como no SIGA web',
-      aCar.status === 200 && aCar.j.equipamentos_carga?.length >= ESCALA,
+      'escala: a lista de equipamentos de carga do Carreteiro traz só os da obra: dos equipamentos de mentira, os do chefe do projeto 174 (a metade), não os do chefe de fora',
+      aCar.status === 200 &&
+        (aCar.j.equipamentos_carga ?? []).filter((e) => e.id > BASE_FALSA).length === Math.floor(ESCALA / 2),
       `${aCar.status} ${aCar.j.equipamentos_carga?.length} equipamentos, ${kb(aCar.bytes)}`
     )
   }

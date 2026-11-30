@@ -54,7 +54,7 @@ export function EquipamentoDeCargaField({
           emptyMessage={
             lista.loading
               ? 'Lendo os equipamentos guardados…'
-              : 'Sem a lista de equipamentos no aparelho. Conecte-se à internet para baixá-la; a viagem pode ser lançada sem o equipamento de carga.'
+              : 'Nenhum equipamento desta obra guardado no aparelho. Se faltar, conecte-se à internet para atualizar; a viagem pode ser lançada sem o equipamento de carga.'
           }
           header={
             id != null ? (

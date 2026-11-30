@@ -2,9 +2,10 @@ import { useParteDoPacote } from '@/core/offline/usePacotes'
 import { PARTE_EQUIPAMENTOS, type EquipamentoDeCarga } from './pacoteCarreteiro'
 
 /**
- * Equipamentos de carga (a máquina que carregou o caminhão): a lista que o SIGA web oferece na viagem da ficha sem
- * NF, guardada no pacote do Carreteiro. É o cadastro inteiro de equipamentos ativos da empresa, então só é lida do
- * aparelho quando o seletor abre (`ativo`).
+ * Equipamentos de carga (a máquina que carregou o caminhão) na viagem da ficha sem NF, guardados no pacote do
+ * Carreteiro: os equipamentos da obra, isto é, os que estão com um chefe de equipe do projeto (o SIGA web oferece o
+ * cadastro inteiro; o servidor aceita qualquer equipamento ativo no envio). Só é lida do aparelho quando o seletor
+ * abre (`ativo`).
  */
 export function useEquipamentosDeCarga(
   obraId: string | null | undefined,

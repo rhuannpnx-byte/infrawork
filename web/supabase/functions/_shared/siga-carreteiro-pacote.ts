@@ -308,6 +308,7 @@ export async function pacoteDoCarreteiro(
       transferencia: transferencias.get(id) ?? null,
       itens: itens.get(id) ?? []
     })),
-    equipamentos_carga: await listEquipamentosDeCarga()
+    // só os equipamentos da obra (com um chefe de equipe do projeto); o envio aceita qualquer um ativo, como o SIGA
+    equipamentos_carga: await listEquipamentosDeCarga(undefined, projeto)
   }
 }

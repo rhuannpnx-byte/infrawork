@@ -384,20 +384,33 @@ export interface EquipamentoDeCarga {
 }
 
 /**
- * Os equipamentos de carga que o SIGA web oferece na viagem da ficha sem NF ("PF Equip Carga"): todo o cadastro de
- * MVE ativo e não excluído, sem filtro de tipo, de chefe nem de obra, em ordem de prefixo
- * (`padraoModelListarMVE`, classPadraoModel.php). `ids` restringe a consulta aos informados: é a conferência do
- * envio.
+ * Os equipamentos de carga ativos e não excluídos do cadastro do SIGA, em ordem de prefixo, com o rótulo do combo
+ * do SIGA web (ponto vira espaço). `ids` restringe a consulta aos informados: é a conferência do envio, que aceita
+ * qualquer equipamento ativo, como o SIGA web ("PF Equip Carga" lista o cadastro inteiro: `padraoModelListarMVE`,
+ * classPadraoModel.php). `projeto` restringe aos equipamentos da obra: os que estão com um chefe de equipe do
+ * projeto (`cdt_mve.mve_chefe_equipe_id`, que o SIGA atualiza ao receber a transferência, entre os usuários de
+ * `sys_usuario_tem_projeto`). É a lista que o app oferece: o cadastro inteiro passa de 2.800 equipamentos.
  */
-export async function listEquipamentosDeCarga(ids?: number[]): Promise<EquipamentoDeCarga[]> {
+export async function listEquipamentosDeCarga(ids?: number[], projeto?: number): Promise<EquipamentoDeCarga[]> {
   const uniq = ids ? idsUnicos(ids) : null
   if (uniq && uniq.length === 0) return []
+  const filtros: string[] = []
+  const params: unknown[] = []
+  if (uniq) {
+    filtros.push('AND mve_id IN (?)')
+    params.push(uniq)
+  }
+  if (projeto != null) {
+    filtros.push(`AND mve_chefe_equipe_id IN (SELECT usuario_tem_projeto_usuario_id FROM sys_usuario_tem_projeto
+                                               WHERE usuario_tem_projeto_projeto_id = ?)`)
+    params.push(projeto)
+  }
   const [rows] = await pool().query<mysql.RowDataPacket[]>(
     `SELECT mve_id AS id, REPLACE(mve_prefixo, '.', ' ') AS prefixo, mve_marca AS marca, mve_modelo AS modelo
        FROM cdt_mve
-      WHERE mve_deletado = 'N' AND mve_inativo = 'N' ${uniq ? 'AND mve_id IN (?)' : ''}
+      WHERE mve_deletado = 'N' AND mve_inativo = 'N' ${filtros.join(' ')}
       ORDER BY mve_prefixo ASC`,
-    uniq ? [uniq] : [],
+    params,
   )
   return rows.map((r) => ({
     id: Number(r.id),

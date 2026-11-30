@@ -216,10 +216,13 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
 - **Equipamento de carga** (opcional): a máquina que carregou o caminhão, que o SIGA web pergunta na ficha sem NF
   (`ficha_concreto = 'N'`), rodoviária ou urbana, de terceiro ou de frota própria. Vai em
   `carreteiro_rodoviario_mve_id` / `carreteiro_urbana_mve_id` (`equipamentoCargaId` de cada viagem); em branco
-  fica `NULL`, e na ficha com NF é sempre `NULL`. A lista é a que o SIGA web oferece: todo o `cdt_mve` ativo e
-  não excluído, por prefixo; ela vem no pacote do Carreteiro (`equipamentos_carga`). O conector confere o
-  equipamento informado contra essa lista e recusa o que não está nela (`EQUIPAMENTO_CARGA_INVALIDO`, 422, com a
-  viagem e o campo `equipamentoCarga`). No app, o campo aparece no padrão do dia, na viagem rápida, no formulário
+  fica `NULL`, e na ficha com NF é sempre `NULL`. A lista que o app oferece são os equipamentos da obra: os ativos
+  que estão com um chefe de equipe do projeto (`cdt_mve.mve_chefe_equipe_id` entre os usuários do projeto em
+  `sys_usuario_tem_projeto`), por prefixo; ela vem no pacote do Carreteiro (`equipamentos_carga`). O SIGA web
+  oferece o cadastro inteiro (mais de 2.800 equipamentos), e o conector aceita no envio, como ele, qualquer
+  equipamento ativo e não excluído: um equipamento transferido depois que o aparelho baixou a lista não derruba a
+  ficha. O que não está ativo é recusado (`EQUIPAMENTO_CARGA_INVALIDO`, 422, com a viagem e o campo
+  `equipamentoCarga`). No app, o campo aparece no padrão do dia, na viagem rápida, no formulário
   completo e ao repetir a última, só na ficha sem NF, com seletor em folha.
 - **Campo opcional vazio vai `NULL`**, como o SIGA web grava: o DT fixo que não foi informado e, na ficha
   rodoviária com NF, a largura e o comprimento. A conta não muda (vazio vale zero). Na urbana o DT fixo é

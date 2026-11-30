@@ -296,26 +296,27 @@ check(
     srvAmanha.j.servicos?.some((s) => s.id === 903 && s.contratoItemId === 1990 && s.contratoPreco === 4.4),
   `${JSON.stringify(servicosDoPacote(pacJanela, 501, amanha)).slice(0, 300)} | ${JSON.stringify(srvAmanha.j.servicos).slice(0, 300)}`
 )
-// Equipamentos de carga: a lista que o SIGA web oferece em "PF Equip Carga" é o cadastro de MVE ativo e não
-// excluído, sem filtro de tipo nem de chefe, com os pontos do prefixo trocados por espaço.
+// Equipamentos de carga: o app oferece os equipamentos da obra (ativos, não excluídos, com um chefe de equipe do
+// projeto 174), com os pontos do prefixo trocados por espaço. O SIGA web oferece o cadastro inteiro, e o envio aceita
+// qualquer equipamento ativo, como ele.
 const ativos = mysql(
-  "select group_concat(mve_id order by mve_prefixo separator ',') from cdt_mve where mve_deletado = 'N' and mve_inativo = 'N'"
+  "select group_concat(mve_id order by mve_prefixo separator ',') from cdt_mve where mve_deletado = 'N' and mve_inativo = 'N' and mve_chefe_equipe_id in (select usuario_tem_projeto_usuario_id from sys_usuario_tem_projeto where usuario_tem_projeto_projeto_id = 174)"
 )
 mysql(
-  "update cdt_mve set mve_prefixo = 'ES.15' where mve_id = 705; update cdt_mve set mve_inativo = 'S' where mve_id = 707; update cdt_mve set mve_deletado = 'S' where mve_id = 708"
+  "update cdt_mve set mve_prefixo = 'ES.15' where mve_id = 705; update cdt_mve set mve_inativo = 'S' where mve_id = 707; update cdt_mve set mve_deletado = 'S' where mve_id = 708; update cdt_mve set mve_chefe_equipe_id = 4 where mve_id = 706"
 )
 const pacEquip = await campo(apt, 'carreteiro_pacote', { dt: hoje })
 mysql(
-  "update cdt_mve set mve_prefixo = 'ES-15' where mve_id = 705; update cdt_mve set mve_inativo = 'N' where mve_id = 707; update cdt_mve set mve_deletado = 'N' where mve_id = 708"
+  "update cdt_mve set mve_prefixo = 'ES-15' where mve_id = 705; update cdt_mve set mve_inativo = 'N' where mve_id = 707; update cdt_mve set mve_deletado = 'N' where mve_id = 708; update cdt_mve set mve_chefe_equipe_id = 2 where mve_id = 706"
 )
 const equipamentos = pacEquip.j.equipamentos_carga ?? []
 check(
-  'pacote: os equipamentos de carga são todo o cadastro de MVE ativo e não excluído (caminhões, máquinas e pequeno porte), em ordem de prefixo, com o rótulo do SIGA (ponto vira espaço); inativo e excluído ficam de fora',
+  'pacote: os equipamentos de carga são os da obra (ativos, com um chefe de equipe do projeto), em ordem de prefixo, com o rótulo do SIGA (ponto vira espaço); inativo, excluído e equipamento de chefe de outro projeto ficam de fora',
   (pac.j.equipamentos_carga ?? []).map((e) => e.id).join(',') === ativos &&
     ativos.split(',').length === 14 &&
-    equipamentos.length === 12 &&
+    equipamentos.length === 11 &&
     equipamentos.find((e) => e.id === 705)?.prefixo === 'ES 15' &&
-    !equipamentos.some((e) => e.id === 707 || e.id === 708) &&
+    !equipamentos.some((e) => e.id === 706 || e.id === 707 || e.id === 708) &&
     pac.j.equipamentos_carga.find((e) => e.id === 701)?.descricao === 'Caterpillar 320',
   `${(pac.j.equipamentos_carga ?? []).map((e) => e.id).join(',')} | ${ativos} | ${JSON.stringify(equipamentos).slice(0, 200)}`
 )
