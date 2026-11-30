@@ -17,7 +17,6 @@ import { ApiError } from '@/core/api/fetchClient'
 import { lerErroSigaCampo } from '@/features/carreteiroSiga/recusa'
 import {
   DIA,
-  contextoMve,
   lancamentoEpp,
   lancamentoMve,
   linha,
@@ -28,8 +27,17 @@ import {
   carregarRascunho,
   gravarRascunho,
 } from '@/features/parteDiariaSiga/draftParteDiariaSigaRepo'
-import { chaveContexto, chavePacoteResumo } from '@/features/parteDiariaSiga/parteDiariaCache'
-import { carregarApoioOffline } from '@/features/parteDiariaSiga/parteDiariaOffline'
+import { lerParte } from '@/core/offline/pacotes'
+import {
+  PARTE_BASE,
+  PARTE_RESUMO,
+  parteDoDetalhe,
+  type DetalheDoEquipamento,
+} from '@/features/parteDiariaSiga/pacoteParteDiaria'
+import {
+  carregarApoioOffline,
+  registrarGravacao,
+} from '@/features/parteDiariaSiga/parteDiariaOffline'
 import {
   descartarParteRecusada,
   reabrirParteRecusada,
@@ -63,7 +71,8 @@ async function salvarSemEnviar(s: ParteDiariaSigaState): Promise<void> {
 beforeEach(async () => {
   await db.out_parte_diaria_siga.clear()
   await db.draft_parte_diaria_siga.clear()
-  await db.cache_siga.clear()
+  await db.pacote_siga.clear()
+  await db.pacote_estado.clear()
   parteDiariaEnviarMve.mockReset()
   parteDiariaEnviarEpp.mockReset()
   sessao.markTokenExpired.mockReset()
@@ -360,11 +369,6 @@ describe('salvar e enviar a parte diária', () => {
 })
 
 describe('o que o aparelho guarda depois de um envio aceito', () => {
-  const resumo = (porMve: Record<string, unknown>, ontem: unknown = null) => ({
-    key: chavePacoteResumo('obra-1'),
-    value: { dt: DIA, porMve, ontem },
-    fetchedAt: 7,
-  })
   const doDia = (
     horimetroSugerido: number | null,
     linhasHoje: number,
@@ -374,26 +378,75 @@ describe('o que o aparelho guarda depois de um envio aceito', () => {
     formularioMedicao,
     linhasHoje,
   })
-
-  it('gravado no SIGA: o contexto guardado do dia sai e o resumo passa a ter o que entrou', async () => {
-    await db.cache_siga.bulkPut([
-      { key: chaveContexto('obra-1', 501, DIA), value: contextoMve(), fetchedAt: 1 },
-      { key: chaveContexto('obra-1', 502, DIA), value: contextoMve(), fetchedAt: 1 },
-      resumo({ '501': doDia(1200, 0), '502': doDia(80, 0) }),
+  const detalheVazio = (extra: Record<string, unknown> = {}) => ({
+    contratos: [],
+    avisos: [],
+    transferencia: null,
+    hodometroBase: null,
+    transferenciasRecentes: [],
+    linhas: [],
+    ultimoDtChefe: null,
+    periodos: [],
+    ...extra,
+  })
+  /** O pacote guardado da obra: a base (o chefe da sessão é o 9), o resumo do dia e o detalhe de cada equipamento. */
+  async function guardar(porMve: Record<string, unknown>, ontem: unknown = null) {
+    await db.pacote_siga.bulkPut([
+      {
+        obraId: 'obra-1',
+        modulo: 'parte_diaria',
+        parte: PARTE_BASE,
+        valor: { dt: DIA, sessoes: { MVE: { chefeSessaoId: 9 }, EPP: { chefeSessaoId: 9 } } },
+      },
+      {
+        obraId: 'obra-1',
+        modulo: 'parte_diaria',
+        parte: PARTE_RESUMO,
+        valor: { dt: DIA, porMve, ontem },
+      },
+      { obraId: 'obra-1', modulo: 'parte_diaria', parte: parteDoDetalhe(501), valor: detalheVazio() },
+      { obraId: 'obra-1', modulo: 'parte_diaria', parte: parteDoDetalhe(502), valor: detalheVazio() },
+      {
+        obraId: 'obra-1',
+        modulo: 'parte_diaria',
+        parte: parteDoDetalhe(601),
+        valor: detalheVazio({ contratos: [{ contratoItemId: 1106, pup: 3000 }] }),
+      },
     ])
-    parteDiariaEnviarMve.mockResolvedValue({ ok: true, sigaMveIds: [1, 2] })
-    await salvarParteDiariaSiga(
-      lancamentoMve({
-        linhas: [
-          linha({ medicaoTermino: 1204 }),
-          linha({ medicaoTermino: 1209, hInicio: '15:00', hFim: '17:00' }),
-        ],
-      }),
-    )
-    // o contexto dizia "dia novo, início 1200": não vale mais; o do outro equipamento fica
-    expect(await db.cache_siga.get(chaveContexto('obra-1', 501, DIA))).toBeUndefined()
-    expect(await db.cache_siga.get(chaveContexto('obra-1', 502, DIA))).toBeDefined()
-    // sem sinal, o próximo lançamento do equipamento já sabe: é fração e parte do último término
+  }
+  const detalheDe = (mveId: number) =>
+    lerParte<DetalheDoEquipamento>('obra-1', 'parte_diaria', parteDoDetalhe(mveId))
+
+  it('gravado no SIGA: o detalhe do equipamento ganha as linhas que entraram e o resumo passa a ter o que entrou', async () => {
+    await guardar({ '501': doDia(1200, 0), '502': doDia(80, 0) })
+    const s = lancamentoMve({
+      linhas: [
+        linha({ medicaoTermino: 1204 }),
+        linha({ medicaoTermino: 1209, hInicio: '15:00', hFim: '17:00' }),
+      ],
+    })
+    parteDiariaEnviarMve.mockResolvedValue({
+      ok: true,
+      sigaMveIds: [41, 42],
+      chefeEquipeId: 9,
+      transferenciaId: 20,
+      linhas: [
+        { id: s.linhas[0]!.id, sigaMveId: 41, medicaoInicio: 1200, medicaoTermino: 1204 },
+        { id: s.linhas[1]!.id, sigaMveId: 42, medicaoInicio: 1204, medicaoTermino: 1209 },
+      ],
+    })
+    await salvarParteDiariaSiga(s)
+    // o próximo lançamento sem sinal já sabe: o dia tem duas linhas (é fração) e o último término é 1209
+    const d = await detalheDe(501)
+    expect(d?.linhas).toMatchObject([
+      { sigaMveId: 41, dt: DIA, inicio: 1200, termino: 1204, chefeEquipeId: 9, transferenciaId: 20 },
+      { sigaMveId: 42, dt: DIA, inicio: 1204, termino: 1209, hInicio: '15:00', hFim: '17:00' },
+    ])
+    expect(d?.linhas[0]).toMatchObject({ servicoId: 901, servicoNome: 'Escavação de vala', obraId: 77 })
+    // o chefe da linha é o da sessão: o último dia lançado por ele passa a ser este
+    expect(d?.ultimoDtChefe).toBe(DIA)
+    // o detalhe do outro equipamento fica como estava
+    expect((await detalheDe(502))?.linhas).toEqual([])
     expect(await carregarApoioOffline('obra-1', 501, DIA)).toMatchObject({
       horimetroSugerido: 1209,
       linhasHoje: 2,
@@ -404,18 +457,19 @@ describe('o que o aparelho guarda depois de um envio aceito', () => {
       horimetroSugerido: 80,
       linhasHoje: 0,
     })
-    // a data de quando o pacote foi baixado não muda
-    expect((await db.cache_siga.get(chavePacoteResumo('obra-1')))?.fetchedAt).toBe(7)
+    // reenviar o mesmo lançamento (resposta repetida) não duplica as linhas
+    await registrarGravacao((await db.out_parte_diaria_siga.get(s.id))!, {
+      ok: true,
+      sigaMveIds: [41, 42],
+    })
+    expect((await detalheDe(501))?.linhas).toHaveLength(2)
   })
 
   it('só simulado: nada mudou no SIGA, então o guardado fica como está', async () => {
-    await db.cache_siga.bulkPut([
-      { key: chaveContexto('obra-1', 501, DIA), value: contextoMve(), fetchedAt: 1 },
-      resumo({ '501': doDia(1200, 0) }),
-    ])
+    await guardar({ '501': doDia(1200, 0) })
     parteDiariaEnviarMve.mockResolvedValue({ ok: true, simulado: true })
     await salvarParteDiariaSiga(lancamentoMve())
-    expect(await db.cache_siga.get(chaveContexto('obra-1', 501, DIA))).toBeDefined()
+    expect((await detalheDe(501))?.linhas).toEqual([])
     expect(await carregarApoioOffline('obra-1', 501, DIA)).toMatchObject({
       horimetroSugerido: 1200,
       linhasHoje: 0,
@@ -424,11 +478,10 @@ describe('o que o aparelho guarda depois de um envio aceito', () => {
 
   it('lançamento de ontem: entra nas linhas de ontem e vira o início de hoje', async () => {
     const ontem = '2026-11-28'
-    await db.cache_siga.put(
-      resumo({ '501': doDia(1200, 0) }, { dt: ontem, porMve: { '501': doDia(1200, 0) } }),
-    )
+    await guardar({ '501': doDia(1200, 0) }, { dt: ontem, porMve: { '501': doDia(1200, 0) } })
     parteDiariaEnviarMve.mockResolvedValue({ ok: true })
     await salvarParteDiariaSiga(lancamentoMve({ dt: ontem }))
+    expect((await detalheDe(501))?.linhas).toMatchObject([{ dt: ontem, termino: 1208 }])
     expect(await carregarApoioOffline('obra-1', 501, ontem)).toMatchObject({
       horimetroSugerido: 1208,
       linhasHoje: 1,
@@ -439,23 +492,38 @@ describe('o que o aparelho guarda depois de um envio aceito', () => {
     })
   })
 
-  it('contrato por produção não ganha início; equipamento fora do resumo e período de EPP não mexem nele', async () => {
-    await db.cache_siga.bulkPut([
-      { key: chaveContexto('obra-1', 601, DIA), value: 1, fetchedAt: 1 },
-      resumo({ '501': doDia(null, 0, 'P') }),
-    ])
+  it('contrato por produção não ganha início; equipamento fora do pacote não mexe nele; período de EPP entra no detalhe', async () => {
+    await guardar({ '501': doDia(null, 0, 'P') })
     parteDiariaEnviarMve.mockResolvedValue({ ok: true })
     await salvarParteDiariaSiga(lancamentoMve({ contexto: null }))
     await salvarParteDiariaSiga(lancamentoMve({ contexto: null, mveId: 777 }))
-    expect((await db.cache_siga.get(chavePacoteResumo('obra-1')))?.value).toEqual({
+    expect(await lerParte('obra-1', 'parte_diaria', PARTE_RESUMO)).toEqual({
       dt: DIA,
       porMve: { '501': doDia(null, 1, 'P') },
       ontem: null,
     })
-    // período gravado: os períodos do mês guardados no contexto ficaram velhos
-    parteDiariaEnviarEpp.mockResolvedValue({ ok: true, sigaEppId: 9 })
-    await salvarParteDiariaSiga(lancamentoEpp())
-    expect(await db.cache_siga.get(chaveContexto('obra-1', 601, DIA))).toBeUndefined()
+    expect(await detalheDe(777)).toBeUndefined()
+    // período gravado: os períodos do mês guardados passam a ter o novo, com o valor que o SIGA calculou
+    const epp = lancamentoEpp()
+    parteDiariaEnviarEpp.mockResolvedValue({ ok: true, sigaEppId: 9, valor: 1500, contratoItemId: 1106 })
+    await salvarParteDiariaSiga(epp)
+    expect((await detalheDe(601))?.periodos).toMatchObject([
+      {
+        sigaEppId: 9,
+        dtInicial: epp.epp.dtInicial,
+        dtFinal: epp.epp.dtFinal,
+        valor: 1500,
+        pup: 3000,
+      },
+    ])
+  })
+
+  it('sem pacote guardado (nunca baixou): gravar não quebra nada', async () => {
+    parteDiariaEnviarMve.mockResolvedValue({ ok: true, sigaMveIds: [1] })
+    const s = lancamentoMve()
+    await salvarParteDiariaSiga(s)
+    expect((await db.out_parte_diaria_siga.get(s.id))?.syncStatus).toBe('SYNCED')
+    expect(await db.pacote_siga.count()).toBe(0)
   })
 })
 

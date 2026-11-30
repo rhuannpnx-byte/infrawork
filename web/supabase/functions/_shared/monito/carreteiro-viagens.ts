@@ -3,7 +3,9 @@
 // ficar igual ao SIGA web:
 //  - em serviço com a cubagem travada (`servico_executado_bloqueio_cubagem = 'S'`) o volume gravado é a capacidade
 //    de carga do caminhão da ficha, seja o que for que o app mandou; caminhão sem capacidade no cadastro é recusado;
-//  - o DT fixo que não foi informado é gravado NULL, não 0,00 (a conta é a mesma: vazio vale zero).
+//  - o DT fixo que não foi informado é gravado NULL, não 0,00 (a conta é a mesma: vazio vale zero);
+//  - na ficha sem NF a viagem pode levar o equipamento de carga (`equipamentoCargaId`), conferido contra a lista
+//    que o SIGA web oferece (o cadastro de MVE ativo); em branco, e sempre na ficha com NF, a coluna vai NULL.
 /**
  * Preparação das viagens de carreteiro — comum aos dois caminhos do SIGA:
  *  - terceiro: viagens filhas de uma ficha em `mvt_carreteiro`;
@@ -36,6 +38,7 @@ import {
   getDepositosLocaisDescarga,
   getOrigensLocaisCarga,
   getServicosRegra,
+  listEquipamentosDeCarga,
   listServicosContratoMve,
   type ServicoContratoRow,
   type ViagemGravar,
@@ -97,6 +100,22 @@ export async function prepararViagens(input: {
     }
   }
 
+  // Equipamento de carga (só na ficha sem NF, opcional): tem de estar na lista que o SIGA web ofereceria, que é o
+  // cadastro de MVE ativo e não excluído. Na ficha com NF o campo não existe lá, e o que vier é ignorado.
+  const comEquipamento = fichaConcreto === 'N' ? viagens.filter((v) => v.equipamentoCargaId != null) : [];
+  if (comEquipamento.length > 0) {
+    const oferecidos = new Set((await listEquipamentosDeCarga(comEquipamento.map((v) => v.equipamentoCargaId!))).map((e) => e.id));
+    const fora = viagens.findIndex((v) => fichaConcreto === 'N' && v.equipamentoCargaId != null && !oferecidos.has(v.equipamentoCargaId));
+    if (fora >= 0) {
+      return recusa(
+        422,
+        'EQUIPAMENTO_CARGA_INVALIDO',
+        `Viagem ${fora + 1}: o equipamento de carga informado não está ativo no cadastro de equipamentos do SIGA. Escolha outro ou deixe em branco.`,
+        { viagemId: viagens[fora]?.id, campo: 'equipamentoCarga' },
+      );
+    }
+  }
+
   // 6.10 Contrato de cada serviço (o contratoItemId do app é ignorado)
   const contratos = new Map<number, ServicoContratoRow | null>();
   for (const v of viagens) {
@@ -124,6 +143,8 @@ export async function prepararViagens(input: {
       contratoItemId: contrato.contratoItemId,
       localCargaId: v.localCargaId,
       localDescargaId: v.localDescargaId,
+      // o equipamento de carga só existe na ficha sem NF (com NF a coluna fica fora do INSERT do SIGA web)
+      equipamentoCargaId: fichaConcreto === 'N' ? (viagens[i]!.equipamentoCargaId ?? null) : null,
       concreto: fichaConcreto,
       nf: v.nf,
       volume: dec(v.volume),

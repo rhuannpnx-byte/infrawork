@@ -112,7 +112,11 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   séries por obra e ano que não se olham (a dos terceiros e a da frota própria). Em serviço que trava o volume na
   capacidade do caminhão (marca do cadastro do SIGA), o volume gravado é a capacidade, seja o que for que foi
   digitado (a viagem vem com volumeTravado em enviado.viagens); caminhão sem capacidade no cadastro tem a viagem
-  recusada. DT fixo, largura e comprimento que não foram informados vão vazios (NULL), não zero. Se a parte diária do dia ainda não foi
+  recusada. DT fixo, largura e comprimento que não foram informados vão vazios (NULL), não zero. Na ficha sem NF a
+  viagem pode levar o equipamento de carga (a máquina que carregou o caminhão; opcional, equipamentoCargaId em
+  enviado.viagens), que tem de estar ativo no cadastro de equipamentos do SIGA. O app guarda as listas do SIGA no
+  aparelho e lança sem internet: o envio sobe quando a rede volta, então o documento pode aparecer horas depois
+  do lançamento (a data do lançamento é a de quando foi feito). Se a parte diária do dia ainda não foi
   lançada, a ficha é aceita e fica com o estado aguardando (resposta.motivo diz o que falta); ela entra sozinha
   quando a parte diária é lançada pelo app ou, se for lançada no SIGA web, na leitura de 10 minutos. Depois de 60
   dias esperando, ou se o SIGA recusar na hora de anexar (medição do mês gerada, contrato que deixou de valer), o

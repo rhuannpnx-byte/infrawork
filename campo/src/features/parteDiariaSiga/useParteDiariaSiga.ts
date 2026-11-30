@@ -1,38 +1,54 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { sigaCampoEndpoints } from '@/core/api/endpoints'
+import { PRAZO_CONFERENCIA, sigaCampoEndpoints } from '@/core/api/endpoints'
 import { ApiError } from '@/core/api/fetchClient'
 import { db } from '@/core/db/dexie'
-import { falhaPassageira } from '@/features/carreteiroSiga/recusa'
-import { FRESCO_MS } from '@/features/carreteiroSiga/useCatalogoCarreteiro'
+import { quandoGuardado } from '@/core/offline/pacotes'
 import {
-  chaveContexto,
-  chaveEquipes,
-  chaveModo,
-  chaveMves,
-  chaveObras,
-  chaveServicos,
-  gravarCache,
-  lerCache,
-} from './parteDiariaCache'
-import { carregarApoioOffline, servicosDoPacote } from './parteDiariaOffline'
+  useParteDoPacote,
+  useSituacaoDasListas,
+  type SituacaoDasListas,
+} from '@/core/offline/usePacotes'
+import { falhaPassageira } from '@/features/carreteiroSiga/recusa'
+import { montarContextoLocal } from './contextoLocal'
+import {
+  PARTE_BASE,
+  PARTE_MVES,
+  equipesDaObra,
+  parteDoDetalhe,
+  servicosDoPar,
+  type BaseDoPacotePd,
+  type DetalheDoEquipamento,
+  type MveDoPacote,
+} from './pacoteParteDiaria'
+import { carregarApoioOffline } from './parteDiariaOffline'
+import { hojeSP, mesDe } from './parteDiariaRegras'
 import { useParteDiariaSigaStore } from './parteDiariaSigaStore'
 import type {
   ContextoParteDiaria,
   EquipeParte,
+  LinhaEppSiga,
   ModoParteDiaria,
-  MveParte,
   ObraParte,
   ServicoParteDto,
 } from './tipos'
 
 /**
- * Leituras da Parte Diária. Mostram primeiro o que está guardado no aparelho (a pré-carga ou a última visita) e
- * renovam online; sem rede fica o guardado, e a tela diz que é ele. Lista lida há menos de dois minutos não é buscada
- * de novo: cada consulta abre uma conexão com o SIGA, e as telas do lançamento abrem uma atrás da outra.
+ * Leituras da Parte Diária. As LISTAS (equipamentos, obras, serviços, equipes) vêm sempre do pacote guardado no
+ * aparelho (`core/offline`): a tela não consulta o SIGA para abrir um seletor, e funciona igual com rede e sem ela.
  *
- * Recusa do servidor (usuário sem vínculo com o SIGA, sem permissão…) não é falta de rede: aparece com o motivo.
+ * O CONTEXTO do equipamento na data (contrato, horímetro inicial, dia novo ou frações, bloqueios) é montado no
+ * aparelho, com o detalhe do equipamento que o pacote traz e as regras do SIGA (`contextoLocal.ts`). A conferência
+ * no servidor (`parte_diaria_contexto`) é de MELHOR ESFORÇO: com rede, a resposta dele passa a valer (ele sabe o que
+ * foi lançado depois do pacote); sem rede, ou com o sinal fraco, o lançamento segue com o do aparelho. O servidor
+ * confere tudo de novo no envio.
+ *
+ * Recusa do servidor (usuário sem vínculo com o SIGA, equipamento fora da lista…) não é falta de rede: aparece com o
+ * motivo.
  */
+
+/** Contexto conferido no servidor há menos do que isto não é pedido de novo (os passos abrem um atrás do outro). */
+export const FRESCO_MS = 2 * 60_000
 
 const mensagemDe = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
@@ -40,173 +56,229 @@ const mensagemDe = (err: unknown): string => (err instanceof Error ? err.message
 
 /**
  * Modo da Parte Diária na obra, lido do aparelho (sem chamar o servidor): o do catálogo da obra (`campo_catalogo`,
- * renovado a cada ciclo de envio) ou o da última leitura do SIGA, o que for mais novo. `undefined` enquanto lê;
- * `null` quando nenhum dos dois diz.
+ * renovado a cada ciclo de envio) ou o que o SIGA disse no último pacote, o que for mais novo. `undefined` enquanto
+ * lê; `null` quando nenhum dos dois diz.
  */
 export function useModoParteDiaria(
   obraId: string | null | undefined,
 ): ModoParteDiaria | null | undefined {
   return useLiveQuery(async (): Promise<ModoParteDiaria | null> => {
     if (!obraId) return null
-    const [obra, siga] = await Promise.all([
+    const [obra, pacote] = await Promise.all([
       db.cat_catalogo.get(obraId),
-      db.cache_siga.get(chaveModo(obraId)),
+      db.pacote_estado.get([obraId, 'parte_diaria']),
     ])
     const daObra = obra?.obra?.parte_diaria_externa ?? null
-    const doSiga = (siga?.value as ModoParteDiaria | undefined) ?? null
-    if (obra && siga && daObra && doSiga) return siga.fetchedAt >= obra.fetchedAt ? doSiga : daObra
+    const doSiga = pacote?.modo ?? null
+    const quando = pacote?.baixadoEm ?? pacote?.tentativaEm ?? 0
+    if (obra && daObra && doSiga) return quando >= obra.fetchedAt ? doSiga : daObra
     return doSiga ?? daObra
   }, [obraId])
+}
+
+// ---- o pacote guardado -----------------------------------------------------------------------------------------
+
+export interface ListasParteDiariaState {
+  base: BaseDoPacotePd | null
+  /** lendo do aparelho, ou baixando pela primeira vez */
+  loading: boolean
+  listas: SituacaoDasListas
+  /** o SIGA não liberou a Parte Diária ao usuário (sem vínculo, sem permissão, apoio sem chefe…) */
+  recusa: string | null
+}
+
+/** A base do pacote (obras, serviços, equipes, sessão) e a situação das listas guardadas. */
+export function useListasParteDiaria(obraId: string | null | undefined): ListasParteDiariaState {
+  const lida = useParteDoPacote<BaseDoPacotePd>(obraId, 'parte_diaria', PARTE_BASE)
+  const listas = useSituacaoDasListas(obraId, 'parte_diaria')
+  const base = lida ?? null
+  return {
+    base,
+    loading: !!obraId && (lida === undefined || listas.lendo || (!base && listas.baixando)),
+    listas,
+    recusa: listas.recusa,
+  }
 }
 
 // ---- equipamentos do mês ---------------------------------------------------------------------------------------
 
 export interface MvesParteState {
-  items: MveParte[]
+  items: MveDoPacote[]
   loading: boolean
-  /** live = lido do servidor agora há pouco; cache = o guardado no aparelho; null = nada ainda */
-  source: 'live' | 'cache' | null
-  fetchedAt: number | null
+  /** há lista guardada no aparelho */
+  tem: boolean
+  listas: SituacaoDasListas
   /** o servidor recusou (sem permissão, usuário sem vínculo com o SIGA…) */
   recusa: string | null
-  /** falha passageira (rede ou servidor) */
-  error: string | null
+  /**
+   * Equipamentos que o usuário vê no SIGA e que não estão na lista porque não têm obra para lançar neste projeto
+   * (estão com um chefe de equipe que não tem o projeto). Acontece com o administrador, que vê a empresa inteira.
+   */
+  foraDoProjeto: number
 }
 
-const MVES_VAZIO: MvesParteState = {
-  items: [],
-  loading: false,
-  source: null,
-  fetchedAt: null,
-  recusa: null,
-  error: null,
-}
-
-export function useMvesParteDiaria(obraId: string | null | undefined, dt: string): MvesParteState {
-  const [state, setState] = useState<MvesParteState>(MVES_VAZIO)
-
-  useEffect(() => {
-    if (!obraId) {
-      setState(MVES_VAZIO)
-      return
-    }
-    let cancelled = false
-    setState({ ...MVES_VAZIO, loading: true })
-    ;(async () => {
-      const key = chaveMves(obraId, dt)
-      const previo = await lerCache<MveParte[]>(key)
-      if (cancelled) return
-      if (previo && Date.now() - previo.fetchedAt < FRESCO_MS) {
-        setState({
-          ...MVES_VAZIO,
-          items: previo.value,
-          source: 'live',
-          fetchedAt: previo.fetchedAt,
-        })
-        return
-      }
-      if (previo) {
-        setState({
-          ...MVES_VAZIO,
-          items: previo.value,
-          loading: true,
-          source: 'cache',
-          fetchedAt: previo.fetchedAt,
-        })
-      }
-      try {
-        const res = await sigaCampoEndpoints.parteDiariaMves(obraId, dt)
-        if (cancelled) return
-        void gravarCache(key, res.items)
-        void gravarCache(chaveModo(obraId), res.modo)
-        setState({ ...MVES_VAZIO, items: res.items, source: 'live', fetchedAt: Date.now() })
-      } catch (err) {
-        if (cancelled) return
-        if (!falhaPassageira(err)) {
-          setState({ ...MVES_VAZIO, source: 'live', recusa: mensagemDe(err) })
-          return
-        }
-        setState(
-          previo
-            ? {
-                ...MVES_VAZIO,
-                items: previo.value,
-                source: 'cache',
-                fetchedAt: previo.fetchedAt,
-                error: mensagemDe(err),
-              }
-            : { ...MVES_VAZIO, error: mensagemDe(err) },
-        )
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [obraId, dt])
-
-  return state
+/**
+ * Os equipamentos que o usuário pode lançar nesta obra, do pacote guardado: os que o SIGA libera para ele e que têm
+ * obra no projeto ligado.
+ */
+export function useMvesParteDiaria(obraId: string | null | undefined): MvesParteState {
+  const mves = useParteDoPacote<MveDoPacote[]>(obraId, 'parte_diaria', PARTE_MVES)
+  const base = useParteDoPacote<BaseDoPacotePd>(obraId, 'parte_diaria', PARTE_BASE)
+  const listas = useSituacaoDasListas(obraId, 'parte_diaria')
+  return useMemo(
+    () => ({
+      items: mves ?? [],
+      loading: !!obraId && (mves === undefined || listas.lendo || (mves == null && listas.baixando)),
+      tem: mves != null,
+      listas,
+      recusa: listas.recusa,
+      foraDoProjeto: base?.foraDoProjeto ?? 0,
+    }),
+    [obraId, mves, base, listas],
+  )
 }
 
 // ---- contexto do equipamento no dia (a conferência do módulo) ---------------------------------------------------
 
 export interface ContextoState {
+  /**
+   * loading = ainda sem contexto nenhum; live = conferido no servidor; cache = o montado no aparelho, com o pacote
+   * guardado; offline e erro = sem contexto (o equipamento não está no pacote e o servidor não respondeu)
+   */
   status: 'idle' | 'loading' | 'live' | 'cache' | 'offline' | 'erro'
   contexto: ContextoParteDiaria | null
-  /** aviso para a tela (sem rede, contexto guardado…) */
+  /** a conferência no servidor está em curso (já pode haver o contexto do aparelho) */
+  conferindo: boolean
+  /** aviso para a tela (sem rede, contexto do aparelho…) */
   message: string | null
   /** o servidor recusou montar o contexto (equipamento fora da lista, usuário sem vínculo…) */
   recusa: { code: string; message: string } | null
 }
 
-const CTX_IDLE: ContextoState = { status: 'idle', contexto: null, message: null, recusa: null }
-const CTX_LOADING: ContextoState = { ...CTX_IDLE, status: 'loading' }
+const CTX_IDLE: ContextoState = {
+  status: 'idle',
+  contexto: null,
+  conferindo: false,
+  message: null,
+  recusa: null,
+}
 
-/**
- * Busca o contexto no servidor; sem rede, usa o guardado no aparelho. `frescoMs` > 0 aceita o guardado há menos
- * desse tempo sem consultar (quem acabou de conferir no passo anterior não confere de novo).
- */
-export async function buscarContexto(
+type Conferencia =
+  | { tipo: 'ok'; contexto: ContextoParteDiaria }
+  | { tipo: 'recusa'; code: string; message: string }
+  /** sem resposta: sem rede, sinal fraco ou servidor fora */
+  | { tipo: 'falha'; semRede: boolean; message: string }
+
+// O último contexto conferido no servidor de cada (obra, equipamento, data): quem acabou de conferir no passo
+// anterior não confere de novo. É só para não repetir a consulta; o que vale sem rede é o pacote guardado.
+const conferidos = new Map<string, { contexto: ContextoParteDiaria; em: number }>()
+
+/** Esquece as conferências guardadas (logout, testes). */
+export function esquecerConferencias(): void {
+  conferidos.clear()
+}
+
+/** Pergunta o contexto ao servidor, com prazo curto. `frescoMs` > 0 aceita o conferido há menos desse tempo. */
+export async function conferirContexto(
   obraId: string,
   mveId: number,
   dt: string,
   frescoMs = 0,
-): Promise<ContextoState> {
-  const key = chaveContexto(obraId, mveId, dt)
-  const previo = await lerCache<ContextoParteDiaria>(key)
-  if (previo && frescoMs > 0 && Date.now() - previo.fetchedAt < frescoMs) {
-    return { status: 'live', contexto: previo.value, message: null, recusa: null }
+): Promise<Conferencia> {
+  const chave = `${obraId}:${mveId}:${dt}`
+  const previo = conferidos.get(chave)
+  if (previo && frescoMs > 0 && Date.now() - previo.em < frescoMs) {
+    return { tipo: 'ok', contexto: previo.contexto }
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { tipo: 'falha', semRede: true, message: 'Sem conexão com o servidor' }
   }
   try {
-    const contexto = await sigaCampoEndpoints.parteDiariaContexto(obraId, mveId, dt)
-    void gravarCache(key, contexto)
-    void gravarCache(chaveModo(obraId), contexto.modo)
-    return { status: 'live', contexto, message: null, recusa: null }
+    const contexto = await sigaCampoEndpoints.parteDiariaContexto(
+      obraId,
+      mveId,
+      dt,
+      PRAZO_CONFERENCIA,
+    )
+    conferidos.set(chave, { contexto, em: Date.now() })
+    return { tipo: 'ok', contexto }
   } catch (err) {
     const message = mensagemDe(err)
     if (!falhaPassageira(err)) {
       const code =
         err instanceof ApiError ? (err.code ?? `HTTP_${err.status}`) : 'RECUSA_DO_SERVIDOR'
-      return { status: 'erro', contexto: null, message, recusa: { code, message } }
+      return { tipo: 'recusa', code, message }
     }
-    if (previo) {
-      return {
-        status: 'cache',
-        contexto: previo.value,
-        message:
-          'Sem rede: dados do SIGA guardados no aparelho. Bloqueios e horímetro serão conferidos no envio.',
-        recusa: null,
-      }
-    }
-    const semRede = err instanceof ApiError && err.isOffline
-    return {
-      status: semRede ? 'offline' : 'erro',
-      contexto: null,
-      message: semRede
-        ? 'Sem rede e sem os dados deste equipamento no aparelho. Dá para lançar: as regras do SIGA serão conferidas no envio.'
-        : `Não foi possível conferir as regras do SIGA agora (${message}). Serão conferidas no envio.`,
-      recusa: null,
-    }
+    return { tipo: 'falha', semRede: err instanceof ApiError && err.isOffline, message }
   }
+}
+
+/** Períodos de pequeno porte deste equipamento que estão na fila do aparelho (o SIGA ainda não os tem). */
+function usePeriodosNaFila(
+  obraId: string | null | undefined,
+  mveId: number | null | undefined,
+): LinhaEppSiga[] | undefined {
+  return useLiveQuery(async (): Promise<LinhaEppSiga[]> => {
+    if (!obraId || mveId == null) return []
+    const fila = await db.out_parte_diaria_siga.where('mveId').equals(mveId).toArray()
+    return fila
+      .filter(
+        (f) =>
+          f.obraId === obraId &&
+          f.epp != null &&
+          f.syncStatus !== 'SYNCED' &&
+          f.syncStatus !== 'REJEITADA',
+      )
+      .map((f, i) => ({
+        sigaEppId: -(i + 1),
+        obraId: f.epp!.obraId,
+        obraCodigo: null,
+        servicoId: f.epp!.servicoExecutadoId,
+        servicoNome: null,
+        dtInicial: f.epp!.dtInicial,
+        dtFinal: f.epp!.dtFinal,
+        valor: 0,
+        isento: false,
+        pup: null,
+      }))
+  }, [obraId, mveId])
+}
+
+/** O contexto montado no aparelho, com o pacote guardado. `undefined` enquanto lê; `null` = não dá para montar. */
+function useContextoLocal(
+  obraId: string | null | undefined,
+  mveId: number | null | undefined,
+  dt: string,
+): { contexto: ContextoParteDiaria | null | undefined; guardadoEm: number | null } {
+  const ativo = !!obraId && mveId != null
+  const base = useParteDoPacote<BaseDoPacotePd>(obraId, 'parte_diaria', PARTE_BASE, ativo)
+  const mves = useParteDoPacote<MveDoPacote[]>(obraId, 'parte_diaria', PARTE_MVES, ativo)
+  const detalhe = useParteDoPacote<DetalheDoEquipamento>(
+    obraId,
+    'parte_diaria',
+    mveId != null ? parteDoDetalhe(mveId) : null,
+    ativo,
+  )
+  const naFila = usePeriodosNaFila(obraId, mveId)
+  const listas = useSituacaoDasListas(obraId, 'parte_diaria')
+  const hoje = hojeSP()
+  const contexto = useMemo(() => {
+    if (!ativo) return null
+    if (base === undefined || mves === undefined || detalhe === undefined || naFila === undefined) {
+      return undefined
+    }
+    const mve = (mves ?? []).find((m) => m.id === mveId)
+    if (!base || !mve || !detalhe) return null
+    const local = montarContextoLocal({ base, mve, detalhe, dt, hoje })
+    // pequeno porte: os períodos deste equipamento que ainda estão na fila do aparelho contam como lançados (o
+    // novo período não pode se sobrepor a eles)
+    if (local?.tipo === 'EPP') {
+      const doMes = naFila.filter((p) => mesDe(p.dtInicial) === mesDe(dt))
+      if (doMes.length > 0) return { ...local, linhasMes: [...local.linhasMes, ...doMes] }
+    }
+    return local
+  }, [ativo, base, mves, detalhe, naFila, mveId, dt, hoje])
+  return { contexto, guardadoEm: listas.guardadoEm }
 }
 
 export function useContextoParteDiaria(
@@ -215,10 +287,10 @@ export function useContextoParteDiaria(
   dt: string,
   frescoMs = 0,
 ): ContextoState & { recarregar: () => void } {
-  // A resposta fica presa ao pedido que a trouxe. Enquanto a do pedido atual não chega, a tela já está em
-  // "conferindo", desde o primeiro desenho: sem isso, por um instante, o botão de salvar ficava livre com a
-  // conferência anterior (ou com nenhuma).
-  const [resposta, setResposta] = useState<{ pedido: string; valor: ContextoState } | null>(null)
+  const local = useContextoLocal(obraId, mveId, dt)
+  // A resposta do servidor fica presa ao pedido que a trouxe: enquanto a do pedido atual não chega, a tela não usa
+  // a conferência anterior (de outro equipamento ou de outra data).
+  const [resposta, setResposta] = useState<{ pedido: string; valor: Conferencia } | null>(null)
   const [nonce, setNonce] = useState(0)
   const recarregar = useCallback(() => setNonce((n) => n + 1), [])
   const pedido = obraId && mveId != null ? `${obraId}:${mveId}:${dt}:${nonce}` : null
@@ -228,7 +300,7 @@ export function useContextoParteDiaria(
     let cancelled = false
     const meu = `${obraId}:${mveId}:${dt}:${nonce}`
     // "Tentar de novo" sempre consulta o servidor
-    void buscarContexto(obraId, mveId, dt, nonce > 0 ? 0 : frescoMs).then((valor) => {
+    void conferirContexto(obraId, mveId, dt, nonce > 0 ? 0 : frescoMs).then((valor) => {
       if (!cancelled) setResposta({ pedido: meu, valor })
     })
     return () => {
@@ -236,15 +308,52 @@ export function useContextoParteDiaria(
     }
   }, [obraId, mveId, dt, frescoMs, nonce])
 
-  const state =
-    pedido == null ? CTX_IDLE : resposta?.pedido === pedido ? resposta.valor : CTX_LOADING
+  const state = useMemo((): ContextoState => {
+    if (pedido == null) return CTX_IDLE
+    const conf = resposta?.pedido === pedido ? resposta.valor : null
+    const doAparelho = local.contexto
+    if (conf?.tipo === 'ok') {
+      return { ...CTX_IDLE, status: 'live', contexto: conf.contexto }
+    }
+    if (conf?.tipo === 'recusa') {
+      return {
+        ...CTX_IDLE,
+        status: 'erro',
+        message: conf.message,
+        recusa: { code: conf.code, message: conf.message },
+      }
+    }
+    if (doAparelho) {
+      const de = local.guardadoEm != null ? ` em ${quandoGuardado(local.guardadoEm)}` : ''
+      return {
+        ...CTX_IDLE,
+        status: 'cache',
+        contexto: doAparelho,
+        conferindo: conf == null,
+        message:
+          conf == null
+            ? null
+            : `${conf.semRede ? 'Sem rede' : 'Sem resposta do servidor'}: dados do SIGA guardados no aparelho${de}. Bloqueios e horímetro serão conferidos no envio.`,
+      }
+    }
+    // sem contexto do aparelho: espera a leitura do pacote e a resposta do servidor
+    if (doAparelho === undefined || conf == null) return { ...CTX_IDLE, status: 'loading' }
+    return {
+      ...CTX_IDLE,
+      status: conf.semRede ? 'offline' : 'erro',
+      message: conf.semRede
+        ? 'Sem rede e sem os dados deste equipamento no aparelho. Dá para lançar: as regras do SIGA serão conferidas no envio.'
+        : `Não foi possível conferir as regras do SIGA agora (${conf.message}). Serão conferidas no envio.`,
+    }
+  }, [pedido, resposta, local.contexto, local.guardadoEm])
+
   return { ...state, recarregar }
 }
 
 /**
- * Contexto do lançamento aberto, mantido no store: o que o servidor disser (ou o guardado, sem rede) passa a valer
- * para a validação das linhas. Falha na consulta não apaga o contexto que o lançamento já tinha. Junto vai o apoio
- * do aparelho (resumo do pacote e o que está na fila), que dá o horímetro inicial e a situação do dia sem rede.
+ * Contexto do lançamento aberto, mantido no store: o que o servidor disser, ou o montado no aparelho, passa a valer
+ * para a validação das linhas. Falha na consulta não apaga o contexto que o lançamento já tinha. Junto vai o apoio do
+ * aparelho (o que está na fila), que encadeia o horímetro inicial e a situação do dia com o que ainda não subiu.
  */
 export function useContextoDoLancamento(
   ativo: boolean,
@@ -282,128 +391,55 @@ export function useContextoDoLancamento(
 export interface ListaState<T> {
   items: T[]
   loading: boolean
-  source: 'live' | 'cache' | null
-  /** o servidor recusou a consulta */
-  recusa: string | null
+  /** a lista está no pacote guardado (vazia ou não); false = o aparelho não tem como montá-la */
+  tem: boolean
 }
 
-const listaVazia = <T>(): ListaState<T> => ({
-  items: [],
-  loading: false,
-  source: null,
-  recusa: null,
-})
-
-/** Guardado primeiro, servidor depois. `reserva` monta a lista quando a chave não está guardada (do pacote). */
-async function carregarLista<T>(p: {
-  key: string
-  buscar: () => Promise<T[]>
-  reserva?: () => Promise<T[] | null>
-  cancelado: () => boolean
-  set: (s: ListaState<T>) => void
-}): Promise<void> {
-  p.set({ ...listaVazia<T>(), loading: true })
-  const previo = await lerCache<T[]>(p.key)
-  if (p.cancelado()) return
-  if (previo && Date.now() - previo.fetchedAt < FRESCO_MS) {
-    p.set({ ...listaVazia<T>(), items: previo.value, source: 'live' })
-    return
-  }
-  const local = previo?.value ?? (p.reserva ? await p.reserva() : null)
-  if (p.cancelado()) return
-  if (local) p.set({ ...listaVazia<T>(), items: local, loading: true, source: 'cache' })
-  try {
-    const items = await p.buscar()
-    if (p.cancelado()) return
-    void gravarCache(p.key, items)
-    p.set({ ...listaVazia<T>(), items, source: 'live' })
-  } catch (err) {
-    if (p.cancelado()) return
-    if (!falhaPassageira(err)) {
-      p.set({ ...listaVazia<T>(), source: 'live', recusa: mensagemDe(err) })
-      return
-    }
-    p.set({ ...listaVazia<T>(), items: local ?? [], source: local ? 'cache' : null })
-  }
-}
+const semLista = <T>(loading = false): ListaState<T> => ({ items: [], loading, tem: false })
 
 /**
- * Obras do SIGA em que dá para lançar (as do projeto ligado à obra). Só é consultada quando o contexto não as
- * trouxe (`ativo`). `mveId` só muda o resultado para o administrador do SIGA: as obras do chefe do equipamento.
+ * Obras do SIGA em que dá para lançar (as do projeto ligado à obra), do pacote. Só é usada quando o contexto do
+ * equipamento não as trouxe (`ativo`).
  */
 export function useObrasParteDiaria(
   obraId: string | null | undefined,
   ativo: boolean,
-  mveId?: number | null,
 ): ListaState<ObraParte> {
-  const [state, setState] = useState<ListaState<ObraParte>>(listaVazia)
-  useEffect(() => {
-    if (!obraId || !ativo) {
-      setState(listaVazia())
-      return
-    }
-    let cancelled = false
-    void carregarLista<ObraParte>({
-      key: chaveObras(obraId, mveId),
-      buscar: () => sigaCampoEndpoints.parteDiariaObras(obraId, mveId ?? undefined),
-      // a lista geral da obra (a do pacote) serve enquanto a do equipamento não vem
-      reserva: async () => (await lerCache<ObraParte[]>(chaveObras(obraId)))?.value ?? null,
-      cancelado: () => cancelled,
-      set: setState,
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [obraId, ativo, mveId])
-  return state
+  const base = useParteDoPacote<BaseDoPacotePd>(obraId, 'parte_diaria', PARTE_BASE, ativo)
+  return useMemo(() => {
+    if (!obraId || !ativo) return semLista<ObraParte>()
+    if (base === undefined) return semLista<ObraParte>(true)
+    return base ? { items: base.obras, loading: false, tem: true } : semLista<ObraParte>()
+  }, [obraId, ativo, base])
 }
 
+/** Serviços do equipamento na obra do SIGA: (subgrupo do equipamento ∩ obra) ∪ universais, montados do pacote. */
 export function useServicosParteDiaria(
   obraId: string | null | undefined,
   mveId: number | null | undefined,
   obraSigaId: number | null | undefined,
 ): ListaState<ServicoParteDto> {
-  const [state, setState] = useState<ListaState<ServicoParteDto>>(listaVazia)
-  useEffect(() => {
-    if (!obraId || mveId == null || obraSigaId == null) {
-      setState(listaVazia())
-      return
-    }
-    let cancelled = false
-    void carregarLista<ServicoParteDto>({
-      key: chaveServicos(obraId, mveId, obraSigaId),
-      buscar: () => sigaCampoEndpoints.parteDiariaServicos(obraId, mveId, obraSigaId),
-      reserva: () => servicosDoPacote(obraId, mveId, obraSigaId),
-      cancelado: () => cancelled,
-      set: setState,
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [obraId, mveId, obraSigaId])
-  return state
+  const ativo = !!obraId && mveId != null && obraSigaId != null
+  const base = useParteDoPacote<BaseDoPacotePd>(obraId, 'parte_diaria', PARTE_BASE, ativo)
+  return useMemo(() => {
+    if (!ativo || mveId == null || obraSigaId == null) return semLista<ServicoParteDto>()
+    if (base === undefined) return semLista<ServicoParteDto>(true)
+    const items = base ? servicosDoPar(base, mveId, obraSigaId) : null
+    return items ? { items, loading: false, tem: true } : semLista<ServicoParteDto>()
+  }, [ativo, base, mveId, obraSigaId])
 }
 
+/** Equipes do projeto da obra do SIGA, com o encarregado de cada uma, do pacote. */
 export function useEquipesParteDiaria(
   obraId: string | null | undefined,
   obraSigaId: number | null | undefined,
 ): ListaState<EquipeParte> {
-  const [state, setState] = useState<ListaState<EquipeParte>>(listaVazia)
-  useEffect(() => {
-    if (!obraId || obraSigaId == null) {
-      setState(listaVazia())
-      return
-    }
-    let cancelled = false
-    void carregarLista<EquipeParte>({
-      key: chaveEquipes(obraId, obraSigaId),
-      buscar: () => sigaCampoEndpoints.parteDiariaEquipes(obraId, obraSigaId),
-      cancelado: () => cancelled,
-      set: setState,
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [obraId, obraSigaId])
-  return state
+  const ativo = !!obraId && obraSigaId != null
+  const base = useParteDoPacote<BaseDoPacotePd>(obraId, 'parte_diaria', PARTE_BASE, ativo)
+  return useMemo(() => {
+    if (!ativo || obraSigaId == null) return semLista<EquipeParte>()
+    if (base === undefined) return semLista<EquipeParte>(true)
+    const items = base ? equipesDaObra(base, obraSigaId) : null
+    return items ? { items, loading: false, tem: true } : semLista<EquipeParte>()
+  }, [ativo, base, obraSigaId])
 }

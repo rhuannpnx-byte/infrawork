@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lerContexto, lerModo, lerPacote } from './leitura'
+import { lerContexto, lerModo } from './leitura'
 
 /** O corpo de `GET /parte-diaria/contexto` do Monito para uma máquina, com os campos que o app não lê também. */
 const contextoMveBruto = {
@@ -272,53 +272,6 @@ describe('leitura das respostas da Parte Diária', () => {
       bloqueios: [],
       linhasMes: [],
       dia: { modo: 'DIA_NOVO', horimetroSugerido: null, linhasHoje: [] },
-    })
-  })
-
-  it('pacote: os mapas com chave em texto e o resumo dos dois dias', () => {
-    const p = lerPacote({
-      ok: true,
-      modo: 'ligada',
-      hoje: '2026-11-29',
-      dt: '2026-11-29',
-      mes: '2026-11',
-      mves: [contextoMveBruto.mve],
-      obras: contextoMveBruto.obras,
-      servicos: [
-        { id: 901, nome: 'Escavação', isento: false, grupoId: 1, grupoNome: null, inativo: false },
-      ],
-      universais: [950, 'x'],
-      servicosPorSubgrupo: { '5': [901] },
-      servicosPorObra: { '77': [901] },
-      subgrupoPorMve: { '501': 5, '502': null },
-      equipesPorProjeto: { '12': [{ id: 31, nome: 'Terraplenagem' }] },
-      resumoDia: { '501': { horimetroSugerido: 1200, formularioMedicao: 'MVE', linhasHoje: 0 } },
-      resumoOntem: {
-        dt: '2026-11-28',
-        porMve: { '501': { horimetroSugerido: 1192, formularioMedicao: 'P', linhasHoje: 1 } },
-      },
-    })
-    expect(p).toMatchObject({
-      modo: 'ligada',
-      universais: [950],
-      servicosPorSubgrupo: { '5': [901] },
-      subgrupoPorMve: { '501': 5, '502': null },
-      equipesPorProjeto: {
-        '12': [{ id: 31, nome: 'Terraplenagem', encarregadoId: null, encarregadoNome: null }],
-      },
-      resumoDia: { '501': { horimetroSugerido: 1200, formularioMedicao: 'MVE', linhasHoje: 0 } },
-      resumoOntem: { dt: '2026-11-28', porMve: { '501': { formularioMedicao: 'P' } } },
-    })
-    expect(p.mves).toHaveLength(1)
-    // pacote de servidor antigo, sem o resumo
-    expect(lerPacote({ ok: true })).toMatchObject({
-      modo: 'desligada',
-      mves: [],
-      obras: [],
-      servicos: [],
-      universais: [],
-      resumoDia: null,
-      resumoOntem: null,
     })
   })
 })

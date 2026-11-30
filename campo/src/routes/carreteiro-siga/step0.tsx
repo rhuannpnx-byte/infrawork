@@ -7,6 +7,7 @@ import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { PickerField, ReadOnlyRow } from '@/features/common/fields'
 import { focarPrimeiroInvalido } from '@/features/common/useFolha'
+import { quandoGuardado } from '@/core/offline/pacotes'
 import { Aviso } from '@/features/carreteiroSiga/Aviso'
 import { dataBR } from '@/features/carreteiroSiga/carreteiroRegras'
 import { useCarreteiroSigaStore } from '@/features/carreteiroSiga/carreteiroSigaStore'
@@ -33,9 +34,10 @@ const rotuloCaminhao = (prefixo: string | null, placa: string | null): string =>
  *    carreteiro vigente, e os da frota própria (locação e produção no mês), que vêm marcados. As viagens do próprio
  *    entram na parte diária do caminhão no dia; se ela ainda não foi lançada, o servidor guarda a ficha;
  *  - com o caminhão escolhido, confere as regras do SIGA (medição gerada, transferência, retroativo, vigência)
- *    antes de lançar as viagens. Sem rede a conferência vira aviso.
+ *    antes de lançar as viagens. Sem rede a conferência vira aviso, com o que o aparelho sabe.
  *
- * A data é a de hoje, só leitura.
+ * Obras, chefe e caminhões vêm do pacote guardado no aparelho (`core/offline`): a tela abre igual com rede e sem
+ * ela, e diz de quando são as listas quando não são de hoje. A data é a de hoje, só leitura.
  */
 export function CarreteiroSigaStep0Route() {
   const authed = useIsAuthenticated()
@@ -52,7 +54,7 @@ export function CarreteiroSigaStep0Route() {
   const [tentou, setTentou] = useState(false)
   const corpoRef = useRef<HTMLDivElement>(null)
 
-  // A obra da ficha ainda vale? Sem a lista (sem rede e sem nada guardado) vale o que a ficha já tem.
+  // A obra da ficha ainda vale? Sem a lista (nada guardado no aparelho) vale o que a ficha já tem.
   const obras = cat.catalogo?.obras ?? []
   const naLista =
     store.obraSigaId != null ? obras.find((o) => o.id === store.obraSigaId) : undefined
@@ -69,15 +71,15 @@ export function CarreteiroSigaStep0Route() {
   const obraValida = store.obraSigaId != null && problemaObra == null
 
   const cam = useCaminhoesCarreteiro(obraValida ? obraId : null, store.obraSigaId, store.dt)
-  // chefe da ficha: o que o SIGA disse (ou o guardado, sem rede); a ficha guarda para mostrar na revisão
+  // chefe da ficha: o do pacote guardado ('live' quando o pacote é da data da ficha; senão é o último conhecido);
+  // a ficha guarda para mostrar na revisão
   useEffect(() => {
     if (cam.loading) return
     if (cam.semChefe) setChefe(null, null, null)
-    else if (cam.chefe)
-      setChefe(cam.chefe.id, cam.chefe.nome, cam.source === 'live' ? 'live' : 'cache')
-  }, [cam.loading, cam.semChefe, cam.chefe, cam.source, setChefe])
+    else if (cam.chefe) setChefe(cam.chefe.id, cam.chefe.nome, cam.cacheDt == null ? 'live' : 'cache')
+  }, [cam.loading, cam.semChefe, cam.chefe, cam.cacheDt, setChefe])
 
-  const podeEscolherCaminhao = obraValida && !cam.semChefe && !cam.recusa && cam.source != null
+  const podeEscolherCaminhao = obraValida && !cam.semChefe && !cam.recusa && cam.tem
   const precheck = usePrecheckCarreteiro(
     podeEscolherCaminhao ? obraId : null,
     store.obraSigaId,
@@ -128,17 +130,25 @@ export function CarreteiroSigaStep0Route() {
   }
 
   const semListaDeObras = !cat.loading && cat.catalogo == null
+  const semAsListas = cat.listas.baixando
+    ? 'Baixando as listas do SIGA…'
+    : 'As listas do SIGA desta obra ainda não estão no aparelho. Conecte-se à internet para baixá-las.'
+  // listas de outro dia: a tela diz de quando são (o SIGA confere no envio)
+  const listasDe =
+    cat.listas.tem && !cat.listas.deHoje && cat.listas.guardadoEm != null
+      ? `Listas do SIGA guardadas em ${quandoGuardado(cat.listas.guardadoEm)}.`
+      : null
   const caminhaoVazio = cam.loading
-    ? 'Buscando os caminhões…'
+    ? 'Lendo os caminhões…'
     : !obraValida
       ? 'Escolha a obra primeiro.'
       : cam.semChefe
         ? cam.semChefe
         : cam.recusa
           ? cam.recusa
-          : cam.source == null
-            ? 'Sem rede e sem a lista de caminhões desta obra no aparelho. Conecte-se à internet e tente de novo.'
-            : `Nenhum caminhão, de terceiro ou da frota própria, ligado ao chefe desta obra com contrato de carreteiro vigente em ${dataBR(store.dt)}.`
+          : !cam.tem
+            ? semAsListas
+            : `Nenhum caminhão, de terceiro ou da frota própria, ligado ao chefe desta obra com contrato de carreteiro vigente em ${dataBR(cam.cacheDt ?? store.dt)}.`
 
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
@@ -174,7 +184,7 @@ export function CarreteiroSigaStep0Route() {
             store.obraSigaId != null
               ? `Ficha ${nomeDoTipo(store.tipo)}`
               : cat.loading && cat.catalogo == null
-                ? 'Buscando as obras do SIGA…'
+                ? 'Lendo as obras do SIGA…'
                 : undefined
           }
         />
@@ -183,15 +193,10 @@ export function CarreteiroSigaStep0Route() {
             <p>{cat.recusa}</p>
           </Aviso>
         )}
-        {!cat.loading && cat.source === 'cache' && !cat.recusa && (
-          <p className="text-xs text-warn">Sem rede: a lista de obras é a guardada no aparelho.</p>
+        {listasDe && !cat.recusa && (
+          <p className="text-xs text-warn">{listasDe} O SIGA confere tudo no envio.</p>
         )}
-        {semListaDeObras && !cat.recusa && (
-          <p className="text-xs text-warn">
-            Sem rede e sem a lista de obras do SIGA no aparelho. Conecte-se à internet e tente de
-            novo.
-          </p>
-        )}
+        {semListaDeObras && !cat.recusa && <p className="text-xs text-warn">{semAsListas}</p>}
         {problemaObra && (
           <Aviso tom="warn">
             <p>{problemaObra}</p>
@@ -208,9 +213,9 @@ export function CarreteiroSigaStep0Route() {
         )}
 
         {/* Chefe de equipe da ficha: só leitura, vem do SIGA */}
-        {obraValida && cam.loading && cam.source == null && (
+        {obraValida && cam.loading && (
           <p className="inline-flex items-center gap-2 text-xs text-on-surface-dim">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Buscando o chefe de equipe e os
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Lendo o chefe de equipe e os
             caminhões da obra…
           </p>
         )}
@@ -224,20 +229,21 @@ export function CarreteiroSigaStep0Route() {
             <p>{cam.recusa}</p>
           </Aviso>
         )}
-        {obraValida && !cam.semChefe && !cam.recusa && !(cam.loading && cam.source == null) && (
+        {obraValida && !cam.semChefe && !cam.recusa && !cam.loading && (
           <div>
             <ReadOnlyRow
               label="Chefe de equipe"
               value={cam.chefe?.nome ?? store.chefeEquipeNome ?? '—'}
             />
-            {!cam.loading && cam.source === 'cache' && (
+            {cam.tem && cam.cacheDt && (
               <p className="mt-1 text-xs text-warn">
-                Sem rede: último chefe conhecido da obra. Será confirmado no envio.
+                Chefe da obra em {dataBR(cam.cacheDt)}, o último conhecido. Será confirmado no
+                envio.
               </p>
             )}
-            {!cam.loading && cam.source == null && cam.error && (
+            {!cam.tem && (
               <p className="mt-1 text-xs text-warn">
-                Sem rede: o chefe de equipe será definido pelo servidor no envio.
+                O chefe de equipe será definido pelo servidor no envio.
               </p>
             )}
           </div>
@@ -260,12 +266,10 @@ export function CarreteiroSigaStep0Route() {
           hint={
             !obraValida
               ? 'Escolha a obra primeiro.'
-              : !cam.loading && cam.source === 'cache'
-                ? cam.cacheDt
-                  ? `Sem rede: lista de caminhões guardada em ${dataBR(cam.cacheDt)}. Vínculo e contrato serão conferidos no envio.`
-                  : 'Sem rede: lista de caminhões guardada no aparelho. Vínculo e contrato serão conferidos no envio.'
-                : !cam.loading && cam.source == null && cam.error
-                  ? 'Sem rede e sem a lista de caminhões desta obra no aparelho. Conecte-se à internet e tente de novo.'
+              : !cam.loading && cam.tem && cam.cacheDt
+                ? `Lista de caminhões de ${dataBR(cam.cacheDt)}. Vínculo e contrato serão conferidos no envio.`
+                : !cam.loading && !cam.tem && !cam.semChefe && !cam.recusa
+                  ? semAsListas
                   : undefined
           }
         />
@@ -346,18 +350,14 @@ export function CarreteiroSigaStep0Route() {
           searchHint="Buscar obra"
           emptyMessage={
             cat.loading
-              ? 'Buscando as obras do SIGA…'
+              ? 'Lendo as obras do SIGA…'
               : cat.recusa
                 ? cat.recusa
                 : cat.catalogo == null
-                  ? 'Sem rede e sem a lista de obras do SIGA no aparelho. Conecte-se à internet e tente de novo.'
+                  ? semAsListas
                   : 'Nenhuma obra ativa do SIGA liberada para você neste projeto.'
           }
-          header={
-            !cat.loading && cat.source === 'cache' ? (
-              <p className="px-4 pb-2 text-xs text-warn">Sem rede: lista guardada no aparelho.</p>
-            ) : null
-          }
+          header={listasDe ? <p className="px-4 pb-2 text-xs text-warn">{listasDe}</p> : null}
         />
       )}
       {picker === 'mve' && (
@@ -375,15 +375,10 @@ export function CarreteiroSigaStep0Route() {
           searchHint="Buscar por prefixo ou placa"
           emptyMessage={caminhaoVazio}
           header={
-            cam.loading && cam.source != null ? (
-              <p className="flex items-center gap-2 px-4 pb-2 text-xs text-on-surface-dim">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Atualizando a lista…
-              </p>
-            ) : !cam.loading && cam.source === 'cache' ? (
+            !cam.loading && cam.tem && cam.cacheDt ? (
               <p className="px-4 pb-2 text-xs text-warn">
-                Sem rede: lista guardada
-                {cam.cacheDt ? ` em ${dataBR(cam.cacheDt)}` : ' no aparelho'}. Vínculo e contrato
-                serão conferidos no envio.
+                Lista de {dataBR(cam.cacheDt)}, a guardada no aparelho. Vínculo e contrato serão
+                conferidos no envio.
               </p>
             ) : null
           }

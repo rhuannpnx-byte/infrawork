@@ -6,16 +6,22 @@ import {
   ClipboardList,
   HardHat,
   LineChart,
+  Loader2,
   LogOut,
   Truck,
 } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useAuth } from '@/features/auth/useAuth'
 import { sessionStore, useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
+import { DadosNoAparelhoSheet } from '@/features/common/DadosNoAparelhoSheet'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
 import { AndroidInstallButton } from '@/features/install/AndroidInstallButton'
 import { servicosPorModo, useCatalogo, useObra, useObras, useOutboxCounts } from '@/core/db/daos'
+import { quandoGuardado } from '@/core/offline/pacotes'
+import { sincronizarPacotes, usePacotesAndamento } from '@/core/offline/pacotesSync'
+import { prontidaoDaObra, type ProntidaoDaObra } from '@/core/offline/prontidao'
+import { useEstadosDosPacotes } from '@/core/offline/usePacotes'
 import { useSyncStatus } from '@/core/sync/useSyncStatus'
 import { refreshAllCatalogs, refreshCatalogo } from '@/core/sync/catalogSync'
 import { cn } from '@/lib/cn'
@@ -30,7 +36,9 @@ import { PARTE_DIARIA_NAO_LIGADA } from '@/features/parteDiariaSiga/avisos'
  * Home — hub do app de campo.
  *  1. Barra: logo + operador + sync + sair
  *  2. Obra atual (abre a escolha da obra)
- *  3. Pendências de envio e situação dos dados offline da obra
+ *  3. Pendências de envio e situação dos dados offline da obra: "Funciona sem sinal" só com tudo que os cartões
+ *     da obra precisam guardado no aparelho (o catálogo e, na obra do SIGA, as listas do Carreteiro e da Parte
+ *     Diária); baixando, mostra o andamento; faltando, diz o que falta. Tocar abre "Dados no aparelho"
  *  4. Módulos: Visão estratégica (só engenheiro, adm e god), Produção, Viagens, Fotos. Na obra ligada ao SIGA, no
  *     lugar de Viagens entra o Carreteiro (as viagens do caminhão, de terceiro ou próprio, vão para o SIGA) e aparece a Parte
  *     Diária (máquinas, veículos e equipamentos de pequeno porte, também gravada no SIGA)
@@ -46,7 +54,11 @@ export function HomeRoute() {
   const catalogo = useCatalogo(session?.obraAtualId)
   const outbox = useOutboxCounts()
   const sync = useSyncStatus()
+  const estados = useEstadosDosPacotes()
+  const andamento = usePacotesAndamento()
   const [showPicker, setShowPicker] = useState(false)
+  const [showDados, setShowDados] = useState(false)
+  const [baixandoCatalogo, setBaixandoCatalogo] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [sincronizou, setSincronizou] = useState(false)
   // espaço do aparelho: fotos pendentes ficam guardadas até subir
@@ -65,25 +77,41 @@ export function HomeRoute() {
 
   async function refreshCatalogs() {
     setCatalogError(null)
+    setBaixandoCatalogo(true)
     try {
       await refreshAllCatalogs()
       setSincronizou(true)
+      // com os catálogos em dia, as listas do SIGA de cada obra (só baixa o que venceu)
+      void sincronizarPacotes({ motivo: 'tela inicial' })
     } catch {
       setCatalogError('Sem conexão. O app usa os dados guardados no aparelho.')
+    } finally {
+      setBaixandoCatalogo(false)
     }
+  }
+
+  /** Baixa o catálogo da obra escolhida e, em seguida, as listas do SIGA dela. */
+  function baixarDadosDaObra(id: string) {
+    setBaixandoCatalogo(true)
+    void refreshCatalogo(id)
+      .catch(() => undefined)
+      .then(() => {
+        setBaixandoCatalogo(false)
+        return sincronizarPacotes({ obraId: id, motivo: 'obra escolhida' })
+      })
   }
 
   // uma obra só liberada: já fica selecionada (o apontador não precisa escolher)
   useEffect(() => {
     if (!authed || session?.obraAtualId || obras?.length !== 1) return
     sessionStore.patch({ obraAtualId: obras[0]!.id })
-    void refreshCatalogo(obras[0]!.id).catch(() => undefined)
+    baixarDadosDaObra(obras[0]!.id)
   }, [authed, session?.obraAtualId, obras])
 
   function selecionarObra(id: string) {
     sessionStore.patch({ obraAtualId: id })
     setShowPicker(false)
-    void refreshCatalogo(id).catch(() => undefined)
+    baixarDadosDaObra(id)
   }
 
   if (!authed) return <Navigate to="/login" replace />
@@ -99,6 +127,15 @@ export function HomeRoute() {
   // a Parte Diária só existe na obra ligada ao SIGA; desligada, o cartão aparece apagado, com o motivo
   const modoParteDiaria = catalogo?.obra?.parte_diaria_externa
   const parteDiariaLigada = modoParteDiaria === 'simulacao' || modoParteDiaria === 'ligada'
+  // o que a obra precisa para trabalhar sem sinal, e o que já está guardado
+  const prontidao = prontidaoDaObra({
+    catalogo,
+    estados: estados ?? [],
+    baixandoCatalogo: baixandoCatalogo && sync.online,
+    baixando: (modulo) =>
+      andamento.rodando &&
+      andamento.fila.some((a) => a.obraId === session?.obraAtualId && a.modulo === modulo),
+  })
 
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
@@ -183,12 +220,12 @@ export function HomeRoute() {
           </div>
         )}
 
-        {temObra && (
-          <p className="px-1 text-xs text-on-surface-dim">
-            {catalogo
-              ? `Funciona sem sinal · dados de ${new Date(catalogo.fetchedAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
-              : 'Baixando os dados da obra… conecte-se à internet ao menos uma vez.'}
-          </p>
+        {temObra && catalogo !== undefined && estados !== undefined && (
+          <SituacaoSemSinal
+            prontidao={prontidao}
+            online={sync.online}
+            onAbrir={() => setShowDados(true)}
+          />
         )}
 
         <div className="space-y-2">
@@ -314,6 +351,7 @@ export function HomeRoute() {
         emptyMessage="Nenhuma obra liberada para você. Peça ao engenheiro para liberar o acesso."
         emptyAction={{ label: 'Atualizar', onClick: () => void refreshCatalogs() }}
       />
+      {showDados && <DadosNoAparelhoSheet onDismiss={() => setShowDados(false)} />}
     </main>
   )
 }
@@ -321,6 +359,55 @@ export function HomeRoute() {
 // ----------------------------------------------------------------------------
 //  Componentes locais
 // ----------------------------------------------------------------------------
+
+/**
+ * A obra funciona sem sinal? Diz a verdade sobre o que está guardado no aparelho: pronto (com a data dos dados),
+ * baixando (o que falta e quantas partes já estão) ou faltando (o que falta e por quê). Tocar abre "Dados no
+ * aparelho", com o detalhe por obra e módulo e o botão de atualizar.
+ */
+function SituacaoSemSinal({
+  prontidao,
+  online,
+  onAbrir,
+}: {
+  prontidao: ProntidaoDaObra
+  online: boolean
+  onAbrir: () => void
+}) {
+  const { situacao, pecas, desde, atualizando } = prontidao
+  const faltam = pecas.filter((p) => p.guardadoEm == null)
+  const prontas = pecas.length - faltam.length
+  const motivos = faltam.map((p) => p.motivo).filter((m): m is string => m != null)
+  const oQueFalta = listar(faltam.map((p) => p.nome))
+  return (
+    <button
+      type="button"
+      onClick={onAbrir}
+      aria-haspopup="dialog"
+      data-testid="situacao-sem-sinal"
+      data-situacao={situacao}
+      className="flex min-h-touch w-full items-center gap-2 rounded-md px-1 text-left text-xs text-on-surface-dim hover:text-on-surface"
+    >
+      {situacao === 'baixando' && (
+        <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin" aria-hidden />
+      )}
+      <span className={cn('min-w-0 flex-1', situacao === 'faltando' && 'text-warn')}>
+        {situacao === 'pronto' &&
+          `Funciona sem sinal · dados de ${desde != null ? quandoGuardado(desde) : '—'}${atualizando ? ' · atualizando…' : ''}`}
+        {situacao === 'baixando' &&
+          `Baixando para usar sem sinal: ${oQueFalta}… (${prontas} de ${pecas.length} ${plural(prontas, 'parte pronta', 'partes prontas')})`}
+        {situacao === 'faltando' &&
+          `Ainda não funciona sem sinal: falta baixar ${oQueFalta}.${online ? '' : ' Conecte-se à internet.'}`}
+        {motivos.map((m) => (
+          <span key={m} className="block">
+            {m}
+          </span>
+        ))}
+      </span>
+      <ChevronRight className="h-4 w-4 flex-shrink-0" aria-hidden />
+    </button>
+  )
+}
 
 function ObraAtualCard({
   codigo,

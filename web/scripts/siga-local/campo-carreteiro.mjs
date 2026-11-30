@@ -2,8 +2,9 @@
 // stack local) → função siga-campo → cópia local do SIGA (MySQL sigateste). Entra com o usuário do SIGA (login falso
 // na 5599). Quatro cenários: simulacao (confere e não grava), ligada (grava e confere as colunas), reenvio (módulo
 // desligado com a ficha digitada: recusa, e a mesma ficha vai de novo) e travado (serviço que trava a quantidade na
-// capacidade do caminhão: padrão do dia, viagem rápida, formulário completo e repetir a última, em simulação). O que
-// o roteiro grava, ele apaga no fim.
+// capacidade do caminhão: padrão do dia, viagem rápida, formulário completo e repetir a última, em simulação). Em
+// todos, o campo "Equipamento de carga" do padrão do dia (opcional, só na ficha sem NF); no cenário ligada ele é
+// escolhido e conferido na coluna carreteiro_rodoviario_mve_id. O que o roteiro grava, ele apaga no fim.
 // A ficha é de caminhão de terceiro; a do caminhão da frota própria é o roteiro campo-frota-propria.mjs.
 //   node scripts/siga-local/campo-carreteiro.mjs <obra> <simulacao|ligada|reenvio|travado> <pasta das capturas>
 import { execFileSync } from 'node:child_process'
@@ -173,6 +174,27 @@ try {
   await continuar.click()
   await page.waitForURL(`${BASE}/carreteiro-siga/step1`)
 
+  // equipamento de carga: opcional, só na ficha sem NF (é quando o SIGA web pergunta)
+  const equipCarga = page.getByRole('button', { name: /Equipamento de carga/ })
+  const semNf =
+    (await equipCarga.count()) === 1 && /Não informado/.test(await equipCarga.innerText())
+  await page.getByRole('button', { name: /^Com NF/ }).click()
+  const comNf = await equipCarga.count()
+  await page.getByRole('button', { name: /^Sem NF/ }).click()
+  check(
+    'padrão do dia: o equipamento de carga é opcional, começa "Não informado", some na ficha com NF e volta na sem NF',
+    semNf && comNf === 0 && (await equipCarga.count()) === 1,
+    `sem NF ${semNf}, com NF ${comNf}`
+  )
+  if (MODO === 'ligada') {
+    await escolher(/Equipamento de carga/, /ES-12/)
+    check(
+      'padrão do dia: o equipamento escolhido aparece no campo',
+      /ES-12/.test(await equipCarga.innerText()),
+      (await equipCarga.innerText()).replace(/\s+/g, ' ')
+    )
+  }
+
   await escolher(/Serviço/, TRAVADO ? /Transporte de cascalho/ : /Transporte de material de jazida/)
   await escolher(/Origem/, /Jazida/)
   await escolher(/Destino padrão/, /Pista/)
@@ -213,6 +235,13 @@ try {
   await page.getByLabel('Hora da carga').fill(hora[0])
   await page.getByLabel('Hora da descarga').fill(hora[1])
   await page.getByLabel('Estaca de descarga').fill('150')
+  if (MODO === 'ligada')
+    check(
+      'viagem rápida: o equipamento de carga do padrão do dia já vem na viagem nova',
+      /ES-12/.test(
+        await page.getByRole('dialog').getByRole('button', { name: /Equipamento de carga/ }).innerText()
+      )
+    )
   if (TRAVADO) {
     const rapida = page.getByRole('dialog')
     check(
@@ -375,6 +404,14 @@ if (MODO !== 'ligada') {
       Number(p[6]) === 125 &&
       Number(p[2]) === 125,
     linha
+  )
+  const equipamento = mysql(
+    `select coalesce(carreteiro_rodoviario_mve_id, 'NULL') from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${Number(p[0])}`
+  )
+  check(
+    'SIGA: o equipamento de carga escolhido no app (ES-12) ficou na coluna carreteiro_rodoviario_mve_id (701)',
+    equipamento === '701',
+    equipamento
   )
   // limpeza do que este roteiro gravou na cópia local
   mysql(

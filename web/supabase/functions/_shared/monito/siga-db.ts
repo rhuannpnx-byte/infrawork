@@ -375,6 +375,41 @@ export async function getCapacidadesCarga(ids: number[]): Promise<Map<number, nu
   return map
 }
 
+export interface EquipamentoDeCarga {
+  id: number
+  /** como o SIGA web mostra no combo: o prefixo com os pontos trocados por espaço */
+  prefixo: string
+  /** marca e modelo, para o operador reconhecer a máquina */
+  descricao: string | null
+}
+
+/**
+ * Os equipamentos de carga que o SIGA web oferece na viagem da ficha sem NF ("PF Equip Carga"): todo o cadastro de
+ * MVE ativo e não excluído, sem filtro de tipo, de chefe nem de obra, em ordem de prefixo
+ * (`padraoModelListarMVE`, classPadraoModel.php). `ids` restringe a consulta aos informados: é a conferência do
+ * envio.
+ */
+export async function listEquipamentosDeCarga(ids?: number[]): Promise<EquipamentoDeCarga[]> {
+  const uniq = ids ? idsUnicos(ids) : null
+  if (uniq && uniq.length === 0) return []
+  const [rows] = await pool().query<mysql.RowDataPacket[]>(
+    `SELECT mve_id AS id, REPLACE(mve_prefixo, '.', ' ') AS prefixo, mve_marca AS marca, mve_modelo AS modelo
+       FROM cdt_mve
+      WHERE mve_deletado = 'N' AND mve_inativo = 'N' ${uniq ? 'AND mve_id IN (?)' : ''}
+      ORDER BY mve_prefixo ASC`,
+    uniq ? [uniq] : [],
+  )
+  return rows.map((r) => ({
+    id: Number(r.id),
+    prefixo: r.prefixo != null ? String(r.prefixo).trim() : '',
+    descricao:
+      [r.marca, r.modelo]
+        .map((v) => (v == null ? '' : String(v).trim()))
+        .filter((v) => v !== '')
+        .join(' ') || null,
+  }))
+}
+
 /** Capacidade de carga do caminhão da ficha: é o volume da viagem em serviço com a cubagem travada. */
 export async function getCapacidadeCargaMve(mveId: number): Promise<number | null> {
   return (await getCapacidadesCarga([mveId])).get(mveId) ?? null
@@ -529,6 +564,11 @@ export interface ViagemGravar {
   contratoItemId: number
   localCargaId: number | null
   localDescargaId: number | null
+  /**
+   * Equipamento de carga (`carreteiro_*_mve_id`): a máquina que carregou o caminhão. Só na ficha sem NF, e opcional:
+   * nulo grava NULL, como o SIGA web quando o campo fica em branco.
+   */
+  equipamentoCargaId?: number | null
   concreto: 'N' | 'S'
   nf: string | null
   /** em serviço com a cubagem travada, a capacidade do caminhão */
@@ -599,8 +639,8 @@ export async function insertViagensRodoviario(
     carreteiroId,
     v.servicoExecutadoId,
     // `carreteiro_rodoviario_mve_id` é o EQUIPAMENTO DE CARGA (a máquina que carregou o caminhão, "PF Equip Carga"
-    // na tela do SIGA web), não o caminhão: o caminhão está no cabeçalho. O app não pergunta, e a coluna vai NULL.
-    null,
+    // na tela do SIGA web), não o caminhão: o caminhão está no cabeçalho. Só existe na ficha sem NF; em branco, NULL.
+    v.concreto === 'N' ? (v.equipamentoCargaId ?? null) : null,
     v.contratoItemId,
     v.localCargaId,
     v.localDescargaId,
@@ -680,7 +720,8 @@ export async function insertViagensUrbana(
   const values = viagens.map((v) => [
     carreteiroId,
     v.servicoExecutadoId,
-    null, // `carreteiro_urbana_mve_id` é o equipamento de carga (não o caminhão): o app não pergunta, vai NULL
+    // `carreteiro_urbana_mve_id` é o equipamento de carga (não o caminhão): só na ficha sem NF; em branco, NULL
+    v.concreto === 'N' ? (v.equipamentoCargaId ?? null) : null,
     v.contratoItemId,
     v.localCargaId,
     v.localDescargaId,

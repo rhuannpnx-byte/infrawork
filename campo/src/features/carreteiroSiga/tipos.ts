@@ -118,6 +118,8 @@ export interface ViagemCarreteiroSigaDto {
   mveId: number
   localCargaId: number | null
   localCargaNome: string | null
+  /** equipamento de carga (a máquina que carregou o caminhão): só na ficha sem NF, e opcional */
+  equipamentoCargaId: number | null
   cargaChapaApontador: null
   cargaHora: string | null
   cargaEstacaOrigem: string | null

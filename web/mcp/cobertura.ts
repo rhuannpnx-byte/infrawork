@@ -251,7 +251,7 @@ export const RPCS_IGNORADAS: Record<string, string> = {
 export const FUNCOES_IGNORADAS: Record<string, string> = {
   me: 'perfil da sessão do web; o MCP usa quem_sou',
   'siga-campo':
-    'Carreteiro (terceiro e frota própria) e Parte Diária do SIGA no app de campo (catálogos, conferência, envio com as regras do SIGA e a consulta das fichas de frota própria que esperam a parte diária): são lançados pelo apontador no app; a IA lê os documentos por integracoes.documentos',
+    'Carreteiro (terceiro e frota própria) e Parte Diária do SIGA no app de campo (catálogos, os pacotes que o app guarda para lançar sem internet — carreteiro_pacote e parte_diaria_pacote —, conferência, envio com as regras do SIGA, incluído o equipamento de carga da viagem, e a consulta das fichas de frota própria que esperam a parte diária): são lançados pelo apontador no app; a IA lê os documentos por integracoes.documentos',
   'siga-login':
     'entrada do apontador no app de campo com o usuário e a senha do SIGA: não é operação de IA (e a senha nunca passa por ela)'
 }

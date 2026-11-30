@@ -33,7 +33,9 @@ import type { ServicoCarreteiro } from './tipos'
  *    dependem deles e precisam rodar sem sinal;
  *  - serviço que trava a quantidade (`bloqueioCubagem`): a quantidade da viagem é a capacidade do caminhão, não é
  *    digitada. A marca e a capacidade vêm no retrato do serviço (`quantidadeTravada`, `quantidadeDaViagem`);
- *  - a data da ficha é a de hoje no fuso de São Paulo (`hojeSP`).
+ *  - a data da ficha é a de hoje no fuso de São Paulo (`hojeSP`);
+ *  - na ficha sem NF a viagem pode levar o equipamento de carga (a máquina que carregou o caminhão), como o SIGA
+ *    web pede. É opcional; na ficha com NF o campo não existe.
  *
  *  - caminhão da frota própria (`mveProprio`): as viagens entram na linha do dia da Parte Diária, não numa ficha de
  *    carreteiro. A ficha não leva quilometragem (o hodômetro é o da parte diária) e o número é dado pelo servidor.
@@ -61,6 +63,9 @@ export interface FichaDefaults {
   cargaDtFixo: number | null
   /** quantidade padrão (só sem NF; com NF vem do ticket de cada viagem). Não vale em serviço que trava a quantidade. */
   volume: number | null
+  /** equipamento de carga padrão (só sem NF; opcional) */
+  equipCargaId: number | null
+  equipCargaNome: string | null
 }
 
 export interface ViagemDraft {
@@ -88,6 +93,9 @@ export interface ViagemDraft {
   descargaPosicao: string | null
   volume: number | null
   nf: string | null
+  /** equipamento de carga: a máquina que carregou o caminhão (só em ficha sem NF; opcional) */
+  equipCargaId: number | null
+  equipCargaNome: string | null
 }
 
 export interface CarreteiroSigaFichaState {
@@ -157,6 +165,8 @@ function makeDefaults(): FichaDefaults {
     cargaEstacaOrigem: null,
     cargaDtFixo: null,
     volume: null,
+    equipCargaId: null,
+    equipCargaNome: null,
   }
 }
 
@@ -244,7 +254,12 @@ export const useCarreteiroSigaStore = create<CarreteiroSigaStore>((set) => ({
               descargaLargura: null,
               descargaComprimento: null,
             }))
-          : s.viagens,
+          : // com NF não há equipamento de carga
+            s.viagens.map((v) => ({ ...v, equipCargaId: null, equipCargaNome: null })),
+      defaults:
+        fichaConcreto === 'S'
+          ? { ...s.defaults, equipCargaId: null, equipCargaNome: null }
+          : s.defaults,
     })),
 
   addOrUpdateViagem: (v) =>
@@ -334,6 +349,9 @@ export function normalizarEstado(raw: unknown): CarreteiroSigaFichaState {
       descargaPosicao: v.descargaPosicao ?? null,
       volume: v.volume ?? null,
       nf: fichaConcreto === 'S' ? (v.nf ?? null) : null,
+      // viagem gravada antes de o campo existir: sem equipamento de carga
+      equipCargaId: fichaConcreto === 'N' ? (v.equipCargaId ?? null) : null,
+      equipCargaNome: fichaConcreto === 'N' ? (v.equipCargaNome ?? null) : null,
     }))
   return {
     id: s.id ?? base.id,
@@ -365,6 +383,8 @@ export function normalizarEstado(raw: unknown): CarreteiroSigaFichaState {
       cargaEstacaOrigem: d.cargaEstacaOrigem ?? null,
       cargaDtFixo: d.cargaDtFixo ?? null,
       volume: d.volume ?? null,
+      equipCargaId: fichaConcreto === 'N' ? (d.equipCargaId ?? null) : null,
+      equipCargaNome: fichaConcreto === 'N' ? (d.equipCargaNome ?? null) : null,
     },
     viagens,
     rejeicao: s.rejeicao ?? null,
@@ -406,7 +426,9 @@ export const MOTIVO_QUANTIDADE_TRAVADA =
  *  - horas = agora;
  *  - com NF: quantidade em branco (vem do ticket) e NF = a anterior + 1;
  *  - serviço que trava a quantidade: ela é a capacidade do caminhão, com ou sem NF;
- *  - posição em branco (só existe com destino pista, avenida ou rua).
+ *  - posição em branco (só existe com destino pista, avenida ou rua);
+ *  - sem NF: o equipamento de carga da última viagem (a máquina costuma ser a mesma o dia todo) ou, na primeira, o
+ *    do padrão do dia.
  */
 export function newViagemFromDefaults(
   ficha: CarreteiroSigaFichaState,
@@ -425,6 +447,11 @@ export function newViagemFromDefaults(
           deposito: last.localDescargaDeposito,
         }
       : { id: d.localDescargaId, nome: d.localDescargaNome, deposito: d.localDescargaDeposito }
+  const carga = comNf
+    ? { id: null, nome: null }
+    : last
+      ? { id: last.equipCargaId, nome: last.equipCargaNome }
+      : { id: d.equipCargaId, nome: d.equipCargaNome }
   return {
     id: uuidv7(),
     servico: d.servico,
@@ -450,6 +477,8 @@ export function newViagemFromDefaults(
         ? null
         : (last?.volume ?? d.volume),
     nf: comNf ? guessNextNf(last?.nf) : null,
+    equipCargaId: carga.id,
+    equipCargaNome: carga.nome,
   }
 }
 
@@ -467,7 +496,10 @@ export function guessNextNf(last: string | null | undefined): string | null {
   return trimmed
 }
 
-/** "Repetir última": copia tudo, com id novo, hora = agora e NF + 1. A quantidade travada continua a do caminhão. */
+/**
+ * "Repetir última": copia tudo (o equipamento de carga também), com id novo, hora = agora e NF + 1. A quantidade
+ * travada continua a do caminhão.
+ */
 export function cloneViagem(src: ViagemDraft, fichaConcreto: SN): ViagemDraft {
   const agora = horaLocal()
   return {
@@ -477,6 +509,8 @@ export function cloneViagem(src: ViagemDraft, fichaConcreto: SN): ViagemDraft {
     descargaHora: agora,
     volume: quantidadeDaViagem(src),
     nf: fichaConcreto === 'S' ? guessNextNf(src.nf) : null,
+    equipCargaId: fichaConcreto === 'N' ? src.equipCargaId : null,
+    equipCargaNome: fichaConcreto === 'N' ? src.equipCargaNome : null,
   }
 }
 

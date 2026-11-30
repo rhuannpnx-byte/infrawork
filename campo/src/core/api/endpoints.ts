@@ -9,34 +9,27 @@ import type {
   ProducaoRegistroDto,
 } from '@/types/dtos'
 import type {
-  CaminhoesCarreteiro,
-  CatalogoCarreteiro,
   EnvioCarreteiroResposta,
   FichaCarreteiroSigaDto,
   FichasPropriasNoServidor,
   PrecheckCarreteiro,
-  ServicoCarreteiro,
 } from '@/features/carreteiroSiga/tipos'
 import { lerErroSigaCampo } from '@/features/carreteiroSiga/recusa'
 import {
-  lerContexto,
-  lerEquipe,
-  lerItens,
-  lerMves,
-  lerObra,
-  lerPacote,
-  lerServico,
-} from '@/features/parteDiariaSiga/leitura'
+  lerPacoteCarreteiro,
+  type PacoteCarreteiroLido,
+} from '@/features/carreteiroSiga/pacoteCarreteiro'
+import {
+  VERSAO_DO_PACOTE_PD,
+  lerPacotePd,
+  type PacotePdLido,
+} from '@/features/parteDiariaSiga/pacoteParteDiaria'
+import { lerContexto } from '@/features/parteDiariaSiga/leitura'
 import type {
   ContextoParteDiaria,
   EnvioParteDiariaResposta,
-  EquipeParte,
   LancamentoEppDto,
   LancamentoMveDto,
-  MvesParteDiaria,
-  ObraParte,
-  PacoteParteDiaria,
-  ServicoParteDto,
 } from '@/features/parteDiariaSiga/tipos'
 import { ApiError, comPrazo, paraApiError } from './fetchClient'
 
@@ -48,11 +41,32 @@ import { ApiError, comPrazo, paraApiError } from './fetchClient'
 const PRAZO_LEITURA = 20_000
 const PRAZO_ENVIO = 90_000
 const PRAZO_UPLOAD = 5 * 60_000
-/** o pacote da Parte Diária junta várias consultas ao SIGA numa resposta só */
+/** os pacotes do Carreteiro e da Parte Diária juntam várias consultas ao SIGA numa resposta só */
 const PRAZO_PACOTE = 60_000
+/**
+ * Conferência de melhor esforço (a tela já tem o que precisa no aparelho): com sinal fraco desiste logo, e o
+ * lançamento segue com o que está guardado. O servidor confere tudo no envio.
+ */
+export const PRAZO_CONFERENCIA = 8_000
+/** prazo para o cliente entregar a sessão: com o token vencido ele tenta renovar, e sem rota isso demora */
+const PRAZO_SESSAO = 8_000
+
+/**
+ * Antes de qualquer chamada: sem rede o aparelho nem tenta (a chamada vira "offline" na hora, e o lançamento segue
+ * para a fila), e a sessão é pedida ao cliente com prazo curto. O token de acesso vence em uma hora; sem isso, quem
+ * estava sem sinal havia mais tempo esperava o cliente do Supabase insistir na renovação por dezenas de segundos
+ * antes de cada chamada, e gravar um lançamento ficava parado em "Salvando…".
+ */
+async function sessaoParaChamar(): Promise<Awaited<ReturnType<typeof supabase.auth.getSession>>> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError(0, 'Sem conexão com o servidor')
+  }
+  return comPrazo(supabase.auth.getSession(), PRAZO_SESSAO)
+}
 
 async function rpc<T>(nome: string, args: Record<string, unknown>, prazo: number): Promise<T> {
   try {
+    await sessaoParaChamar()
     const { data, error } = await comPrazo(supabase.rpc(nome, args), prazo)
     if (error) throw error
     return data as T
@@ -189,6 +203,7 @@ export const syncEndpoints = {
   /** Upload direto ao bucket (a política de storage confere a obra) + registro idempotente da foto. */
   async foto(meta: FotoMetaDto, arquivo: Blob): Promise<{ id: string; duplicada: boolean }> {
     try {
+      await sessaoParaChamar()
       const up = await comPrazo(
         supabase.storage.from(BUCKET_FOTOS).upload(meta.storage_key, arquivo, {
           contentType: meta.mime,
@@ -207,6 +222,7 @@ export const syncEndpoints = {
   /** URL assinada (15 min) de uma foto já enviada — quando o blob local foi descartado pelo navegador. */
   async fotoSignedUrl(storageKey: string): Promise<string> {
     try {
+      await sessaoParaChamar()
       const { data, error } = await comPrazo(
         supabase.storage.from(BUCKET_FOTOS).createSignedUrl(storageKey, 15 * 60),
         PRAZO_LEITURA,
@@ -228,7 +244,7 @@ export const syncEndpoints = {
 async function tokenDaSessao(): Promise<string> {
   let lida: Awaited<ReturnType<typeof supabase.auth.getSession>>
   try {
-    lida = await comPrazo(supabase.auth.getSession(), PRAZO_LEITURA)
+    lida = await sessaoParaChamar()
   } catch (e) {
     const erro = paraApiError(e)
     throw erro.isOffline ? erro : new ApiError(0, 'Sem conexão com o servidor')
@@ -251,10 +267,22 @@ async function sigaCampo<T>(
   extra: Record<string, unknown>,
   prazo: number,
 ): Promise<T> {
+  return (await sigaCampoComTamanho<T>(acao, obraId, extra, prazo)).corpo
+}
+
+/** A mesma chamada, com o tamanho da resposta em bytes (os pacotes guardam quanto pesam). */
+async function sigaCampoComTamanho<T>(
+  acao: string,
+  obraId: string,
+  extra: Record<string, unknown>,
+  prazo: number,
+): Promise<{ corpo: T; bytes: number }> {
   const token = await tokenDaSessao()
   let resposta: Response
+  let texto: string
   try {
-    resposta = await comPrazo(
+    // o prazo cobre a resposta inteira: com sinal fraco o corpo de um pacote pode demorar mais que o cabeçalho
+    ;[resposta, texto] = await comPrazo(
       fetch(`${SUPABASE_URL}/functions/v1/siga-campo`, {
         method: 'POST',
         headers: {
@@ -263,14 +291,19 @@ async function sigaCampo<T>(
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ acao, obra_id: obraId, ...extra }),
-      }),
+      }).then(async (r) => [r, await r.text()] as [Response, string]),
       prazo,
     )
   } catch (e) {
     // a chamada nem chegou a ter resposta: sem rede ou prazo estourado
     throw e instanceof ApiError ? e : new ApiError(0, 'Sem conexão com o servidor')
   }
-  const corpo = (await resposta.json().catch(() => null)) as unknown
+  let corpo: unknown = null
+  try {
+    corpo = JSON.parse(texto)
+  } catch {
+    /* corpo que não é JSON: tratado abaixo como resposta inesperada */
+  }
   if (!resposta.ok) {
     const erro = lerErroSigaCampo(resposta.status, corpo)
     throw new ApiError(resposta.status, erro.message, erro.code, erro)
@@ -280,7 +313,7 @@ async function sigaCampo<T>(
   if (typeof (corpo as { ok?: unknown } | null)?.ok !== 'boolean') {
     throw new ApiError(502, 'O servidor respondeu de um jeito inesperado. Tente de novo.')
   }
-  return corpo as T
+  return { corpo: corpo as T, bytes: new Blob([texto]).size }
 }
 
 const lista = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
@@ -290,54 +323,17 @@ const lista = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
  * hoje, no fuso de São Paulo (o servidor decide).
  */
 export const sigaCampoEndpoints = {
-  /** Obras do projeto do SIGA ligado à obra, locais de carga, destinos e o modo do módulo. */
-  async carreteiroCatalogo(obraId: string, dt?: string): Promise<CatalogoCarreteiro> {
-    const r = await sigaCampo<Partial<CatalogoCarreteiro>>(
-      'carreteiro_catalogo',
-      obraId,
-      { dt },
-      PRAZO_LEITURA,
-    )
-    return {
-      projeto_id: Number(r.projeto_id ?? 0),
-      modo: r.modo ?? 'desligada',
-      hoje: r.hoje ?? '',
-      obras: lista(r.obras),
-      locais_carga: lista(r.locais_carga),
-      destinos_rodoviario: lista(r.destinos_rodoviario),
-      destinos_urbana: lista(r.destinos_urbana),
-    }
-  },
-
-  /** Chefe da obra do SIGA na data e os caminhões dele. Obra sem chefe na data: 422 `OBRA_SEM_CHEFE`. */
-  async carreteiroCaminhoes(
+  /**
+   * Pacote do Carreteiro para uso sem sinal: as obras do SIGA, o chefe e os caminhões de cada obra, os serviços de
+   * cada caminhão com a vigência do contrato, os locais de carga, os destinos e os equipamentos de carga, numa
+   * chamada (e numa conexão com o SIGA). É o que o aparelho guarda (`core/offline`).
+   */
+  async carreteiroPacote(
     obraId: string,
-    obraSigaId: number,
-    dt: string,
-  ): Promise<CaminhoesCarreteiro> {
-    const r = await sigaCampo<Partial<CaminhoesCarreteiro>>(
-      'carreteiro_caminhoes',
-      obraId,
-      { obra_siga_id: obraSigaId, dt },
-      PRAZO_LEITURA,
-    )
-    if (!r.chefe) throw new ApiError(502, 'O servidor não informou o chefe de equipe da obra.')
-    return { dt: r.dt ?? dt, chefe: r.chefe, caminhoes: lista(r.caminhoes) }
-  },
-
-  /** Serviços que o caminhão pode lançar na data (itens de contrato de carreteiro vigentes). */
-  async carreteiroServicos(
-    obraId: string,
-    mveId: number,
-    dt: string,
-  ): Promise<ServicoCarreteiro[]> {
-    const r = await sigaCampo<{ servicos?: unknown }>(
-      'carreteiro_servicos',
-      obraId,
-      { mve_id: mveId, dt },
-      PRAZO_LEITURA,
-    )
-    return lista<ServicoCarreteiro>(r.servicos)
+    dt?: string,
+  ): Promise<{ pacote: PacoteCarreteiroLido; bytes: number }> {
+    const r = await sigaCampoComTamanho<unknown>('carreteiro_pacote', obraId, { dt }, PRAZO_PACOTE)
+    return { pacote: lerPacoteCarreteiro(r.corpo), bytes: r.bytes }
   },
 
   /** Regras de cabeçalho (medição, transferência, contrato, retroativo) sem gravar. */
@@ -346,12 +342,13 @@ export const sigaCampoEndpoints = {
     obraSigaId: number,
     mveId: number,
     dt: string,
+    prazo: number = PRAZO_LEITURA,
   ): Promise<PrecheckCarreteiro> {
     const r = await sigaCampo<Partial<PrecheckCarreteiro>>(
       'carreteiro_precheck',
       obraId,
       { obra_siga_id: obraSigaId, mve_id: mveId, dt },
-      PRAZO_LEITURA,
+      prazo,
     )
     return {
       ok: r.ok === true,
@@ -406,11 +403,6 @@ export const sigaCampoEndpoints = {
   // ─── Parte Diária (máquina e veículo por horímetro; equipamento de pequeno porte por período) ───────────────
   // `dt` ausente = hoje, no fuso de São Paulo (o servidor decide). Toda leitura traz o modo do módulo na obra.
 
-  /** Equipamentos do mês de `dt` que o usuário pode lançar, com a situação de cada um. */
-  async parteDiariaMves(obraId: string, dt?: string): Promise<MvesParteDiaria> {
-    return lerMves(await sigaCampo<unknown>('parte_diaria_mves', obraId, { dt }, PRAZO_LEITURA))
-  },
-
   /**
    * Tudo que o lançamento do equipamento precisa na data: contrato, obras, linhas do mês, o dia (novo, frações ou
    * bloqueado), o horímetro inicial e os bloqueios do SIGA. É a conferência do módulo, sem gravar.
@@ -419,14 +411,10 @@ export const sigaCampoEndpoints = {
     obraId: string,
     mveId: number,
     dt?: string,
+    prazo: number = PRAZO_LEITURA,
   ): Promise<ContextoParteDiaria> {
     const contexto = lerContexto(
-      await sigaCampo<unknown>(
-        'parte_diaria_contexto',
-        obraId,
-        { mve_id: mveId, dt },
-        PRAZO_LEITURA,
-      ),
+      await sigaCampo<unknown>('parte_diaria_contexto', obraId, { mve_id: mveId, dt }, prazo),
     )
     if (!contexto) {
       throw new ApiError(502, 'O servidor respondeu de um jeito inesperado. Tente de novo.')
@@ -434,46 +422,22 @@ export const sigaCampoEndpoints = {
     return contexto
   },
 
-  /** Obras do SIGA em que dá para lançar (só as do projeto ligado à obra). */
-  async parteDiariaObras(obraId: string, mveId?: number): Promise<ObraParte[]> {
-    const r = await sigaCampo<unknown>(
-      'parte_diaria_obras',
-      obraId,
-      { mve_id: mveId },
-      PRAZO_LEITURA,
-    )
-    return lerItens(r, lerObra)
-  },
-
-  /** Serviços que o equipamento pode lançar na obra do SIGA. */
-  async parteDiariaServicos(
+  /**
+   * Pacote da Parte Diária para uso sem sinal: equipamentos, obras, equipes, serviços e, por equipamento, o que
+   * monta o contexto no aparelho (contratos, transferências, últimas linhas), numa chamada.
+   */
+  async parteDiariaPacote(
     obraId: string,
-    mveId: number,
-    obraSigaId: number,
-  ): Promise<ServicoParteDto[]> {
-    const r = await sigaCampo<unknown>(
-      'parte_diaria_servicos',
+    dt?: string,
+  ): Promise<{ pacote: PacotePdLido; bytes: number }> {
+    const r = await sigaCampoComTamanho<unknown>(
+      'parte_diaria_pacote',
       obraId,
-      { mve_id: mveId, obra_siga_id: obraSigaId },
-      PRAZO_LEITURA,
+      // a versão 2 do pacote traz o detalhe por equipamento; servidor antigo ignora e manda só as listas
+      { dt, versao: VERSAO_DO_PACOTE_PD },
+      PRAZO_PACOTE,
     )
-    return lerItens(r, lerServico)
-  },
-
-  /** Equipes do projeto da obra do SIGA, com o encarregado de cada uma. */
-  async parteDiariaEquipes(obraId: string, obraSigaId: number): Promise<EquipeParte[]> {
-    const r = await sigaCampo<unknown>(
-      'parte_diaria_equipes',
-      obraId,
-      { obra_siga_id: obraSigaId },
-      PRAZO_LEITURA,
-    )
-    return lerItens(r, lerEquipe)
-  },
-
-  /** Pacote para uso sem sinal: equipamentos, obras, equipes, serviços e o resumo do dia, numa chamada. */
-  async parteDiariaPacote(obraId: string, dt?: string): Promise<PacoteParteDiaria> {
-    return lerPacote(await sigaCampo<unknown>('parte_diaria_pacote', obraId, { dt }, PRAZO_PACOTE))
+    return { pacote: lerPacotePd(r.corpo), bytes: r.bytes }
   },
 
   /**

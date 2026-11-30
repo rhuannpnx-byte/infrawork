@@ -15,7 +15,8 @@ import type { FichaCarreteiroSigaDto, ViagemCarreteiroSigaDto } from './tipos'
  * Cada viagem passa pela normalização do SIGA (`normalizarViagem`, das regras): o concreto é o da ficha, NF,
  * largura e comprimento só existem com NF, a posição só onde é permitida, estacas só no rodoviário e bairro/rua
  * só na urbana. As chapas vão vazias (aqui o usuário não tem chapa; o servidor trata). Em serviço que trava a
- * quantidade vai a capacidade do caminhão (o servidor grava a do cadastro de qualquer jeito).
+ * quantidade vai a capacidade do caminhão (o servidor grava a do cadastro de qualquer jeito). O equipamento de carga
+ * só vai na ficha sem NF, como no SIGA web.
  */
 
 const cortar = (v: string | null | undefined, max: number): string | null => {
@@ -45,6 +46,7 @@ export function montarViagemDto(
     mveId: ficha.mveId,
     localCargaId: n.localCargaId,
     localCargaNome: cortar(v.localCargaNome, 255),
+    equipamentoCargaId: ficha.fichaConcreto === 'N' ? inteiro(v.equipCargaId) : null,
     cargaChapaApontador: null,
     cargaHora: cortar(n.cargaHora, 5),
     cargaEstacaOrigem: cortar(n.cargaEstacaOrigem, 6),

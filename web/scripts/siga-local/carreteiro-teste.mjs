@@ -1,8 +1,10 @@
 // Carreteiro de terceiros pela função siga-campo, no stack local (cópia local do SIGA + login falso na 5599):
-// catálogos (com os rótulos das siglas do SIGA, a marca de volume travado e a capacidade do caminhão), conferência,
-// modo desligado, simulação, envio com os cálculos conferidos, a numeração da ficha (só a série dos terceiros), o
-// volume travado na capacidade do caminhão, o campo opcional vazio gravado NULL, reenvio e recusas, e quem pode
-// lançar pelo cadastro do SIGA (apoio sem chefe, obras do chefe, permissão por método, administrador temporário).
+// catálogos (com os rótulos das siglas do SIGA, a marca de volume travado e a capacidade do caminhão), o pacote para
+// uso sem sinal (`carreteiro_pacote`: igual às leituras, com a vigência dos contratos e os equipamentos de carga),
+// conferência, modo desligado, simulação, envio com os cálculos conferidos, a numeração da ficha (só a série dos
+// terceiros), o volume travado na capacidade do caminhão, o campo opcional vazio gravado NULL, o equipamento de
+// carga gravado na coluna dele, reenvio e recusas, e quem pode lançar pelo cadastro do SIGA (apoio sem chefe, obras
+// do chefe, permissão por método, administrador temporário).
 import { execFileSync } from 'node:child_process'
 
 const URL = 'http://127.0.0.1:56421'
@@ -190,6 +192,156 @@ check(
   `${preFora.status} ${preFora.j.error?.code} / ${semVinculo.status} ${semVinculo.j.error?.code}`
 )
 
+// ── pacote para uso sem sinal: o que as leituras acima dão, numa chamada ──
+const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const somarDias = (iso, dias) =>
+  new Date(Date.parse(`${iso}T12:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10)
+const pac = await campo(apt, 'carreteiro_pacote', { dt: hoje })
+check(
+  'pacote: numa chamada, o catálogo igual ao de carreteiro_catalogo (obras, locais de carga e destinos, com os rótulos)',
+  pac.status === 200 &&
+    pac.j.versao === 1 &&
+    pac.j.dt === hoje &&
+    pac.j.projeto_id === cat.j.projeto_id &&
+    pac.j.modo === cat.j.modo &&
+    igual(pac.j.obras, cat.j.obras) &&
+    igual(pac.j.locais_carga, cat.j.locais_carga) &&
+    igual(pac.j.destinos_rodoviario, cat.j.destinos_rodoviario) &&
+    igual(pac.j.destinos_urbana, cat.j.destinos_urbana),
+  `${pac.status} ${JSON.stringify(pac.j).slice(0, 300)}`
+)
+/** Chefe e caminhões de uma obra, tirados do pacote no formato de carreteiro_caminhoes. */
+const caminhoesDoPacote = (p, obraId) => {
+  const o = p.j.por_obra?.[String(obraId)]
+  return {
+    chefe: o?.chefe ?? null,
+    caminhoes: (o?.caminhoes ?? []).map((id) => {
+      const c = (p.j.caminhoes ?? []).find((x) => x.id === id)
+      return (
+        c && {
+          id: c.id,
+          prefixo: c.prefixo,
+          placa: c.placa,
+          marca: c.marca,
+          modelo: c.modelo,
+          proprio: c.proprio,
+          capacidadeCarga: c.capacidadeCarga
+        }
+      )
+    })
+  }
+}
+const camU = await campo(apt, 'carreteiro_caminhoes', { obra_siga_id: obraU, dt: hoje })
+check(
+  'pacote: o chefe e os caminhões de cada obra são os de carreteiro_caminhoes (terceiros e frota própria, com placa e capacidade), sem o caminhão de contrato vencido',
+  igual(caminhoesDoPacote(pac, obraR), { chefe: cam.j.chefe, caminhoes: cam.j.caminhoes }) &&
+    igual(caminhoesDoPacote(pac, obraU), { chefe: camU.j.chefe, caminhoes: camU.j.caminhoes }) &&
+    (pac.j.caminhoes ?? []).map((c) => c.id).join(',') === '501,502,601',
+  `${JSON.stringify(caminhoesDoPacote(pac, obraR)).slice(0, 260)} | ${JSON.stringify(cam.j).slice(0, 200)}`
+)
+/** A lista de serviços de um caminhão numa data, montada dos itens de contrato do pacote (a regra de carreteiro_servicos). */
+const servicosDoPacote = (p, mveId, dt) => {
+  const c = (p.j.caminhoes ?? []).find((x) => x.id === mveId)
+  const porServico = new Map()
+  for (const i of c?.itens ?? []) {
+    if (!(i.contratoDtInicio <= dt && dt <= i.contratoDtFinal)) continue
+    const atual = porServico.get(i.id)
+    if (!atual) porServico.set(i.id, { item: i, qtd: 1 })
+    else {
+      atual.qtd += 1
+      if (i.contratoItemId > atual.item.contratoItemId) atual.item = i
+    }
+  }
+  return [...porServico.values()]
+    .map(({ item, qtd }) => ({
+      id: item.id,
+      nome: item.nome,
+      inativo: item.inativo,
+      unidade: item.unidade,
+      material: item.material,
+      contratoItemId: item.contratoItemId,
+      contratoGarantia: item.contratoGarantia,
+      contratoPreco: item.contratoPreco,
+      contratoDtInicio: item.contratoDtInicio,
+      contratoDtFinal: item.contratoDtFinal,
+      contratoItensVigentes: qtd,
+      bloqueioCubagem: item.bloqueioCubagem,
+      capacidadeCarga: c.capacidadeCarga
+    }))
+    .sort((a, b) => a.nome.localeCompare(b.nome))
+}
+const srvProprio = await campo(apt, 'carreteiro_servicos', { mve_id: 601, dt: hoje })
+check(
+  'pacote: os serviços de cada caminhão, montados dos itens de contrato dele, são os de carreteiro_servicos (contrato, preço, garantia, a marca de volume travado e a capacidade)',
+  igual(servicosDoPacote(pac, 501, hoje), srv.j.servicos) &&
+    igual(servicosDoPacote(pac, 502, hoje), srvSemCapacidade.j.servicos) &&
+    igual(servicosDoPacote(pac, 601, hoje), srvProprio.j.servicos) &&
+    srv.j.servicos.length === 3 &&
+    srvProprio.j.servicos.length === 2,
+  `${JSON.stringify(servicosDoPacote(pac, 501, hoje)).slice(0, 240)} | ${JSON.stringify(srv.j.servicos).slice(0, 240)}`
+)
+// A lista guardada vale pela virada do mês: os itens vêm com a vigência, numa janela à frente. Um contrato que
+// só começa amanhã já está no pacote de hoje, fora da lista de hoje e dentro da de amanhã.
+const amanha = somarDias(hoje, 1)
+mysql(
+  `insert into cdt_contrato_item (contrato_item_id, contrato_item_mve_id, contrato_item_projeto_id, contrato_item_forma_remuneracao_id, contrato_item_servico_executado_id, contrato_item_preco_unitario_produtivo, contrato_item_dt_inicio, contrato_item_dt_final, contrato_item_garantia) values (1990, 501, 174, 1, 903, 4.40, '${amanha}', '${somarDias(hoje, 40)}', 0)`
+)
+const pacJanela = await campo(apt, 'carreteiro_pacote', { dt: hoje })
+const srvAmanha = await campo(apt, 'carreteiro_servicos', { mve_id: 501, dt: amanha })
+mysql('delete from cdt_contrato_item where contrato_item_id = 1990')
+check(
+  'pacote: contrato que começa amanhã já vem (com a vigência): não entra na lista de hoje e entra na de amanhã, igual à que o servidor daria amanhã',
+  igual(servicosDoPacote(pacJanela, 501, hoje), srv.j.servicos) &&
+    igual(servicosDoPacote(pacJanela, 501, amanha), srvAmanha.j.servicos) &&
+    srvAmanha.j.servicos?.some((s) => s.id === 903 && s.contratoItemId === 1990 && s.contratoPreco === 4.4),
+  `${JSON.stringify(servicosDoPacote(pacJanela, 501, amanha)).slice(0, 300)} | ${JSON.stringify(srvAmanha.j.servicos).slice(0, 300)}`
+)
+// Equipamentos de carga: a lista que o SIGA web oferece em "PF Equip Carga" é o cadastro de MVE ativo e não
+// excluído, sem filtro de tipo nem de chefe, com os pontos do prefixo trocados por espaço.
+const ativos = mysql(
+  "select group_concat(mve_id order by mve_prefixo separator ',') from cdt_mve where mve_deletado = 'N' and mve_inativo = 'N'"
+)
+mysql(
+  "update cdt_mve set mve_prefixo = 'ES.15' where mve_id = 705; update cdt_mve set mve_inativo = 'S' where mve_id = 707; update cdt_mve set mve_deletado = 'S' where mve_id = 708"
+)
+const pacEquip = await campo(apt, 'carreteiro_pacote', { dt: hoje })
+mysql(
+  "update cdt_mve set mve_prefixo = 'ES-15' where mve_id = 705; update cdt_mve set mve_inativo = 'N' where mve_id = 707; update cdt_mve set mve_deletado = 'N' where mve_id = 708"
+)
+const equipamentos = pacEquip.j.equipamentos_carga ?? []
+check(
+  'pacote: os equipamentos de carga são todo o cadastro de MVE ativo e não excluído (caminhões, máquinas e pequeno porte), em ordem de prefixo, com o rótulo do SIGA (ponto vira espaço); inativo e excluído ficam de fora',
+  (pac.j.equipamentos_carga ?? []).map((e) => e.id).join(',') === ativos &&
+    ativos.split(',').length === 14 &&
+    equipamentos.length === 12 &&
+    equipamentos.find((e) => e.id === 705)?.prefixo === 'ES 15' &&
+    !equipamentos.some((e) => e.id === 707 || e.id === 708) &&
+    pac.j.equipamentos_carga.find((e) => e.id === 701)?.descricao === 'Caterpillar 320',
+  `${(pac.j.equipamentos_carga ?? []).map((e) => e.id).join(',')} | ${ativos} | ${JSON.stringify(equipamentos).slice(0, 200)}`
+)
+const pacSemVinculo = await campo(god, 'carreteiro_pacote')
+check(
+  'pacote: quem lança (apoio do chefe 2, com as permissões das duas telas e o prazo retroativo do SIGA), a transferência e a medição de cada caminhão; usuário sem vínculo com o SIGA é recusado',
+  igual(pac.j.permissoes, {
+    admin: false,
+    chefeSessao: 2,
+    terceiro: true,
+    proprio: true,
+    inibeRetroativo: false,
+    diasRetroativo: 270
+  }) &&
+    pac.j.sem_acesso === null &&
+    igual(pac.j.caminhoes.find((c) => c.id === 501)?.transferencia, {
+      id: 10,
+      dt: `${hoje.slice(0, 4)}-01-01`,
+      destinoId: 2
+    }) &&
+    pac.j.caminhoes.every((c) => c.medicaoGerada === false) &&
+    pacSemVinculo.status === 403 &&
+    pacSemVinculo.j.error?.code === 'USUARIO_SEM_VINCULO',
+  `${JSON.stringify(pac.j.permissoes)} ${pac.j.sem_acesso} ${JSON.stringify(pac.j.caminhoes?.[0]?.transferencia)} / ${pacSemVinculo.status} ${pacSemVinculo.j.error?.code}`
+)
+
 // ── ficha ──
 const viagem = (extra = {}) => ({
   id: crypto.randomUUID(),
@@ -374,6 +526,87 @@ for (const r of [travado, comNf]) {
 }
 sql(`delete from integracao_documento where id in ('${fTravado.id}', '${fNf.id}')`)
 
+// ── equipamento de carga (a máquina que carregou o caminhão): só na ficha sem NF, e opcional ──
+// As fichas daqui também são apagadas em seguida.
+const equipamentosGravados = (carreteiroId) =>
+  mysql(
+    `select group_concat(ifnull(carreteiro_rodoviario_mve_id, 'NULL') order by carreteiro_rodoviario_id separator ',') from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${carreteiroId ?? 0}`
+  )
+const fCarga = fichaR({
+  viagens: [
+    viagem({ cargaHora: '17:20', descargaHora: '17:40', equipamentoCargaId: 701 }),
+    viagem({ cargaHora: '17:45', descargaHora: '18:05', equipamentoCargaId: null }),
+    viagem({ cargaHora: '18:10', descargaHora: '18:30' })
+  ]
+})
+const comCarga = await enviar(apt, fCarga)
+const caminhaoDaFicha = mysql(
+  `select carreteiro_mve_id from mvt_carreteiro where carreteiro_id = ${comCarga.j.carreteiroId ?? 0}`
+)
+const docCarga = sql(
+  `select enviado->'viagens'->0->>'equipamentoCargaId', coalesce(enviado->'viagens'->1->>'equipamentoCargaId', 'null'), payload->'viagens'->0->>'equipamentoCargaId' from integracao_documento where id = '${fCarga.id}'`
+)
+check(
+  'equipamento de carga informado: gravado em carreteiro_rodoviario_mve_id (o caminhão continua no cabeçalho); em branco ou sem o campo, NULL; o registro do envio guarda o que foi gravado',
+  comCarga.status === 200 &&
+    equipamentosGravados(comCarga.j.carreteiroId) === '701,NULL,NULL' &&
+    caminhaoDaFicha === '501' &&
+    docCarga === '701|null|701',
+  `${comCarga.status} ${JSON.stringify(comCarga.j).slice(0, 160)} | ${equipamentosGravados(comCarga.j.carreteiroId)} | ${caminhaoDaFicha} | ${docCarga}`
+)
+const fCargaNf = fichaR({
+  viagens: [
+    viagem({
+      concreto: 'S',
+      nf: '700001',
+      cargaHora: '18:40',
+      descargaHora: '19:00',
+      // nem existe no cadastro: na ficha com NF o campo não existe no SIGA web, e o que vier é ignorado
+      equipamentoCargaId: 999999
+    })
+  ]
+})
+const cargaNf = await enviar(apt, fCargaNf)
+check(
+  'ficha com NF: o equipamento de carga não é conferido nem gravado (a coluna fica NULL), como no SIGA web',
+  cargaNf.status === 200 && equipamentosGravados(cargaNf.j.carreteiroId) === 'NULL',
+  `${cargaNf.status} ${JSON.stringify(cargaNf.j).slice(0, 160)} | ${equipamentosGravados(cargaNf.j.carreteiroId)}`
+)
+const vForaDaLista = viagem({ cargaHora: '19:10', descargaHora: '19:30', equipamentoCargaId: 999999 })
+const cargaInexistente = await enviar(
+  apt,
+  fichaR({
+    viagens: [
+      viagem({ cargaHora: '19:02', descargaHora: '19:08', equipamentoCargaId: 701 }),
+      vForaDaLista
+    ]
+  })
+)
+mysql("update cdt_mve set mve_inativo = 'S' where mve_id = 705")
+const vInativo = viagem({ cargaHora: '19:40', descargaHora: '19:55', equipamentoCargaId: 705 })
+const cargaInativa = await enviar(apt, fichaR({ viagens: [vInativo] }))
+mysql("update cdt_mve set mve_inativo = 'N' where mve_id = 705")
+check(
+  'equipamento de carga fora da lista que o SIGA oferece (inexistente ou inativo): a ficha é recusada, apontando a viagem e o campo, e nada é gravado',
+  cargaInexistente.status === 422 &&
+    cargaInexistente.j.error?.code === 'EQUIPAMENTO_CARGA_INVALIDO' &&
+    cargaInexistente.j.error.campo === 'equipamentoCarga' &&
+    cargaInexistente.j.error.viagemId === vForaDaLista.id &&
+    /^Viagem 2: o equipamento de carga/.test(cargaInexistente.j.error.message ?? '') &&
+    cargaInativa.status === 422 &&
+    cargaInativa.j.error?.code === 'EQUIPAMENTO_CARGA_INVALIDO' &&
+    cargaInativa.j.error.viagemId === vInativo.id &&
+    fichas() === 4,
+  `${cargaInexistente.status} ${JSON.stringify(cargaInexistente.j.error)} / ${cargaInativa.status} ${JSON.stringify(cargaInativa.j.error)} / ${fichas()}`
+)
+for (const r of [comCarga, cargaNf]) {
+  if (!r.j.carreteiroId) continue
+  mysql(
+    `delete from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${r.j.carreteiroId}; delete from mvt_carreteiro where carreteiro_id = ${r.j.carreteiroId}`
+  )
+}
+sql(`delete from integracao_documento where id in ('${fCarga.id}', '${fCargaNf.id}')`)
+
 // urbana
 const fU = {
   id: crypto.randomUUID(),
@@ -396,17 +629,19 @@ const fU = {
       descargaBairro: 'Centro',
       descargaRua: 'Rua das Acácias',
       concreto: 'N',
-      volume: 8
+      volume: 8,
+      // a máquina que carregou: na urbana vai em carreteiro_urbana_mve_id
+      equipamentoCargaId: 704
     }
   ]
 }
 const urb = await enviar(apt, fU)
 const vu = mysql(
-  `select carreteiro_urbana_dtcalc, carreteiro_urbana_dtpg, carreteiro_urbana_vpgcar, carreteiro_urbana_descarga_bairro, carreteiro_urbana_descarga_chapa_apontador, carreteiro_urbana_carga_dt_fixo, carreteiro_urbana_descarga_largura, carreteiro_urbana_descarga_comprimento from mvt_carreteiro_urbana where carreteiro_urbana_carreteiro_id = ${urb.j.carreteiroId ?? 0}`
+  `select carreteiro_urbana_dtcalc, carreteiro_urbana_dtpg, carreteiro_urbana_vpgcar, carreteiro_urbana_descarga_bairro, carreteiro_urbana_descarga_chapa_apontador, carreteiro_urbana_carga_dt_fixo, carreteiro_urbana_descarga_largura, carreteiro_urbana_descarga_comprimento, ifnull(carreteiro_urbana_mve_id, 'NULL') from mvt_carreteiro_urbana where carreteiro_urbana_carreteiro_id = ${urb.j.carreteiroId ?? 0}`
 ).split('\t')
 check(
-  'ficha urbana: viagem em mvt_carreteiro_urbana, DT calculado = DT fixo (obrigatório lá, gravado como veio); largura e comprimento continuam 0,00',
-  urb.status === 200 && vu.join('|') === '4.0000|5.0000|100.00|Centro|000000|4.00|0.00|0.00',
+  'ficha urbana: viagem em mvt_carreteiro_urbana, DT calculado = DT fixo (obrigatório lá, gravado como veio); largura e comprimento continuam 0,00; o equipamento de carga vai em carreteiro_urbana_mve_id',
+  urb.status === 200 && vu.join('|') === '4.0000|5.0000|100.00|Centro|000000|4.00|0.00|0.00|704',
   `${urb.status} ${JSON.stringify(urb.j).slice(0, 140)} | ${vu.join('|')}`
 )
 
@@ -509,6 +744,7 @@ try {
   // apoio sem chefe: no SIGA não vê obra nem lança
   mysql('delete from sys_usuario_tem_usuario where usuario_tem_usuario_usuario_id = 1')
   const catSemChefe = await campo(apt, 'carreteiro_catalogo')
+  const pacSemChefe = await campo(apt, 'carreteiro_pacote')
   const camSemChefe = await campo(apt, 'carreteiro_caminhoes', { obra_siga_id: obraR, dt: hoje })
   const preSemChefe = await conferir(apt)
   const envSemChefe = await enviar(apt, umaViagem(13))
@@ -527,6 +763,16 @@ try {
     `${catSemChefe.j.obras?.length} / ${camSemChefe.status} ${camSemChefe.j.error?.code} / ${codigos(preSemChefe)} / ${envSemChefe.status} ${envSemChefe.j.error?.code} ${envSemChefe.j.error?.message}`
   )
 
+  check(
+    'apoio sem chefe: o pacote vem sem obra, sem caminhão e com o motivo (o app diz por que não há o que lançar)',
+    pacSemChefe.status === 200 &&
+      pacSemChefe.j.obras?.length === 0 &&
+      pacSemChefe.j.caminhoes?.length === 0 &&
+      igual(pacSemChefe.j.por_obra, {}) &&
+      /sem chefe/.test(pacSemChefe.j.sem_acesso ?? ''),
+    `${pacSemChefe.status} ${JSON.stringify(pacSemChefe.j).slice(0, 260)}`
+  )
+
   // chefe de equipe: só as obras dos projetos dele (e o apoio segue o chefe)
   const chf = (
     await (
@@ -542,7 +788,9 @@ try {
     'delete from sys_usuario_tem_projeto where usuario_tem_projeto_usuario_id = 2 and usuario_tem_projeto_projeto_id = 174'
   )
   const catChefeFora = await campo(chf, 'carreteiro_catalogo')
+  const pacChefe = await campo(chf, 'carreteiro_pacote')
   const catApoioFora = await campo(apt, 'carreteiro_catalogo')
+  const pacApoioFora = await campo(apt, 'carreteiro_pacote')
   const preChefeFora = await conferir(chf)
   const envChefeFora = await enviar(chf, umaViagem(13))
   reporCadastro()
@@ -558,14 +806,28 @@ try {
     `${catChefe.j.obras?.length} / ${catChefeFora.j.obras?.length} ${catApoioFora.j.obras?.length} / ${codigos(preChefeFora)} / ${envChefeFora.status} ${envChefeFora.j.error?.code}`
   )
 
+  check(
+    'chefe sem o projeto: o pacote dele e o do apoio vêm sem obra e sem caminhão, como o catálogo',
+    pacChefe.status === 200 &&
+      pacChefe.j.obras?.length === 0 &&
+      pacChefe.j.caminhoes?.length === 0 &&
+      pacChefe.j.permissoes?.chefeSessao === 2 &&
+      pacApoioFora.j.obras?.length === 0 &&
+      pacApoioFora.j.caminhoes?.length === 0,
+    `${pacChefe.status} ${pacChefe.j.obras?.length} ${pacChefe.j.caminhoes?.length} / ${pacApoioFora.j.obras?.length}`
+  )
+
   // permissão por método: a do formulário da tela Carreteiros (Inserir, Editar ou Clonar), em plano ativo
   tirar(197)
   const preSemMetodo = await conferir(apt)
+  const pacSemMetodo = await campo(apt, 'carreteiro_pacote')
   const envSemMetodo = await enviar(apt, umaViagem(13))
   dar(198)
   const preSoEditar = await conferir(apt)
+  const pacSoEditar = await campo(apt, 'carreteiro_pacote')
   mysql("update sys_plano set plano_inativo = 'S' where plano_id = 1")
   const prePlanoInativo = await conferir(apt)
+  const pacPlanoInativo = await campo(apt, 'carreteiro_pacote')
   reporCadastro()
   check(
     'sem a permissão do formulário do Carreteiro no SIGA: a conferência diz o que falta e o envio é recusado; só com Editar passa; com o plano inativo a permissão não vale',
@@ -577,6 +839,14 @@ try {
       preSoEditar.j.ok === true &&
       codigos(prePlanoInativo) === 'SEM_PERMISSAO_METODO',
     `${codigos(preSemMetodo)} ${preSemMetodo.j.bloqueios?.[0]?.message} / ${envSemMetodo.status} ${envSemMetodo.j.error?.code} / ${preSoEditar.j.ok} / ${codigos(prePlanoInativo)}`
+  )
+
+  check(
+    'o pacote diz a permissão da tela Carreteiros como a conferência a vê: sem ela, só com Editar e com o plano inativo',
+    pacSemMetodo.j.permissoes?.terceiro === false &&
+      pacSoEditar.j.permissoes?.terceiro === true &&
+      pacPlanoInativo.j.permissoes?.terceiro === false,
+    `${pacSemMetodo.j.permissoes?.terceiro} / ${pacSoEditar.j.permissoes?.terceiro} / ${pacPlanoInativo.j.permissoes?.terceiro}`
   )
 
   // administrador temporário (permissão 348): age como administrador no módulo
@@ -591,6 +861,7 @@ try {
     'delete from sys_usuario_tem_projeto where usuario_tem_projeto_usuario_id = 2 and usuario_tem_projeto_projeto_id = 174'
   )
   const catAdm = await campo(apt, 'carreteiro_catalogo')
+  const pacAdm = await campo(apt, 'carreteiro_pacote')
   const fAdm = umaViagem(14, 502)
   const envAdm = await enviar(apt, fAdm)
   const cabAdm = mysql(
@@ -612,6 +883,15 @@ try {
       preDepois.j.ok === true &&
       preDepois.j.transferenciaId === 10,
     `${codigos(preAntigaApoio)} / ${preAdm.j.ok} ${preAdm.j.transferenciaId} / ${preAntigaAdm.j.ok} ${codigos(preAntigaAdm)} / ${catAdm.j.obras?.length} / ${envAdm.status} ${JSON.stringify(envAdm.j).slice(0, 120)} ${cabAdm} / ${preDepois.j.transferenciaId}`
+  )
+  check(
+    'administrador temporário: o pacote o trata como administrador (sem chefe na sessão) e traz as obras do projeto com os caminhões do chefe de cada uma',
+    pacAdm.status === 200 &&
+      pacAdm.j.permissoes?.admin === true &&
+      pacAdm.j.permissoes?.chefeSessao === null &&
+      pacAdm.j.obras?.length === 2 &&
+      igual(pacAdm.j.por_obra?.[String(obraR)]?.caminhoes, [501, 502, 601]),
+    `${pacAdm.status} ${JSON.stringify(pacAdm.j.permissoes)} ${pacAdm.j.obras?.length} ${JSON.stringify(pacAdm.j.por_obra).slice(0, 160)}`
   )
   // a ficha do administrador temporário não fica: as de antes são as que o próximo roteiro conta
   if (envAdm.j.carreteiroId) {

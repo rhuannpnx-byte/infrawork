@@ -5,8 +5,10 @@ import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { LabeledInput, NumericField, PickerField, ReadOnlyRow } from '@/features/common/fields'
+import { quandoGuardado } from '@/core/offline/pacotes'
 import { Aviso } from '@/features/carreteiroSiga/Aviso'
-import type { ErroViagem } from '@/features/carreteiroSiga/carreteiroRegras'
+import { dataBR, type ErroViagem } from '@/features/carreteiroSiga/carreteiroRegras'
+import { EquipamentoDeCargaField } from '@/features/carreteiroSiga/EquipamentoDeCargaField'
 import {
   MOTIVO_QUANTIDADE_TRAVADA,
   capacidadeDoCaminhao,
@@ -45,9 +47,13 @@ const reais = (n: number): string =>
  * Passo 2 de 3: o "Padrão do dia" e as viagens.
  *
  * O padrão do dia guarda o que não muda de uma viagem para a outra (serviço, origem, destino, DT fixo, estaca de
- * origem, com ou sem NF). As viagens entram pela folha rápida (hora, estaca, quantidade, NF); a exceção vai pelo
- * formulário completo. "Repetir última" copia a viagem anterior com a hora de agora. Em serviço que trava a
- * quantidade (regra do SIGA) ela é a capacidade do caminhão: aparece preenchida e sem edição.
+ * origem, com ou sem NF e, sem NF, o equipamento de carga). As viagens entram pela folha rápida (hora, estaca,
+ * quantidade, NF); a exceção vai pelo formulário completo. "Repetir última" copia a viagem anterior com a hora de
+ * agora. Em serviço que trava a quantidade (regra do SIGA) ela é a capacidade do caminhão: aparece preenchida e sem
+ * edição.
+ *
+ * Serviços, origens, destinos e equipamentos de carga vêm do pacote guardado no aparelho (`core/offline`): a tela
+ * abre igual com rede e sem ela, e diz de quando são as listas quando não são de hoje.
  *
  * As regras são as do SIGA (`carreteiroRegras`): só dá para adicionar viagem com o padrão do dia válido, e a
  * viagem com erro fica marcada.
@@ -159,7 +165,7 @@ export function CarreteiroSigaStep1Route() {
             erros={errosPadrao}
             locaisCarga={locaisCarga}
             destinos={destinos}
-            listasDoAparelho={!cat.loading && cat.source === 'cache'}
+            listasDe={cat.listas.tem && !cat.listas.deHoje ? cat.listas.guardadoEm : null}
             semListas={!cat.loading && cat.catalogo == null}
           />
 
@@ -279,16 +285,16 @@ function PadraoDoDia({
   erros,
   locaisCarga,
   destinos,
-  listasDoAparelho,
+  listasDe,
   semListas,
 }: {
   inicialAberto: boolean
   erros: ErroViagem[]
   locaisCarga: LocalCargaSiga[]
   destinos: DestinoSiga[]
-  /** sem rede: origens e destinos são os guardados no aparelho */
-  listasDoAparelho: boolean
-  /** sem rede e sem nada guardado */
+  /** quando as listas guardadas não são de hoje: de quando são */
+  listasDe: number | null
+  /** não há listas do SIGA guardadas no aparelho */
   semListas: boolean
 }) {
   const store = useCarreteiroSigaStore()
@@ -318,7 +324,9 @@ function PadraoDoDia({
     rodoviaria && (d.localCargaOrigem === 'P' || d.localDescargaDeposito === 'P')
   const erroDe = (campo: ErroViagem['campo']): string | null =>
     erros.find((e) => e.campo === campo)?.mensagem ?? null
-  const semLista = 'Conecte-se à internet e abra o Carreteiro de novo.'
+  const semLista = 'Conecte-se à internet para baixá-las.'
+  const listasGuardadas =
+    listasDe != null ? `Listas do SIGA guardadas em ${quandoGuardado(listasDe)}.` : null
 
   function trocarNf(novo: 'S' | 'N') {
     if (novo === store.fichaConcreto) return
@@ -351,6 +359,7 @@ function PadraoDoDia({
             <p className="mt-1 truncate text-xs text-on-surface-dim">
               {d.servico?.nome} · {d.localCargaNome} → {d.localDescargaNome}
               {comNf ? ' · com NF' : ''}
+              {!comNf && d.equipCargaNome ? ` · carga: ${d.equipCargaNome}` : ''}
             </p>
           )}
         </div>
@@ -363,14 +372,12 @@ function PadraoDoDia({
 
       {aberto && (
         <div className="space-y-3 border-t border-border px-4 pb-4 pt-4">
-          {listasDoAparelho && (
-            <p className="text-xs text-warn">
-              Sem rede: origens e destinos são os guardados no aparelho.
-            </p>
+          {listasGuardadas && (
+            <p className="text-xs text-warn">{listasGuardadas} O SIGA confere tudo no envio.</p>
           )}
           {semListas && (
             <p className="text-xs text-warn">
-              Sem rede e sem as origens e os destinos desta obra no aparelho. {semLista}
+              As listas do SIGA desta obra ainda não estão no aparelho. {semLista}
             </p>
           )}
 
@@ -392,9 +399,9 @@ function PadraoDoDia({
               recente será usado.
             </p>
           )}
-          {servicos.loading && servicos.source == null && (
+          {servicos.loading && (
             <p className="inline-flex items-center gap-2 text-xs text-on-surface-dim">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Buscando os serviços com
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Lendo os serviços com
               contrato…
             </p>
           )}
@@ -411,6 +418,16 @@ function PadraoDoDia({
             onClick={() => setPicker('destino')}
             empty={d.localDescargaId == null}
           />
+          {/* Equipamento de carga: só na ficha sem NF, como no SIGA web; opcional */}
+          {!comNf && (
+            <EquipamentoDeCargaField
+              obraId={store.obraId}
+              id={d.equipCargaId}
+              nome={d.equipCargaNome}
+              onChange={(id, nome) => store.setDefaults({ equipCargaId: id, equipCargaNome: nome })}
+              hint="Opcional: a máquina que carrega o caminhão. Já vem preenchido em cada viagem nova."
+            />
+          )}
 
           <div className={rodoviaria ? 'grid grid-cols-2 gap-3' : undefined}>
             <NumeroDoPadrao
@@ -525,21 +542,15 @@ function PadraoDoDia({
           searchHint="Buscar serviço"
           emptyMessage={
             servicos.loading
-              ? 'Buscando os serviços…'
-              : servicos.recusa
-                ? servicos.recusa
-                : servicos.source == null
-                  ? 'Sem rede e sem os serviços deste caminhão no aparelho. Conecte-se à internet e tente de novo.'
-                  : 'Nenhum serviço com contrato de carreteiro vigente para este caminhão.'
+              ? 'Lendo os serviços…'
+              : !servicos.tem
+                ? `Os serviços deste caminhão não estão no aparelho. ${semLista}`
+                : `Nenhum serviço com contrato de carreteiro vigente para este caminhão em ${dataBR(store.dt)}.`
           }
           header={
-            servicos.loading && servicos.source != null ? (
-              <p className="flex items-center gap-2 px-4 pb-2 text-xs text-on-surface-dim">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Atualizando a lista…
-              </p>
-            ) : !servicos.loading && servicos.source === 'cache' ? (
+            listasGuardadas ? (
               <p className="px-4 pb-2 text-xs text-warn">
-                Sem rede: serviços guardados no aparelho. O contrato será conferido no envio.
+                {listasGuardadas} O contrato será conferido no envio.
               </p>
             ) : null
           }
@@ -563,7 +574,7 @@ function PadraoDoDia({
           searchHint="Buscar origem"
           emptyMessage={
             semListas
-              ? `Sem a lista de origens no aparelho. ${semLista}`
+              ? `As origens desta obra não estão no aparelho. ${semLista}`
               : 'Nenhuma origem cadastrada no SIGA para este projeto.'
           }
         />
@@ -587,7 +598,7 @@ function PadraoDoDia({
           searchHint="Buscar destino"
           emptyMessage={
             semListas
-              ? `Sem a lista de destinos no aparelho. ${semLista}`
+              ? `Os destinos desta obra não estão no aparelho. ${semLista}`
               : 'Nenhum destino cadastrado no SIGA para este projeto.'
           }
         />
@@ -729,6 +740,11 @@ function ViagemCard({
             (viagem.localDescargaNome ?? '—') +
             (viagem.descargaEstacaDescarga ? ` (est. ${viagem.descargaEstacaDescarga})` : '')}
         </p>
+        {viagem.equipCargaId != null && (
+          <p className="truncate text-xs text-on-surface-dim">
+            Carga: {viagem.equipCargaNome ?? `equipamento ${viagem.equipCargaId}`}
+          </p>
+        )}
         <p className="tabular mt-0.5 font-semibold text-accent">
           {quantidade != null ? formatNumero(quantidade, 2) : '—'}
           <span className="text-xs font-normal text-on-surface-dim">

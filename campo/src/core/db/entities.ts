@@ -21,8 +21,9 @@ import type {
  *  - cat_painel     último retrato da visão estratégica por obra (`campo_painel`; só god/adm/engenheiro)
  *  - draft_carreteiro_siga  fichas do Carreteiro do SIGA em andamento (obra ligada ao SIGA)
  *  - out_carreteiro_siga    fichas do Carreteiro do SIGA na fila de envio (a ficha com as viagens dentro)
- *  - cache_siga             últimas listas lidas do SIGA (obras, caminhões, serviços), para lançar sem sinal; as da
- *                           Parte Diária ficam aqui também, com a chave começando por `pd:`
+ *  - pacote_siga            o que o Carreteiro e a Parte Diária leem do SIGA, guardado por obra e módulo para lançar
+ *                           sem sinal (um pacote por módulo, em partes); fica até um download mais novo dar certo
+ *  - pacote_estado          de quando é cada pacote e como terminou a última tentativa de baixá-lo
  *  - draft_parte_diaria_siga  partes diárias do SIGA em andamento (o dia de uma máquina ou o período de um EPP)
  *  - out_parte_diaria_siga    partes diárias do SIGA na fila de envio (um envio = um dia ou um período)
  */
@@ -302,12 +303,45 @@ export interface OutParteDiariaSiga {
   resposta?: EnvioParteDiariaResposta | null
 }
 
+// ─── Pacotes do SIGA guardados no aparelho (ver `core/offline/pacotes.ts`) ─────────────────────────────────────
+
+/** Os módulos do app que leem as listas do SIGA. */
+export type ModuloPacote = 'carreteiro' | 'parte_diaria'
+
 /**
- * Cache chave/valor das listas do SIGA. Carreteiro: `catalogo:<obra>`, `caminhoes:<obra>:<obraSiga>:<dia>`,
- * `servicos:<caminhão>:<dia>`. Parte Diária: chaves `pd:…` (ver `parteDiariaSiga/parteDiariaCache.ts`).
+ * Uma parte de um pacote. O pacote de um módulo numa obra é guardado em partes para a tela ler só o que usa (a
+ * lista de equipamentos de carga, o detalhe de um equipamento…), e é trocado inteiro, numa transação, quando um
+ * download mais novo dá certo.
  */
-export interface CacheSiga {
-  key: string
-  value: unknown
-  fetchedAt: number
+export interface PacoteSigaParte {
+  /** obra do InfraWork */
+  obraId: string
+  modulo: ModuloPacote
+  /** nome da parte: `base`, `caminhoes`, `equip_carga`, `mves`, `resumo`, `d:<equipamento>`… */
+  parte: string
+  valor: unknown
+}
+
+/** Situação do pacote de um módulo numa obra: o que está guardado e como foi a última tentativa de baixar. */
+export interface PacoteEstado {
+  obraId: string
+  modulo: ModuloPacote
+  /** quem baixou (o pacote é do usuário: as listas dependem do perfil dele no SIGA) */
+  usuarioId: string
+  /** quando o pacote guardado terminou de baixar (epoch ms); null = ainda não há pacote */
+  baixadoEm: number | null
+  /** a data a que o pacote guardado se refere (o dia do servidor quando foi montado), YYYY-MM-DD */
+  dataRef: string | null
+  /** tamanho do pacote guardado, como veio do servidor */
+  bytes: number | null
+  /** modo do módulo na obra, como o servidor disse por último */
+  modo: 'desligada' | 'simulacao' | 'ligada' | null
+  /** contagens do pacote guardado, para a tela (obras, caminhões, equipamentos…) */
+  itens: Record<string, number> | null
+  /** quando foi a última tentativa de baixar, com ou sem sucesso */
+  tentativaEm: number | null
+  /** tentativas seguidas que não deram certo (zera quando uma dá) */
+  falhas: number
+  /** por que a última tentativa não deu certo: falta de rede (ou servidor fora) ou recusa do servidor */
+  erro: { tipo: 'rede' | 'recusa'; mensagem: string; code?: string | null } | null
 }

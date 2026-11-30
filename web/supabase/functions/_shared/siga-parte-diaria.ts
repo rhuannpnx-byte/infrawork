@@ -7,7 +7,9 @@
 //   - a obra do InfraWork é ligada a UM projeto do SIGA: as listas só trazem obras dele e o envio recusa as outras;
 //   - o item de contrato é o de cada linha (o do projeto da obra dela). Com mais de um item vigente, o registro do
 //     envio guarda em cada linha os candidatos e o critério (`contrato`), e a resposta leva `avisos` quando o
-//     contrato usado é de outro projeto.
+//     contrato usado é de outro projeto;
+//   - o pacote para uso sem sinal (`parte_diaria_pacote`) leva, além das listas do Monito, o que o app precisa para
+//     montar no aparelho o contexto de qualquer equipamento (`_shared/siga-parte-diaria-pacote.ts`).
 // Só insere no SIGA (mvt_mve e mvt_equipamento_pequeno); alterar e excluir continua no SIGA web.
 
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
@@ -39,6 +41,7 @@ import {
   ultimoDiaDoMes
 } from './monito/parte-diaria-regras.ts'
 import {
+  getConfiguracoesParteDiaria,
   getKmRealAnterior,
   getMveCadastro,
   getPacoteOfflineParteDiaria,
@@ -55,6 +58,7 @@ import {
   type MveParteDiariaRow
 } from './monito/siga-parte-diaria-db.ts'
 import { reprocessarFichasProprias } from './siga-frota-propria.ts'
+import { detalhesDoPacote } from './siga-parte-diaria-pacote.ts'
 
 export type ModoModulo = 'desligada' | 'simulacao' | 'ligada'
 
@@ -188,6 +192,10 @@ export async function parteDiaria(p: PedidoParteDiaria): Promise<Response> {
   }
 
   // Pré-carga para uso sem sinal: o app monta localmente as listas de qualquer (equipamento, obra) do chefe.
+  // Com `versao: 2` no pedido (o app que guarda o pacote no aparelho), vêm também os detalhes por equipamento, com
+  // que o app monta o contexto de qualquer equipamento em qualquer data permitida, e a lista traz só os
+  // equipamentos que têm obra para lançar neste projeto (o administrador não recebe a empresa inteira). Sem
+  // `versao`, a resposta é a de antes (o app antigo continua funcionando).
   if (acao === 'parte_diaria_pacote') {
     const dt = data(body.dt)
     const sessoes = await resolverSessoes(usuario.sub, usuario.nome)
@@ -198,23 +206,44 @@ export async function parteDiaria(p: PedidoParteDiaria): Promise<Response> {
     const adminEmAlgum = Object.values(sessoes).some((s) => !('recusa' in s) && s.admin)
     const obras = (await listObrasDoChefe(adminEmAlgum ? null : sessao.chefeSessaoId)).filter((o) => o.projetoId === projeto)
     const ontem = somarDias(dt, -1)
-    const idsHorimetro = mves.filter((m) => m.tipo !== 'E').map((m) => m.id)
-    const pacote = await getPacoteOfflineParteDiaria(mves.map((m) => m.id), obras)
+    const versao2 = Number(body.versao) >= 2
+    // versão 2: os detalhes por equipamento, e a lista só com os que têm obra para lançar neste projeto
+    const { comObra, ...detalhes } = versao2
+      ? await detalhesDoPacote({ sessoes, mves, projeto, temObras: obras.length > 0, dt })
+      : { comObra: null }
+    const lista = comObra ? mves.filter((m) => comObra.has(m.id)) : mves
+    const idsHorimetro = lista.filter((m) => m.tipo !== 'E').map((m) => m.id)
+    const pacote = await getPacoteOfflineParteDiaria(lista.map((m) => m.id), obras)
     // Horímetro inicial + modo do dia de todos os equipamentos de horímetro, hoje e "como se fosse ontem".
     const resumoDia = await getResumoDiaMves(idsHorimetro, dt, primeiroDiaDoMes(dt), ultimoDiaDoMes(dt))
     const resumoOntem = await getResumoDiaMves(idsHorimetro, ontem, primeiroDiaDoMes(ontem), ultimoDiaDoMes(ontem))
-    return json({
+    const base = {
       ok: true,
       modo,
       hoje: hojeSP(),
       dt,
       mes: dt.slice(0, 7),
       sessao: sessaoPublica(sessao),
-      mves: mves.map(comEstado),
+      mves: lista.map(comEstado),
       obras,
       resumoDia,
       resumoOntem: { dt: ontem, porMve: resumoOntem },
       ...pacote
+    }
+    if (!versao2) return json(base)
+    // a sessão de cada módulo (são diferentes só para o administrador temporário de um deles) e por que falta
+    const sessaoDoModulo = (m: 'MVE' | 'EPP') => {
+      const s = sessoes[m]
+      return 'recusa' in s ? { recusa: { code: s.recusa.code, message: s.recusa.message } } : sessaoPublica(s)
+    }
+    return json({
+      ...base,
+      versao: 2,
+      sessoes: { MVE: sessaoDoModulo('MVE'), EPP: sessaoDoModulo('EPP') },
+      configs: await getConfiguracoesParteDiaria(),
+      // equipamentos que o usuário vê no SIGA e que não têm obra para lançar neste projeto: ficam fora do pacote
+      foraDoProjeto: mves.length - lista.length,
+      ...detalhes
     })
   }
 

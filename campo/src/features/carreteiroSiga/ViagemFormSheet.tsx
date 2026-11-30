@@ -16,6 +16,7 @@ import { formatNumero, horaLocal } from '@/lib/datas'
 import { parseNum } from '@/lib/numero'
 import { Aviso } from './Aviso'
 import { POSICOES_R, POSICOES_U, posicaoPermitida, type CampoViagem } from './carreteiroRegras'
+import { EquipamentoDeCargaField } from './EquipamentoDeCargaField'
 import {
   MOTIVO_QUANTIDADE_TRAVADA,
   capacidadeDoCaminhao,
@@ -35,6 +36,7 @@ import type { DestinoSiga, LocalCargaSiga } from './tipos'
  *  - a posição só existe com destino pista (rodoviário) ou avenida/rua (urbana); trocar para um destino sem
  *    posição limpa o valor;
  *  - NF, largura e comprimento só existem em ficha com NF (a NF é da ficha, não da viagem);
+ *  - o equipamento de carga só existe em ficha sem NF, e é opcional;
  *  - o serviço é o do padrão do dia em que a viagem nasceu (para trocar, exclua e lance de novo);
  *  - em serviço que trava a quantidade, ela é a capacidade do caminhão e aparece só para leitura.
  */
@@ -104,6 +106,7 @@ export function ViagemFormSheet({
   const [posicao, setPosicao] = useState<string | null>(initial.descargaPosicao)
   const [nf, setNf] = useState(initial.nf ?? '')
   const [volume, setVolume] = useState(txt(initial.volume))
+  const [carga, setCarga] = useState({ id: initial.equipCargaId, nome: initial.equipCargaNome })
   const [picker, setPicker] = useState<'origem' | 'destino' | null>(null)
   const folhaRef = useFolha<HTMLFormElement>(true, onDismiss)
   const tituloId = useId()
@@ -142,12 +145,19 @@ export function ViagemFormSheet({
       descargaPosicao: permitePosicao ? posicao : null,
       volume: travada ? capacidade : parseNum(volume),
       nf: comNf ? nf.trim() || null : null,
+      equipCargaId: comNf ? null : carga.id,
+      equipCargaNome: comNf ? null : carga.nome,
     }
   }
 
   const atual = montar()
   const erros = errosDaViagem(ficha, atual)
   const faltaNf = comNf && nf.trim() === ''
+  // o servidor não aceitou o equipamento de carga (saiu do cadastro do SIGA): a frase fica no campo até ele mudar
+  const erroDaCarga =
+    destaque?.campo === 'equipamentoCarga' && carga.id === initial.equipCargaId
+      ? destaque.mensagem
+      : null
   // viagem que já está na ficha com erro (ou recusada pelo servidor) abre mostrando o que falta; a nova, só depois
   // de tentar gravar
   const [tentou, setTentou] = useState(
@@ -266,6 +276,15 @@ export function ViagemFormSheet({
                 inputMode="numeric"
                 maxLength={6}
                 erro={erroDe('estacaOrigem')}
+              />
+            )}
+            {!comNf && (
+              <EquipamentoDeCargaField
+                obraId={ficha.obraId}
+                id={carga.id}
+                nome={carga.nome}
+                onChange={(id, nome) => setCarga({ id, nome })}
+                erro={erroDaCarga}
               />
             )}
           </Secao>
@@ -407,7 +426,7 @@ export function ViagemFormSheet({
           }}
           onDismiss={() => setPicker(null)}
           searchHint="Buscar origem"
-          emptyMessage="Nenhuma origem guardada para esta obra. Conecte-se à internet e abra o Carreteiro de novo."
+          emptyMessage="As origens desta obra não estão no aparelho. Conecte-se à internet para baixá-las."
         />
       )}
       {picker === 'destino' && (
@@ -424,7 +443,7 @@ export function ViagemFormSheet({
           }}
           onDismiss={() => setPicker(null)}
           searchHint="Buscar destino"
-          emptyMessage="Nenhum destino guardado para esta obra. Conecte-se à internet e abra o Carreteiro de novo."
+          emptyMessage="Os destinos desta obra não estão no aparelho. Conecte-se à internet para baixá-los."
         />
       )}
     </div>

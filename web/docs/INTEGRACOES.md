@@ -164,7 +164,8 @@ tabelas de movimentação do SIGA que alimentam o pagamento do carreteiro e a me
 módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas regras e a mesma gravação do Monito.
 
 - **Função `siga-campo`**: o app fala só com ela. Catálogos (obras do projeto, caminhões do chefe, serviços por
-  contrato, locais de carga e destinos), conferência do cabeçalho e envio, na hora, com a resposta que o app
+  contrato, locais de carga e destinos; o app os baixa de uma vez, no pacote de cada módulo, ver "App sem
+  internet"), conferência do cabeçalho e envio, na hora, com a resposta que o app
   precisa para reabrir a ficha no campo certo. Exige poder lançar na obra e estar ligado a um usuário do SIGA.
   Os locais de carga e os destinos vêm com o nome por extenso da sigla do SIGA (`C` cascalheira, `CE` caixa de
   empréstimo, `P` pista, `SE` subempreiteiro, `BF` bota-fora; `A` é areial no local de carga e avenida no destino
@@ -212,6 +213,14 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
   com `volumeTravado`). Caminhão sem capacidade no cadastro (vazia ou zero) não lança esse serviço: a viagem é
   recusada (`VIAGEM_INVALIDA`, campo `volume`), como no SIGA web, onde o campo fica travado em 0,00; a
   conferência do cabeçalho avisa antes.
+- **Equipamento de carga** (opcional): a máquina que carregou o caminhão, que o SIGA web pergunta na ficha sem NF
+  (`ficha_concreto = 'N'`), rodoviária ou urbana, de terceiro ou de frota própria. Vai em
+  `carreteiro_rodoviario_mve_id` / `carreteiro_urbana_mve_id` (`equipamentoCargaId` de cada viagem); em branco
+  fica `NULL`, e na ficha com NF é sempre `NULL`. A lista é a que o SIGA web oferece: todo o `cdt_mve` ativo e
+  não excluído, por prefixo; ela vem no pacote do Carreteiro (`equipamentos_carga`). O conector confere o
+  equipamento informado contra essa lista e recusa o que não está nela (`EQUIPAMENTO_CARGA_INVALIDO`, 422, com a
+  viagem e o campo `equipamentoCarga`). No app, o campo aparece no padrão do dia, na viagem rápida, no formulário
+  completo e ao repetir a última, só na ficha sem NF, com seletor em folha.
 - **Campo opcional vazio vai `NULL`**, como o SIGA web grava: o DT fixo que não foi informado e, na ficha
   rodoviária com NF, a largura e o comprimento. A conta não muda (vazio vale zero). Na urbana o DT fixo é
   obrigatório e a largura e o comprimento continuam 0,00 (as colunas de lá não aceitam nulo).
@@ -251,7 +260,8 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
   - leituras: `parte_diaria_mves` (equipamentos do chefe de quem lança no mês, com o tipo: `M` máquina ou
     veículo, `M+C` caminhão próprio, `E` pequeno porte), `parte_diaria_contexto` (tudo que o formulário precisa:
     contrato do mês, horímetro inicial, linhas do mês, dias bloqueados e os bloqueios), `parte_diaria_obras`,
-    `parte_diaria_servicos`, `parte_diaria_equipes` e `parte_diaria_pacote` (tudo de uma vez, para uso sem sinal);
+    `parte_diaria_servicos`, `parte_diaria_equipes` e `parte_diaria_pacote` (tudo de uma vez, para uso sem sinal;
+    o app pede a versão 2, descrita em "App sem internet");
   - máquina e veículo (`parte_diaria_enviar_mve`): as linhas do dia em `mvt_mve`, numa transação. Quem decide é o
     conector: o início (o horímetro sugerido, e cada linha começa onde a anterior terminou), o item de contrato
     de cada linha, o chefe, a transferência e o km real. A primeira linha do dia é a principal; com o dia já
@@ -313,7 +323,59 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
 - **No web**: uma linha por módulo na seção Gravação no SIGA, o selo Carreteiro na aba Serviços (com "Vira
   produção" ou "Não vira produção") e a consulta Acompanhamento › Lançamentos no SIGA.
 - Roteiros de teste contra a cópia local: `scripts/siga-local/` (o perfil na entrada e na conferência, a
-  produção, o Carreteiro, a Parte Diária e a frota própria).
+  produção, o Carreteiro, a Parte Diária, a frota própria, os pacotes para uso sem sinal e o app sem rede de
+  ponta a ponta).
+
+### App sem internet: a memória persistente
+
+O apontador entra uma vez com rede e, sem abrir tela nenhuma, o aparelho passa a ter o que precisa para lançar
+tudo sem sinal, hoje, amanhã e na virada do mês. Código em `campo/src/core/offline/` (o cabeçalho de `pacotes.ts`
+descreve o desenho).
+
+- **O que é baixado**: para cada obra liberada, o catálogo geral (Produção, Viagens e Fotos, que já era baixado);
+  para obra do SIGA com o módulo em simulação ou ligado, um **pacote por módulo, numa chamada** à `siga-campo`:
+  - `carreteiro_pacote { dt? }` (`_shared/siga-carreteiro-pacote.ts`): obras do projeto, locais de carga e
+    destinos, o chefe e os caminhões de cada obra, os itens de contrato de cada caminhão com a vigência (numa
+    janela da véspera a 62 dias à frente; preço, garantia, a marca de volume travado e a capacidade), a medição
+    gerada, a última transferência, as permissões de quem lança e os equipamentos de carga. O aparelho monta com
+    isso, para a data da ficha, o que `carreteiro_caminhoes` e `carreteiro_servicos` respondem;
+  - `parte_diaria_pacote { dt?, versao: 2 }` (`_shared/siga-parte-diaria-pacote.ts`): as listas de antes e, para
+    cada equipamento, o **detalhe** que deixa lançar qualquer um sem sinal (dia novo, frações, período de pequeno
+    porte): contratos do mês da véspera ao fim do mês seguinte, as transferências, a base do horímetro, as linhas
+    recentes, os períodos do mês; mais a sessão de cada módulo (perfil e permissões), as configurações e os
+    chefes do projeto. O aparelho monta o contexto (`contextoLocal.ts`) com as regras que são cópia idêntica das
+    do servidor. Sem `versao`, a resposta é a antiga (versões do app já instaladas).
+  As conferências de perfil e de permissão são as mesmas das leituras; nenhuma foi afrouxada.
+- **Quando**: ao entrar, ao abrir o app com rede, quando a rede volta e no ciclo de sincronização, só o que
+  venceu: Parte Diária da obra atual a cada 30 minutos (2 horas se o pacote passa de 400 KB), Carreteiro da obra
+  atual a cada 4 horas, as outras obras a cada 12 horas; virou o dia, renova na primeira oportunidade; abrir o
+  módulo renova o que tem mais de 15 minutos; "Atualizar agora" renova na hora. Falha de rede é repetida com
+  espera crescente (1, 5, 15, 30 e 60 minutos) e recusa do servidor, a cada 30 minutos. Módulo desligado não é
+  baixado.
+- **Onde fica**: no IndexedDB do aparelho (`pacote_siga`, em partes, e `pacote_estado`, com a data a que o pacote
+  se refere, quando foi baixado e o tamanho), sem validade e sem data na chave. Só sai quando chega um pacote
+  mais novo (troca numa transação), na saída do usuário, quando a obra deixa de estar liberada ou o módulo é
+  desligado. O app pede armazenamento persistente ao navegador e mostra se foi concedido.
+- **Sem rede**: as telas leem sempre do aparelho, para qualquer data permitida (hoje e ontem), e dizem de quando
+  são as listas quando não são de hoje. O que depende do dia é estimado pelo retrato guardado mais a fila do
+  próprio aparelho. `carreteiro_precheck` e `parte_diaria_contexto` são conferências de melhor esforço (8
+  segundos); o servidor confere tudo no envio. Sem rede nenhuma chamada é tentada: o lançamento vai direto para
+  a fila (o token de acesso vence em uma hora, e a renovação sem rota segurava o "Salvando…").
+- **Quando a rede volta**: as filas sobem sozinhas; a gravação aceita é incorporada ao pacote guardado (a próxima
+  linha parte do término gravado) e os pacotes vencidos são baixados de novo.
+- **Tela inicial**: "Funciona sem sinal · dados de …" só com tudo que os cartões da obra precisam guardado;
+  "Baixando…" com o andamento; "Ainda não funciona sem sinal: falta baixar …". Tocar abre "Dados no aparelho"
+  (por obra e módulo, a data e a hora, o tamanho, o armazenamento e "Atualizar agora").
+- **Quem vê a empresa inteira** (administrador do SIGA): a lista do pacote traz só os equipamentos com obra a
+  lançar no projeto ligado e conta os outros (`foraDoProjeto`); o detalhe tem teto de 600 equipamentos, os de
+  mais lançamentos primeiro (`detalhesCortados`). Medido na cópia local com 1.200 equipamentos a mais: 847 KB
+  (25 KB comprimido), 4 segundos. O pacote do apontador da obra de teste tem 16 KB, e o do Carreteiro, 5 KB.
+- **Limites conhecidos**: mais de um mês sem rede nenhuma passa da janela de contratos; o aparelho diz que as
+  listas não cobrem a data e pede para atualizar. Na publicação, a função vai antes do app (o app novo, com a
+  função antiga, baixa só as listas e fica sem o detalhe por equipamento).
+- **Roteiros**: `scripts/siga-local/pacotes-teste.mjs` (o que o aparelho monta é igual ao que o servidor
+  responde, e a medida de escala) e `scripts/siga-local/campo-sem-rede.mjs` (o app sem rede de ponta a ponta, no
+  build com o service worker).
 
 Regras que valem sempre:
 

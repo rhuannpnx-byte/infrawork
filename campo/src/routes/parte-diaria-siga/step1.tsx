@@ -7,8 +7,9 @@ import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { DateField, LabeledInput, PickerField } from '@/features/common/fields'
 import { focarPrimeiroInvalido } from '@/features/common/useFolha'
+import { quandoGuardado } from '@/core/offline/pacotes'
+import { useSituacaoDasListas } from '@/core/offline/usePacotes'
 import { Aviso } from '@/features/carreteiroSiga/Aviso'
-import { FRESCO_MS } from '@/features/carreteiroSiga/useCatalogoCarreteiro'
 import { MAX_OBSERVACAO } from '@/features/parteDiariaSiga/lancamentoDto'
 import { LinhaMveFormSheet } from '@/features/parteDiariaSiga/LinhaMveFormSheet'
 import { dataBR, diasInclusivos, type CampoEpp } from '@/features/parteDiariaSiga/parteDiariaRegras'
@@ -33,6 +34,7 @@ import {
 } from '@/features/parteDiariaSiga/parteDiariaSigaStore'
 import type { ObraParte, ServicoParteDto } from '@/features/parteDiariaSiga/tipos'
 import {
+  FRESCO_MS,
   useContextoDoLancamento,
   useObrasParteDiaria,
   useServicosParteDiaria,
@@ -51,6 +53,8 @@ const reais = (n: number): string =>
  *  - equipamento de pequeno porte: um período do mês (obra, serviço, data inicial e final).
  *
  * As regras são as do SIGA (`parteDiariaRegras`): a linha com erro fica marcada e o período mostra o erro no campo.
+ * Obras, serviços e equipes vêm do pacote guardado no aparelho; o contexto do equipamento é o do servidor quando
+ * há rede e, sem ela, o montado no aparelho.
  */
 export function ParteDiariaSigaStep1Route() {
   const authed = useIsAuthenticated()
@@ -131,7 +135,7 @@ export function ParteDiariaSigaStep1Route() {
             </div>
           )}
 
-          {conferindo && (
+          {(conferindo || ctx.conferindo) && (
             <p className="inline-flex items-center gap-2 text-xs text-on-surface-dim">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Conferindo as regras do SIGA…
             </p>
@@ -165,11 +169,8 @@ export function ParteDiariaSigaStep1Route() {
               </p>
             </Aviso>
           )}
-          {mve && !conferindo && store.contexto != null && store.contextoFonte === 'cache' && (
-            <p className="text-xs text-warn">
-              Sem rede: dados do SIGA guardados no aparelho. Bloqueios e horímetro serão conferidos
-              no envio.
-            </p>
+          {!conferindo && store.contexto != null && ctx.message && !ctx.recusa && (
+            <p className="text-xs text-warn">{ctx.message}</p>
           )}
           {mve && pendentes > 0 && (
             <Aviso tom="info">
@@ -377,8 +378,16 @@ function PeriodoEpp({ tentou }: { tentou: boolean }) {
   const store = useParteDiariaSigaStore()
   const ctx = contextoEpp(store)
   const [picker, setPicker] = useState<'obra' | 'servico' | null>(null)
-  const obrasGuardadas = useObrasParteDiaria(store.obraId, !ctx, store.mveId)
+  const obrasGuardadas = useObrasParteDiaria(store.obraId, !ctx)
   const obras: ObraParte[] = ctx?.obras ?? obrasGuardadas.items
+  const listas = useSituacaoDasListas(store.obraId, 'parte_diaria')
+  // listas de outro dia: o seletor diz de quando são (o SIGA confere no envio)
+  const listasDe =
+    listas.tem && !listas.deHoje && listas.guardadoEm != null ? (
+      <p className="px-4 pb-2 text-xs text-warn">
+        Lista do SIGA guardada em {quandoGuardado(listas.guardadoEm)}. Será conferida no envio.
+      </p>
+    ) : null
   const servicos = useServicosParteDiaria(store.obraId, store.mveId, store.epp.obraId)
   const erros = errosEpp(store)
   const rejeicao = store.rejeicao
@@ -395,7 +404,7 @@ function PeriodoEpp({ tentou }: { tentou: boolean }) {
   const dias =
     dtInicial && dtFinal && dtInicial <= dtFinal ? diasInclusivos(dtInicial, dtFinal) : null
   const semObra = store.epp.obraId == null
-  const semLista = 'Conecte-se à internet e abra a Parte Diária de novo.'
+  const semLista = 'Conecte-se à internet para baixá-las.'
 
   /** Mexer no período dispensa a recusa do servidor: ela era sobre o que foi enviado. */
   function mudar(patch: Parameters<typeof store.setEpp>[0]) {
@@ -502,13 +511,12 @@ function PeriodoEpp({ tentou }: { tentou: boolean }) {
           searchHint="Buscar obra"
           emptyMessage={
             obrasGuardadas.loading
-              ? 'Buscando as obras do SIGA…'
-              : obrasGuardadas.recusa
-                ? obrasGuardadas.recusa
-                : !ctx && obrasGuardadas.source == null
-                  ? `Sem rede e sem a lista de obras no aparelho. ${semLista}`
-                  : 'Nenhuma obra do SIGA liberada para você neste projeto.'
+              ? 'Lendo as obras do SIGA…'
+              : !ctx && !obrasGuardadas.tem
+                ? `As obras do SIGA não estão no aparelho. ${semLista}`
+                : 'Nenhuma obra do SIGA liberada para você neste projeto.'
           }
+          header={listasDe}
         />
       )}
       {picker === 'servico' && (
@@ -530,20 +538,12 @@ function PeriodoEpp({ tentou }: { tentou: boolean }) {
             semObra
               ? 'Escolha a obra primeiro.'
               : servicos.loading
-                ? 'Buscando os serviços…'
-                : servicos.recusa
-                  ? servicos.recusa
-                  : servicos.source == null
-                    ? `Sem rede e sem os serviços desta obra no aparelho. ${semLista}`
-                    : 'Nenhum serviço para este equipamento nesta obra.'
+                ? 'Lendo os serviços…'
+                : !servicos.tem
+                  ? `Os serviços deste equipamento não estão no aparelho. ${semLista}`
+                  : 'Nenhum serviço para este equipamento nesta obra.'
           }
-          header={
-            !servicos.loading && servicos.source === 'cache' ? (
-              <p className="px-4 pb-2 text-xs text-warn">
-                Sem rede: lista guardada no aparelho. Será conferida no envio.
-              </p>
-            ) : null
-          }
+          header={listasDe}
         />
       )}
     </>

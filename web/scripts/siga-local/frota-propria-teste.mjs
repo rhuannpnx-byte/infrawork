@@ -3,8 +3,9 @@
 // entrar sozinha (viagens com o pai mvt_mve, colunas e cálculos conferidos, número da ficha na linha), a ficha com a
 // linha já lançada, o reprocessamento pela rodada automática (ação sincronizar da função siga, com a chave de
 // serviço), a simulação, o reenvio pelo id e pelo conteúdo, dois envios ao mesmo tempo, cada recusa com o seu código
-// e a expiração; a série de fichas da frota própria (que não olha a dos terceiros) e o volume travado na capacidade
-// do caminhão. Pede o mvt-local.sql aplicado (caminhão 601 CB-10). Para se o CB-10 já tiver lançamento no mês e,
+// e a expiração; a série de fichas da frota própria (que não olha a dos terceiros), o volume travado na capacidade
+// do caminhão e o equipamento de carga da viagem (coluna carreteiro_rodoviario_mve_id / carreteiro_urbana_mve_id,
+// e a recusa do equipamento inativo). Pede o mvt-local.sql aplicado (caminhão 601 CB-10). Para se o CB-10 já tiver lançamento no mês e,
 // no fim, apaga só o que criou, pelo número de cada linha.
 import { execFileSync } from 'node:child_process'
 
@@ -427,7 +428,11 @@ async function roteiro() {
 
   // ── ligada, sem a linha do dia: a ficha fica esperando ──
   check('o god liga o Carreteiro', (await definirModo('carreteiro', 'ligada')) < 300)
-  const f1 = ficha([viagem(), viagem({ cargaHora: '08:20', descargaHora: '08:55', volume: 12.5 })])
+  // a primeira viagem leva o equipamento de carga (a escavadeira ES-12, 701); a segunda fica em branco
+  const f1 = ficha([
+    viagem({ equipamentoCargaId: 701 }),
+    viagem({ cargaHora: '08:20', descargaHora: '08:55', volume: 12.5 })
+  ])
   const esp = await enviar(apt, f1)
   const docEsp = doc(
     f1.id,
@@ -514,9 +519,9 @@ async function roteiro() {
     `${p2.status} ${curto(p2.j, 300)} | viagens na linha ${v2.length}`
   )
   check(
-    'SIGA: as viagens são filhas da linha do dia (mvt_mve), sem ficha em mvt_carreteiro, com o item de contrato de produção e os cálculos do SIGA (DT calculado 3, pago 3, valor 72,00) e quem lançou',
+    'SIGA: as viagens são filhas da linha do dia (mvt_mve), sem ficha em mvt_carreteiro, com o item de contrato de produção e os cálculos do SIGA (DT calculado 3, pago 3, valor 72,00) e quem lançou; o equipamento de carga informado na ficha que esperava vai em carreteiro_rodoviario_mve_id, e o que ficou em branco, NULL',
     v2[0] ===
-      `sem|${L2}|sem|901|1006|301|401|N|10.00|07:10|07:40|1|30.00|3.0000|3.0000|72.00|${QUEM}|1|N|100|150|13.0000` &&
+      `sem|${L2}|701|901|1006|301|401|N|10.00|07:10|07:40|1|30.00|3.0000|3.0000|72.00|${QUEM}|1|N|100|150|13.0000` &&
       v2[1] ===
         `sem|${L2}|sem|901|1006|301|401|N|12.50|08:20|08:55|1|37.50|3.0000|3.0000|90.00|${QUEM}|1|N|100|150|15.5000` &&
       viagensProprias().split('/')[2] === inicio.split('/')[2],
@@ -754,7 +759,8 @@ async function roteiro() {
         descargaBairro: 'Centro',
         descargaRua: 'Rua das Acácias',
         concreto: 'N',
-        volume: 8
+        volume: 8,
+        equipamentoCargaId: 704
       }
     ],
     { tipo: 'U', obraId: 2 }
@@ -762,7 +768,7 @@ async function roteiro() {
   const urb = await enviar(apt, fu)
   const vu = viagensUrbanasDaLinha(L5)
   check(
-    'ficha urbana do caminhão próprio: a viagem vai para mvt_carreteiro_urbana, filha da linha do dia da obra urbana (DT calculado = DT fixo; 8 × 4 × 2,40 = 76,80)',
+    'ficha urbana do caminhão próprio: a viagem vai para mvt_carreteiro_urbana, filha da linha do dia da obra urbana (DT calculado = DT fixo; 8 × 4 × 2,40 = 76,80), com o equipamento de carga em carreteiro_urbana_mve_id',
     p5.status === 200 &&
       urb.status === 200 &&
       urb.j.proprio === true &&
@@ -771,7 +777,7 @@ async function roteiro() {
       urb.j.valorFicha === 76.8 &&
       vu.length === 1 &&
       vu[0] ===
-        `sem|${L5}|sem|901|1006|301|451|N|8.00|15:10|15:40|1|32.00|4.0000|4.0000|76.80|${QUEM}|1|N|Centro|000000` &&
+        `sem|${L5}|704|901|1006|301|451|N|8.00|15:10|15:40|1|32.00|4.0000|4.0000|76.80|${QUEM}|1|N|Centro|000000` &&
       linhaNoSiga(L5) === `601|2|923|${numeroU}|N|${QUEM}|N`,
     `${p5.status} ${curto(p5.j.error)} / ${urb.status} ${curto(urb.j)} | ${vu.join(' ; ')} | ${linhaNoSiga(L5)} (esperado nº ${numeroU})`
   )
@@ -847,9 +853,11 @@ async function roteiro() {
     ...ficha([viagem({ cargaHora: '16:50', descargaHora: '16:59' })]),
     id: criadas.partes[0]
   })
+  const vSemEquipamento = viagem({ cargaHora: '16:52', descargaHora: '16:59', equipamentoCargaId: 999999 })
+  const rEquipamento = await enviar(apt, ficha([vSemEquipamento]))
   const rRuim = await enviar(apt, { id: 'x' })
   check(
-    'recusas na hora, com o código: equipamento próprio que não é caminhão com produção, viagem inválida (com a viagem e o campo), serviço sem contrato de produção, tipo diferente da obra, obra de outro projeto, viagens com e sem NF na mesma ficha, id usado em outro lançamento e ficha malformada',
+    'recusas na hora, com o código: equipamento próprio que não é caminhão com produção, viagem inválida (com a viagem e o campo), serviço sem contrato de produção, tipo diferente da obra, obra de outro projeto, viagens com e sem NF na mesma ficha, id usado em outro lançamento, equipamento de carga fora do cadastro do SIGA (com a viagem e o campo) e ficha malformada',
     rMaquina.status === 422 &&
       rMaquina.j.error?.code === 'MVE_SEM_CONTRATO_OU_PERMISSAO' &&
       rViagem.status === 422 &&
@@ -868,9 +876,13 @@ async function roteiro() {
       rMista.j.error.viagemId === vMista.id &&
       rIdEmUso.status === 409 &&
       rIdEmUso.j.error?.code === 'ID_EM_USO' &&
+      rEquipamento.status === 422 &&
+      rEquipamento.j.error?.code === 'EQUIPAMENTO_CARGA_INVALIDO' &&
+      rEquipamento.j.error.viagemId === vSemEquipamento.id &&
+      rEquipamento.j.error.campo === 'equipamentoCarga' &&
       rRuim.status === 400 &&
       rRuim.j.error?.code === 'VALIDATION_ERROR',
-    `${rMaquina.status} ${rMaquina.j.error?.code} / ${rViagem.status} ${curto(rViagem.j.error, 120)} / ${rServico.status} ${rServico.j.error?.code} / ${rTipo.status} ${rTipo.j.error?.code} / ${rProjeto.status} ${rProjeto.j.error?.code} / ${rMista.status} ${rMista.j.error?.code} / ${rIdEmUso.status} ${rIdEmUso.j.error?.code} / ${rRuim.status} ${rRuim.j.error?.code}`
+    `${rMaquina.status} ${rMaquina.j.error?.code} / ${rViagem.status} ${curto(rViagem.j.error, 120)} / ${rServico.status} ${rServico.j.error?.code} / ${rTipo.status} ${rTipo.j.error?.code} / ${rProjeto.status} ${rProjeto.j.error?.code} / ${rMista.status} ${rMista.j.error?.code} / ${rIdEmUso.status} ${rIdEmUso.j.error?.code} / ${rEquipamento.status} ${rEquipamento.j.error?.code} / ${rRuim.status} ${rRuim.j.error?.code}`
   )
   const depois = `${viagensProprias()}|${sql(`select count(*) from integracao_documento where obra_id = '${OBRA}'`)}`
   check('nenhuma recusa gravou nem registrou nada', antes === depois, `${antes} → ${depois}`)

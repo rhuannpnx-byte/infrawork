@@ -15,6 +15,7 @@ import { formatNumero, horaLocal } from '@/lib/datas'
 import { parseNum } from '@/lib/numero'
 import { Aviso } from './Aviso'
 import type { CampoViagem } from './carreteiroRegras'
+import { EquipamentoDeCargaField } from './EquipamentoDeCargaField'
 import {
   MOTIVO_QUANTIDADE_TRAVADA,
   capacidadeDoCaminhao,
@@ -32,7 +33,8 @@ import type { DestinoSiga } from './tipos'
  *  - hora da carga e da descarga (vêm com a hora de agora);
  *  - estaca de descarga (rodoviário) ou o destino (urbana, quando muda);
  *  - quantidade, a não ser em serviço que a trava na capacidade do caminhão (aí ela só é mostrada);
- *  - NF, na ficha com NF (a numérica já vem com a anterior + 1).
+ *  - NF, na ficha com NF (a numérica já vem com a anterior + 1);
+ *  - equipamento de carga, na ficha sem NF (opcional; já vem com o da viagem anterior ou o do padrão do dia).
  *
  * A viagem só entra sem erro nas regras do SIGA. "Mais campos" abre o formulário completo (origem, DT fixo,
  * posição, medidas…) com o que já foi digitado.
@@ -68,6 +70,7 @@ export function ViagemQuickSheet({ ficha, draft, destinos, onSave, onAdvanced, o
     nome: draft.localDescargaNome,
     deposito: draft.localDescargaDeposito,
   })
+  const [carga, setCarga] = useState({ id: draft.equipCargaId, nome: draft.equipCargaNome })
   const [escolhendoDestino, setEscolhendoDestino] = useState(false)
   // os erros aparecem nos campos depois da primeira tentativa de adicionar
   const [tentou, setTentou] = useState(false)
@@ -85,6 +88,8 @@ export function ViagemQuickSheet({ ficha, draft, destinos, onSave, onAdvanced, o
       localDescargaDeposito: destino.deposito,
       volume: travada ? capacidade : parseNum(volume),
       nf: comNf ? nf.trim() || null : null,
+      equipCargaId: comNf ? null : carga.id,
+      equipCargaNome: comNf ? null : carga.nome,
     }
   }
 
@@ -245,6 +250,15 @@ export function ViagemQuickSheet({ ficha, draft, destinos, onSave, onAdvanced, o
             )}
           </div>
 
+          {!comNf && (
+            <EquipamentoDeCargaField
+              obraId={ficha.obraId}
+              id={carga.id}
+              nome={carga.nome}
+              onChange={(id, nome) => setCarga({ id, nome })}
+            />
+          )}
+
           <ReadOnlyRow
             label="Produção"
             value={`${formatNumero(viagemProducao(ficha, atual), 2)}${unidade ? ` ${unidade}` : ''}`}
@@ -287,7 +301,7 @@ export function ViagemQuickSheet({ ficha, draft, destinos, onSave, onAdvanced, o
           }}
           onDismiss={() => setEscolhendoDestino(false)}
           searchHint="Buscar destino"
-          emptyMessage="Nenhum destino guardado para esta obra. Conecte-se à internet e abra o Carreteiro de novo."
+          emptyMessage="Os destinos desta obra não estão no aparelho. Conecte-se à internet para baixá-los."
         />
       )}
     </div>

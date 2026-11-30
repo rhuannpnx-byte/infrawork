@@ -54,6 +54,8 @@ const viagem = (p: Partial<ViagemDraft> = {}): ViagemDraft => ({
   descargaPosicao: 'LD',
   volume: 10,
   nf: null,
+  equipCargaId: null,
+  equipCargaNome: null,
   ...p,
 })
 
@@ -99,6 +101,7 @@ describe('montarFichaDto', () => {
           mveId: 501,
           localCargaId: 301,
           localCargaNome: 'Jazida — J1',
+          equipamentoCargaId: null,
           cargaChapaApontador: null,
           cargaHora: '07:10',
           cargaEstacaOrigem: '100',
@@ -250,6 +253,8 @@ describe('ficha em construção', () => {
         cargaEstacaOrigem: null,
         cargaDtFixo: null,
         volume: null,
+        equipCargaId: null,
+        equipCargaNome: null,
       },
     })
     // destino pista exige a estaca de origem; hora, quantidade e estaca de descarga são da viagem
@@ -271,6 +276,8 @@ describe('ficha em construção', () => {
         cargaEstacaOrigem: '100',
         cargaDtFixo: 2,
         volume: 8,
+        equipCargaId: null,
+        equipCargaNome: null,
       },
     })
     const ultima = viagem({
@@ -394,6 +401,8 @@ describe('quantidade travada na capacidade do caminhão', () => {
         cargaEstacaOrigem: null,
         cargaDtFixo: 5,
         volume: 9,
+        equipCargaId: null,
+        equipCargaNome: null,
       },
       ...p,
     })
@@ -449,5 +458,89 @@ describe('quantidade travada na capacidade do caminhão', () => {
     }
     // com a capacidade no cadastro o padrão do dia não cobra quantidade
     expect(errosDoPadrao(comCascalho())).toEqual([])
+  })
+
+  describe('equipamento de carga', () => {
+    const escavadeira = { equipCargaId: 701, equipCargaNome: 'ES-12 · Caterpillar 320' }
+    const comPadrao = (p: Partial<CarreteiroSigaFichaState> = {}): CarreteiroSigaFichaState => {
+      const f = ficha({ viagens: [], ...p })
+      return {
+        ...f,
+        defaults: {
+          ...f.defaults,
+          servico,
+          localCargaId: 301,
+          localCargaNome: 'Jazida — J1',
+          localCargaOrigem: 'J',
+          localDescargaId: 402,
+          localDescargaNome: 'Bota-fora',
+          localDescargaDeposito: 'BF',
+          volume: 9,
+          ...(f.fichaConcreto === 'N' ? escavadeira : {}),
+        },
+      }
+    }
+
+    it('sem NF: o equipamento escolhido vai na viagem; em branco vai nulo', () => {
+      const f = ficha({ viagens: [viagem(escavadeira), viagem({ id: '0196f0c0-0000-7000-8000-000000000002' })] })
+      const dto = montarFichaDto(f, '2026-11-29T10:00:00.000Z')
+      expect(dto.viagens.map((v) => v.equipamentoCargaId)).toEqual([701, null])
+    })
+
+    it('com NF o campo não existe: não vai ao servidor nem fica na ficha', () => {
+      const comNf = ficha({ fichaConcreto: 'S', viagens: [viagem({ ...escavadeira, nf: '123' })] })
+      // o estado lido já tira o que não vale na ficha com NF
+      expect(comNf.viagens[0]).toMatchObject({ equipCargaId: null, equipCargaNome: null })
+      expect(
+        montarViagemDto({ tipo: 'R', fichaConcreto: 'S', mveId: 501 }, viagem({ ...escavadeira, nf: '123' }))
+          .equipamentoCargaId,
+      ).toBeNull()
+    })
+
+    it('viagem nova: a primeira herda o do padrão do dia; as seguintes, o da última viagem', () => {
+      const f = comPadrao()
+      const primeira = newViagemFromDefaults(f, null)
+      expect(primeira).toMatchObject(escavadeira)
+      // o operador trocou a máquina na última viagem: a próxima repete a troca
+      const trocada = { ...primeira, equipCargaId: 704, equipCargaNome: 'ES-14 · Komatsu PC200' }
+      expect(newViagemFromDefaults(f, trocada)).toMatchObject({ equipCargaId: 704 })
+      // e deixou em branco: a próxima vem em branco
+      expect(newViagemFromDefaults(f, { ...primeira, equipCargaId: null, equipCargaNome: null })).toMatchObject({
+        equipCargaId: null,
+      })
+      // ficha com NF: viagem nova nunca leva equipamento
+      const comNf = comPadrao({ fichaConcreto: 'S' })
+      expect(newViagemFromDefaults(comNf, null)).toMatchObject({ equipCargaId: null, equipCargaNome: null })
+    })
+
+    it('repetir a última copia o equipamento de carga (só na ficha sem NF)', () => {
+      const v = viagem(escavadeira)
+      expect(cloneViagem(v, 'N')).toMatchObject(escavadeira)
+      expect(cloneViagem(v, 'S')).toMatchObject({ equipCargaId: null, equipCargaNome: null })
+    })
+
+    it('passar a ficha para "com NF" tira o equipamento das viagens e do padrão; voltar não o inventa', () => {
+      const store = useCarreteiroSigaStore.getState()
+      store.loadFromState({ ...comPadrao(), viagens: [viagem(escavadeira)] })
+      useCarreteiroSigaStore.getState().setFichaConcreto('S')
+      let s = useCarreteiroSigaStore.getState()
+      expect(s.viagens[0]).toMatchObject({ equipCargaId: null, equipCargaNome: null })
+      expect(s.defaults).toMatchObject({ equipCargaId: null, equipCargaNome: null })
+      useCarreteiroSigaStore.getState().setFichaConcreto('N')
+      s = useCarreteiroSigaStore.getState()
+      expect(s.viagens[0]?.equipCargaId).toBeNull()
+      useCarreteiroSigaStore.getState().reset()
+    })
+
+    it('ficha guardada por uma versão anterior do app, sem o campo: abre sem equipamento', () => {
+      const antiga = normalizarEstado({
+        ...dadosDaFicha(ficha()),
+        viagens: [{ ...viagem(), equipCargaId: undefined, equipCargaNome: undefined }],
+        defaults: { servico },
+      })
+      expect(antiga.viagens[0]).toMatchObject({ equipCargaId: null, equipCargaNome: null })
+      expect(antiga.defaults).toMatchObject({ equipCargaId: null, equipCargaNome: null })
+      expect(montarFichaDto(antiga, '2026-11-29T10:00:00.000Z').viagens[0]?.equipamentoCargaId).toBeNull()
+    })
   })
 })

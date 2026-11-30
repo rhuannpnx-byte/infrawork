@@ -6,6 +6,7 @@ import { pushCarreteiroSigaOutbox } from './carreteiroSigaSync'
 import { pushParteDiariaSigaOutbox } from './parteDiariaSigaSync'
 import { refreshAllCatalogs } from './catalogSync'
 import { refreshPainelDaObraAtual } from './painelSync'
+import { sincronizarPacotes } from '@/core/offline/pacotesSync'
 import { isBackendReachable } from '@/core/network/onlineProbe'
 import { sessionStore } from '@/core/auth/SessionStore'
 import { contar, listar } from '@/lib/texto'
@@ -19,7 +20,8 @@ import { contar, listar } from '@/lib/texto'
  *  - heartbeat de 60s com o app visível (iOS não tem Background Sync)
  *
  * Cada ciclo: probe do servidor → envia produção, fichas (as de viagens e as do Carreteiro do SIGA), partes diárias
- * do SIGA e fotos → renova os catálogos em segundo plano.
+ * do SIGA e fotos → renova os catálogos em segundo plano e, depois deles, os pacotes do SIGA que venceram (as
+ * listas que o Carreteiro e a Parte Diária usam sem sinal: `core/offline/pacotesSync.ts`, que decide o que baixar).
  * Mutex em cada `push*` evita corrida; cooldown de 20s entre ciclos.
  */
 const HEARTBEAT_MS = 60_000
@@ -118,9 +120,10 @@ async function doSync(reason: string): Promise<void> {
       `${contar(recusados, 'envio recusado', 'envios recusados')}. Abra, veja o motivo e corrija.`,
     )
   const forcar = reason === 'mount' || reason === 'online' || reason.startsWith('manual')
-  refreshAllCatalogs({ seMaisAntigoQueMs: forcar ? 0 : 10 * 60_000 }).catch((e) =>
-    console.warn('[fgSync] catálogos falharam:', e),
-  )
+  // os catálogos dizem quais módulos do SIGA cada obra tem: os pacotes vêm depois deles (e só os que venceram)
+  void refreshAllCatalogs({ seMaisAntigoQueMs: forcar ? 0 : 10 * 60_000 })
+    .catch((e) => console.warn('[fgSync] catálogos falharam:', e))
+    .then(() => sincronizarPacotes({ motivo: `ciclo (${reason})` }))
   // visão estratégica (engenheiro/adm/god): retrato da obra atual, no máximo a cada 5 min
   refreshPainelDaObraAtual(forcar).catch((e) => console.warn('[fgSync] painel falhou:', e))
 }

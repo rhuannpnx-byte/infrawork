@@ -1,5 +1,6 @@
 // Portado do Monito Mobile (backend/src/schemas/carreteiro.ts). Mantido o mais próximo possível do original, para as regras
-// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou só o encanamento (imports e conexão).
+// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou o encanamento (imports e conexão) e, para
+// ficar igual ao SIGA web, a viagem aceita o equipamento de carga (`equipamentoCargaId`).
 import { z } from 'npm:zod@3.23.8';
 import { POSICOES_R } from './carreteiro-regras.ts';
 
@@ -22,6 +23,11 @@ const viagemSchema = z.object({
 
   localCargaId: z.number().int().positive().nullable().optional(),
   localCargaNome: z.string().max(255).nullable().optional(),
+  /**
+   * Equipamento de carga: a máquina que carregou o caminhão ("PF Equip Carga" do SIGA web), em
+   * `carreteiro_*_mve_id`. Só existe na ficha sem NF e é opcional. Não é do Monito: lá a coluna ia sempre NULL.
+   */
+  equipamentoCargaId: z.number().int().positive().nullable().optional(),
   cargaChapaApontador: z.string().max(6).nullable().optional(),
   cargaHora: z.string().max(8).nullable().optional(),
   cargaEstacaOrigem: z.string().max(6).nullable().optional(),

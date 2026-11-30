@@ -26,7 +26,8 @@ import { contar } from '@/lib/texto'
  * Passo 3 de 3: revisar e salvar.
  *  - todas as viagens passam pelas regras do SIGA; com erro, a tela lista por viagem e não salva;
  *  - com rede, repete a conferência do cabeçalho (medição, transferência, retroativo, vigência): a situação pode
- *    ter mudado desde o passo 1. Sem rede vira aviso;
+ *    ter mudado desde o passo 1. Sem rede, ou com o sinal fraco, vira aviso com o que o aparelho sabe, e a ficha
+ *    pode ser salva: o servidor confere no envio;
  *  - salvar grava na fila e tenta enviar na hora. Depois de enviada, a ficha só muda no SIGA;
  *  - caminhão da frota própria: a conferência avisa se a parte diária do dia já foi lançada (as viagens entram
  *    nela) ou não (o servidor guarda a ficha até lá).
@@ -215,6 +216,9 @@ export function CarreteiroSigaStep2Route() {
               rotulo="Com NF"
               valor={store.fichaConcreto === 'S' ? 'Sim (todas as viagens)' : 'Não'}
             />
+            {store.fichaConcreto === 'N' && d.equipCargaNome && (
+              <Linha rotulo="Equipamento de carga" valor={d.equipCargaNome} />
+            )}
           </dl>
         </section>
 
@@ -254,6 +258,9 @@ export function CarreteiroSigaStep2Route() {
                       {quantidade != null ? `${formatNumero(quantidade, 2)} · ` : ''}
                       produção {formatNumero(viagemProducao(store, v), 2)}
                       {v.nf ? ` · NF ${v.nf}` : ''}
+                      {v.equipCargaId != null
+                        ? ` · carga: ${v.equipCargaNome ?? `equipamento ${v.equipCargaId}`}`
+                        : ''}
                     </p>
                   </div>
                 </li>

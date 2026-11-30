@@ -1,72 +1,47 @@
-import { useEffect, useState } from 'react'
-import { sigaCampoEndpoints } from '@/core/api/endpoints'
-import { ApiError } from '@/core/api/fetchClient'
+import { useMemo } from 'react'
+import { useParteDoPacote } from '@/core/offline/usePacotes'
 import {
-  chaveCaminhoes,
-  gravarCache,
-  lerCache,
-  lerCacheMaisRecente,
-  prefixoCaminhoes,
-  type Guardado,
-} from './carreteiroCache'
-import { falhaPassageira } from './recusa'
-import type { CaminhaoSiga, CaminhoesCarreteiro, ChefeSiga } from './tipos'
-import { FRESCO_MS } from './useCatalogoCarreteiro'
+  PARTE_BASE,
+  PARTE_CAMINHOES,
+  caminhoesDaObra,
+  type BaseDoPacoteCarreteiro,
+  type CaminhaoDoPacote,
+} from './pacoteCarreteiro'
+import type { ChefeSiga } from './tipos'
 
 /**
- * Chefe da ficha e caminhões que podem lançar na obra do SIGA, na data.
+ * Chefe da ficha e caminhões que podem lançar na obra do SIGA.
  *
- * Regra do SIGA (resolvida no servidor): o chefe é o do projeto da obra NA DATA (histórico), e os caminhões são os
- * que ele recebeu por transferência vigente: os de terceiro, com contrato de carreteiro vigente, e os da frota
- * própria (contrato de locação e de produção no mês), que vêm com `proprio: true`. Obra sem chefe na data bloqueia,
- * com a mensagem do SIGA.
+ * Regra do SIGA (resolvida no servidor ao montar o pacote): o chefe é o do projeto da obra NA DATA (histórico), e os
+ * caminhões são os que ele recebeu por transferência vigente: os de terceiro, com contrato de carreteiro vigente, e
+ * os da frota própria (contrato de locação e de produção no mês), que vêm com `proprio: true`. Obra sem chefe na
+ * data bloqueia, com a mensagem do SIGA.
  *
- * Sem rede: vale a lista guardada do dia; faltando ela, a mais recente da mesma obra (a tela diz de que dia é).
- * Vínculo e contrato são conferidos de novo no envio.
+ * Aqui a lista é a do pacote guardado no aparelho, seja qual for a data da ficha: `cacheDt` diz de que dia ela é
+ * quando não é o da ficha. Vínculo e contrato são conferidos de novo no envio.
  */
 export interface CaminhoesCarreteiroState {
   loading: boolean
-  /** live = confirmado online; cache = guardado no aparelho; null = sem rede e sem nada guardado */
-  source: 'live' | 'cache' | null
-  /** dia (YYYY-MM-DD) da lista guardada, quando não é a da data da ficha */
+  /** há lista guardada para esta obra */
+  tem: boolean
+  /** dia (YYYY-MM-DD) a que a lista guardada se refere, quando não é o da ficha */
   cacheDt: string | null
   chefe: ChefeSiga | null
-  caminhoes: CaminhaoSiga[]
+  caminhoes: CaminhaoDoPacote[]
   /** mensagem do SIGA quando a obra não tem chefe na data (bloqueia) */
   semChefe: string | null
-  /** o servidor recusou a consulta (obra de outro projeto, sem permissão…) */
+  /** o servidor não deixa o usuário lançar nesta obra */
   recusa: string | null
-  error: string | null
 }
 
 const VAZIO: CaminhoesCarreteiroState = {
   loading: false,
-  source: null,
+  tem: false,
   cacheDt: null,
   chefe: null,
   caminhoes: [],
   semChefe: null,
   recusa: null,
-  error: null,
-}
-
-/** Em ordem de prefixo, com a placa em maiúsculas (a busca do seletor acha a placa de qualquer jeito digitada). */
-const ordenar = (lista: CaminhaoSiga[]): CaminhaoSiga[] =>
-  lista
-    .map((c) => ({ ...c, placa: c.placa ? c.placa.toUpperCase().trim() : null }))
-    .sort((a, b) => (a.prefixo ?? '').localeCompare(b.prefixo ?? ''))
-
-function doGuardado(
-  g: Guardado<CaminhoesCarreteiro>,
-  dt: string,
-): Pick<CaminhoesCarreteiroState, 'source' | 'cacheDt' | 'chefe' | 'caminhoes'> {
-  const dia = g.key.slice(g.key.lastIndexOf(':') + 1)
-  return {
-    source: 'cache',
-    cacheDt: dia !== dt ? dia : null,
-    chefe: g.value.chefe ?? null,
-    caminhoes: ordenar(g.value.caminhoes ?? []),
-  }
 }
 
 export function useCaminhoesCarreteiro(
@@ -74,60 +49,45 @@ export function useCaminhoesCarreteiro(
   obraSigaId: number | null | undefined,
   dt: string,
 ): CaminhoesCarreteiroState {
-  const [state, setState] = useState<CaminhoesCarreteiroState>(VAZIO)
-
-  useEffect(() => {
-    if (!obraId || obraSigaId == null) {
-      setState(VAZIO)
-      return
+  const ativo = !!obraId && obraSigaId != null
+  const base = useParteDoPacote<BaseDoPacoteCarreteiro>(obraId, 'carreteiro', PARTE_BASE, ativo)
+  const caminhoes = useParteDoPacote<CaminhaoDoPacote[]>(
+    obraId,
+    'carreteiro',
+    PARTE_CAMINHOES,
+    ativo,
+  )
+  return useMemo(() => {
+    if (!ativo || obraSigaId == null) return VAZIO
+    if (base === undefined || caminhoes === undefined) return { ...VAZIO, loading: true }
+    if (!base) return VAZIO
+    const r = caminhoesDaObra(base, caminhoes ?? [], obraSigaId, dt)
+    return {
+      loading: false,
+      tem: r.naLista,
+      cacheDt: r.naLista && base.dt !== dt ? base.dt : null,
+      chefe: r.chefe,
+      caminhoes: r.caminhoes,
+      semChefe: r.semChefe,
+      recusa: r.recusa,
     }
-    let cancelled = false
-    setState({ ...VAZIO, loading: true })
-    ;(async () => {
-      const key = chaveCaminhoes(obraId, obraSigaId, dt)
-      const previo = await lerCache<CaminhoesCarreteiro>(key)
-      if (cancelled) return
-      if (previo && Date.now() - previo.fetchedAt < FRESCO_MS) {
-        setState({ ...VAZIO, ...doGuardado(previo, dt), source: 'live' })
-        return
-      }
-      if (previo) setState({ ...VAZIO, ...doGuardado(previo, dt), loading: true })
-      try {
-        const res = await sigaCampoEndpoints.carreteiroCaminhoes(obraId, obraSigaId, dt)
-        if (cancelled) return
-        void gravarCache(key, res)
-        setState({
-          ...VAZIO,
-          source: 'live',
-          chefe: res.chefe,
-          caminhoes: ordenar(res.caminhoes),
-        })
-      } catch (err) {
-        if (cancelled) return
-        const msg = err instanceof Error ? err.message : String(err)
-        if (err instanceof ApiError && err.code === 'OBRA_SEM_CHEFE') {
-          setState({ ...VAZIO, source: 'live', semChefe: msg })
-          return
-        }
-        if (!falhaPassageira(err)) {
-          setState({ ...VAZIO, source: 'live', recusa: msg })
-          return
-        }
-        const guardado =
-          previo ??
-          (await lerCacheMaisRecente<CaminhoesCarreteiro>(prefixoCaminhoes(obraId, obraSigaId)))
-        if (cancelled) return
-        setState(
-          guardado
-            ? { ...VAZIO, ...doGuardado(guardado, dt), error: msg }
-            : { ...VAZIO, error: msg },
-        )
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [obraId, obraSigaId, dt])
+  }, [ativo, base, caminhoes, obraSigaId, dt])
+}
 
-  return state
+/** O caminhão da ficha, do pacote guardado. `undefined` enquanto lê; `null` = não está nele. */
+export function useCaminhaoDoPacote(
+  obraId: string | null | undefined,
+  mveId: number | null | undefined,
+): CaminhaoDoPacote | null | undefined {
+  const caminhoes = useParteDoPacote<CaminhaoDoPacote[]>(
+    obraId,
+    'carreteiro',
+    PARTE_CAMINHOES,
+    mveId != null,
+  )
+  return useMemo(
+    () =>
+      caminhoes === undefined ? undefined : ((caminhoes ?? []).find((c) => c.id === mveId) ?? null),
+    [caminhoes, mveId],
+  )
 }

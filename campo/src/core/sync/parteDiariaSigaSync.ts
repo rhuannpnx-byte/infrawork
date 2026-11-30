@@ -90,7 +90,7 @@ async function doPush(): Promise<PushSummary> {
       summary.accepted += 1
       if (resposta.simulado === true) summary.simulated += 1
       // gravou no SIGA: o que o aparelho guardava do equipamento naquele dia ficou velho (não lança erro)
-      else await registrarGravacao(item)
+      else await registrarGravacao(item, resposta)
     } catch (err) {
       const destino = await tratarFalha(item, err, summary)
       if (destino === 'PARAR') break

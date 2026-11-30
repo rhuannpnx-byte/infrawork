@@ -1,6 +1,6 @@
 // O que o Carreteiro grava no SIGA (_shared/monito/siga-db.ts e carreteiro-viagens.ts), provado com um SIGA de
-// mentira em memória: o número da ficha em duas séries, o volume travado na capacidade do caminhão e o campo
-// opcional vazio gravado NULL. As consultas de verdade são provadas contra a cópia local
+// mentira em memória: o número da ficha em duas séries, o volume travado na capacidade do caminhão, o campo
+// opcional vazio gravado NULL e o equipamento de carga. As consultas de verdade são provadas contra a cópia local
 // (scripts/siga-local/carreteiro-teste.mjs e frota-propria-teste.mjs).
 import { describe, expect, it } from 'vitest'
 import { comConexao } from '../../../supabase/functions/_shared/monito/ctx'
@@ -26,6 +26,8 @@ interface SigaDeMentira {
   servicos?: Record<number, { nome: string; bloqueio: 'S' | 'N' }>
   /** cdt_mve.mve_capacidade_carga do caminhão, como o MySQL devolve um decimal (texto) */
   capacidade?: string | null
+  /** cdt_mve: os equipamentos ativos e não excluídos (o que o SIGA web oferece como equipamento de carga) */
+  equipamentos?: number[]
 }
 
 /** Responde às leituras e guarda as gravações, como o MySQL faria. */
@@ -58,6 +60,10 @@ function siga(d: SigaDeMentira = {}): {
         linhas = (p[0] as number[]).map((id) => ({ id, deposito: 'BF' }))
       else if (/mve_capacidade_carga AS capacidade FROM cdt_mve/i.test(sql))
         linhas = (p[0] as number[]).map((id) => ({ id, capacidade: d.capacidade ?? null }))
+      else if (/FROM cdt_mve\s+WHERE mve_deletado = 'N' AND mve_inativo = 'N' AND mve_id IN/i.test(sql))
+        linhas = (p[0] as number[])
+          .filter((id) => (d.equipamentos ?? []).includes(id))
+          .map((id) => ({ id, prefixo: `EQ ${id}`, marca: null, modelo: null }))
       else if (/FROM cdt_contrato_item i/i.test(sql))
         // um item de contrato de carreteiro vigente para o serviço pedido: R$ 2,00, sem garantia
         linhas = [
@@ -200,14 +206,32 @@ describe('campo opcional vazio é gravado NULL, como o SIGA web', () => {
     expect(medidas(2)).toEqual([0, 0])
   })
 
-  it('o equipamento de carga da viagem (`*_mve_id`) continua NULL: o app não pergunta', async () => {
+  it('o equipamento de carga da viagem (`*_mve_id`): o informado na ficha sem NF; em branco, e sempre com NF, NULL', async () => {
     const { con, consultas } = siga()
-    await insertViagensRodoviario(con, 77, [gravar()], 'Fulano')
-    await insertViagensUrbana(con, 78, [gravar({ cargaDtFixo: 4 })], 'Fulano')
+    const viagens = [
+      gravar({ equipamentoCargaId: 701 }),
+      gravar(),
+      gravar({ equipamentoCargaId: null }),
+      // na ficha com NF o campo não existe no SIGA web: a coluna fica NULL mesmo que alguém mande o número
+      gravar({ concreto: 'S', nf: '123456', equipamentoCargaId: 701 })
+    ]
+    await insertViagensRodoviario(con, 77, viagens, 'Fulano')
+    await insertViagensUrbana(con, 78, viagens.map((v) => ({ ...v, cargaDtFixo: 4 })), 'Fulano')
     const rod = consultas.find((c) => /INSERT INTO mvt_carreteiro_rodoviario/.test(c.sql))!
     const urb = consultas.find((c) => /INSERT INTO mvt_carreteiro_urbana/.test(c.sql))!
-    expect(linhaGravada(rod).carreteiro_rodoviario_mve_id).toBeNull()
-    expect(linhaGravada(urb).carreteiro_urbana_mve_id).toBeNull()
+    expect([0, 1, 2, 3].map((i) => linhaGravada(rod, i).carreteiro_rodoviario_mve_id)).toEqual([701, null, null, null])
+    expect([0, 1, 2, 3].map((i) => linhaGravada(urb, i).carreteiro_urbana_mve_id)).toEqual([701, null, null, null])
+  })
+
+  it('frota própria: o equipamento de carga vai na viagem pendurada na linha do dia', async () => {
+    const { con, consultas } = siga()
+    await insertViagensRodoviario(con, 9001, [gravar({ equipamentoCargaId: 704 })], 'Fulano', 'mvtMve')
+    await insertViagensUrbana(con, 9002, [gravar({ equipamentoCargaId: 704, cargaDtFixo: 4 })], 'Fulano', 'mvtMve')
+    const rod = linhaGravada(consultas.find((c) => /INSERT INTO mvt_carreteiro_rodoviario/.test(c.sql))!)
+    const urb = linhaGravada(consultas.find((c) => /INSERT INTO mvt_carreteiro_urbana/.test(c.sql))!)
+    // o caminhão é o da linha do dia (`*_mvt_mve_id`); `*_mve_id` é a máquina que o carregou
+    expect([rod.carreteiro_rodoviario_mvt_mve_id, rod.carreteiro_rodoviario_mve_id]).toEqual([9001, 704])
+    expect([urb.carreteiro_urbana_mvt_mve_id, urb.carreteiro_urbana_mve_id]).toEqual([9002, 704])
   })
 
   it('urbana: largura e comprimento são NOT NULL lá e continuam 0,00; o DT fixo vai como veio', async () => {
@@ -322,5 +346,38 @@ describe('preparação das viagens para gravar', () => {
       'VIAGEM_INVALIDA',
       'dtFixo'
     ])
+  })
+
+  describe('equipamento de carga', () => {
+    const OUTRA = '22222222-2222-4222-8222-222222222222'
+    const d = { capacidade: '14.00', equipamentos: [701, 704] }
+
+    it('informado e ativo no cadastro do SIGA: vai para gravar; em branco vai nulo', async () => {
+      const r = await preparar(d, [viagem({ equipamentoCargaId: 701 }), viagem({ id: OUTRA }), viagem({ id: OUTRA, equipamentoCargaId: null })])
+      if ('recusa' in r) throw new Error(r.recusa.message)
+      expect(r.gravar.map((v) => v.equipamentoCargaId)).toEqual([701, null, null])
+    })
+
+    it('sem equipamento em nenhuma viagem: o cadastro de equipamentos nem é consultado', async () => {
+      const s = siga({ servicos: SERVICOS, ...d })
+      await comConexao(s.con, () => prepararViagens({ tipo: 'R', mveId: 501, dt: '2026-11-30', viagens: [viagem()] }))
+      expect(s.consultas.some((c) => /mve_deletado = 'N' AND mve_inativo = 'N'/.test(c.sql))).toBe(false)
+    })
+
+    it('equipamento que não está na lista que o SIGA oferece (inativo, excluído ou inexistente): a viagem é recusada no campo', async () => {
+      const r = await preparar(d, [viagem({ equipamentoCargaId: 701 }), viagem({ id: OUTRA, equipamentoCargaId: 999 })])
+      expect('recusa' in r ? r.recusa : null).toMatchObject({
+        status: 422,
+        code: 'EQUIPAMENTO_CARGA_INVALIDO',
+        extra: { viagemId: OUTRA, campo: 'equipamentoCarga' }
+      })
+      expect('recusa' in r ? r.recusa.message : '').toMatch(/^Viagem 2: o equipamento de carga/)
+    })
+
+    it('ficha com NF: o campo não existe no SIGA web, então o que vier é ignorado (nem conferido, nem gravado)', async () => {
+      const r = await preparar(d, [viagem({ concreto: 'S', nf: '123456', equipamentoCargaId: 999 })])
+      if ('recusa' in r) throw new Error(r.recusa.message)
+      expect(r.gravar[0]!.equipamentoCargaId).toBeNull()
+    })
   })
 })

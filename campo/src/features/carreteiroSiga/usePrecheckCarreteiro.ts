@@ -1,13 +1,23 @@
 import { useEffect, useState } from 'react'
-import { sigaCampoEndpoints } from '@/core/api/endpoints'
+import { PRAZO_CONFERENCIA, sigaCampoEndpoints } from '@/core/api/endpoints'
 import { ApiError } from '@/core/api/fetchClient'
+import { lerParte } from '@/core/offline/pacotes'
+import {
+  PARTE_BASE,
+  PARTE_CAMINHOES,
+  conferenciaLocal,
+  type BaseDoPacoteCarreteiro,
+  type CaminhaoDoPacote,
+} from './pacoteCarreteiro'
 import { falhaPassageira } from './recusa'
 
 /**
  * Conferência do cabeçalho da ficha: as regras do SIGA (medição do mês gerada, transferência do caminhão, prazo
  * retroativo, vigência do contrato) antes de lançar as viagens e de novo antes de salvar. Não grava nada.
  *
- * Sem rede a conferência vira aviso e não trava: o servidor confere tudo no envio.
+ * É de MELHOR ESFORÇO: com rede, pergunta ao servidor (com prazo curto); sem rede, ou com o sinal fraco, a ficha
+ * segue com o que está guardado no aparelho: os avisos do que o SIGA deve recusar (`conferenciaLocal`) e a
+ * validação das viagens pelas regras. Sem rede nada trava: o servidor confere tudo no envio.
  */
 export interface PrecheckState {
   status: 'idle' | 'loading' | 'ok' | 'bloqueado' | 'offline' | 'erro'
@@ -21,14 +31,42 @@ const PRECHECK_IDLE: PrecheckState = { status: 'idle', bloqueios: [], avisos: []
 // O aviso de simulação do servidor repete o que as telas do módulo já dizem.
 const AVISO_DE_SIMULACAO = /^obra em simula/i
 
+/** Os avisos tirados do pacote guardado, para a conferência sem rede. */
+async function avisosDoAparelho(obraId: string, mveId: number, dt: string): Promise<string[]> {
+  const [base, caminhoes] = await Promise.all([
+    lerParte<BaseDoPacoteCarreteiro>(obraId, 'carreteiro', PARTE_BASE),
+    lerParte<CaminhaoDoPacote[]>(obraId, 'carreteiro', PARTE_CAMINHOES),
+  ])
+  if (!base) return []
+  return conferenciaLocal(
+    base,
+    (caminhoes ?? []).find((c) => c.id === mveId),
+    dt,
+  )
+}
+
 export async function rodarPrecheck(
   obraId: string,
   obraSigaId: number,
   mveId: number,
   dt: string,
 ): Promise<PrecheckState> {
+  const semRede = async (): Promise<PrecheckState> => ({
+    ...PRECHECK_IDLE,
+    status: 'offline',
+    avisos: await avisosDoAparelho(obraId, mveId, dt),
+    message: 'Sem rede: as regras do SIGA serão conferidas no envio.',
+  })
+  // sem rede nem tenta: a ficha segue na hora
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return semRede()
   try {
-    const r = await sigaCampoEndpoints.carreteiroPrecheck(obraId, obraSigaId, mveId, dt)
+    const r = await sigaCampoEndpoints.carreteiroPrecheck(
+      obraId,
+      obraSigaId,
+      mveId,
+      dt,
+      PRAZO_CONFERENCIA,
+    )
     return {
       status: r.ok ? 'ok' : 'bloqueado',
       bloqueios: r.bloqueios,
@@ -36,13 +74,7 @@ export async function rodarPrecheck(
       message: null,
     }
   } catch (e) {
-    if (e instanceof ApiError && e.isOffline) {
-      return {
-        ...PRECHECK_IDLE,
-        status: 'offline',
-        message: 'Sem rede: as regras do SIGA serão conferidas no envio.',
-      }
-    }
+    if (e instanceof ApiError && e.isOffline) return semRede()
     const msg = e instanceof Error ? e.message : String(e)
     // recusa do servidor (usuário sem vínculo, obra de outro projeto…): o envio seria recusado pelo mesmo motivo
     if (e instanceof ApiError && !falhaPassageira(e)) {
@@ -55,6 +87,7 @@ export async function rodarPrecheck(
     return {
       ...PRECHECK_IDLE,
       status: 'erro',
+      avisos: await avisosDoAparelho(obraId, mveId, dt),
       message: `Não foi possível conferir as regras agora (${msg}). Serão conferidas no envio.`,
     }
   }

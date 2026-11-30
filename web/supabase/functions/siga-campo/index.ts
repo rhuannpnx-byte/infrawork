@@ -10,8 +10,16 @@
 //   { acao: 'carreteiro_servicos', mve_id, dt? }               serviços do caminhão por contrato; cada um diz se
 //                                                              trava o volume na capacidade do caminhão
 //                                                              (`bloqueioCubagem`, `capacidadeCarga`)
+//   { acao: 'carreteiro_pacote', dt? }                         tudo de uma vez, numa conexão, para uso sem sinal:
+//                                                              obras, chefe e caminhões de cada obra, os serviços de
+//                                                              cada caminhão com a vigência do contrato, locais de
+//                                                              carga, destinos e os equipamentos de carga
+//                                                              (_shared/siga-carreteiro-pacote.ts)
 //   { acao: 'carreteiro_precheck', obra_siga_id, mve_id, dt? } as regras de cabeçalho, sem gravar
 //   { acao: 'carreteiro_enviar', ficha }                       grava a ficha (ou simula, conforme o modo da obra).
+//                                                              Na ficha sem NF a viagem pode levar o equipamento de
+//                                                              carga (`equipamentoCargaId`), conferido contra o
+//                                                              cadastro de MVE ativo do SIGA.
 //                                                              Caminhão próprio: as viagens entram na linha do dia
 //                                                              da Parte Diária; sem ela, a ficha fica guardada
 //                                                              (`aguardandoParteDiaria`) e entra sozinha depois
@@ -23,7 +31,10 @@
 //   { acao: 'parte_diaria_obras', mve_id? }                    obras do chefe no projeto ligado
 //   { acao: 'parte_diaria_servicos', mve_id, obra_siga_id }    serviços do equipamento na obra
 //   { acao: 'parte_diaria_equipes', obra_siga_id }             equipes do projeto da obra, com o encarregado
-//   { acao: 'parte_diaria_pacote', dt? }                       tudo de uma vez, para uso sem sinal
+//   { acao: 'parte_diaria_pacote', dt?, versao? }              tudo de uma vez, para uso sem sinal. Com `versao: 2`:
+//                                                              só os equipamentos com obra neste projeto e, de cada
+//                                                              um, o que monta o contexto no aparelho
+//                                                              (_shared/siga-parte-diaria-pacote.ts)
 //   { acao: 'parte_diaria_enviar_mve', lancamento }            linhas do dia de máquina ou veículo (mvt_mve)
 //   { acao: 'parte_diaria_enviar_epp', lancamento }            período de pequeno porte (mvt_equipamento_pequeno)
 // Recusa de negócio: HTTP 4xx com { error: { code, message, viagemId?, linhaId?, campo?, details } }, como no Monito.
@@ -38,6 +49,7 @@ import {
   obrasDoProjeto,
   servicosDoCaminhao
 } from '../_shared/siga-carreteiro-catalogo.ts'
+import { pacoteDoCarreteiro } from '../_shared/siga-carreteiro-pacote.ts'
 import { comConexao, pool, withTransaction } from '../_shared/monito/ctx.ts'
 import { fichaCarreteiroSchema } from '../_shared/monito/carreteiro-schema.ts'
 import {
@@ -205,6 +217,13 @@ Deno.serve(async (req) => {
         const mveId = inteiro(body.mve_id)
         if (!mveId) return recusa(400, 'MVE_ID_INVALIDO', 'Informe o caminhão.')
         return json({ ok: true, servicos: await servicosDoCaminhao(conexao, mveId, data(body.dt)) })
+      }
+
+      // Tudo que o Carreteiro lê do SIGA, numa conexão: o app guarda no aparelho e trabalha sem sinal. As
+      // conferências de quem pode são as das leituras acima (perfil do cadastro, projetos do chefe, obra do projeto).
+      if (acao === 'carreteiro_pacote') {
+        const pacote = await pacoteDoCarreteiro(conexao, { projeto, usuarioSiga: usuario.sub, dt: data(body.dt) })
+        return json({ ok: true, modo, hoje: hojeSP(), ...pacote })
       }
 
       if (acao === 'carreteiro_precheck') {

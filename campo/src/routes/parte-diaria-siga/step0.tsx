@@ -7,6 +7,7 @@ import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { PickerField } from '@/features/common/fields'
 import { focarPrimeiroInvalido } from '@/features/common/useFolha'
+import { quandoGuardado } from '@/core/offline/pacotes'
 import { Aviso } from '@/features/carreteiroSiga/Aviso'
 import { dataBR, datasPermitidas, hojeSP } from '@/features/parteDiariaSiga/parteDiariaRegras'
 import {
@@ -48,11 +49,12 @@ function situacaoNoMes(m: MveParte): string {
  *
  *  - a data é a de hoje ou a de ontem (o app lança os dois dias); o período de equipamento de pequeno porte tem
  *    sempre o dia de hoje como referência;
- *  - os equipamentos são os do mês que o SIGA libera para o usuário: máquina e veículo, lançados por dia com
- *    horímetro ou odômetro, e equipamento de pequeno porte, lançado por período;
- *  - com o equipamento escolhido, busca o contexto no SIGA (contrato, transferência, medição gerada, situação do
- *    dia, horímetro inicial). Bloqueio do SIGA trava aqui, com a mensagem de lá. Sem rede vira aviso: vale o
- *    guardado no aparelho e o servidor confere no envio.
+ *  - os equipamentos são os que o SIGA libera para o usuário: máquina e veículo, lançados por dia com horímetro ou
+ *    odômetro, e equipamento de pequeno porte, lançado por período. A lista é a do pacote guardado no aparelho
+ *    (`core/offline`): abre igual com rede e sem ela, hoje e na virada do mês;
+ *  - com o equipamento escolhido, o contexto (contrato, transferência, medição gerada, situação do dia, horímetro
+ *    inicial) é montado no aparelho e, com rede, conferido no servidor. Bloqueio do SIGA trava aqui, com a
+ *    mensagem de lá. Sem rede vale o do aparelho, com aviso: o servidor confere no envio.
  */
 export function ParteDiariaSigaStep0Route() {
   const authed = useIsAuthenticated()
@@ -76,7 +78,7 @@ export function ParteDiariaSigaStep0Route() {
     if (!vale) setDt(hoje)
   }, [aberta, store.modulo, store.dt, hoje, setDt])
 
-  const mves = useMvesParteDiaria(aberta ? obraId : null, store.dt)
+  const mves = useMvesParteDiaria(aberta ? obraId : null)
   const ctx = useContextoDoLancamento(aberta)
 
   const itens = useMemo(
@@ -133,7 +135,20 @@ export function ParteDiariaSigaStep0Route() {
     navigate('/parte-diaria-siga/step1')
   }
 
-  const semLista = !mves.loading && mves.source == null
+  const semLista = !mves.loading && !mves.tem
+  const semAsListas = mves.listas.baixando
+    ? 'Baixando as listas do SIGA…'
+    : 'As listas do SIGA desta obra ainda não estão no aparelho. Conecte-se à internet para baixá-las.'
+  // lista de outro dia: a tela diz de quando é (o SIGA confere no envio)
+  const listaDe =
+    mves.tem && !mves.listas.deHoje && mves.listas.guardadoEm != null
+      ? `Lista de equipamentos guardada em ${quandoGuardado(mves.listas.guardadoEm)}.`
+      : null
+  // quem vê a empresa inteira no SIGA (administrador): a lista traz só o que tem obra a lançar nesta obra
+  const foraDaLista =
+    mves.foraDoProjeto > 0
+      ? `${contar(mves.foraDoProjeto, 'equipamento do SIGA não aparece', 'equipamentos do SIGA não aparecem')} aqui: ${mves.foraDoProjeto === 1 ? 'está' : 'estão'} com chefe de equipe que não tem o projeto desta obra.`
+      : null
   const inicio = horimetroInicial(store)
 
   return (
@@ -213,8 +228,8 @@ export function ParteDiariaSigaStep0Route() {
               ? epp
                 ? 'Equipamento de pequeno porte: lançado por período'
                 : 'Máquina ou veículo: lançado por dia, com horímetro ou odômetro'
-              : mves.loading && mves.source == null
-                ? 'Buscando os equipamentos do mês no SIGA…'
+              : mves.loading
+                ? 'Lendo os equipamentos…'
                 : undefined
           }
         />
@@ -223,17 +238,10 @@ export function ParteDiariaSigaStep0Route() {
             <p>{mves.recusa}</p>
           </Aviso>
         )}
-        {!mves.loading && mves.source === 'cache' && !mves.recusa && (
-          <p className="text-xs text-warn">
-            Sem rede: a lista de equipamentos é a guardada no aparelho.
-          </p>
+        {listaDe && !mves.recusa && (
+          <p className="text-xs text-warn">{listaDe} O SIGA confere tudo no envio.</p>
         )}
-        {semLista && !mves.recusa && (
-          <p className="text-xs text-warn">
-            Sem rede e sem a lista de equipamentos do mês no aparelho. Conecte-se à internet e tente
-            de novo.
-          </p>
-        )}
+        {semLista && !mves.recusa && <p className="text-xs text-warn">{semAsListas}</p>}
 
         {/* Conferência do SIGA para o equipamento escolhido, na data */}
         {conferindo && (
@@ -263,6 +271,11 @@ export function ParteDiariaSigaStep0Route() {
               ))}
             </ul>
           </Aviso>
+        )}
+        {store.mveId != null && !conferindo && ctx.conferindo && (
+          <p className="inline-flex items-center gap-2 text-xs text-on-surface-dim">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Conferindo com o SIGA…
+          </p>
         )}
         {store.mveId != null && ctx.message && !ctx.recusa && (
           <div className="space-y-2">
@@ -365,23 +378,24 @@ export function ParteDiariaSigaStep0Route() {
           searchHint="Buscar por prefixo, marca ou modelo"
           emptyMessage={
             mves.loading
-              ? 'Buscando os equipamentos…'
+              ? 'Lendo os equipamentos…'
               : mves.recusa
                 ? mves.recusa
-                : mves.source == null
-                  ? 'Sem rede e sem a lista de equipamentos no aparelho. Conecte-se à internet e tente de novo.'
-                  : 'Nenhum equipamento com contrato vigente liberado para você neste mês.'
+                : !mves.tem
+                  ? semAsListas
+                  : (foraDaLista ??
+                    'Nenhum equipamento com contrato vigente liberado para você neste mês.')
           }
           header={
-            mves.loading && mves.source != null ? (
-              <p className="flex items-center gap-2 px-4 pb-2 text-xs text-on-surface-dim">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Atualizando a lista…
-              </p>
-            ) : !mves.loading && mves.source === 'cache' ? (
-              <p className="px-4 pb-2 text-xs text-warn">
-                Sem rede: lista guardada no aparelho. Contrato e bloqueios serão conferidos no
-                envio.
-              </p>
+            listaDe || foraDaLista ? (
+              <div className="space-y-1 px-4 pb-2 text-xs">
+                {listaDe && (
+                  <p className="text-warn">
+                    {listaDe} Contrato e bloqueios serão conferidos no envio.
+                  </p>
+                )}
+                {foraDaLista && <p className="text-on-surface-dim">{foraDaLista}</p>}
+              </div>
             ) : null
           }
         />

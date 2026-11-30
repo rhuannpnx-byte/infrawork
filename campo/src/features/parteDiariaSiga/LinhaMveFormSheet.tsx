@@ -1,6 +1,8 @@
 import { useEffect, useId, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Loader2, X } from 'lucide-react'
+import { X } from 'lucide-react'
+import { quandoGuardado } from '@/core/offline/pacotes'
+import { useSituacaoDasListas } from '@/core/offline/usePacotes'
 import { Button } from '@/core/ui/Button'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import {
@@ -43,7 +45,8 @@ import {
  * Como no SIGA:
  *  - só grava sem erro (a mesma validação do servidor, em `parteDiariaRegras`);
  *  - o início não é digitado: a primeira linha parte do horímetro do SIGA e cada fração, do término da anterior;
- *  - serviço e equipe são os da obra escolhida (trocar a obra limpa os dois);
+ *  - serviço e equipe são os da obra escolhida (trocar a obra limpa os dois); as listas vêm do pacote guardado no
+ *    aparelho (`core/offline`), e o seletor diz de quando são quando não são de hoje;
  *  - a equipe é obrigatória em toda linha, principal ou fração: ao salvar a grade do mês, o SIGA exige equipe em
  *    todas as linhas, e uma fração sem equipe travaria o mês inteiro do equipamento lá.
  */
@@ -74,7 +77,7 @@ const FALTA: Partial<Record<CampoLinha, string>> = {
   hFim: 'Informe a hora de fim.',
 }
 
-const semLista = 'Conecte-se à internet e abra a Parte Diária de novo.'
+const semLista = 'Conecte-se à internet para baixá-las.'
 
 export function LinhaMveFormSheet({ state, initial, destaque, onSave, onDismiss }: Props) {
   const ctx = contextoMve(state)
@@ -93,9 +96,17 @@ export function LinhaMveFormSheet({ state, initial, destaque, onSave, onDismiss 
   const folhaRef = useFolha<HTMLFormElement>(true, onDismiss)
   const tituloId = useId()
 
-  // Sem o contexto (sem rede), as obras vêm da lista guardada.
-  const obrasGuardadas = useObrasParteDiaria(state.obraId, !ctx, state.mveId)
+  // Sem o contexto do equipamento, as obras são as do pacote guardado.
+  const obrasGuardadas = useObrasParteDiaria(state.obraId, !ctx)
   const obras: ObraParte[] = ctx?.obras ?? obrasGuardadas.items
+  const listas = useSituacaoDasListas(state.obraId, 'parte_diaria')
+  // listas de outro dia: o seletor diz de quando são (o SIGA confere no envio)
+  const listasDe =
+    listas.tem && !listas.deHoje && listas.guardadoEm != null ? (
+      <p className="px-4 pb-2 text-xs text-warn">
+        Lista do SIGA guardada em {quandoGuardado(listas.guardadoEm)}. Será conferida no envio.
+      </p>
+    ) : null
   const servicos = useServicosParteDiaria(state.obraId, state.mveId, linha.obraId)
   const equipes = useEquipesParteDiaria(state.obraId, linha.obraId)
 
@@ -440,18 +451,12 @@ export function LinhaMveFormSheet({ state, initial, destaque, onSave, onDismiss 
           searchHint="Buscar obra"
           emptyMessage={
             obrasGuardadas.loading
-              ? 'Buscando as obras do SIGA…'
-              : obrasGuardadas.recusa
-                ? obrasGuardadas.recusa
-                : !ctx && obrasGuardadas.source == null
-                  ? `Sem rede e sem a lista de obras no aparelho. ${semLista}`
-                  : 'Nenhuma obra do SIGA liberada para você neste projeto.'
+              ? 'Lendo as obras do SIGA…'
+              : !ctx && !obrasGuardadas.tem
+                ? `As obras do SIGA não estão no aparelho. ${semLista}`
+                : 'Nenhuma obra do SIGA liberada para você neste projeto.'
           }
-          header={
-            !ctx && !obrasGuardadas.loading && obrasGuardadas.source === 'cache' ? (
-              <p className="px-4 pb-2 text-xs text-warn">Sem rede: lista guardada no aparelho.</p>
-            ) : null
-          }
+          header={listasDe}
         />
       )}
       {picker === 'servico' && (
@@ -473,14 +478,12 @@ export function LinhaMveFormSheet({ state, initial, destaque, onSave, onDismiss 
             semObra
               ? 'Escolha a obra primeiro.'
               : servicos.loading
-                ? 'Buscando os serviços…'
-                : servicos.recusa
-                  ? servicos.recusa
-                  : servicos.source == null
-                    ? `Sem rede e sem os serviços desta obra no aparelho. ${semLista}`
-                    : 'Nenhum serviço para este equipamento nesta obra.'
+                ? 'Lendo os serviços…'
+                : !servicos.tem
+                  ? `Os serviços deste equipamento não estão no aparelho. ${semLista}`
+                  : 'Nenhum serviço para este equipamento nesta obra.'
           }
-          header={<SituacaoDaLista lista={servicos} />}
+          header={listasDe}
         />
       )}
       {picker === 'encarregado' && (
@@ -497,7 +500,7 @@ export function LinhaMveFormSheet({ state, initial, destaque, onSave, onDismiss 
             semObra
               ? 'Escolha a obra primeiro.'
               : equipes.loading
-                ? 'Buscando as equipes…'
+                ? 'Lendo as equipes…'
                 : 'Nenhum encarregado nas equipes desta obra.'
           }
           header={
@@ -543,41 +546,16 @@ export function LinhaMveFormSheet({ state, initial, destaque, onSave, onDismiss 
             semObra
               ? 'Escolha a obra primeiro.'
               : equipes.loading
-                ? 'Buscando as equipes…'
-                : equipes.recusa
-                  ? equipes.recusa
-                  : equipes.source == null
-                    ? `Sem rede e sem as equipes desta obra no aparelho. ${semLista}`
-                    : 'Nenhuma equipe ativa no projeto desta obra.'
+                ? 'Lendo as equipes…'
+                : !equipes.tem
+                  ? `As equipes desta obra não estão no aparelho. ${semLista}`
+                  : 'Nenhuma equipe ativa no projeto desta obra.'
           }
-          header={<SituacaoDaLista lista={equipes} />}
+          header={listasDe}
         />
       )}
     </div>
   )
-}
-
-/** Diz, no topo do seletor, quando a lista está sendo renovada ou é a guardada no aparelho. */
-function SituacaoDaLista({
-  lista,
-}: {
-  lista: { loading: boolean; source: 'live' | 'cache' | null }
-}) {
-  if (lista.loading && lista.source != null) {
-    return (
-      <p className="flex items-center gap-2 px-4 pb-2 text-xs text-on-surface-dim">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Atualizando a lista…
-      </p>
-    )
-  }
-  if (!lista.loading && lista.source === 'cache') {
-    return (
-      <p className="px-4 pb-2 text-xs text-warn">
-        Sem rede: lista guardada no aparelho. Será conferida no envio.
-      </p>
-    )
-  }
-  return null
 }
 
 /** Valor só de leitura com a mesma altura de um campo, para ficar lado a lado com um (início ao lado do término). */

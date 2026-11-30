@@ -39,7 +39,8 @@ const AVISO_DE_SIMULACAO = /^obra em simula/i
 /**
  * Passo 3 de 3: revisar e salvar.
  *  - com rede, busca o contexto de novo: o dia pode ter sido lançado no SIGA ou o horímetro pode ter mudado desde o
- *    passo anterior. Se mudou, a tela avisa e as linhas são conferidas com o que vale agora. Sem rede vira aviso;
+ *    passo anterior. Se mudou, a tela avisa e as linhas são conferidas com o que vale agora. Sem rede, ou com o
+ *    sinal fraco, vale o contexto montado no aparelho, com aviso (a conferência espera alguns segundos, não mais);
  *  - as linhas (ou o período) passam pelas regras do SIGA; com erro, a tela lista e não salva;
  *  - salvar grava na fila e tenta enviar na hora. Depois de enviada, a parte diária só muda no SIGA.
  */
@@ -69,7 +70,8 @@ export function ParteDiariaSigaStep2Route() {
   const mve = store.modulo === 'MVE'
   if (mve && store.linhas.length === 0) return <Navigate to="/parte-diaria-siga/step1" replace />
 
-  const conferindo = ctx.status === 'loading'
+  // espera a conferência no servidor antes de salvar (ela tem prazo curto: sem resposta, segue com o do aparelho)
+  const conferindo = ctx.status === 'loading' || ctx.conferindo
   const errosLinhas = mve ? errosDoLancamentoMve(store) : []
   const errosPeriodo = mve ? [] : errosEpp(store)
   const bloqueios = conferindo ? [] : bloqueiosDoContexto(store)

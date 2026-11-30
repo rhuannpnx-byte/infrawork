@@ -12,14 +12,12 @@ import { sigaCampoEndpoints } from './endpoints'
 import { ApiError } from './fetchClient'
 import type { LancamentoEppDto, LancamentoMveDto } from '@/features/parteDiariaSiga/tipos'
 
+// `undefined` = corpo que não é JSON (uma página de erro de um proxy, por exemplo)
 const resposta = (status: number, corpo: unknown): Response =>
   ({
     ok: status >= 200 && status < 300,
     status,
-    json: async () => {
-      if (corpo === undefined) throw new Error('sem JSON')
-      return corpo
-    },
+    text: async () => (corpo === undefined ? '<html>erro</html>' : JSON.stringify(corpo)),
   }) as unknown as Response
 
 const fetchFalso = vi.fn()
@@ -74,25 +72,15 @@ describe('função siga-campo: Parte Diária', () => {
           : { ok: true },
       )
     })
-    await sigaCampoEndpoints.parteDiariaMves('o', '2026-11-29')
-    await sigaCampoEndpoints.parteDiariaMves('o')
     await sigaCampoEndpoints.parteDiariaContexto('o', 501, '2026-11-28')
-    await sigaCampoEndpoints.parteDiariaObras('o')
-    await sigaCampoEndpoints.parteDiariaObras('o', 501)
-    await sigaCampoEndpoints.parteDiariaServicos('o', 501, 77)
-    await sigaCampoEndpoints.parteDiariaEquipes('o', 77)
     await sigaCampoEndpoints.parteDiariaPacote('o', '2026-11-29')
+    await sigaCampoEndpoints.parteDiariaPacote('o')
     await sigaCampoEndpoints.parteDiariaEnviarMve('o', lancamentoMve)
     await sigaCampoEndpoints.parteDiariaEnviarEpp('o', lancamentoEpp)
     expect(fetchFalso.mock.calls.map((c) => JSON.parse(c[1].body))).toEqual([
-      { acao: 'parte_diaria_mves', obra_id: 'o', dt: '2026-11-29' },
-      { acao: 'parte_diaria_mves', obra_id: 'o' },
       { acao: 'parte_diaria_contexto', obra_id: 'o', mve_id: 501, dt: '2026-11-28' },
-      { acao: 'parte_diaria_obras', obra_id: 'o' },
-      { acao: 'parte_diaria_obras', obra_id: 'o', mve_id: 501 },
-      { acao: 'parte_diaria_servicos', obra_id: 'o', mve_id: 501, obra_siga_id: 77 },
-      { acao: 'parte_diaria_equipes', obra_id: 'o', obra_siga_id: 77 },
-      { acao: 'parte_diaria_pacote', obra_id: 'o', dt: '2026-11-29' },
+      { acao: 'parte_diaria_pacote', obra_id: 'o', dt: '2026-11-29', versao: 2 },
+      { acao: 'parte_diaria_pacote', obra_id: 'o', versao: 2 },
       { acao: 'parte_diaria_enviar_mve', obra_id: 'o', lancamento: { id: 'l', linhas: [] } },
       { acao: 'parte_diaria_enviar_epp', obra_id: 'o', lancamento: { id: 'p' } },
     ])
@@ -102,91 +90,98 @@ describe('função siga-campo: Parte Diária', () => {
     expect(init.headers.Authorization).toBe('Bearer token-da-sessao')
   })
 
-  it('equipamentos do mês: o modo do módulo, a sessão e os itens; lista que não veio entra vazia', async () => {
-    fetchFalso.mockResolvedValue(
-      resposta(200, {
-        ok: true,
-        modo: 'simulacao',
-        hoje: '2026-11-29',
-        dt: '2026-11-29',
-        mes: '2026-11',
-        sessao: { usuarioId: 9, perfil: 'CE', admin: false, chefeSessaoId: 9, permissoes: {} },
-        items: [mveBruta, { ...mveBruta, id: 601, tipo: 'E', mveTp: 'E' }, { prefixo: 'sem id' }],
-      }),
-    )
-    expect(await sigaCampoEndpoints.parteDiariaMves('o')).toEqual({
+  it('pacote: o modo, a sessão de cada módulo, as listas e o detalhe por equipamento; o que não veio entra vazio', async () => {
+    const corpo = {
+      ok: true,
+      versao: 2,
       modo: 'simulacao',
       hoje: '2026-11-29',
       dt: '2026-11-29',
-      mes: '2026-11',
-      sessao: { usuarioId: 9, perfil: 'CE', admin: false, chefeSessaoId: 9 },
-      items: [
-        {
-          id: 501,
-          prefixo: 'EH-501',
-          marca: 'Cat',
-          modelo: '320',
-          subgrupo: 'Escavadeira',
-          tipo: 'M',
-          mveTp: 'M',
-          medicaoGerada: false,
-          qtdMovimentacao: 3,
+      sessao: { usuarioId: 9, perfil: 'CE', admin: false, chefeSessaoId: 9, permissoes: {} },
+      sessoes: {
+        MVE: {
+          usuarioId: 9,
+          perfil: 'CE',
+          admin: false,
+          chefeSessaoId: 9,
+          permissoes: { inserirMve: true, inserirEpp: false, inibirRetroativo: false },
         },
-        expect.objectContaining({ id: 601, tipo: 'E' }),
-      ],
-    })
-    fetchFalso.mockResolvedValue(resposta(200, { ok: true }))
-    expect(await sigaCampoEndpoints.parteDiariaMves('o')).toMatchObject({
-      modo: 'desligada',
-      items: [],
-    })
-  })
-
-  it('listas de obras, serviços e equipes vêm em { items }', async () => {
-    fetchFalso.mockResolvedValue(
-      resposta(200, {
-        ok: true,
-        items: [{ id: 77, codigo: '6508-R', nome: 'Lote 1', projetoId: 12, projetoCmve: true }],
-      }),
-    )
-    expect(await sigaCampoEndpoints.parteDiariaObras('o')).toEqual([
-      { id: 77, codigo: '6508-R', nome: 'Lote 1', projetoId: 12, projetoCmve: true },
-    ])
-    fetchFalso.mockResolvedValue(
-      resposta(200, {
-        ok: true,
-        items: [
-          {
-            id: 901,
-            nome: 'Escavação',
-            isento: false,
-            grupoId: 1,
-            grupoNome: 'Produção',
-            inativo: false,
-            coringa: false,
-            tp: null,
-          },
-        ],
-      }),
-    )
-    expect(await sigaCampoEndpoints.parteDiariaServicos('o', 501, 77)).toEqual([
-      {
-        id: 901,
-        nome: 'Escavação',
-        isento: false,
-        grupoId: 1,
-        grupoNome: 'Produção',
-        inativo: false,
+        EPP: { recusa: { code: 'PERFIL_NAO_SUPORTADO', message: 'Sem acesso ao pequeno porte.' } },
       },
+      configs: { difKm: 1600, difHora: 22, horaInicioFim: 24, diasRetroativo: 270 },
+      mves: [mveBruta, { ...mveBruta, id: 601, tipo: 'E', mveTp: 'E' }, { prefixo: 'sem id' }],
+      obras: [{ id: 77, codigo: '6508-R', nome: 'Lote 1', projetoId: 12, projetoCmve: true }],
+      servicos: [
+        { id: 901, nome: 'Escavação', isento: false, grupoId: 1, grupoNome: 'Produção', inativo: false, coringa: false, tp: null },
+      ],
+      universais: [901],
+      servicosPorSubgrupo: { '4': [901] },
+      servicosPorObra: { '77': [901] },
+      subgrupoPorMve: { '501': 4 },
+      equipesPorProjeto: { '12': [{ id: 31, nome: 'Terraplenagem', encarregadoId: 4 }] },
+      resumoDia: { '501': { horimetroSugerido: 1250, formularioMedicao: 'MVE', linhasHoje: 0 } },
+      resumoOntem: { dt: '2026-11-28', porMve: {} },
+      chefesDoProjeto: [9],
+      detalhesCortados: 0,
+      detalhes: {
+        '501': {
+          contratos: [
+            { contratoItemId: 1102, pup: 210, formularioMedicao: 'MVE', dtInicio: '2026-01-01', dtFinal: '2027-12-31', projetoId: 12, projetoCmve: false, servicoId: null },
+            { contratoItemId: 1101, pup: 180, formularioMedicao: 'MVE', dtInicio: '2026-01-01', dtFinal: '2027-12-31', projetoId: 12, projetoCmve: false, servicoId: null },
+          ],
+          transferencia: { id: 20, dt: '2026-01-01', destinoId: 9 },
+          hodometroBase: { id: 20, hodometro: 1250 },
+          linhas: [
+            { sigaMveId: 8, dt: '2026-11-28', termino: 1290, chefeEquipeId: 9, transferenciaId: 20, medicaoGerada: 'N' },
+          ],
+          ultimoDtChefe: '2026-11-28',
+        },
+      },
+    }
+    fetchFalso.mockResolvedValue(resposta(200, corpo))
+    const { pacote, bytes } = await sigaCampoEndpoints.parteDiariaPacote('o')
+    expect(bytes).toBeGreaterThan(1000)
+    expect(pacote.base).toMatchObject({
+      versao: 2,
+      modo: 'simulacao',
+      dt: '2026-11-29',
+      sessoes: {
+        MVE: { usuarioId: 9, chefeSessaoId: 9, permissoes: { inserirMve: true, inserirEpp: false } },
+        EPP: null,
+      },
+      recusas: { MVE: null, EPP: 'Sem acesso ao pequeno porte.' },
+      configs: { difKm: 1600, diasRetroativo: 270 },
+      obras: [{ id: 77, codigo: '6508-R', nome: 'Lote 1', projetoId: 12, projetoCmve: true }],
+      equipesPorProjeto: { '12': [{ id: 31, nome: 'Terraplenagem', encarregadoId: 4, encarregadoNome: null }] },
+      chefesDoProjeto: [9],
+    })
+    // equipamento sem o mínimo (o id) fica de fora
+    expect(pacote.mves.map((m) => [m.id, m.tipo, m.primeiroHorimetro])).toEqual([
+      [501, 'M', 0],
+      [601, 'E', 0],
     ])
+    expect(pacote.resumo).toMatchObject({ dt: '2026-11-29', ontem: { dt: '2026-11-28' } })
+    // o detalhe: contratos do menor número para o maior, e o que não veio entra vazio
+    const d = pacote.detalhes['501']!
+    expect(d.contratos.map((c) => c.contratoItemId)).toEqual([1101, 1102])
+    expect(d.transferencia).toMatchObject({ id: 20, destinoId: 9, origemId: null })
+    expect(d.linhas[0]).toMatchObject({ sigaMveId: 8, termino: 1290, medicaoGerada: false })
+    expect([d.transferenciasRecentes, d.periodos, d.avisos]).toEqual([[], [], []])
+
+    // servidor que ainda não manda os detalhes (pacote antigo): só as listas, com a sessão única nos dois módulos
     fetchFalso.mockResolvedValue(
-      resposta(200, { ok: true, items: [{ id: 31, nome: 'Terraplenagem', encarregadoId: 4 }] }),
+      resposta(200, { ok: true, modo: 'ligada', dt: '2026-11-29', sessao: corpo.sessao, mves: [mveBruta] }),
     )
-    expect(await sigaCampoEndpoints.parteDiariaEquipes('o', 77)).toEqual([
-      { id: 31, nome: 'Terraplenagem', encarregadoId: 4, encarregadoNome: null },
-    ])
+    const antigo = (await sigaCampoEndpoints.parteDiariaPacote('o')).pacote
+    expect(antigo.base.versao).toBe(1)
+    expect(antigo.base.sessoes.MVE).toMatchObject({ usuarioId: 9, permissoes: { inserirMve: false } })
+    expect(antigo.detalhes).toEqual({})
     fetchFalso.mockResolvedValue(resposta(200, { ok: true }))
-    expect(await sigaCampoEndpoints.parteDiariaEquipes('o', 77)).toEqual([])
+    expect((await sigaCampoEndpoints.parteDiariaPacote('o')).pacote).toMatchObject({
+      base: { modo: 'desligada', obras: [] },
+      mves: [],
+      resumo: null,
+    })
   })
 
   it('contexto sem o tipo do equipamento não vale: erro de servidor, que as telas tratam como falha passageira', async () => {
@@ -200,7 +195,7 @@ describe('função siga-campo: Parte Diária', () => {
         error: { code: 'USUARIO_SEM_VINCULO', message: 'Ligue o usuário ao SIGA.', details: {} },
       }),
     )
-    const semVinculo = await erroDe(sigaCampoEndpoints.parteDiariaMves('o'))
+    const semVinculo = await erroDe(sigaCampoEndpoints.parteDiariaPacote('o'))
     expect(semVinculo).toBeInstanceOf(ApiError)
     expect([semVinculo.status, semVinculo.code, semVinculo.message]).toEqual([
       403,

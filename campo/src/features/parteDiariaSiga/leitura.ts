@@ -9,10 +9,7 @@ import type {
   LinhaMveSiga,
   ModoParteDiaria,
   MveParte,
-  MvesParteDiaria,
   ObraParte,
-  PacoteParteDiaria,
-  ResumoDiaMve,
   ServicoParteDto,
   SessaoParte,
 } from './tipos'
@@ -26,12 +23,12 @@ import type {
 
 type Bruto = Record<string, unknown>
 
-const objeto = (v: unknown): Bruto =>
+export const objeto = (v: unknown): Bruto =>
   v != null && typeof v === 'object' && !Array.isArray(v) ? (v as Bruto) : {}
-const itens = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
-const texto = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
-const sim = (v: unknown): boolean => v === true || v === 'S'
-function numero(v: unknown): number | null {
+export const itens = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+export const texto = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+export const sim = (v: unknown): boolean => v === true || v === 'S'
+export function numero(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null
   if (typeof v === 'string' && v.trim() !== '') {
     const n = Number(v)
@@ -39,13 +36,14 @@ function numero(v: unknown): number | null {
   }
   return null
 }
-const presentes = <T>(lista: (T | null)[]): T[] => lista.filter((x): x is T => x != null)
+export const presentes = <T>(lista: (T | null)[]): T[] =>
+  lista.filter((x): x is T => x != null)
 
 export function lerModo(v: unknown): ModoParteDiaria {
   return v === 'simulacao' || v === 'ligada' ? v : 'desligada'
 }
 
-function lerSessao(v: unknown): SessaoParte {
+export function lerSessao(v: unknown): SessaoParte {
   const s = objeto(v)
   return {
     usuarioId: numero(s.usuarioId),
@@ -143,7 +141,7 @@ function lerContratoDoMes(v: unknown): ContratoDoMes | null {
   }
 }
 
-function lerLinhaMve(v: unknown): LinhaMveSiga | null {
+export function lerLinhaMve(v: unknown): LinhaMveSiga | null {
   const l = objeto(v)
   const sigaMveId = numero(l.sigaMveId)
   const dt = texto(l.dt)
@@ -165,7 +163,7 @@ function lerLinhaMve(v: unknown): LinhaMveSiga | null {
   }
 }
 
-function lerLinhaEpp(v: unknown): LinhaEppSiga | null {
+export function lerLinhaEpp(v: unknown): LinhaEppSiga | null {
   const l = objeto(v)
   const sigaEppId = numero(l.sigaEppId)
   const dtInicial = texto(l.dtInicial)
@@ -185,7 +183,7 @@ function lerLinhaEpp(v: unknown): LinhaEppSiga | null {
   }
 }
 
-function lerConfigs(v: unknown): ConfigParteDiariaDto {
+export function lerConfigs(v: unknown): ConfigParteDiariaDto {
   const c = objeto(v)
   return {
     difKm: numero(c.difKm),
@@ -212,20 +210,6 @@ function lerDia(v: unknown): DiaMve {
     contratoDia: lerContrato(d.contratoDia),
     hodometroTransferenciaNoDia: numero(d.hodometroTransferenciaNoDia),
     hodometroTransferenciaDiaSeguinte: numero(d.hodometroTransferenciaDiaSeguinte),
-  }
-}
-
-/** `parte_diaria_mves` */
-export function lerMves(corpo: unknown): MvesParteDiaria {
-  const r = objeto(corpo)
-  const dt = texto(r.dt) ?? ''
-  return {
-    modo: lerModo(r.modo),
-    hoje: texto(r.hoje) ?? '',
-    dt,
-    mes: texto(r.mes) ?? dt.slice(0, 7),
-    sessao: lerSessao(r.sessao),
-    items: presentes(itens(r.items).map(lerMve)),
   }
 }
 
@@ -280,52 +264,10 @@ export function lerContexto(corpo: unknown): ContextoParteDiaria | null {
   }
 }
 
-const lerIds = (v: unknown): number[] => presentes(itens(v).map(numero))
+export const lerIds = (v: unknown): number[] => presentes(itens(v).map(numero))
 
-function lerMapa<T>(v: unknown, ler: (item: unknown) => T): Record<string, T> {
+export function lerMapa<T>(v: unknown, ler: (item: unknown) => T): Record<string, T> {
   const saida: Record<string, T> = {}
   for (const [chave, valor] of Object.entries(objeto(v))) saida[chave] = ler(valor)
   return saida
-}
-
-function lerResumo(v: unknown): ResumoDiaMve {
-  const r = objeto(v)
-  const f = r.formularioMedicao
-  return {
-    horimetroSugerido: numero(r.horimetroSugerido),
-    formularioMedicao: f === 'MVE' || f === 'P' ? f : null,
-    linhasHoje: numero(r.linhasHoje) ?? 0,
-  }
-}
-
-/** `parte_diaria_pacote` */
-export function lerPacote(corpo: unknown): PacoteParteDiaria {
-  const r = objeto(corpo)
-  const dt = texto(r.dt) ?? ''
-  const ontem = objeto(r.resumoOntem)
-  const ontemDt = texto(ontem.dt)
-  return {
-    modo: lerModo(r.modo),
-    hoje: texto(r.hoje) ?? '',
-    dt,
-    mes: texto(r.mes) ?? dt.slice(0, 7),
-    mves: presentes(itens(r.mves).map(lerMve)),
-    obras: presentes(itens(r.obras).map(lerObra)),
-    servicos: presentes(itens(r.servicos).map(lerServico)),
-    universais: lerIds(r.universais),
-    servicosPorSubgrupo: lerMapa(r.servicosPorSubgrupo, lerIds),
-    servicosPorObra: lerMapa(r.servicosPorObra, lerIds),
-    subgrupoPorMve: lerMapa(r.subgrupoPorMve, numero),
-    equipesPorProjeto: lerMapa(r.equipesPorProjeto, (v) => presentes(itens(v).map(lerEquipe))),
-    resumoDia:
-      r.resumoDia != null && typeof r.resumoDia === 'object'
-        ? lerMapa(r.resumoDia, lerResumo)
-        : null,
-    resumoOntem: ontemDt ? { dt: ontemDt, porMve: lerMapa(ontem.porMve, lerResumo) } : null,
-  }
-}
-
-/** Lista `{ items }` das leituras de obras, serviços e equipes. */
-export function lerItens<T>(corpo: unknown, ler: (item: unknown) => T | null): T[] {
-  return presentes(itens(objeto(corpo).items).map(ler))
 }

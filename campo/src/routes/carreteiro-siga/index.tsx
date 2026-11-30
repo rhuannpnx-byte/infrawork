@@ -1,20 +1,15 @@
-import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, ChevronRight, Clock, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { useCatalogo, useFichasCarreteiroSiga, useObra } from '@/core/db/daos'
-import { db } from '@/core/db/dexie'
 import type { DraftCarreteiroSiga, OutCarreteiroSiga } from '@/core/db/entities'
+import { useEstadoDoPacote, useRenovarAoAbrir } from '@/core/offline/usePacotes'
+import { ListasDoSiga } from '@/features/common/ListasDoSiga'
+import { itensDoCarreteiro } from '@/features/common/itensDosPacotes'
 import { SeloEnvio, SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
 import { Aviso, AvisoSimulacao } from '@/features/carreteiroSiga/Aviso'
-import { lerCache, quandoGuardado } from '@/features/carreteiroSiga/carreteiroCache'
-import {
-  aquecerCarreteiroSiga,
-  chavePreCarga,
-  type PreCargaCarreteiro,
-} from '@/features/carreteiroSiga/carreteiroOffline'
-import { dataBR, hojeSP } from '@/features/carreteiroSiga/carreteiroRegras'
+import { dataBR } from '@/features/carreteiroSiga/carreteiroRegras'
 import {
   descartarFichaRecusada,
   reenviarFichaRecusada,
@@ -39,7 +34,7 @@ import {
 } from '@/features/carreteiroSiga/useCatalogoCarreteiro'
 import { useFichasPropriasNoServidor } from '@/features/carreteiroSiga/useFichasPropriasNoServidor'
 import { cn } from '@/lib/cn'
-import { contar, plural } from '@/lib/texto'
+import { contar } from '@/lib/texto'
 
 const NAO_LIGADO = 'O Carreteiro desta obra ainda não está ligado'
 
@@ -55,7 +50,8 @@ const NAO_LIGADO = 'O Carreteiro desta obra ainda não está ligado'
  *  - "Nova ficha".
  * A ficha gravada sai da tela (depois de enviada só muda no SIGA); a que ainda espera o envio vira uma linha.
  *
- * Ao abrir, com rede, renova as listas do SIGA e guarda as de hoje para usar sem sinal.
+ * As listas do SIGA (obras, caminhões, serviços…) vêm do pacote guardado no aparelho, que o app baixa sozinho
+ * (`core/offline`). Abrir esta tela com rede só renova o pacote se ele tiver mais de 15 minutos.
  */
 export function CarreteiroSigaIndexRoute() {
   const authed = useIsAuthenticated()
@@ -67,8 +63,7 @@ export function CarreteiroSigaIndexRoute() {
   const cat = useCatalogoCarreteiro(obraId)
   const modo = useModoCarreteiro(obraId)
   const fichas = useFichasCarreteiroSiga(obraId)
-  const [preCarga, setPreCarga] = useState<PreCargaCarreteiro | null>(null)
-  const [guardando, setGuardando] = useState(false)
+  const pacote = useEstadoDoPacote(obraId, 'carreteiro')
   // Frota própria: pergunta ao servidor como estão as fichas que ele guarda (uma vez, ao abrir a lista). Com o
   // módulo desligado só pergunta se o aparelho sabe de alguma esperando.
   const esperandoNoAparelho = fichas ? fichasEsperando(fichas.enviadas).length : 0
@@ -77,31 +72,8 @@ export function CarreteiroSigaIndexRoute() {
     fichas != null && (modo === 'simulacao' || modo === 'ligada' || esperandoNoAparelho > 0),
   )
 
-  // Com o catálogo confirmado online, guarda os caminhões e os serviços de hoje (uma vez por dia por obra).
-  const catalogoAoVivo = cat.source === 'live' && !cat.loading ? cat.catalogo : null
-  useEffect(() => {
-    if (!obraId) return
-    let vivo = true
-    void (async () => {
-      const guardada = await lerCache<PreCargaCarreteiro>(chavePreCarga(obraId))
-      if (!vivo) return
-      setPreCarga(guardada?.value ?? null)
-      if (!catalogoAoVivo) return
-      // obras com ficha em andamento primeiro
-      const emUso = (await db.draft_carreteiro_siga.where('obraId').equals(obraId).toArray())
-        .map((d) => d.obraSigaId)
-        .filter((id): id is number => id != null)
-      if (!vivo) return
-      setGuardando(true)
-      const feita = await aquecerCarreteiroSiga(obraId, catalogoAoVivo, emUso)
-      if (!vivo) return
-      setGuardando(false)
-      if (feita) setPreCarga(feita)
-    })()
-    return () => {
-      vivo = false
-    }
-  }, [obraId, catalogoAoVivo])
+  // com o módulo ligado e rede, baixa o pacote que falta e renova o que tem mais de 15 minutos
+  useRenovarAoAbrir(obraId, 'carreteiro', modo === 'simulacao' || modo === 'ligada')
 
   if (!authed) return <Navigate to="/login" replace />
   if (!obraId) return <Navigate to="/" replace />
@@ -121,7 +93,9 @@ export function CarreteiroSigaIndexRoute() {
       ? 'Carregando…'
       : !ligado
         ? NAO_LIGADO
-        : null
+        : !cat.loading && !cat.listas.tem
+          ? 'As listas do SIGA ainda não estão neste aparelho'
+          : null
 
   function novaFicha() {
     useCarreteiroSigaStore.getState().nova(obraId!, obra?.codigo ?? '')
@@ -312,12 +286,9 @@ export function CarreteiroSigaIndexRoute() {
           </p>
         )}
 
-        <SituacaoDasListas
-          cat={cat}
-          preCarga={preCarga}
-          guardando={guardando}
-          mostrar={ligado && !cat.recusa}
-        />
+        {ligado && !cat.recusa && (
+          <ListasDoSiga listas={cat.listas} itens={itensDoCarreteiro(pacote?.itens)} />
+        )}
       </div>
 
       <div className="sticky bottom-0 border-t border-border bg-bg-base pt-4 pb-safe-plus-4 px-safe-4">
@@ -334,52 +305,6 @@ export function CarreteiroSigaIndexRoute() {
         </Button>
       </div>
     </main>
-  )
-}
-
-/** De onde vêm as listas do SIGA (agora ou do aparelho) e se o aparelho está pronto para trabalhar sem sinal. */
-function SituacaoDasListas({
-  cat,
-  preCarga,
-  guardando,
-  mostrar,
-}: {
-  cat: ReturnType<typeof useCatalogoCarreteiro>
-  preCarga: PreCargaCarreteiro | null
-  guardando: boolean
-  mostrar: boolean
-}) {
-  if (!mostrar) return null
-  const deHoje = preCarga?.dt === hojeSP() ? preCarga : null
-  return (
-    <div className="space-y-1 text-xs text-on-surface-dim">
-      {cat.loading && cat.source == null && <p>Buscando as listas do SIGA…</p>}
-      {!cat.loading && cat.source === 'cache' && cat.fetchedAt != null && (
-        <p className="text-warn">
-          Sem rede: usando as listas do SIGA guardadas em {quandoGuardado(cat.fetchedAt)}.
-        </p>
-      )}
-      {!cat.loading && cat.source == null && cat.error && (
-        <p className="text-warn">
-          Sem rede e sem as listas do SIGA neste aparelho. Conecte-se à internet para começar uma
-          ficha.
-        </p>
-      )}
-      {guardando ? (
-        <p>Guardando os caminhões e os serviços de hoje para usar sem sinal…</p>
-      ) : deHoje?.status === 'ok' ? (
-        <p>
-          Pronto para usar sem sinal: {contar(deHoje.caminhoes, 'caminhão', 'caminhões')} de{' '}
-          {contar(deHoje.obras, 'obra', 'obras')}{' '}
-          {plural(deHoje.caminhoes, 'guardado', 'guardados')} em {quandoGuardado(deHoje.at)}.
-        </p>
-      ) : deHoje?.status === 'parcial' ? (
-        <p className="text-warn">
-          A rede caiu ao guardar as listas de hoje. Sem sinal, só aparecem as obras e os caminhões
-          que já foram abertos.
-        </p>
-      ) : null}
-    </div>
   )
 }
 

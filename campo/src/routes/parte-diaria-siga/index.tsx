@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { useCatalogo, useObra, usePartesDiariasSiga } from '@/core/db/daos'
 import type { DraftParteDiariaSiga, OutParteDiariaSiga } from '@/core/db/entities'
+import { useEstadoDoPacote, useRenovarAoAbrir } from '@/core/offline/usePacotes'
+import { ListasDoSiga } from '@/features/common/ListasDoSiga'
+import { itensDaParteDiaria } from '@/features/common/itensDosPacotes'
 import { SeloEnvio, SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
 import { Aviso } from '@/features/carreteiroSiga/Aviso'
 import { recusaPodeReenviar } from '@/features/carreteiroSiga/recusa'
@@ -13,16 +15,6 @@ import {
   carregarRascunho,
   excluirRascunho,
 } from '@/features/parteDiariaSiga/draftParteDiariaSigaRepo'
-import {
-  chavePreCarga,
-  lerCache,
-  quandoGuardado,
-} from '@/features/parteDiariaSiga/parteDiariaCache'
-import {
-  aquecerParteDiariaSiga,
-  preCargaVale,
-  type PreCargaParteDiaria,
-} from '@/features/parteDiariaSiga/parteDiariaOffline'
 import { dataBR, datasPermitidas, hojeSP } from '@/features/parteDiariaSiga/parteDiariaRegras'
 import {
   descartarParteRecusada,
@@ -34,24 +26,11 @@ import {
   useParteDiariaSigaStore,
   type ParteDiariaSigaState,
 } from '@/features/parteDiariaSiga/parteDiariaSigaStore'
-import { useModoParteDiaria } from '@/features/parteDiariaSiga/useParteDiariaSiga'
+import {
+  useListasParteDiaria,
+  useModoParteDiaria,
+} from '@/features/parteDiariaSiga/useParteDiariaSiga'
 import { contar, plural } from '@/lib/texto'
-
-/** O que a pré-carga disse ao abrir a lista (a situação das listas do SIGA no aparelho). */
-interface SituacaoPreCarga {
-  guardada: PreCargaParteDiaria | null
-  guardando: boolean
-  /** o servidor recusou (usuário sem vínculo com o SIGA, sem permissão…) */
-  recusa: string | null
-  semRede: boolean
-}
-
-const SEM_PRE_CARGA: SituacaoPreCarga = {
-  guardada: null,
-  guardando: false,
-  recusa: null,
-  semRede: false,
-}
 
 /**
  * Parte Diária (obra ligada ao SIGA): máquinas e veículos por horímetro e equipamentos de pequeno porte por período.
@@ -62,7 +41,9 @@ const SEM_PRE_CARGA: SituacaoPreCarga = {
  *  - "Nova parte diária".
  * O lançamento gravado sai da tela (depois de enviado só muda no SIGA); o que ainda espera o envio vira uma linha.
  *
- * Ao abrir, com rede, guarda no aparelho o que o módulo precisa para trabalhar sem sinal hoje.
+ * As listas do SIGA (equipamentos, obras, serviços, equipes) e o que monta o contexto de cada equipamento vêm do
+ * pacote guardado no aparelho, que o app baixa sozinho (`core/offline`). Abrir esta tela com rede só renova o
+ * pacote se ele tiver mais de 15 minutos.
  */
 export function ParteDiariaSigaIndexRoute() {
   const authed = useIsAuthenticated()
@@ -73,34 +54,12 @@ export function ParteDiariaSigaIndexRoute() {
   const catalogoObra = useCatalogo(obraId)
   const modo = useModoParteDiaria(obraId)
   const partes = usePartesDiariasSiga(obraId)
-  const [pre, setPre] = useState<SituacaoPreCarga>(SEM_PRE_CARGA)
+  const pre = useListasParteDiaria(obraId)
+  const pacote = useEstadoDoPacote(obraId, 'parte_diaria')
   const ligado = modo === 'simulacao' || modo === 'ligada'
 
-  // Com o módulo ligado, guarda os equipamentos, as obras, os serviços e o resumo do dia (no máximo a cada meia hora).
-  useEffect(() => {
-    if (!obraId || !ligado) {
-      setPre(SEM_PRE_CARGA)
-      return
-    }
-    let vivo = true
-    void (async () => {
-      const guardada = (await lerCache<PreCargaParteDiaria>(chavePreCarga(obraId)))?.value ?? null
-      if (!vivo) return
-      // só diz que está buscando quando vai mesmo consultar o SIGA (a última ainda pode valer)
-      setPre({ ...SEM_PRE_CARGA, guardada, guardando: !preCargaVale(guardada) })
-      const r = await aquecerParteDiariaSiga(obraId)
-      if (!vivo) return
-      setPre({
-        guardada: r.situacao === 'feita' || r.situacao === 'em_dia' ? r.resumo : guardada,
-        guardando: false,
-        recusa: r.situacao === 'recusada' ? r.mensagem : null,
-        semRede: r.situacao === 'sem_rede',
-      })
-    })()
-    return () => {
-      vivo = false
-    }
-  }, [obraId, ligado])
+  // com o módulo ligado e rede, baixa o pacote que falta e renova o que tem mais de 15 minutos
+  useRenovarAoAbrir(obraId, 'parte_diaria', ligado)
 
   if (!authed) return <Navigate to="/login" replace />
   if (!obraId) return <Navigate to="/" replace />
@@ -117,7 +76,9 @@ export function ParteDiariaSigaIndexRoute() {
       ? 'Carregando…'
       : !ligado
         ? PARTE_DIARIA_NAO_LIGADA
-        : null
+        : !pre.loading && !pre.listas.tem
+          ? 'As listas do SIGA ainda não estão neste aparelho'
+          : null
 
   function nova() {
     useParteDiariaSigaStore.getState().nova(obraId!, obra?.codigo ?? '')
@@ -290,7 +251,9 @@ export function ParteDiariaSigaIndexRoute() {
           </p>
         )}
 
-        {ligado && !pre.recusa && <SituacaoDasListas pre={pre} />}
+        {ligado && !pre.recusa && (
+          <ListasDoSiga listas={pre.listas} itens={itensDaParteDiaria(pacote?.itens)} />
+        )}
       </div>
 
       <div className="sticky bottom-0 border-t border-border bg-bg-base pt-4 pb-safe-plus-4 px-safe-4">
@@ -307,42 +270,6 @@ export function ParteDiariaSigaIndexRoute() {
         </Button>
       </div>
     </main>
-  )
-}
-
-/** Se o aparelho está pronto para trabalhar sem sinal e de quando são as listas do SIGA guardadas. */
-function SituacaoDasListas({ pre }: { pre: SituacaoPreCarga }) {
-  const g = pre.guardada
-  const deHoje = g?.dt === hojeSP() ? g : null
-  return (
-    <div className="space-y-1 text-xs text-on-surface-dim">
-      {pre.guardando && !g && <p>Buscando as listas do SIGA…</p>}
-      {pre.guardando && g && <p>Atualizando as listas do SIGA guardadas no aparelho…</p>}
-      {!pre.guardando && pre.semRede && g && (
-        <p className="text-warn">
-          Sem rede: usando as listas do SIGA guardadas em {quandoGuardado(g.at)}.
-        </p>
-      )}
-      {!pre.guardando && pre.semRede && !g && (
-        <p className="text-warn">
-          Sem rede e sem as listas do SIGA neste aparelho. Conecte-se à internet para começar uma
-          parte diária.
-        </p>
-      )}
-      {!pre.guardando && !pre.semRede && deHoje?.status === 'ok' && (
-        <p>
-          Pronto para usar sem sinal: {contar(deHoje.mves, 'equipamento', 'equipamentos')} e{' '}
-          {contar(deHoje.obras, 'obra', 'obras')} {plural(deHoje.mves, 'guardado', 'guardados')} em{' '}
-          {quandoGuardado(deHoje.at)}.
-        </p>
-      )}
-      {!pre.guardando && !pre.semRede && deHoje?.status === 'parcial' && (
-        <p className="text-warn">
-          A rede caiu ao guardar os dados de hoje. Sem sinal, os equipamentos que ainda não foram
-          abertos aparecem sem os bloqueios do SIGA (conferidos no envio).
-        </p>
-      )}
-    </div>
   )
 }
 

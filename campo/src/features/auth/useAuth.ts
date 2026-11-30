@@ -9,6 +9,8 @@ import { CHAVE_RASCUNHO_PRODUCAO, useProducaoStore } from '@/features/producao/p
 import { useCarreteiroSigaStore } from '@/features/carreteiroSiga/carreteiroSigaStore'
 import { useParteDiariaSigaStore } from '@/features/parteDiariaSiga/parteDiariaSigaStore'
 import { refreshAllCatalogs } from '@/core/sync/catalogSync'
+import { sincronizarPacotes } from '@/core/offline/pacotesSync'
+import { esquecerConferencias } from '@/features/parteDiariaSiga/useParteDiariaSiga'
 import { contar, plural } from '@/lib/texto'
 
 async function limparDadosLocais() {
@@ -28,6 +30,7 @@ async function limparDadosLocais() {
   // a ficha do Carreteiro e a parte diária que estavam abertas eram do usuário anterior
   useCarreteiroSigaStore.getState().reset()
   useParteDiariaSigaStore.getState().reset()
+  esquecerConferencias()
   try {
     localStorage.removeItem(CHAVE_RASCUNHO_PRODUCAO)
   } catch {
@@ -87,7 +90,11 @@ export function useAuth(): UseAuthResult {
           obraAtualId: mesmoUsuario ? anterior.obraAtualId : null,
         })
         if (navigator.storage?.persist) navigator.storage.persist().catch(() => {})
-        void refreshAllCatalogs().catch(() => undefined)
+        // logo ao entrar, sem esperar o operador abrir tela: as obras e o catálogo de cada uma e, em seguida, as
+        // listas do SIGA de cada obra (o que o app precisa para lançar sem internet)
+        void refreshAllCatalogs()
+          .catch(() => undefined)
+          .then(() => sincronizarPacotes({ motivo: 'entrada' }))
         navigate('/', { replace: true })
       } catch (e) {
         if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setError(e.message)

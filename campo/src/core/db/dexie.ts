@@ -1,6 +1,5 @@
-import Dexie, { type EntityTable } from 'dexie'
+import Dexie, { type EntityTable, type Table } from 'dexie'
 import type {
-  CacheSiga,
   CatCatalogo,
   CatObra,
   CatPainel,
@@ -12,6 +11,8 @@ import type {
   OutFoto,
   OutParteDiariaSiga,
   OutProducao,
+  PacoteEstado,
+  PacoteSigaParte,
 } from './entities'
 
 /**
@@ -31,9 +32,10 @@ class CampoDatabase extends Dexie {
   cat_painel!: EntityTable<CatPainel, 'obraId'>
   draft_carreteiro_siga!: EntityTable<DraftCarreteiroSiga, 'id'>
   out_carreteiro_siga!: EntityTable<OutCarreteiroSiga, 'id'>
-  cache_siga!: EntityTable<CacheSiga, 'key'>
   draft_parte_diaria_siga!: EntityTable<DraftParteDiariaSiga, 'id'>
   out_parte_diaria_siga!: EntityTable<OutParteDiariaSiga, 'id'>
+  pacote_siga!: Table<PacoteSigaParte, [string, string, string]>
+  pacote_estado!: Table<PacoteEstado, [string, string]>
 
   constructor() {
     super('infrawork_campo')
@@ -59,6 +61,15 @@ class CampoDatabase extends Dexie {
     this.version(4).stores({
       draft_parte_diaria_siga: '&id, obraId, lastUpdatedAt',
       out_parte_diaria_siga: '&id, syncStatus, obraId, mveId, dt, capturedAt',
+    })
+    // v5: memória persistente das listas do SIGA. Um pacote por obra e módulo (`pacote_siga`, em partes) e a
+    // situação de cada um (`pacote_estado`); ver `core/offline/pacotes.ts`. O cache antigo (`cache_siga`), que
+    // guardava por dia e por mês, sai: o que ele tinha é baixado de novo, inteiro, na primeira vez com rede. As
+    // filas de envio e os rascunhos ficam como estão.
+    this.version(5).stores({
+      pacote_siga: '&[obraId+modulo+parte], [obraId+modulo]',
+      pacote_estado: '&[obraId+modulo], obraId',
+      cache_siga: null,
     })
   }
 }

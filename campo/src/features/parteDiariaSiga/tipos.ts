@@ -38,16 +38,6 @@ export interface MveParte {
   qtdMovimentacao: number
 }
 
-/** `parte_diaria_mves` */
-export interface MvesParteDiaria {
-  modo: ModoParteDiaria
-  hoje: string
-  dt: string
-  mes: string
-  sessao: SessaoParte
-  items: MveParte[]
-}
-
 export interface ContratoMes {
   contratoItemId: number | null
   garantia: number | null
@@ -187,31 +177,11 @@ export interface ContextoEpp extends ContextoBase {
 
 export type ContextoParteDiaria = ContextoMve | ContextoEpp
 
+/** Horímetro inicial e situação do dia de um equipamento, no resumo do pacote (`pacoteParteDiaria.ts`). */
 export interface ResumoDiaMve {
   horimetroSugerido: number | null
   formularioMedicao: FormularioMedicao | null
   linhasHoje: number
-}
-
-/** `parte_diaria_pacote`: tudo para montar as listas de qualquer equipamento e obra sem sinal. */
-export interface PacoteParteDiaria {
-  modo: ModoParteDiaria
-  hoje: string
-  dt: string
-  mes: string
-  mves: MveParte[]
-  obras: ObraParte[]
-  servicos: ServicoParteDto[]
-  /** serviços que valem para qualquer equipamento e obra */
-  universais: number[]
-  servicosPorSubgrupo: Record<string, number[]>
-  servicosPorObra: Record<string, number[]>
-  subgrupoPorMve: Record<string, number | null>
-  equipesPorProjeto: Record<string, EquipeParte[]>
-  /** por equipamento: horímetro inicial e situação do dia */
-  resumoDia: Record<string, ResumoDiaMve> | null
-  /** o mesmo resumo para o dia anterior (o app lança ontem e hoje) */
-  resumoOntem: { dt: string; porMve: Record<string, ResumoDiaMve> } | null
 }
 
 // ─── envio ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -268,11 +238,22 @@ export interface EnvioParteDiariaResposta {
   simulado?: boolean
   jaGravado?: boolean
   syncedAt?: string
+  /** o chefe de equipe gravado (o do projeto da obra na data, ou o do cadastro do equipamento) */
+  chefeEquipeId?: number | null
   chefeEquipeNome?: string | null
+  transferenciaId?: number | null
+  contratoItemId?: number | null
   /** o contrato usado é de outro projeto (o equipamento não tem item de contrato no projeto da obra) */
   avisos?: string[]
   /** máquina ou veículo */
   sigaMveIds?: number[]
+  /** cada linha como foi gravada: o número dela no SIGA e o início que o servidor definiu */
+  linhas?: Array<{
+    id: string
+    sigaMveId?: number | null
+    medicaoInicio?: number | null
+    medicaoTermino?: number | null
+  }>
   horimetroInicial?: number | null
   /** equipamento de pequeno porte */
   sigaEppId?: number | null

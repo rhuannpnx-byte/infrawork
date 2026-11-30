@@ -3,9 +3,13 @@
 // reenvio sem duplicar, cada recusa com o seu código, a equipe obrigatória em toda linha, o item de contrato de cada
 // linha pelo projeto da obra (com os candidatos e o critério no registro do envio), o chefe do cadastro do
 // equipamento quando o projeto não tem chefe na data e quem pode lançar pelo cadastro do SIGA (apoio sem chefe,
-// permissão do formulário, administrador temporário). Pede o mvt-local.sql aplicado (equipamentos 601, 701–708, 801
-// e 802). No fim apaga só o que criou, pelo número de cada linha, e repõe o cadastro que mudou.
+// permissão do formulário, administrador temporário). Confere também o pacote completo para uso sem sinal (versão 2)
+// e, em cada estado do roteiro, que o contexto que o APARELHO monta com esse pacote (o código do app, empacotado por
+// regras-do-app.mjs) é igual ao que o servidor responde em parte_diaria_contexto, para cada equipamento, hoje e
+// ontem. Pede o mvt-local.sql aplicado (equipamentos 601, 701–708, 801 e 802). No fim apaga só o que criou, pelo
+// número de cada linha, e repõe o cadastro que mudou.
 import { execFileSync } from 'node:child_process'
+import { compararContextos } from './regras-do-app.mjs'
 
 const URL = 'http://127.0.0.1:56421'
 const ANON =
@@ -59,6 +63,15 @@ const pedir = async (token, corpo, funcao = 'siga-campo') => {
   return { status: r.status, j: await r.json().catch(() => ({})) }
 }
 const campo = (token, acao, extra = {}) => pedir(token, { acao, obra_id: OBRA, ...extra })
+// Sem sinal o app não pergunta nada ao servidor: monta o contexto com o pacote guardado. Tem de dar o mesmo.
+const aparelhoIgual = async (token, quando) => {
+  const r = await compararContextos((acao, extra) => campo(token, acao, extra), [hoje, ontem])
+  check(
+    `sem sinal, ${quando}: o contexto montado no aparelho com o pacote é igual ao do servidor, em cada equipamento, hoje e ontem`,
+    r.comparados > 0 && r.diferencas.length === 0,
+    `${r.comparados} comparações${r.diferencas.length ? ` · ${r.diferencas.length} diferença(s): ${r.diferencas.slice(0, 3).join(' · ').slice(0, 700)}` : ''}`
+  )
+}
 const curto = (v, n = 260) => (JSON.stringify(v) ?? '').slice(0, n)
 
 // datas, no fuso de São Paulo (o do conector)
@@ -360,6 +373,36 @@ async function roteiro() {
       Object.keys(pac.j.equipesPorProjeto).join(',') === '174',
     `${pac.status} ${curto(pac.j.resumoDia)} ${curto(pac.j.servicosPorSubgrupo)} ${curto(pac.j.servicosPorObra)} ${curto(pac.j.error)}`
   )
+  const pac2 = await campo(apt, 'parte_diaria_pacote', { versao: 2 })
+  const det = pac2.j.detalhes ?? {}
+  check(
+    'pacote completo (versão 2), para lançar qualquer equipamento sem sinal: a sessão de cada módulo, as configurações, os chefes do projeto, a janela e, por equipamento, os contratos, a transferência, a base do horímetro, as linhas recentes e os períodos do mês; sem pedir a versão, a resposta é a de antes',
+    pac2.status === 200 &&
+      pac2.j.versao === 2 &&
+      pac.j.versao === undefined &&
+      pac.j.detalhes === undefined &&
+      pac2.j.sessoes?.MVE?.perfil === 'SU' &&
+      pac2.j.sessoes.MVE.chefeSessaoId === 2 &&
+      pac2.j.sessoes.EPP?.permissoes?.inserirEpp === true &&
+      pac2.j.configs?.diasRetroativo > 0 &&
+      pac2.j.chefesDoProjeto?.join(',') === '2' &&
+      pac2.j.foraDoProjeto === 0 &&
+      pac2.j.detalhesCortados === 0 &&
+      pac2.j.janela?.contratosDesde === `${ontem.slice(0, 7)}-01` &&
+      pac2.j.janela.linhasDesde === ontem &&
+      pac2.j.mves?.length === 10 &&
+      Object.keys(det).length === 10 &&
+      det[ESCAVADEIRA]?.contratos?.[0]?.contratoItemId === 1101 &&
+      det[ESCAVADEIRA].transferencia?.id === 20 &&
+      det[ESCAVADEIRA].hodometroBase?.hodometro === 1250 &&
+      Array.isArray(det[ESCAVADEIRA].linhas) &&
+      det[DOIS_PROJETOS]?.contratos?.map((c) => c.contratoItemId).join(',') === '1111,1112,1119' &&
+      det[PLACA]?.contratos?.[0]?.tp === 'EPP' &&
+      det[PLACA].periodos?.length === (periodoAntigo ? 1 : 0) &&
+      det[TRANSFERIDA] === undefined,
+    `${pac2.status} versão ${pac2.j.versao} ${curto(pac2.j.janela)} ${curto(Object.keys(det))} ${curto(det[ESCAVADEIRA], 300)} ${curto(pac2.j.error)}`
+  )
+  await aparelhoIgual(apt, 'antes de qualquer lançamento')
 
   // ── contexto ──
   const cEsc = await campo(apt, 'parte_diaria_contexto', { mve_id: ESCAVADEIRA })
@@ -847,6 +890,7 @@ async function roteiro() {
   )
   const depois = `${linhasNoSiga(ESCAVADEIRA)}/${linhasNoSiga(COM_MEDICAO)}/${linhasNoSiga(TRANSFERIDA)}/${periodosNoSiga()}`
   check('nenhuma recusa gravou nada', antes === depois, `${antes} → ${depois}`)
+  await aparelhoIgual(apt, 'com as linhas, as frações e os períodos gravados')
 
   const docs = sql(
     `select tipo, estado, count(*) from integracao_documento where id in (${criadas.docs.map((d) => `'${d}'`).join(',')}) group by 1, 2 order by 1, 2`
@@ -984,6 +1028,7 @@ async function roteiro() {
   const lEppDois = mysql(
     `select concat_ws('|', equipamento_pequeno_contrato_item_id, equipamento_pequeno_chefe_equipe_id, equipamento_pequeno_chefe_equipe_nome, cast(equipamento_valor as double)) from mvt_equipamento_pequeno where equipamento_pequeno_id = ${eppDois.j.sigaEppId ?? 0}`
   )
+  await aparelhoIgual(apt, 'com o projeto sem chefe na data')
   // sem chefe no projeto e sem chefe no cadastro do equipamento: aí sim é recusa
   mysql(`update cdt_mve set mve_chefe_equipe_id = 0 where mve_id = ${SEM_PROJETO}`)
   const semNenhum = await enviarMve(
@@ -1062,8 +1107,21 @@ async function roteiro() {
   const admEnvio = await enviarMve(apt, fracao())
   criadas.mve.push(...(admEnvio.j.sigaMveIds ?? []))
   const lAdm = linhaGravada(admEnvio.j.sigaMveIds?.[0])
+  const pacAdm = await campo(apt, 'parte_diaria_pacote', { versao: 2 })
+  await aparelhoIgual(apt, 'como administrador temporário da MVE')
   reporCadastro()
   const voltou = await campo(apt, 'parte_diaria_mves')
+  check(
+    'pacote do administrador temporário: a sessão de cada módulo vem separada (administrador na MVE, apoio no pequeno porte); o equipamento do outro chefe, que não tem obra a lançar neste projeto (o contexto dele vem sem obras), fica fora da lista e é contado',
+    pacAdm.status === 200 &&
+      pacAdm.j.sessoes?.MVE?.admin === true &&
+      pacAdm.j.sessoes.EPP?.admin === false &&
+      pacAdm.j.mves?.length === 10 &&
+      !pacAdm.j.mves.some((m) => m.id === TRANSFERIDA) &&
+      pacAdm.j.foraDoProjeto === 1 &&
+      admTransferida.j.obras?.length === 0,
+    `${pacAdm.status} ${curto(pacAdm.j.sessoes, 300)} ${curto(pacAdm.j.mves?.map((m) => m.id))} fora ${pacAdm.j.foraDoProjeto} obras do transferido ${curto(admTransferida.j.obras)} ${curto(pacAdm.j.error)}`
+  )
   check(
     'administrador temporário da MVE: vê as máquinas de todos os chefes (o pequeno porte segue sendo o do chefe dele), não tem bloqueio de chefe e grava a transferência 2; sem a permissão volta a ser apoio',
     admLista.status === 200 &&

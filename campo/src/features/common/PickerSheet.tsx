@@ -23,9 +23,14 @@ export interface PickerSheetProps<T> {
   header?: React.ReactNode
 }
 
+/** Itens desenhados de uma vez. Lista maior (o cadastro de equipamentos da empresa) pede a busca. */
+const MAXIMO_NA_TELA = 200
+
 /**
  * Folha de seleção que sobe de baixo, com busca. É um diálogo: o Esc fecha só ela (mesmo aberta por cima de um
- * formulário), o Tab fica dentro e o foco volta ao campo que a abriu (`useFolha`).
+ * formulário), o Tab fica dentro e o foco volta ao campo que a abriu (`useFolha`). Lista com mais de
+ * `MAXIMO_NA_TELA` itens mostra os primeiros e diz que os outros aparecem pela busca: desenhar milhares de linhas
+ * travaria o celular.
  */
 export function PickerSheet<T>(props: PickerSheetProps<T>) {
   const {
@@ -95,6 +100,7 @@ export function PickerSheet<T>(props: PickerSheetProps<T>) {
           const sub = sublabel?.(item)
           return sub != null && sub.toLowerCase().includes(q)
         })
+  const naTela = filtered.length > MAXIMO_NA_TELA ? filtered.slice(0, MAXIMO_NA_TELA) : filtered
 
   return (
     <div
@@ -169,7 +175,7 @@ export function PickerSheet<T>(props: PickerSheetProps<T>) {
             </div>
           ) : (
             <ul className="divide-y divide-border">
-              {filtered.map((item, idx) => (
+              {naTela.map((item, idx) => (
                 <li key={idx}>
                   <button
                     type="button"
@@ -187,6 +193,12 @@ export function PickerSheet<T>(props: PickerSheetProps<T>) {
                   </button>
                 </li>
               ))}
+              {naTela.length < filtered.length && (
+                <li className="px-3 py-3 text-xs text-on-surface-dim">
+                  Mostrando {naTela.length} de {filtered.length.toLocaleString('pt-BR')}. Digite na
+                  busca para achar os outros.
+                </li>
+              )}
             </ul>
           )}
         </div>
