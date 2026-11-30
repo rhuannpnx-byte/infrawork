@@ -3,6 +3,7 @@ import type { RejeicaoCarreteiroSiga } from '@/core/db/entities'
 import { uuidv7 } from '@/lib/uuidv7'
 import { horaLocal } from '@/lib/datas'
 import {
+  SEM_CAPACIDADE_DE_CARGA,
   arred2,
   calcularViagem,
   dec,
@@ -30,6 +31,8 @@ import type { ServicoCarreteiro } from './tipos'
  *  - a validação e o cálculo vêm de `carreteiroRegras.ts` (cópia idêntica à do servidor);
  *  - `localCargaOrigem` e `localDescargaDeposito` são retratos do catálogo: as regras de estaca e de posição
  *    dependem deles e precisam rodar sem sinal;
+ *  - serviço que trava a quantidade (`bloqueioCubagem`): a quantidade da viagem é a capacidade do caminhão, não é
+ *    digitada. A marca e a capacidade vêm no retrato do serviço (`quantidadeTravada`, `quantidadeDaViagem`);
  *  - a data da ficha é a de hoje no fuso de São Paulo (`hojeSP`).
  *
  *  - caminhão da frota própria (`mveProprio`): as viagens entram na linha do dia da Parte Diária, não numa ficha de
@@ -56,7 +59,7 @@ export interface FichaDefaults {
   cargaEstacaOrigem: string | null
   /** DT fixo (km): a mesma distância em todas as viagens */
   cargaDtFixo: number | null
-  /** quantidade padrão (só sem NF; com NF vem do ticket de cada viagem) */
+  /** quantidade padrão (só sem NF; com NF vem do ticket de cada viagem). Não vale em serviço que trava a quantidade. */
   volume: number | null
 }
 
@@ -369,6 +372,32 @@ export function normalizarEstado(raw: unknown): CarreteiroSigaFichaState {
 }
 
 // ============================================================================
+//  Quantidade travada na capacidade do caminhão
+// ============================================================================
+
+/** O serviço trava a quantidade da viagem na capacidade do caminhão (regra do SIGA)? */
+export const quantidadeTravada = (
+  s: Pick<ServicoCarreteiro, 'bloqueioCubagem'> | null | undefined,
+): boolean => s?.bloqueioCubagem === true
+
+/** Capacidade de carga do caminhão guardada no retrato do serviço (null = o cadastro do SIGA não tem). */
+export function capacidadeDoCaminhao(
+  s: Pick<ServicoCarreteiro, 'capacidadeCarga'> | null | undefined,
+): number | null {
+  const c = s?.capacidadeCarga
+  return typeof c === 'number' && Number.isFinite(c) && c > 0 ? c : null
+}
+
+/** A quantidade que vale para a viagem: a capacidade do caminhão em serviço que trava a quantidade; senão, a digitada. */
+export function quantidadeDaViagem(v: Pick<ViagemDraft, 'servico' | 'volume'>): number | null {
+  return quantidadeTravada(v.servico) ? capacidadeDoCaminhao(v.servico) : v.volume
+}
+
+/** O que a tela diz embaixo da quantidade travada. */
+export const MOTIVO_QUANTIDADE_TRAVADA =
+  'Este serviço usa a capacidade do caminhão como quantidade (regra do SIGA).'
+
+// ============================================================================
 //  Criação de viagens
 // ============================================================================
 
@@ -376,6 +405,7 @@ export function normalizarEstado(raw: unknown): CarreteiroSigaFichaState {
  * Viagem nova a partir do Padrão do dia e da última viagem (destino, quantidade, NF).
  *  - horas = agora;
  *  - com NF: quantidade em branco (vem do ticket) e NF = a anterior + 1;
+ *  - serviço que trava a quantidade: ela é a capacidade do caminhão, com ou sem NF;
  *  - posição em branco (só existe com destino pista, avenida ou rua).
  */
 export function newViagemFromDefaults(
@@ -414,7 +444,11 @@ export function newViagemFromDefaults(
     descargaLargura: null,
     descargaComprimento: null,
     descargaPosicao: null,
-    volume: comNf ? null : (last?.volume ?? d.volume),
+    volume: quantidadeTravada(d.servico)
+      ? capacidadeDoCaminhao(d.servico)
+      : comNf
+        ? null
+        : (last?.volume ?? d.volume),
     nf: comNf ? guessNextNf(last?.nf) : null,
   }
 }
@@ -433,7 +467,7 @@ export function guessNextNf(last: string | null | undefined): string | null {
   return trimmed
 }
 
-/** "Repetir última": copia tudo, com id novo, hora = agora e NF + 1. */
+/** "Repetir última": copia tudo, com id novo, hora = agora e NF + 1. A quantidade travada continua a do caminhão. */
 export function cloneViagem(src: ViagemDraft, fichaConcreto: SN): ViagemDraft {
   const agora = horaLocal()
   return {
@@ -441,6 +475,7 @@ export function cloneViagem(src: ViagemDraft, fichaConcreto: SN): ViagemDraft {
     id: uuidv7(),
     cargaHora: agora,
     descargaHora: agora,
+    volume: quantidadeDaViagem(src),
     nf: fichaConcreto === 'S' ? guessNextNf(src.nf) : null,
   }
 }
@@ -449,7 +484,10 @@ export function cloneViagem(src: ViagemDraft, fichaConcreto: SN): ViagemDraft {
 //  Regras (validação e cálculo) sobre o estado da ficha
 // ============================================================================
 
-/** Viagem da tela → campos das regras. Qde VG é sempre 1, o concreto é o da ficha e não há chapa de apontador. */
+/**
+ * Viagem da tela → campos das regras. Qde VG é sempre 1, o concreto é o da ficha e não há chapa de apontador. A
+ * quantidade é a que vale (a capacidade do caminhão, em serviço que trava a quantidade).
+ */
 export function paraRegra(v: ViagemDraft, fichaConcreto: SN): ViagemRegra {
   return {
     servicoExecutadoId: v.servico.id,
@@ -467,21 +505,29 @@ export function paraRegra(v: ViagemDraft, fichaConcreto: SN): ViagemRegra {
     descargaLargura: v.descargaLargura,
     descargaComprimento: v.descargaComprimento,
     descargaPosicao: v.descargaPosicao,
-    volume: v.volume,
+    volume: quantidadeDaViagem(v),
     nf: v.nf,
     concreto: fichaConcreto,
     qdeVg: 1,
   }
 }
 
+/** O serviço do retrato, como as regras o leem. */
+const servicoDaRegra = (s: ServicoCarreteiro) => ({
+  nome: s.nome,
+  inativo: s.inativo ?? false,
+  bloqueioCubagem: quantidadeTravada(s),
+})
+
 /** Catálogos das regras a partir dos retratos da viagem (funciona sem sinal). */
 export function ctxDaViagem(
   v: Pick<ViagemDraft, 'servico' | 'localCargaOrigem' | 'localDescargaDeposito'>,
 ): CtxRegras {
   return {
-    servico: () => ({ nome: v.servico.nome, inativo: v.servico.inativo ?? false }),
+    servico: () => servicoDaRegra(v.servico),
     localCarga: () => ({ origem: v.localCargaOrigem }),
     localDescarga: () => ({ deposito: v.localDescargaDeposito }),
+    capacidadeCarga: capacidadeDoCaminhao(v.servico),
   }
 }
 
@@ -507,7 +553,8 @@ const CAMPOS_DA_VIAGEM: CampoViagem[] = ['cargaHora', 'descargaHora', 'volume', 
 
 /**
  * Regras do Padrão do dia: `validarViagem` sobre uma viagem-modelo, sem horas, quantidade e estaca de descarga
- * (digitadas em cada viagem).
+ * (digitadas em cada viagem). Fica a falta da capacidade do caminhão em serviço que trava a quantidade: aí nenhuma
+ * viagem passaria, e não há o que digitar para resolver.
  */
 export function errosDoPadrao(ficha: CarreteiroSigaFichaState): ErroViagem[] {
   const d = ficha.defaults
@@ -533,12 +580,14 @@ export function errosDoPadrao(ficha: CarreteiroSigaFichaState): ErroViagem[] {
     qdeVg: 1,
   }
   const ctx: CtxRegras = {
-    servico: () =>
-      d.servico ? { nome: d.servico.nome, inativo: d.servico.inativo ?? false } : null,
+    servico: () => (d.servico ? servicoDaRegra(d.servico) : null),
     localCarga: () => ({ origem: d.localCargaOrigem }),
     localDescarga: () => ({ deposito: d.localDescargaDeposito }),
+    capacidadeCarga: capacidadeDoCaminhao(d.servico),
   }
-  return validarViagem(ficha.tipo, modelo, ctx).filter((e) => !CAMPOS_DA_VIAGEM.includes(e.campo))
+  return validarViagem(ficha.tipo, modelo, ctx).filter(
+    (e) => !CAMPOS_DA_VIAGEM.includes(e.campo) || e.mensagem === SEM_CAPACIDADE_DE_CARGA,
+  )
 }
 
 export function isHeaderComplete(s: CarreteiroSigaFichaState): boolean {
@@ -570,7 +619,7 @@ export function totalProducao(s: CarreteiroSigaFichaState): number {
 }
 
 export function totalVolume(s: CarreteiroSigaFichaState): number {
-  return arred2(s.viagens.reduce((acc, v) => acc + dec(v.volume), 0))
+  return arred2(s.viagens.reduce((acc, v) => acc + dec(quantidadeDaViagem(v)), 0))
 }
 
 /** Valor estimado da ficha (soma dos valores das viagens, arredondando só o total). null sem preço guardado. */

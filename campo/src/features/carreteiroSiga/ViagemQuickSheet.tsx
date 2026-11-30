@@ -16,7 +16,10 @@ import { parseNum } from '@/lib/numero'
 import { Aviso } from './Aviso'
 import type { CampoViagem } from './carreteiroRegras'
 import {
+  MOTIVO_QUANTIDADE_TRAVADA,
+  capacidadeDoCaminhao,
   errosDaViagem,
+  quantidadeTravada,
   viagemProducao,
   type CarreteiroSigaFichaState,
   type ViagemDraft,
@@ -28,7 +31,7 @@ import type { DestinoSiga } from './tipos'
  *
  *  - hora da carga e da descarga (vêm com a hora de agora);
  *  - estaca de descarga (rodoviário) ou o destino (urbana, quando muda);
- *  - quantidade, sempre;
+ *  - quantidade, a não ser em serviço que a trava na capacidade do caminhão (aí ela só é mostrada);
  *  - NF, na ficha com NF (a numérica já vem com a anterior + 1).
  *
  * A viagem só entra sem erro nas regras do SIGA. "Mais campos" abre o formulário completo (origem, DT fixo,
@@ -52,6 +55,9 @@ const CAMPOS_U: CampoViagem[] = ['cargaHora', 'descargaHora', 'destino', 'volume
 export function ViagemQuickSheet({ ficha, draft, destinos, onSave, onAdvanced, onDismiss }: Props) {
   const comNf = ficha.fichaConcreto === 'S'
   const urbana = ficha.tipo === 'U'
+  // regra do SIGA: o serviço trava a quantidade na capacidade do caminhão
+  const travada = quantidadeTravada(draft.servico)
+  const capacidade = capacidadeDoCaminhao(draft.servico)
   const [cargaHora, setCargaHora] = useState(draft.cargaHora ?? horaLocal())
   const [descargaHora, setDescargaHora] = useState(draft.descargaHora ?? horaLocal())
   const [descargaEstaca, setDescargaEstaca] = useState(draft.descargaEstacaDescarga ?? '')
@@ -77,7 +83,7 @@ export function ViagemQuickSheet({ ficha, draft, destinos, onSave, onAdvanced, o
       localDescargaId: destino.id,
       localDescargaNome: destino.nome,
       localDescargaDeposito: destino.deposito,
-      volume: parseNum(volume),
+      volume: travada ? capacidade : parseNum(volume),
       nf: comNf ? nf.trim() || null : null,
     }
   }
@@ -222,12 +228,21 @@ export function ViagemQuickSheet({ ficha, draft, destinos, onSave, onAdvanced, o
                 erro={tentou && faltaNf ? 'Preencha a NF / ticket' : null}
               />
             )}
-            <NumericField
-              label="Quantidade (m³/t) *"
-              value={volume}
-              onChange={setVolume}
-              erro={erroDe('volume')}
-            />
+            {travada ? (
+              <ReadOnlyRow
+                label="Quantidade (m³/t)"
+                value={capacidade != null ? formatNumero(capacidade, 2) : '—'}
+                hint={MOTIVO_QUANTIDADE_TRAVADA}
+                erro={erroDe('volume')}
+              />
+            ) : (
+              <NumericField
+                label="Quantidade (m³/t) *"
+                value={volume}
+                onChange={setVolume}
+                erro={erroDe('volume')}
+              />
+            )}
           </div>
 
           <ReadOnlyRow

@@ -357,13 +357,15 @@ Comece pelo **Padrão do dia**, que vale para todas as viagens da ficha e evita 
 | Quantidade padrão | O volume ou o peso de cada viagem |
 | NF ou ticket | Marque quando cada viagem tem nota ou ticket de balança |
 
+Em alguns serviços, marcados no cadastro do SIGA, a quantidade da viagem é sempre a **capacidade do caminhão**. Nesses, o campo **Quantidade de cada viagem** já vem preenchido e não pode ser alterado, com a frase que explica o motivo. Ao trocar para um serviço sem essa regra, a quantidade volta a ser digitada. Se o caminhão estiver sem a capacidade no cadastro do SIGA, o aplicativo avisa e a viagem não entra: peça o acerto do cadastro.
+
 Depois, para cada viagem:
 
 1. Toque em [[Adicionar viagem]].
-2. Informe a **Hora da carga**, a **Hora da descarga** e a **Estaca de descarga** (na ficha urbana, o destino com bairro e rua).
+2. Informe a **Hora da carga**, a **Hora da descarga** e a **Estaca de descarga** (na ficha urbana, o destino com bairro e rua). A **Quantidade** vem com a do padrão do dia, ou com a capacidade do caminhão quando o serviço a usa.
 3. Toque em [[Adicionar viagem]] na folha.
 
-[[Repetir última]] cria outra viagem igual à anterior, com a hora de agora. Tocar numa viagem da lista abre o formulário completo, onde dá para mudar a quantidade, o destino, a posição, a largura e o comprimento. O **X** exclui a viagem.
+[[Repetir última]] cria outra viagem igual à anterior, com a hora de agora. Tocar numa viagem da lista abre o formulário completo, onde dá para mudar a quantidade (a não ser no serviço que usa a capacidade do caminhão), o destino, a posição, a largura e o comprimento. O **X** exclui a viagem.
 
 O quadro do alto soma as viagens, a quantidade, a **produção** (quantidade × distância paga) e o **valor estimado** pelo contrato. **KM inicial** e **KM final** do caminhão são opcionais, e só existem na ficha do caminhão de terceiro.
 
@@ -434,12 +436,12 @@ O aplicativo busca no SIGA a situação do equipamento no dia. Se houver impedim
 ## 2. As linhas do dia (máquina ou veículo)
 
 1. Toque em [[Adicionar linha]].
-2. Escolha a **Obra**, o **Serviço** e a **Equipe** (o **Encarregado** ajuda a achar a equipe).
+2. Escolha a **Obra**, o **Serviço** e a **Equipe** (o **Encarregado** ajuda a achar a equipe). A equipe é obrigatória em toda linha, também nas frações.
 3. Confira o **Início**, que é o que o SIGA sugere a partir do último lançamento, e informe o **Término**. A **Diferença** aparece na hora.
 4. Informe a **Chapa do operador ou motorista**, a **Hora de início** e a **Hora de fim**.
 5. Toque em [[Adicionar linha]] na folha.
 
-A primeira linha do dia é a **principal**. [[Adicionar fração do dia]] cria as seguintes, quando o equipamento mudou de obra, de serviço ou parou: cada fração começa na medição e na hora em que a anterior terminou. Equipamento parado ou em manutenção é uma fração com o serviço correspondente e a mesma medição no início e no término.
+A primeira linha do dia é a **principal**. [[Adicionar fração do dia]] cria as seguintes, quando o equipamento mudou de obra, de serviço ou parou: cada fração começa na medição e na hora em que a anterior terminou, e já vem com a obra, o serviço e a equipe da linha anterior (ao trocar a obra, escolha de novo o serviço e a equipe). Equipamento parado ou em manutenção é uma fração com o serviço correspondente e a mesma medição no início e no término.
 
 Na linha do caminhão da frota própria aparece o aviso **Caminhão com viagens**: as viagens dele são lançadas no módulo **Carreteiro**, e o número da ficha e as viagens entram na linha sozinhos. Se o apontador já lançou as fichas do dia, elas entram no SIGA assim que a parte diária é salva. Cada linha recebe uma ficha: com duas fichas no dia, lance também uma fração.
 
@@ -451,7 +453,7 @@ Se o dia já tem linhas no SIGA, o aplicativo avisa e as novas entram como fraç
 2. Informe a **Data inicial** e a **Data final**, dentro do mês.
 3. Se quiser, escreva uma **Observação**.
 
-O quadro mostra os dias, o valor estimado do período e o do mês, pelo preço do contrato guardado no aparelho. O valor oficial é o que o SIGA calcula ao gravar. Os períodos já lançados no mês aparecem abaixo; um período novo não pode se sobrepor a eles.
+O quadro mostra os dias, o valor estimado do período e o do mês, pelo preço do contrato guardado no aparelho (o do projeto da obra escolhida, quando o equipamento tem contrato em mais de um projeto). O valor oficial é o que o SIGA calcula ao gravar. Os períodos já lançados no mês aparecem abaixo; um período novo não pode se sobrepor a eles.
 
 ## 3. Revisar e salvar
 
@@ -464,6 +466,8 @@ O quadro mostra os dias, o valor estimado do período e o do mês, pelo preço d
 | Parte diária simulada | O módulo está em simulação: foi conferida e calculada, mas não gravada |
 | Salva no aparelho | Sem rede: sai sozinha quando a rede voltar, na ordem em que foi lançada |
 | Recusada | O SIGA não aceitou. Veja abaixo |
+
+Se a tela final mostrar o aviso **Confira o contrato**, o lançamento entrou, mas o equipamento não tem contrato no projeto da obra e foi usado o de outro projeto: avise quem cuida dos contratos no SIGA.
 
 [[Lançar outro equipamento]] começa o próximo sem voltar à lista.
 

@@ -3,6 +3,7 @@ import {
   ctxDaViagem,
   errosDaFicha,
   paraRegra,
+  quantidadeDaViagem,
   type CarreteiroSigaFichaState,
   type ViagemDraft,
 } from './carreteiroSigaStore'
@@ -13,7 +14,8 @@ import type { FichaCarreteiroSigaDto, ViagemCarreteiroSigaDto } from './tipos'
  *
  * Cada viagem passa pela normalização do SIGA (`normalizarViagem`, das regras): o concreto é o da ficha, NF,
  * largura e comprimento só existem com NF, a posição só onde é permitida, estacas só no rodoviário e bairro/rua
- * só na urbana. As chapas vão vazias (aqui o usuário não tem chapa; o servidor trata).
+ * só na urbana. As chapas vão vazias (aqui o usuário não tem chapa; o servidor trata). Em serviço que trava a
+ * quantidade vai a capacidade do caminhão (o servidor grava a do cadastro de qualquer jeito).
  */
 
 const cortar = (v: string | null | undefined, max: number): string | null => {
@@ -59,7 +61,7 @@ export function montarViagemDto(
     descargaPosicao: n.descargaPosicao,
     concreto: ficha.fichaConcreto,
     nf: cortar(n.nf, 10),
-    volume: numero(v.volume),
+    volume: numero(quantidadeDaViagem(v)),
   }
 }
 

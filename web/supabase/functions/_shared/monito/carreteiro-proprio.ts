@@ -8,7 +8,9 @@
 //    simulação do InfraWork para depois da primeira metade, sem gravar;
 //  - o resultado devolve também as viagens preparadas, que vão para o registro do envio;
 //  - `escolherLinha` é exportada, para o teste, e a conta da validade (que lá está dentro de `processarPendentes`)
-//    virou `esperaExpirada`.
+//    virou `esperaExpirada`;
+//  - o número da ficha vem da série da frota própria (o maior `mvt_mve.mve_ficha` da obra no ano, mais um), que não
+//    olha as fichas de terceiro: no SIGA as duas numerações não têm relação.
 /**
  * Carreteiro de FROTA PRÓPRIA — ver CARRETEIRO-PROPRIO-X-TERCEIRO.md.
  *
@@ -16,8 +18,8 @@
  * locação + produção no mês, o "M+C") não tem ficha em `mvt_carreteiro`: ela é
  * filha da LINHA DO DIA da Parte Diária (`mvt_mve`), via
  * `carreteiro_*_mvt_mve_id`, e o número da ficha vai em `mve_ficha`. O operador
- * NÃO digita o número: o servidor numera ao anexar, na mesma série por obra/ano
- * do terceiro (`nextCarreteiroFicha`).
+ * NÃO digita o número: o servidor numera ao anexar, na série da frota própria da
+ * obra no ano (`nextCarreteiroFicha`, série `proprio`).
  *
  * No app o operador lança tudo no módulo Carreteiro (decisão 2026-09-21, para
  * não espalhar viagem em dois módulos). Como a linha do dia pode ainda não
@@ -150,8 +152,9 @@ export async function tentarAnexar(ficha: FichaCarreteiroDto, usuario: UsuarioFi
     if (!atual || atual.qtdViagens > 0 || atual.medicaoGerada || (numero != null && naLinha != null && naLinha !== numero)) {
       return null
     }
-    // Número: o digitado (app antigo) → o que já está na linha → próximo da série da obra no ano.
-    const numeroFicha = numero ?? naLinha ?? (await nextCarreteiroFicha(conn, atual.obraId ?? ficha.obraId, Number(ficha.dtMovimentacao.slice(0, 4))))
+    // Número: o digitado (app antigo) → o que já está na linha → próximo da série da frota própria da obra no ano.
+    const numeroFicha =
+      numero ?? naLinha ?? (await nextCarreteiroFicha(conn, atual.obraId ?? ficha.obraId, Number(ficha.dtMovimentacao.slice(0, 4)), 'proprio'))
     await marcarFichaNaLinha(conn, sigaMveId, numeroFicha, prep.fichaConcreto, usuario.nome)
     const viagens =
       ficha.tipo === 'R'

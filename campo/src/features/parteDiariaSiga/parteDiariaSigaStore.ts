@@ -4,7 +4,9 @@ import { uuidv7 } from '@/lib/uuidv7'
 import {
   calcularEppMes,
   encadearInicios,
+  escolherItemDeContrato,
   hojeSP,
+  itensVigentesNaData,
   moduloDoTipo,
   somarDias,
   validarLinhaMve,
@@ -572,8 +574,30 @@ export function errosEpp(s: ParteDiariaSigaState): ErroEpp[] {
 }
 
 /**
- * Prévia do valor do período, com o preço do contrato do mês guardado (o SIGA recalcula o mês inteiro no envio).
- * null sem contexto, sem contrato ou sem as duas datas.
+ * Preço do item de contrato que o período levaria: o do projeto da obra escolhida, pela mesma regra do servidor
+ * (`escolherItemDeContrato`). Sem os itens do mês (contexto guardado por uma versão anterior do app) ou sem a obra,
+ * vale o preço do contrato do mês.
+ */
+export function precoDoPeriodoEpp(c: ContextoEpp, epp: EppDraft): number {
+  const obra = c.obras.find((o) => o.id === epp.obraId)
+  if (obra && epp.dtInicial) {
+    const escolha = escolherItemDeContrato(
+      'EPP',
+      itensVigentesNaData(c.contratos ?? [], epp.dtInicial),
+      {
+        projetoId: obra.projetoId,
+        projetoCmve: obra.projetoCmve,
+        servicoId: epp.servico?.id ?? null,
+      },
+    )
+    if (escolha) return escolha.item.pup ?? 0
+  }
+  return c.contratoMes?.pup ?? 0
+}
+
+/**
+ * Prévia do valor do período, com o preço do contrato guardado (o do projeto da obra escolhida; o SIGA recalcula o
+ * mês inteiro no envio). null sem contexto, sem contrato ou sem as duas datas.
  */
 export function previaValorEpp(
   s: ParteDiariaSigaState,
@@ -581,7 +605,7 @@ export function previaValorEpp(
   const c = contextoEpp(s)
   const { dtInicial, dtFinal } = s.epp
   if (!c || !c.contratoMes || !dtInicial || !dtFinal || dtInicial > dtFinal) return null
-  const pup = c.contratoMes.pup ?? 0
+  const pup = precoDoPeriodoEpp(c, s.epp)
   const linhas = [
     ...c.linhasMes
       .filter((l) => l.pup != null)

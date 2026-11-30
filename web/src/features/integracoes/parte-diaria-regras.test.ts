@@ -13,8 +13,10 @@ import {
   diasInclusivos,
   diasNoMes,
   encadearInicios,
+  escolherItemDeContrato,
   foraDoPrazoRetroativo,
   horaValida,
+  itensVigentesNaData,
   normalizarChapa,
   periodoSobrepoe,
   removerAcento,
@@ -25,6 +27,7 @@ import {
   RECUSAS_SEM_CORRECAO_PD,
   type ContextoBloqueioMve,
   type CtxLinhaMve,
+  type ItemContratoRegra,
   type LinhaBloqueio,
   type LinhaMveRegra,
   type SessaoBloqueio
@@ -124,16 +127,32 @@ describe('validarLinhaMve', () => {
   it('linha completa passa', () => {
     expect(validarLinhaMve(linhaOk, ctxBase)).toEqual([])
   })
-  it('#1 tudo ou nada — equipe obrigatória na principal, não na fração', () => {
-    expect(codes({ ...linhaOk, equipeId: null })).toContain('CAMPOS_OBRIGATORIOS')
-    expect(codes({ ...linhaOk, equipeId: null }, { ...ctxBase, papel: 'FRACAO' })).toEqual([])
+  it('#1 tudo ou nada — equipe obrigatória em toda linha, principal ou fração, com o erro no campo', () => {
+    expect(validarLinhaMve({ ...linhaOk, equipeId: null }, ctxBase)).toEqual([
+      {
+        campo: 'equipe',
+        code: 'CAMPOS_OBRIGATORIOS',
+        mensagem: 'Preencha todos os dados do dia 15'
+      }
+    ])
+    // o SIGA web exige equipe em toda linha ao salvar a grade do mês: a fração sem equipe travaria o mês lá
+    expect(
+      validarLinhaMve({ ...linhaOk, equipeId: null }, { ...ctxBase, papel: 'FRACAO' })
+    ).toEqual([
+      {
+        campo: 'equipe',
+        code: 'CAMPOS_OBRIGATORIOS',
+        mensagem: 'Preencha todos os dados do dia fracionado 15'
+      }
+    ])
+    expect(validarLinhaMve(linhaOk, { ...ctxBase, papel: 'FRACAO' })).toEqual([])
     expect(validarLinhaMve({ ...linhaOk, obraId: null }, ctxBase)[0]?.mensagem).toBe(
       'Preencha todos os dados do dia 15'
     )
   })
   it('#1 fração exige término', () => {
     const erros = validarLinhaMve(
-      { ...linhaOk, equipeId: null, medicaoTermino: null },
+      { ...linhaOk, medicaoTermino: null },
       { ...ctxBase, papel: 'FRACAO' }
     )
     expect(erros[0]).toMatchObject({
@@ -271,6 +290,153 @@ describe('horímetro e encadeamento', () => {
     expect(calcularKmReal(100, 10, 15, true)).toBe(105)
     expect(calcularKmReal(100, 10, 15, false)).toBe(0)
     expect(calcularKmReal(null, 10, 15, true)).toBe(0)
+  })
+})
+
+// A regra é a da procedure com que o SIGA acerta o item das linhas (proc_mvt_mve_transferir_id_contrato_2 e
+// proc_mvt_epp_transferir_id_contrato_2): o item do projeto da obra da linha.
+describe('item de contrato da linha: o do projeto da obra', () => {
+  const PROJETO = 174
+  const OUTRO = 175
+  const CMVE = 52
+  const item = (
+    contratoItemId: number,
+    projetoId: number | null,
+    p: Partial<ItemContratoRegra> = {}
+  ): ItemContratoRegra => ({
+    contratoItemId,
+    projetoId,
+    projetoCmve: projetoId === CMVE,
+    servicoId: null,
+    dtInicio: '2026-01-01',
+    dtFinal: '2026-12-31',
+    ...p
+  })
+  const obraNormal = { projetoId: PROJETO, projetoCmve: false, servicoId: 911 }
+  const obraCmve = { projetoId: CMVE, projetoCmve: true, servicoId: 911 }
+  const escolha = (
+    modulo: 'MVE' | 'EPP',
+    itens: ItemContratoRegra[],
+    linha = obraNormal
+  ): [number | null, string | null] => {
+    const e = escolherItemDeContrato(modulo, itens, linha)
+    return [e?.item.contratoItemId ?? null, e?.criterio ?? null]
+  }
+
+  it('nenhum item vigente: não há contrato (o envio recusa com a mensagem do SIGA)', () => {
+    expect(escolherItemDeContrato('MVE', [], obraNormal)).toBeNull()
+    expect(escolherItemDeContrato('EPP', [], obraNormal)).toBeNull()
+  })
+
+  it('um candidato só: é ele, mesmo sendo de outro projeto, sem aviso', () => {
+    const e = escolherItemDeContrato('MVE', [item(10, OUTRO)], obraNormal)
+    expect([e?.item.contratoItemId, e?.criterio, e?.aviso]).toEqual([10, 'UNICO', null])
+    // dois vigentes, mas só um serve ao serviço da linha: também é ele
+    expect(escolha('MVE', [item(10, PROJETO, { servicoId: 999 }), item(11, OUTRO)])).toEqual([
+      11,
+      'UNICO'
+    ])
+  })
+
+  it('obra de projeto normal: o item do mesmo projeto da obra, não o de menor número', () => {
+    expect(escolha('MVE', [item(10, OUTRO), item(20, PROJETO)])).toEqual([20, 'PROJETO_DA_OBRA'])
+    // o da central de máquinas não passa na frente do item do projeto
+    expect(escolha('MVE', [item(10, CMVE), item(20, PROJETO)])).toEqual([20, 'PROJETO_DA_OBRA'])
+    // cada linha escolhe o seu: a mesma máquina, no mesmo dia, em obra do outro projeto
+    expect(
+      escolha('MVE', [item(10, OUTRO), item(20, PROJETO)], { ...obraNormal, projetoId: OUTRO })
+    ).toEqual([10, 'PROJETO_DA_OBRA'])
+  })
+
+  it('obra de projeto CMVE: o item de projeto CMVE, mesmo que não seja o mesmo projeto', () => {
+    const outraCentral = item(30, 60, { projetoCmve: true })
+    expect(escolha('MVE', [item(10, PROJETO), outraCentral], obraCmve)).toEqual([
+      30,
+      'PROJETO_CMVE'
+    ])
+  })
+
+  it('alternativa: obra de projeto normal sem item próprio usa o item de projeto CMVE (frota própria)', () => {
+    expect(escolha('MVE', [item(10, OUTRO), item(20, CMVE)])).toEqual([20, 'ALTERNATIVA_CMVE'])
+  })
+
+  it('dentro do grupo, primeiro o item com o serviço da linha', () => {
+    expect(
+      escolha('MVE', [
+        item(10, PROJETO, { servicoId: 911 }),
+        item(20, PROJETO, { dtInicio: '2026-06-01' }),
+        item(30, PROJETO)
+      ])
+    ).toEqual([10, 'PROJETO_DA_OBRA'])
+    // item com outro serviço nem é candidato
+    expect(
+      escolha('MVE', [item(10, PROJETO, { servicoId: 999 }), item(20, PROJETO), item(30, OUTRO)])
+    ).toEqual([20, 'PROJETO_DA_OBRA'])
+  })
+
+  it('desempate: o de início de vigência mais recente e, com o mesmo início, o de maior número', () => {
+    expect(
+      escolha('MVE', [
+        item(10, PROJETO, { dtInicio: '2026-11-16' }),
+        item(20, PROJETO, { dtInicio: '2026-01-01' })
+      ])
+    ).toEqual([10, 'PROJETO_DA_OBRA'])
+    expect(escolha('MVE', [item(10, PROJETO), item(20, PROJETO), item(15, PROJETO)])).toEqual([
+      20,
+      'PROJETO_DA_OBRA'
+    ])
+  })
+
+  it('nenhum casa com o projeto: vale o de menor número, com o aviso de que o contrato é de outro projeto', () => {
+    const e = escolherItemDeContrato('MVE', [item(20, OUTRO), item(10, 176)], obraNormal)
+    expect([e?.item.contratoItemId, e?.criterio]).toEqual([10, 'MENOR_ID'])
+    expect(e?.aviso).toMatch(/^O contrato usado \(item 10\) é de outro projeto/)
+    // obra de projeto CMVE sem item de projeto CMVE cai no mesmo caso
+    expect(escolha('MVE', [item(10, PROJETO), item(20, OUTRO)], obraCmve)).toEqual([10, 'MENOR_ID'])
+    // os candidatos vêm em ordem de número, para o registro do envio
+    expect(e?.vigentes.map((i) => i.contratoItemId)).toEqual([10, 20])
+  })
+
+  it('nenhum serve ao serviço da linha: menor número, e o aviso diz que o contrato é de outro serviço', () => {
+    const e = escolherItemDeContrato(
+      'MVE',
+      [item(10, PROJETO, { servicoId: 998 }), item(20, PROJETO, { servicoId: 999 })],
+      obraNormal
+    )
+    expect([e?.item.contratoItemId, e?.criterio]).toEqual([10, 'MENOR_ID'])
+    expect(e?.aviso).toMatch(/é de outro serviço/)
+  })
+
+  it('pequeno porte: só o item do projeto da obra (sem a regra da central de máquinas e sem olhar o serviço), o de maior número', () => {
+    expect(escolha('EPP', [item(10, OUTRO), item(20, PROJETO)])).toEqual([20, 'PROJETO_DA_OBRA'])
+    // o serviço do item não tira ninguém da lista no pequeno porte
+    expect(escolha('EPP', [item(10, OUTRO), item(20, PROJETO, { servicoId: 999 })])).toEqual([
+      20,
+      'PROJETO_DA_OBRA'
+    ])
+    // dois do projeto: o de maior número, não o de início mais recente
+    expect(
+      escolha('EPP', [item(10, PROJETO, { dtInicio: '2026-11-01' }), item(20, PROJETO)])
+    ).toEqual([20, 'PROJETO_DA_OBRA'])
+    // item de projeto CMVE não vale de alternativa: menor número, com aviso
+    const e = escolherItemDeContrato('EPP', [item(20, CMVE), item(10, OUTRO)], obraNormal)
+    expect([e?.item.contratoItemId, e?.criterio]).toEqual([10, 'MENOR_ID'])
+    expect(e?.aviso).toMatch(/é de outro projeto/)
+    expect(escolha('EPP', [item(10, CMVE)], obraCmve)).toEqual([10, 'UNICO'])
+  })
+
+  it('vigentes na data: as duas pontas da vigência contam, e item sem data não é vigente', () => {
+    const itens = [
+      item(10, PROJETO, { dtInicio: '2026-11-01', dtFinal: '2026-11-15' }),
+      item(20, OUTRO, { dtInicio: '2026-11-16', dtFinal: '2026-11-17' }),
+      item(30, PROJETO, { dtInicio: null })
+    ]
+    const ids = (dt: string): number[] =>
+      itensVigentesNaData(itens, dt).map((i) => i.contratoItemId)
+    expect(ids('2026-11-15')).toEqual([10])
+    expect(ids('2026-11-16')).toEqual([20])
+    expect(ids('2026-11-17')).toEqual([20])
+    expect(ids('2026-11-18')).toEqual([])
   })
 })
 

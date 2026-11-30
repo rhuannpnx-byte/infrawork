@@ -3,7 +3,8 @@
 // entrar sozinha (viagens com o pai mvt_mve, colunas e cálculos conferidos, número da ficha na linha), a ficha com a
 // linha já lançada, o reprocessamento pela rodada automática (ação sincronizar da função siga, com a chave de
 // serviço), a simulação, o reenvio pelo id e pelo conteúdo, dois envios ao mesmo tempo, cada recusa com o seu código
-// e a expiração. Pede o mvt-local.sql aplicado (caminhão 601 CB-10). Para se o CB-10 já tiver lançamento no mês e,
+// e a expiração; a série de fichas da frota própria (que não olha a dos terceiros) e o volume travado na capacidade
+// do caminhão. Pede o mvt-local.sql aplicado (caminhão 601 CB-10). Para se o CB-10 já tiver lançamento no mês e,
 // no fim, apaga só o que criou, pelo número de cada linha.
 import { execFileSync } from 'node:child_process'
 
@@ -81,7 +82,9 @@ const ontem = somar(hoje, -1)
 // o roteiro lança em hoje e em ontem: o mês de ontem é o mais antigo dos dois
 const primeiroDia = `${ontem.slice(0, 7)}-01`
 
-const CAMINHAO = 601 // CB-10, caminhão próprio ("M+C"): contrato 1005 (locação) e 1006 (produção, R$ 2,40, sem garantia)
+// CB-10, caminhão próprio ("M+C"): contrato 1005 (locação), 1006 (produção do serviço 901, R$ 2,40, sem garantia) e
+// 1009 (produção do 904, R$ 2,80; o 904 trava o volume na capacidade do caminhão, que é 12,00)
+const CAMINHAO = 601
 const MAQUINA = 701 // ES-12, máquina só de locação: não lança viagem
 const QUEM = 'Apontador01-6.508'
 const SEM_LINHA = (dt) => `A parte diária deste caminhão em ${br(dt)} ainda não foi lançada.`
@@ -187,18 +190,23 @@ const linhasDoDia = (dt) =>
       `select count(*) from mvt_mve where mve_deletado = 'N' and mve_mve_id = ${CAMINHAO} and mve_dt_movimentacao = '${dt}'`
     )
   )
-/** O próximo número da série de fichas da obra no ano, como o conector calcula (terceiro e frota própria juntos). */
+/**
+ * O próximo número da série de fichas da FROTA PRÓPRIA da obra no ano, como o conector calcula: o maior mve_ficha das
+ * linhas do dia, mais um. As fichas de terceiro (mvt_carreteiro) são outra série e não entram.
+ */
 const proximoNumero = (obra) => {
   const ano = hoje.slice(0, 4)
   const maior = Number(
     mysql(
-      `select greatest(
-         coalesce((select max(cast(carreteiro_ficha as unsigned)) from mvt_carreteiro where carreteiro_obra_id = ${obra} and year(carreteiro_dt_movimentacao) = ${ano} and carreteiro_ficha is not null and carreteiro_ficha regexp '^[0-9]+$'), 0),
-         coalesce((select max(cast(mve_ficha as unsigned)) from mvt_mve where mve_obra_id = ${obra} and year(mve_dt_movimentacao) = ${ano} and mve_deletado = 'N' and mve_ficha is not null and trim(mve_ficha) regexp '^[0-9]+$'), 0))`
+      `select coalesce((select max(cast(mve_ficha as unsigned)) from mvt_mve where mve_obra_id = ${obra} and year(mve_dt_movimentacao) = ${ano} and mve_deletado = 'N' and mve_ficha is not null and trim(mve_ficha) regexp '^[0-9]+$'), 0)`
     )
   )
   return String(maior + 1).padStart(5, '0')
 }
+// Os terceiros da obra 1 já estão na ficha 55555: é outra série, e a ficha da frota própria não pode sair 55556.
+const QUEM_SEMEIA = 'roteiro frota-propria-teste'
+const tirarSemente = () =>
+  mysql(`delete from mvt_carreteiro where carreteiro_cadastrador_nome = '${QUEM_SEMEIA}'`)
 const linhaNoSiga = (id) =>
   mysql(
     `select concat_ws('|', mve_mve_id, mve_obra_id, mve_servico_executado_id, ifnull(mve_ficha, 'sem'), ifnull(mve_ficha_concreto, 'sem'), ifnull(mve_alterador_nome, 'sem'), mve_medicao_gerada) from mvt_mve where mve_id = ${id ?? 0}`
@@ -295,6 +303,10 @@ async function roteiro() {
   ).split('|')
   modoOriginal.carreteiro = mc
   modoOriginal.parte_diaria = mp
+  tirarSemente()
+  mysql(
+    `insert into mvt_carreteiro (carreteiro_mve_id, carreteiro_obra_id, carreteiro_dt_movimentacao, carreteiro_ficha, carreteiro_medicao_gerada, carreteiro_cadastrador_nome, carreteiro_cadastrador_dh, carreteiro_deletado) values (501, 1, '${hoje.slice(0, 4)}-01-16', '55555', 'N', '${QUEM_SEMEIA}', now(), 'N')`
+  )
   const inicio = viagensProprias()
   const sincronizar = () => pedir(SERVICO, { acao: 'sincronizar' }, 'siga')
 
@@ -307,20 +319,25 @@ async function roteiro() {
   const cam = await campo(apt, 'carreteiro_caminhoes', { obra_siga_id: 1, dt: hoje })
   const proprio = cam.j.caminhoes?.find((c) => c.id === CAMINHAO)
   check(
-    'caminhões: os de terceiro do chefe e o da frota própria, que vem marcado e com a placa',
+    'caminhões: os de terceiro do chefe e o da frota própria, que vem marcado, com a placa e a capacidade de carga',
     cam.status === 200 &&
       cam.j.caminhoes?.map((c) => `${c.id}:${c.proprio}`).join(',') ===
         '501:false,502:false,601:true' &&
       proprio?.prefixo === 'CB-10' &&
-      proprio?.placa === 'PRO1P10',
+      proprio?.placa === 'PRO1P10' &&
+      proprio?.capacidadeCarga === 12,
     `${cam.status} ${curto(cam.j.caminhoes)}`
   )
   const srv = await campo(apt, 'carreteiro_servicos', { mve_id: CAMINHAO, dt: hoje })
   check(
-    'serviços do caminhão próprio: os do contrato de produção (o de locação não entra)',
+    'serviços do caminhão próprio: os do contrato de produção (o de locação não entra), com a marca de volume travado e a capacidade do caminhão',
     srv.status === 200 &&
-      srv.j.servicos?.map((s) => `${s.id}:${s.contratoItemId}:${s.contratoPreco}`).join(',') ===
-        '901:1006:2.4',
+      srv.j.servicos
+        ?.map(
+          (s) =>
+            `${s.id}:${s.contratoItemId}:${s.contratoPreco}:${s.bloqueioCubagem}:${s.capacidadeCarga}`
+        )
+        .join(',') === '904:1009:2.8:true:12,901:1006:2.4:false:12',
     `${srv.status} ${curto(srv.j.servicos)}`
   )
   const pre = await campo(apt, 'carreteiro_precheck', {
@@ -483,7 +500,7 @@ async function roteiro() {
   const numero1 = proximoNumero(1)
   const p2 = await enviarParteDiaria(
     apt,
-    parteDiaria([linha({ equipeId: null, medicaoTermino: 45120, hInicio: '07:00', hFim: '09:00' })])
+    parteDiaria([linha({ medicaoTermino: 45120, hInicio: '07:00', hFim: '09:00' })])
   )
   const L2 = p2.j.sigaMveIds?.[0]
   const v2 = viagensDaLinha(L2)
@@ -505,11 +522,16 @@ async function roteiro() {
       viagensProprias().split('/')[2] === inicio.split('/')[2],
     `${v2.join(' ; ')} | ${viagensProprias()}`
   )
+  const maiorDosTerceiros = mysql(
+    `select max(cast(carreteiro_ficha as unsigned)) from mvt_carreteiro where carreteiro_obra_id = 1 and year(carreteiro_dt_movimentacao) = ${hoje.slice(0, 4)}`
+  )
   check(
-    'SIGA: a linha do dia recebe o número da ficha (o próximo da série da obra no ano) e o tipo, e a linha parada fica como estava',
+    'SIGA: a linha do dia recebe o número da ficha (o próximo da série da frota própria da obra no ano, sem olhar as fichas de terceiro, que estão em 55555) e o tipo, e a linha parada fica como estava',
     linhaNoSiga(L2) === `601|1|913|${numero1}|N|${QUEM}|N` &&
-      linhaNoSiga(L1) === '601|1|921|sem|sem|sem|N',
-    `${linhaNoSiga(L2)} (esperado nº ${numero1}) / ${linhaNoSiga(L1)}`
+      linhaNoSiga(L1) === '601|1|921|sem|sem|sem|N' &&
+      maiorDosTerceiros === '55555' &&
+      Number(numero1) < 55555,
+    `${linhaNoSiga(L2)} (esperado nº ${numero1}; terceiros em ${maiorDosTerceiros}) / ${linhaNoSiga(L1)}`
   )
   const docF1 = doc(
     f1.id,
@@ -558,7 +580,6 @@ async function roteiro() {
     apt,
     parteDiaria([
       linha({
-        equipeId: null,
         medicaoTermino: 45200,
         hInicio: '09:00',
         hFim: '10:00',
@@ -683,14 +704,14 @@ async function roteiro() {
   // ── dois envios ao mesmo tempo da mesma ficha (resposta perdida e reenvio) com uma linha livre ──
   const p6 = await enviarParteDiaria(
     apt,
-    parteDiaria([linha({ equipeId: null, medicaoTermino: 45300, hInicio: '12:00', hFim: '13:00' })])
+    parteDiaria([linha({ medicaoTermino: 45300, hInicio: '12:00', hFim: '13:00' })])
   )
   const L6 = p6.j.sigaMveIds?.[0]
   const fa = ficha([viagem({ cargaHora: '13:10', descargaHora: '13:40' })])
   const fb = ficha(fa.viagens.map((v) => ({ ...v, id: crypto.randomUUID() })))
   const [ra, rb] = await Promise.all([enviar(apt, fa), enviar(apt, fb)])
   check(
-    'dois envios ao mesmo tempo com as mesmas viagens: um grava, o outro é reconhecido; a série de fichas segue da maior (00900 → 00901)',
+    'dois envios ao mesmo tempo com as mesmas viagens: um grava, o outro é reconhecido; a série de fichas da frota própria segue da maior (00900 → 00901)',
     p6.status === 200 &&
       ra.status === 200 &&
       rb.status === 200 &&
@@ -711,7 +732,6 @@ async function roteiro() {
       linha({
         obraId: 2,
         servicoExecutadoId: 923,
-        equipeId: null,
         medicaoTermino: 45360,
         hInicio: '15:00',
         hFim: '16:00'
@@ -754,6 +774,44 @@ async function roteiro() {
         `sem|${L5}|sem|901|1006|301|451|N|8.00|15:10|15:40|1|32.00|4.0000|4.0000|76.80|${QUEM}|1|N|Centro|000000` &&
       linhaNoSiga(L5) === `601|2|923|${numeroU}|N|${QUEM}|N`,
     `${p5.status} ${curto(p5.j.error)} / ${urb.status} ${curto(urb.j)} | ${vu.join(' ; ')} | ${linhaNoSiga(L5)} (esperado nº ${numeroU})`
+  )
+
+  // ── serviço com a cubagem travada: o volume gravado é a capacidade do caminhão ──
+  const numeroT = proximoNumero(1)
+  const p7 = await enviarParteDiaria(
+    apt,
+    parteDiaria([linha({ medicaoTermino: 45400, hInicio: '16:00', hFim: '17:00' })])
+  )
+  const L7 = p7.j.sigaMveIds?.[0]
+  const fT = ficha([
+    viagem({
+      servicoExecutadoId: 904,
+      servicoExecutadoNome: 'Transporte de cascalho',
+      cargaHora: '16:10',
+      descargaHora: '16:40',
+      cargaDtFixo: null,
+      volume: 5
+    })
+  ])
+  const travada = await enviar(apt, fT)
+  const vT = viagensDaLinha(L7)
+  const dtFixoT = mysql(
+    `select ifnull(carreteiro_rodoviario_carga_dt_fixo, 'NULL') from mvt_carreteiro_rodoviario where carreteiro_rodoviario_mvt_mve_id = ${L7 ?? 0}`
+  )
+  check(
+    'caminhão próprio em serviço com a cubagem travada: o volume gravado é a capacidade do CB-10 (12,00), não os 5 que o app mandou (12 × 1 km × R$ 2,80 = 33,60), e o DT fixo que não veio vai NULL',
+    p7.status === 200 &&
+      travada.status === 200 &&
+      travada.j.sigaMveId === L7 &&
+      travada.j.numeroFicha === numeroT &&
+      travada.j.valorFicha === 33.6 &&
+      vT.length === 1 &&
+      vT[0] ===
+        `sem|${L7}|sem|904|1009|301|401|N|12.00|16:10|16:40|1|12.00|1.0000|1.0000|33.60|${QUEM}|1|N|100|150|13.0000` &&
+      dtFixoT === 'NULL' &&
+      doc(fT.id, "enviado->'viagens'->0->>'volume', enviado->'viagens'->0->>'volumeTravado'") ===
+        '12|true',
+    `${p7.status} ${curto(p7.j.error)} / ${travada.status} ${curto(travada.j)} | ${vT.join(' ; ')} | DT fixo ${dtFixoT}`
   )
 
   // ── recusas, com o código ──
@@ -896,14 +954,14 @@ async function roteiro() {
   check(
     'registro no InfraWork: o que foi enviado, o que foi simulado e o que terminou sem gravar, por tipo',
     docs ===
-      'carreteiro|enviado|7 carreteiro|recusado|2 carreteiro|simulado|2 parte_diaria_mve|enviado|5',
+      'carreteiro|enviado|8 carreteiro|recusado|2 carreteiro|simulado|2 parte_diaria_mve|enviado|6',
     docs
   )
   const [r0, u0, c0] = inicio.split('/').map(Number)
   const [r1, u1, c1] = viagensProprias().split('/').map(Number)
   check(
-    'SIGA: 5 viagens rodoviárias e 1 urbana a mais, todas filhas de linha do dia, e nenhuma ficha nova em mvt_carreteiro',
-    r1 === r0 + 5 && u1 === u0 + 1 && c1 === c0,
+    'SIGA: 6 viagens rodoviárias e 1 urbana a mais, todas filhas de linha do dia, e nenhuma ficha nova em mvt_carreteiro',
+    r1 === r0 + 6 && u1 === u0 + 1 && c1 === c0,
     `${inicio} → ${viagensProprias()}`
   )
 }
@@ -917,6 +975,7 @@ try {
   // limpeza: só o que o roteiro criou, pelo número; e os módulos de volta ao que eram
   try {
     for (const id of [190, 197]) permissao('insert', id)
+    tirarSemente()
     const mve = criadas.mve.filter((id) => Number.isInteger(id) && id > 0)
     if (mve.length)
       mysql(

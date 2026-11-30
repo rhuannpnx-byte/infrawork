@@ -6,6 +6,12 @@
 //    `mvtEquipamentoPequenoActionAdministradorTemporario` age como administrador só naquele módulo;
 //  - a permissão exigida de máquina e veículo é a do formulário (`mvtMveActionIncluirFormulario`), que é a barreira
 //    do SIGA web: o método que grava (`mvtMveActionInserir`) não é conferido lá.
+// E o que cada linha leva:
+//  - o item de contrato é o da LINHA (o do projeto da obra dela), não um só para o dia: `escolherItemDeContrato`,
+//    nas regras, sobre os itens do mês que o contexto traz (`contratos`);
+//  - sem chefe do projeto da obra na data, vale o chefe do cadastro do equipamento, como no SIGA web
+//    (padraoSvcRecuperarChefeDeEquipePorObraID); só sem nenhum dos dois o lançamento é recusado;
+//  - a equipe é obrigatória em toda linha (as regras cobram).
 /**
  * Contexto e avaliação de inserção da Parte Diária (MVE e EPP) — a parte das
  * regras que depende do banco (equivalente ao `carreteiro/cabecalho.ts`).
@@ -16,7 +22,7 @@
  */
 import type { Connection } from 'npm:mysql2@3.11.5/promise'
 import { autorizarObra } from './carreteiro-cabecalho.ts'
-import { getChefeObraNaData, type UsuarioResumo } from './siga-db.ts'
+import { getChefeAtualDoMve, getChefeObraNaData, type UsuarioResumo } from './siga-db.ts'
 import { pool } from './ctx.ts'
 import {
   perfilNoModulo,
@@ -41,6 +47,7 @@ import {
   getUltimoLancamentoDoChefe,
   listAvisosContratoOutroTipo,
   listEquipesPorObra,
+  listItensContratoMes,
   listLinhasMesEpp,
   listLinhasMesMve,
   listMvesParteDiaria,
@@ -48,6 +55,7 @@ import {
   listServicosMveObra,
   type ContratoMesRow,
   type EppInsertInput,
+  type ItemContratoRow,
   type LinhaEppRow,
   type LinhaMveRow,
   type MveParteDiariaRow,
@@ -65,8 +73,10 @@ import {
   dataDoLancamentoValida,
   diasNoMes,
   encadearInicios,
+  escolherItemDeContrato,
   foraDoPrazoRetroativo,
   hojeSP,
+  itensVigentesNaData,
   mensagemBloqueio,
   mesDe,
   normalizarChapa,
@@ -78,6 +88,8 @@ import {
   validarPeriodoEpp,
   type ConfigParteDiaria,
   type ContextoBloqueioMve,
+  type CriterioContrato,
+  type EscolhaContrato,
   type LinhaBloqueio,
   type ModoDia,
   type ModuloParte,
@@ -213,6 +225,12 @@ interface ContextoBase {
   sessao: ReturnType<typeof sessaoPublica>
   mve: MveParteDiariaRow
   contratoMes: ContratoMesRow | null
+  /**
+   * Todos os itens de contrato do tipo do módulo que encostam no mês, com o projeto de cada um. O item de cada
+   * linha sai daqui, pelo projeto da obra dela; `contratoMes` e `dia.contratoDia` continuam sendo o retrato "do
+   * mês" e "do dia" de antes de a obra ser escolhida.
+   */
+  contratos: ItemContratoRow[]
   transferencia: TransferenciaCompleta | null
   obras: ObraParteDiariaRow[]
   avisos: string[]
@@ -283,8 +301,9 @@ export async function carregarContexto(
   const modulo = item.tipo === 'E' ? 'EPP' : 'MVE'
   // o equipamento veio da lista do módulo dele: a sessão desse módulo existe
   const sessao = sessoes[modulo] as SessaoParte
-  const [contratoMes, transferencia, avisos] = await Promise.all([
+  const [contratoMes, contratos, transferencia, avisos] = await Promise.all([
     getContratoMesMve(mveId, diaInicial, diaFinal, modulo),
+    listItensContratoMes(mveId, diaInicial, diaFinal, modulo),
     getUltimaTransferenciaCompleta(mveId),
     listAvisosContratoOutroTipo(mveId, diaInicial, diaFinal, modulo),
   ])
@@ -299,6 +318,7 @@ export async function carregarContexto(
     sessao: sessaoPublica(sessao),
     mve: item,
     contratoMes,
+    contratos,
     transferencia,
     obras,
     avisos,
@@ -500,17 +520,55 @@ async function autorizarObraDoModulo(
   return obra
 }
 
+/**
+ * Como o item de contrato de uma linha foi escolhido, para o registro do envio: só é guardado quando havia mais de
+ * um item vigente na data, que é quando a simulação precisa ser conferida.
+ */
+export interface ContratoDaLinha {
+  criterio: CriterioContrato
+  candidatos: Array<{
+    contratoItemId: number
+    projetoId: number | null
+    projetoCmve: boolean
+    servicoId: number | null
+    dtInicio: string | null
+    dtFinal: string | null
+    pup: number | null
+  }>
+}
+
+function contratoDaLinha(e: EscolhaContrato<ItemContratoRow>): ContratoDaLinha | undefined {
+  if (e.vigentes.length < 2) return undefined
+  return {
+    criterio: e.criterio,
+    candidatos: e.vigentes.map((i) => ({
+      contratoItemId: i.contratoItemId,
+      projetoId: i.projetoId,
+      projetoCmve: i.projetoCmve,
+      servicoId: i.servicoId,
+      dtInicio: i.dtInicio,
+      dtFinal: i.dtFinal,
+      pup: i.pup,
+    })),
+  }
+}
+
 export interface LinhaPreparada {
   linhaId: string
   papel: 'PRINCIPAL' | 'FRACAO'
   input: Omit<MvtMveInsertInput, 'kmReal'>
+  /** os candidatos e o critério, quando o equipamento tinha mais de um item de contrato vigente na data */
+  contrato?: ContratoDaLinha
 }
 
 export async function avaliarInsercaoMve(
   sessao: SessaoParte,
   ctx: ContextoMve,
   p: LancamentoMveDto,
-): Promise<{ linhas: LinhaPreparada[]; chefe: UsuarioResumo; horimetroInicial: number | null } | { recusa: Recusa }> {
+): Promise<
+  | { linhas: LinhaPreparada[]; chefe: UsuarioResumo; horimetroInicial: number | null; avisos: string[] }
+  | { recusa: Recusa }
+> {
   const dt = p.dtMovimentacao
   if (!dataDoLancamentoValida(dt, p.capturedAt, hojeSP())) {
     return recusa(422, 'DATA_INVALIDA', 'A parte diária só pode ser lançada para o dia da captura ou o dia anterior, nunca no futuro.')
@@ -543,6 +601,8 @@ export async function avaliarInsercaoMve(
     }
   }
 
+  // O contrato "do dia" só responde se há contrato na data e qual é o formulário do equipamento (horímetro ou
+  // produção). O item de contrato gravado é o de cada linha, escolhido mais abaixo pela obra e pelo serviço dela.
   const contrato = ctx.dia.contratoDia ?? ctx.contratoMes
   if (!contrato) return recusa(422, 'SEM_CONTRATO_NA_DATA', `Não existe nenhum contrato vigente na data ${dataBR(dt)}`)
   const formulario = ctx.contratoMes?.formularioMedicao ?? contrato.formularioMedicao
@@ -564,8 +624,11 @@ export async function avaliarInsercaoMve(
   const equipesPorObra = new Map<number, Array<{ id: number; nome: string }>>()
   const chefePorObra = new Map<number, UsuarioResumo | null>()
   const preparadas: LinhaPreparada[] = []
+  const avisos: string[] = []
   let chefeLinha: UsuarioResumo | null = null
   const dia = Number(dt.slice(8, 10))
+  // os itens de contrato do equipamento vigentes no dia: cada linha escolhe o seu, pela obra e pelo serviço dela
+  const itensDoDia = itensVigentesNaData(ctx.contratos, dt)
 
   for (const [i, l] of p.linhas.entries()) {
     const extra = { linhaId: l.id }
@@ -609,21 +672,34 @@ export async function avaliarInsercaoMve(
     )[0]
     if (erro) return recusa(422, erro.code, `Linha ${i + 1}: ${erro.mensagem}`, { ...extra, campo: erro.campo })
 
-    // §1.6 — chefe do projeto da obra na data, só pela view (sem fallback cadastral)
-    if (!chefePorObra.has(l.obraId)) chefePorObra.set(l.obraId, await getChefeObraNaData(l.obraId, dt))
+    // §1.6 — chefe do projeto da obra na data; se o projeto não tem chefe na data, o chefe do cadastro do
+    // equipamento, como o SIGA web grava. Só sem nenhum dos dois o lançamento é recusado.
+    if (!chefePorObra.has(l.obraId)) {
+      chefePorObra.set(l.obraId, (await getChefeObraNaData(l.obraId, dt)) ?? (await getChefeAtualDoMve(ctx.mve.id)))
+    }
     const chefe = chefePorObra.get(l.obraId) ?? null
     if (!chefe) {
       return recusa(422, 'OBRA_SEM_CHEFE', `A obra selecionada não possue chefe de equipe vinculado, no dia ${dia}`, { ...extra, campo: 'obra' })
     }
     chefeLinha = chefe
 
+    // Item de contrato da linha: o do projeto da obra (ou o da central de máquinas), entre os vigentes no dia
+    const escolha = escolherItemDeContrato('MVE', itensDoDia, {
+      projetoId: obra.projetoId,
+      projetoCmve: obra.projetoCmve,
+      servicoId: l.servicoExecutadoId,
+    })
+    if (!escolha) return recusa(422, 'SEM_CONTRATO_NA_DATA', `Não existe nenhum contrato vigente na data ${dataBR(dt)}`, extra)
+    if (escolha.aviso) avisos.push(`Linha ${i + 1}: ${escolha.aviso}`)
+
     const transferenciaId = transferenciaIdParaInsercao(sessao.admin, ctx.transferencia?.id ?? null)
     preparadas.push({
       linhaId: l.id,
       papel,
+      contrato: contratoDaLinha(escolha),
       input: {
         mveId: ctx.mve.id,
-        contratoItemId: contrato.contratoItemId,
+        contratoItemId: escolha.item.contratoItemId,
         obraId: l.obraId,
         ficha: ctx.mve.apresentarFicha && l.ficha ? l.ficha.trim().slice(0, 10) : null,
         chefeEquipeId: chefe.id,
@@ -643,7 +719,7 @@ export async function avaliarInsercaoMve(
       },
     })
   }
-  return { linhas: preparadas, chefe: chefeLinha!, horimetroInicial: formulario === 'P' ? null : inicio0 }
+  return { linhas: preparadas, chefe: chefeLinha!, horimetroInicial: formulario === 'P' ? null : inicio0, avisos }
 }
 
 /** Grava as linhas do dia na ordem, calculando km_real com a linha anterior (A.8) já dentro da transação. */
@@ -673,7 +749,18 @@ export async function avaliarInsercaoEpp(
   sessao: SessaoParte,
   ctx: ContextoEpp,
   p: LancamentoEppDto,
-): Promise<{ input: EppInsertInput; chefe: UsuarioResumo } | { recusa: Recusa }> {
+): Promise<
+  | {
+      input: EppInsertInput
+      chefe: UsuarioResumo
+      /** o item de contrato do período, com o preço dele */
+      item: ItemContratoRow
+      /** os candidatos e o critério, quando havia mais de um item vigente */
+      contrato?: ContratoDaLinha
+      avisos: string[]
+    }
+  | { recusa: Recusa }
+> {
   const capturada = new Date(p.capturedAt)
   if (Number.isNaN(capturada.getTime())) return recusa(422, 'DATA_INVALIDA', 'Data de captura inválida.')
   const hojeRef = hojeSP(capturada)
@@ -706,27 +793,31 @@ export async function avaliarInsercaoEpp(
   if (erro) return recusa(422, erro.code, erro.mensagem, { campo: erro.campo })
   if (!servicoRow) return recusa(422, 'SERVICO_NAO_PERMITIDO', 'O serviço não está disponível para esta MVE e obra.', { campo: 'servico' })
 
-  // §4.5 #2/#3 — contrato EPP vigente nas duas datas e mesmo item
-  const [cIni, cFim] = await Promise.all([
-    getContratoPorData(ctx.mve.id, p.dtInicial, 'EPP'),
-    getContratoPorData(ctx.mve.id, p.dtFinal, 'EPP'),
-  ])
+  // §4.5 #2/#3 — contrato EPP vigente nas duas datas e mesmo item. O item é o do projeto da obra do período,
+  // escolhido em cada ponta entre os vigentes nela.
+  const linhaDoContrato = { projetoId: obra.projetoId, projetoCmve: obra.projetoCmve, servicoId: p.servicoExecutadoId }
+  const cIni = escolherItemDeContrato('EPP', itensVigentesNaData(ctx.contratos, p.dtInicial), linhaDoContrato)
+  const cFim = escolherItemDeContrato('EPP', itensVigentesNaData(ctx.contratos, p.dtFinal), linhaDoContrato)
   if (!cIni) return recusa(422, 'SEM_CONTRATO_NA_DATA', `Não existe nenhum contrato vigente na data ${dataBR(p.dtInicial)}`, { campo: 'dtInicial' })
   if (!cFim) return recusa(422, 'SEM_CONTRATO_NA_DATA', `Não existe nenhum contrato vigente na data ${dataBR(p.dtFinal)}`, { campo: 'dtFinal' })
-  if (cIni.contratoItemId !== cFim.contratoItemId) {
+  if (cIni.item.contratoItemId !== cFim.item.contratoItemId) {
     return recusa(422, 'CONTRATOS_DIFERENTES_NO_PERIODO', 'MVE possui dois ou mais contratos vigentes no período de medição. Divida o período.', { campo: 'dtFinal' })
   }
 
-  const chefe = await getChefeObraNaData(p.obraId, p.dtInicial)
+  // chefe do projeto da obra na data inicial; sem ele, o chefe do cadastro do equipamento, como no SIGA web
+  const chefe = (await getChefeObraNaData(p.obraId, p.dtInicial)) ?? (await getChefeAtualDoMve(ctx.mve.id))
   if (!chefe) {
     return recusa(422, 'OBRA_SEM_CHEFE', `A obra selecionada não possue chefe de equipe vinculado, no período ${dataBR(p.dtInicial)} a ${dataBR(p.dtFinal)}`, { campo: 'obra' })
   }
   const transferenciaId = transferenciaIdParaInsercao(sessao.admin, ctx.transferencia?.id ?? null)
   return {
     chefe,
+    item: cIni.item,
+    contrato: contratoDaLinha(cIni),
+    avisos: cIni.aviso ? [cIni.aviso] : [],
     input: {
       mveId: ctx.mve.id,
-      contratoItemId: cIni.contratoItemId,
+      contratoItemId: cIni.item.contratoItemId,
       obraId: p.obraId,
       servicoExecutadoId: p.servicoExecutadoId,
       chefeEquipeId: chefe.id,

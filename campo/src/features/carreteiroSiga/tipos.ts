@@ -61,6 +61,8 @@ export interface CaminhaoSiga {
    * só para a tela.
    */
   proprio: boolean
+  /** Capacidade de carga do cadastro do SIGA. Ausente em lista guardada por uma versão anterior do app. */
+  capacidadeCarga?: number | null
 }
 
 /** `carreteiro_caminhoes`: o chefe da obra na data e os caminhões dele (de terceiro e da frota própria). */
@@ -84,6 +86,16 @@ export interface ServicoCarreteiro {
   contratoDtFinal: string | null
   /** mais de um item de contrato vigente para o serviço: o SIGA usa o mais recente e avisa */
   contratoItensVigentes: number | null
+  /**
+   * O serviço trava a quantidade da viagem na capacidade do caminhão (regra do SIGA): ela não é digitada. Ausente em
+   * lista guardada por uma versão anterior do app; nesse caso o servidor aplica a regra no envio.
+   */
+  bloqueioCubagem?: boolean | null
+  /**
+   * Capacidade de carga do caminhão a que a lista pertence. Vem em cada serviço para o retrato guardado na viagem
+   * bastar sem sinal. Vazia ou zero em serviço que trava a quantidade: a viagem não pode ser lançada.
+   */
+  capacidadeCarga?: number | null
 }
 
 /** `carreteiro_precheck`: as regras de cabeçalho, sem gravar. */

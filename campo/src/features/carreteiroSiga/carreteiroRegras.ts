@@ -38,6 +38,11 @@ export interface ViagemRegra {
 export interface ServicoRegra {
   nome: string
   inativo: boolean
+  /**
+   * cdt_servico_executado.servico_executado_bloqueio_cubagem = 'S': o volume da viagem não é digitado, é a
+   * capacidade de carga do caminhão (o SIGA web troca o campo por um valor fixo).
+   */
+  bloqueioCubagem?: boolean
 }
 
 /** Lookups de catálogo. No app vêm dos snapshots da ficha; no backend, do banco. */
@@ -47,6 +52,8 @@ export interface CtxRegras {
   localCarga: (id: number | null) => { origem: string | null } | null | undefined
   /** R: ..._rodoviario_deposito ('P' = pista). U: ..._urbana_deposito ('A' = avenida, 'R' = rua) */
   localDescarga: (id: number | null) => { deposito: string | null } | null | undefined
+  /** cdt_mve.mve_capacidade_carga do caminhão da ficha. Só é lida em serviço com a cubagem travada. */
+  capacidadeCarga?: number | string | null
 }
 
 export interface ErroViagem {
@@ -105,6 +112,35 @@ export function posicaoPermitida(tipo: TipoFicha, deposito: string | null | unde
 }
 
 // ============================================================================
+//  Volume travado na capacidade do caminhão
+// ============================================================================
+
+/**
+ * O serviço trava o volume na capacidade do caminhão? No SIGA web, ao escolher um serviço com
+ * `servico_executado_bloqueio_cubagem = 'S'`, o campo de volume vira um valor fixo: a capacidade de carga do
+ * caminhão da ficha (`cdt_mve.mve_capacidade_carga`).
+ */
+export function volumeTravado(servicoExecutadoId: number | null, ctx: CtxRegras): boolean {
+  if (servicoExecutadoId == null) return false
+  return ctx.servico(servicoExecutadoId)?.bloqueioCubagem === true
+}
+
+/** O volume que vale para a viagem: a capacidade do caminhão quando o serviço trava a cubagem; senão, o informado. */
+export function volumeDaViagem(
+  v: Pick<ViagemRegra, 'servicoExecutadoId' | 'volume'>,
+  ctx: CtxRegras,
+): number | string | null {
+  return volumeTravado(v.servicoExecutadoId, ctx) ? (ctx.capacidadeCarga ?? null) : v.volume
+}
+
+/**
+ * Serviço com a cubagem travada em caminhão sem capacidade no cadastro. No SIGA web o campo fica travado em 0,00 e
+ * a viagem não passa ("Preencha o volume!"); aqui a frase diz o que precisa ser acertado.
+ */
+export const SEM_CAPACIDADE_DE_CARGA =
+  'Este serviço usa a capacidade do caminhão como volume, e o caminhão está sem capacidade de carga no cadastro do SIGA.'
+
+// ============================================================================
 //  Normalização (o que o SIGA faz ao gravar)
 // ============================================================================
 
@@ -118,6 +154,8 @@ export function normalizarViagem<T extends ViagemRegra>(
   const out: T = { ...v }
   out.concreto = fichaConcreto
   out.qdeVg = 1
+  // serviço com a cubagem travada: o volume é a capacidade do caminhão, seja o que for que veio
+  if (volumeTravado(v.servicoExecutadoId, ctx)) out.volume = ctx.capacidadeCarga ?? null
   if (!posicaoPermitida(tipo, dep)) out.descargaPosicao = null
   if (fichaConcreto === 'N') {
     // NF, largura e comprimento só existem em ficha com concreto (NF/ticket)
@@ -157,8 +195,11 @@ export function validarViagem(tipo: TipoFicha, v: ViagemRegra, ctx: CtxRegras): 
   if (!s) add('servico', 'Preencha o serviço!')
   else if (s.inativo) add('servico', 'Serviço inativo, selecione outro serviço.')
 
-  // Volume: obrigatório com ou sem NF
-  if (!(dec(v.volume) > 0)) add('volume', 'Preencha o volume!')
+  // Volume: obrigatório com ou sem NF. Em serviço com a cubagem travada vale a capacidade do caminhão, que
+  // precisa existir (o informado não é lido).
+  if (s?.bloqueioCubagem === true) {
+    if (!(dec(ctx.capacidadeCarga) > 0)) add('volume', SEM_CAPACIDADE_DE_CARGA)
+  } else if (!(dec(v.volume) > 0)) add('volume', 'Preencha o volume!')
 
   // Origem, horas, destino
   if (!v.localCargaId) add('origem', tipo === 'U' ? 'Selecione a origem' : 'Preencha o origem!')
@@ -237,7 +278,9 @@ export interface ResultadoCalculo {
 /**
  * Cálculo do SIGA (classCalculo). Sem qde_vg; DTPg respeita a garantia
  * (distância mínima paga) do item de contrato. Valores sem arredondar —
- * use `arredondarParaGravar` antes de persistir.
+ * use `arredondarParaGravar` antes de persistir. O volume é o de `v`: em
+ * serviço com a cubagem travada, passe a viagem normalizada (ou o volume de
+ * `volumeDaViagem`).
  */
 export function calcularViagem(tipo: TipoFicha, v: ViagemRegra, contrato: ContratoCalculo): ResultadoCalculo {
   const volume = dec(v.volume)

@@ -54,8 +54,8 @@ export function montarLancamentoMve(
     modo: modoDia(state),
     horimetroInicialEsperado: horimetroInicial(state),
     linhas: state.linhas.map((l, i) => {
-      // as regras acima já garantiram obra, serviço, término e horas
-      if (l.obraId == null || l.servico == null || l.medicaoTermino == null) {
+      // as regras acima já garantiram obra, serviço, equipe, término e horas
+      if (l.obraId == null || l.servico == null || l.equipeId == null || l.medicaoTermino == null) {
         throw new Error(`Linha ${i + 1}: dados incompletos.`)
       }
       return {

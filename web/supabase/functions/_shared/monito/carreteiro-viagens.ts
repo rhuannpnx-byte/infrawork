@@ -1,5 +1,9 @@
 // Portado do Monito Mobile (backend/src/carreteiro/viagens.ts). Mantido o mais próximo possível do original, para as regras
-// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou só o encanamento (imports e conexão).
+// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou o encanamento (imports e conexão) e, para
+// ficar igual ao SIGA web:
+//  - em serviço com a cubagem travada (`servico_executado_bloqueio_cubagem = 'S'`) o volume gravado é a capacidade
+//    de carga do caminhão da ficha, seja o que for que o app mandou; caminhão sem capacidade no cadastro é recusado;
+//  - o DT fixo que não foi informado é gravado NULL, não 0,00 (a conta é a mesma: vazio vale zero).
 /**
  * Preparação das viagens de carreteiro — comum aos dois caminhos do SIGA:
  *  - terceiro: viagens filhas de uma ficha em `mvt_carreteiro`;
@@ -24,8 +28,11 @@ import {
   type ResultadoCalculo,
   type SN,
   type ViagemRegra,
+  vazio,
+  volumeTravado,
 } from './carreteiro-regras.ts';
 import {
+  getCapacidadeCargaMve,
   getDepositosLocaisDescarga,
   getOrigensLocaisCarga,
   getServicosRegra,
@@ -68,16 +75,19 @@ export async function prepararViagens(input: {
     });
   }
 
-  // 6.9 Validação de cada viagem com catálogos lidos do banco
-  const [servicos, origens, depositos] = await Promise.all([
+  // 6.9 Validação de cada viagem com catálogos lidos do banco. A capacidade é a do caminhão da ficha (no terceiro,
+  // o do cabeçalho; na frota própria, o da linha do dia): é o `mve_id` que o formulário do SIGA web usa.
+  const [servicos, origens, depositos, capacidadeCarga] = await Promise.all([
     getServicosRegra(viagens.map((v) => v.servicoExecutadoId)),
     getOrigensLocaisCarga(viagens.map((v) => v.localCargaId ?? null)),
     getDepositosLocaisDescarga(tipo, viagens.map((v) => v.localDescargaId ?? null)),
+    getCapacidadeCargaMve(mveId),
   ]);
   const ctx: CtxRegras = {
     servico: (id) => (id == null ? null : servicos.get(id)),
     localCarga: (id) => (id == null ? null : { origem: origens.get(id) ?? null }),
     localDescarga: (id) => (id == null ? null : { deposito: depositos.get(id) ?? null }),
+    capacidadeCarga,
   };
   const regras = viagens.map((v) => paraViagemRegra(v, tipo));
   for (const [i, v] of regras.entries()) {
@@ -102,7 +112,7 @@ export async function prepararViagens(input: {
     });
   }
 
-  // Normalização + cálculo
+  // Normalização + cálculo. Em serviço com a cubagem travada a normalização já trocou o volume pela capacidade.
   const calculos: ResultadoCalculo[] = [];
   const gravar: ViagemGravar[] = regras.map((bruta, i) => {
     const v = normalizarViagem(tipo, fichaConcreto, bruta, ctx);
@@ -117,8 +127,10 @@ export async function prepararViagens(input: {
       concreto: fichaConcreto,
       nf: v.nf,
       volume: dec(v.volume),
+      ...(volumeTravado(v.servicoExecutadoId, ctx) ? { volumeTravado: true } : {}),
       cargaHora: v.cargaHora,
-      cargaDtFixo: dec(v.cargaDtFixo),
+      // o SIGA web grava NULL quando o DT fixo não foi informado (na urbana ele é obrigatório e nunca chega vazio)
+      cargaDtFixo: vazio(v.cargaDtFixo) ? null : dec(v.cargaDtFixo),
       cargaEstacaOrigem: v.cargaEstacaOrigem,
       cargaChapaApontador: v.cargaChapaApontador,
       descargaHora: v.descargaHora,

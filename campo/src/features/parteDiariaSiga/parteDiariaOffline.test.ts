@@ -102,7 +102,7 @@ function naFila(p: Partial<OutParteDiariaSiga> & { terminos: number[] }): OutPar
         id: `l${i}`,
         obraId: 77,
         servicoExecutadoId: 901,
-        equipeId: null,
+        equipeId: 7,
         ficha: null,
         medicaoInicio: null,
         medicaoTermino: t,

@@ -1,4 +1,10 @@
-import type { FormularioMedicao, MotivoBloqueio, MveTp, TipoParte } from './parteDiariaRegras'
+import type {
+  FormularioMedicao,
+  ItemContratoRegra,
+  MotivoBloqueio,
+  MveTp,
+  TipoParte,
+} from './parteDiariaRegras'
 
 /**
  * Contrato da Parte Diária do SIGA com a função `siga-campo` do InfraWork Web (o app fala só com ela, e ela fala com
@@ -51,6 +57,15 @@ export interface ContratoMes {
   unidade: string | null
   dtInicio: string | null
   dtFinal: string | null
+}
+
+/**
+ * Item de contrato do equipamento no mês, com o projeto dele. O equipamento que trabalha em obras de projetos
+ * diferentes tem um item por projeto: o lançamento leva o do projeto da obra escolhida (o servidor decide).
+ */
+export interface ContratoDoMes extends ItemContratoRegra {
+  /** preço unitário produtivo do item */
+  pup: number | null
 }
 
 export interface ObraParte {
@@ -125,6 +140,11 @@ interface ContextoBase {
   sessao: SessaoParte
   mve: MveParte
   contratoMes: ContratoMes | null
+  /**
+   * Os itens de contrato do mês, com o projeto de cada um. Ausente em contexto guardado por uma versão anterior do
+   * app: aí a prévia usa o preço de `contratoMes`.
+   */
+  contratos?: ContratoDoMes[]
   /** última transferência do equipamento (o período do EPP não começa antes da data dela) */
   transferencia: { id: number | null; dt: string } | null
   obras: ObraParte[]
@@ -201,7 +221,8 @@ export interface LinhaMveDto {
   id: string
   obraId: number
   servicoExecutadoId: number
-  equipeId: number | null
+  /** obrigatória em toda linha, principal ou fração (o SIGA exige ao salvar a grade do mês) */
+  equipeId: number
   /**
    * Número da ficha de papel do caminhão com viagens (frota própria). O app não manda: a ficha é lançada no
    * Carreteiro e o servidor numera ao pendurar as viagens na linha. O servidor ainda aceita o campo (app antigo).
@@ -248,6 +269,8 @@ export interface EnvioParteDiariaResposta {
   jaGravado?: boolean
   syncedAt?: string
   chefeEquipeNome?: string | null
+  /** o contrato usado é de outro projeto (o equipamento não tem item de contrato no projeto da obra) */
+  avisos?: string[]
   /** máquina ou veículo */
   sigaMveIds?: number[]
   horimetroInicial?: number | null

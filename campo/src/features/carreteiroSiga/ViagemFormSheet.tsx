@@ -17,7 +17,10 @@ import { parseNum } from '@/lib/numero'
 import { Aviso } from './Aviso'
 import { POSICOES_R, POSICOES_U, posicaoPermitida, type CampoViagem } from './carreteiroRegras'
 import {
+  MOTIVO_QUANTIDADE_TRAVADA,
+  capacidadeDoCaminhao,
   errosDaViagem,
+  quantidadeTravada,
   viagemProducao,
   type CarreteiroSigaFichaState,
   type ViagemDraft,
@@ -32,7 +35,8 @@ import type { DestinoSiga, LocalCargaSiga } from './tipos'
  *  - a posição só existe com destino pista (rodoviário) ou avenida/rua (urbana); trocar para um destino sem
  *    posição limpa o valor;
  *  - NF, largura e comprimento só existem em ficha com NF (a NF é da ficha, não da viagem);
- *  - o serviço é o do padrão do dia em que a viagem nasceu (para trocar, exclua e lance de novo).
+ *  - o serviço é o do padrão do dia em que a viagem nasceu (para trocar, exclua e lance de novo);
+ *  - em serviço que trava a quantidade, ela é a capacidade do caminhão e aparece só para leitura.
  */
 interface Props {
   ficha: CarreteiroSigaFichaState
@@ -74,6 +78,9 @@ export function ViagemFormSheet({
   const editando = ficha.viagens.some((v) => v.id === initial.id)
   const comNf = ficha.fichaConcreto === 'S'
   const urbana = ficha.tipo === 'U'
+  // regra do SIGA: o serviço trava a quantidade na capacidade do caminhão
+  const travada = quantidadeTravada(servico)
+  const capacidade = capacidadeDoCaminhao(servico)
 
   const [cargaHora, setCargaHora] = useState(initial.cargaHora ?? horaLocal())
   const [cargaEstaca, setCargaEstaca] = useState(initial.cargaEstacaOrigem ?? '')
@@ -133,7 +140,7 @@ export function ViagemFormSheet({
       descargaLargura: comNf ? parseNum(largura) : null,
       descargaComprimento: comNf ? parseNum(comprimento) : null,
       descargaPosicao: permitePosicao ? posicao : null,
-      volume: parseNum(volume),
+      volume: travada ? capacidade : parseNum(volume),
       nf: comNf ? nf.trim() || null : null,
     }
   }
@@ -354,12 +361,21 @@ export function ViagemFormSheet({
                   erro={tentou && faltaNf ? 'Preencha a NF / ticket' : null}
                 />
               )}
-              <NumericField
-                label={comNf ? 'Quantidade da NF (m³/t) *' : 'Quantidade (m³/t) *'}
-                value={volume}
-                onChange={setVolume}
-                erro={erroDe('volume')}
-              />
+              {travada ? (
+                <ReadOnlyRow
+                  label="Quantidade (m³/t)"
+                  value={capacidade != null ? formatNumero(capacidade, 2) : '—'}
+                  hint={MOTIVO_QUANTIDADE_TRAVADA}
+                  erro={erroDe('volume')}
+                />
+              ) : (
+                <NumericField
+                  label={comNf ? 'Quantidade da NF (m³/t) *' : 'Quantidade (m³/t) *'}
+                  value={volume}
+                  onChange={setVolume}
+                  erro={erroDe('volume')}
+                />
+              )}
             </div>
             <ReadOnlyRow
               label="Produção calculada"

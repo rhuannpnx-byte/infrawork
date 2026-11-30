@@ -108,14 +108,25 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   gravar, ligada grava) e o que foi enviado fica em integracoes.documentos (tipo carreteiro, parte_diaria_mve ou
   parte_diaria_epp, com as linhas gravadas ou, em simulação, as que seriam). O Carreteiro atende caminhão de
   terceiro (ficha com cabeçalho e viagens) e caminhão da frota própria: as viagens do próprio não têm ficha no
-  SIGA, são penduradas na linha do dia da Parte Diária do caminhão. Se a parte diária do dia ainda não foi
+  SIGA, são penduradas na linha do dia da Parte Diária do caminhão. O número da ficha é dado pelo sistema, em duas
+  séries por obra e ano que não se olham (a dos terceiros e a da frota própria). Em serviço que trava o volume na
+  capacidade do caminhão (marca do cadastro do SIGA), o volume gravado é a capacidade, seja o que for que foi
+  digitado (a viagem vem com volumeTravado em enviado.viagens); caminhão sem capacidade no cadastro tem a viagem
+  recusada. DT fixo, largura e comprimento que não foram informados vão vazios (NULL), não zero. Se a parte diária do dia ainda não foi
   lançada, a ficha é aceita e fica com o estado aguardando (resposta.motivo diz o que falta); ela entra sozinha
   quando a parte diária é lançada pelo app ou, se for lançada no SIGA web, na leitura de 10 minutos. Depois de 60
   dias esperando, ou se o SIGA recusar na hora de anexar (medição do mês gerada, contrato que deixou de valer), o
   estado passa a recusado (resposta.error) e as viagens precisam ser lançadas de novo. A Parte Diária tem dois lançamentos:
   máquina e veículo, por dia (linhas com obra, serviço, equipe, horário e horímetro ou km final; o inicial é o
-  último do SIGA, a primeira linha do dia é a principal e as outras são frações; só hoje e ontem), e equipamento
-  de pequeno porte, por período dentro do mês (o valor de todos os períodos do mês é recalculado a cada inserção).
+  último do SIGA, a primeira linha do dia é a principal e as outras são frações; a equipe é obrigatória em toda
+  linha; só hoje e ontem), e equipamento de pequeno porte, por período dentro do mês (o valor de todos os
+  períodos do mês é recalculado a cada inserção). O item de contrato é o de cada linha, pelo projeto da obra dela
+  (o equipamento que trabalha em obras de projetos diferentes tem um item por projeto, com preços que podem ser
+  diferentes): o do mesmo projeto; sem ele, na máquina e no veículo, o de projeto da central de máquinas; se
+  nenhum servir, o de menor número, e a resposta do envio leva avisos dizendo que o contrato usado é de outro
+  projeto. Com mais de um item vigente, cada linha de enviado.linhas guarda contrato (o critério e os
+  candidatos), que é por onde a simulação é conferida. O chefe da linha é o do projeto da obra na data ou, se o
+  projeto não tem chefe na data, o do cadastro do equipamento.
   Os equipamentos são os do chefe de equipe de quem lança, e as obras, só as do projeto do SIGA ligado à obra do
   InfraWork (as dos projetos do chefe dele; o administrador do SIGA vê todas as do projeto ligado). No Carreteiro
   e na Parte Diária vale o que o SIGA web deixa: além do perfil, a permissão do formulário da tela (Carreteiros

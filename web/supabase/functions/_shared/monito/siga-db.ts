@@ -4,6 +4,10 @@
 // da empresa (Vault) e `pool()` devolve a conexão da requisição em curso.
 // O que saiu do original: quem é o usuário para o SIGA (perfil, chefe do apoio, projetos e permissão por método).
 // O Monito deduzia o perfil; aqui ele é lido do cadastro, num lugar só (_shared/siga-perfil.ts).
+// O que mudou do original para ficar igual ao SIGA web: o número da ficha tem uma série para o caminhão de terceiro
+// e outra para o da frota própria (`nextCarreteiroFicha`); o serviço diz se trava o volume na capacidade do caminhão
+// (`getServicosRegra`, `getCapacidadeCargaMve`); e o campo opcional que veio vazio é gravado NULL (DT fixo, e largura
+// e comprimento da ficha rodoviária com NF).
 import type mysql from 'npm:mysql2@3.11.5/promise'
 import { agoraNoSiga, pool, withTransaction } from './ctx.ts'
 import type { ResultadoCalculo } from './carreteiro-regras.ts'
@@ -128,6 +132,15 @@ export interface MveCarreteiroRow {
   placa: string | null
   marca: string | null
   modelo: string | null
+  /** cdt_mve.mve_capacidade_carga: o volume da viagem em serviço com a cubagem travada. */
+  capacidadeCarga: number | null
+}
+
+/** decimal do MySQL (texto) → número; nulo continua nulo. */
+const decimalOuNulo = (v: unknown): number | null => {
+  if (v == null || String(v).trim() === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
 }
 
 /**
@@ -142,7 +155,7 @@ export async function listMvesDoChefeNaData(
   mveId?: number,
 ): Promise<MveCarreteiroRow[]> {
   const [rows] = await pool().query<mysql.RowDataPacket[]>(
-    `SELECT DISTINCT m.mve_id, m.mve_prefixo, m.mve_chassi, m.mve_marca, m.mve_modelo
+    `SELECT DISTINCT m.mve_id, m.mve_prefixo, m.mve_chassi, m.mve_marca, m.mve_modelo, m.mve_capacidade_carga
        FROM vw_cdt_mve_transferencia t
        JOIN cdt_contrato_item i ON i.contrato_item_mve_id = t.mve_id
        JOIN cdt_mve m           ON m.mve_id = i.contrato_item_mve_id
@@ -170,6 +183,7 @@ export async function listMvesDoChefeNaData(
     placa: r.mve_chassi ? String(r.mve_chassi).toUpperCase().trim() : null,
     marca: r.mve_marca ?? null,
     modelo: r.mve_modelo ?? null,
+    capacidadeCarga: decimalOuNulo(r.mve_capacidade_carga),
   }))
 }
 
@@ -177,6 +191,8 @@ export interface ServicoContratoRow {
   servicoExecutadoId: number
   nome: string
   inativo: boolean
+  /** servico_executado_bloqueio_cubagem = 'S': o volume é a capacidade do caminhão */
+  bloqueioCubagem: boolean
   contratoItemId: number
   garantia: number | null
   precoProdutivo: number | null
@@ -198,6 +214,7 @@ export async function listServicosContratoMve(
   const exec: Executor = conn ?? pool()
   const [rows] = await exec.query<mysql.RowDataPacket[]>(
     `SELECT s.servico_executado_id, s.servico_executado_nome, s.servico_executado_inativo,
+            s.servico_executado_bloqueio_cubagem,
             i.contrato_item_id, i.contrato_item_garantia, i.contrato_item_preco_unitario_produtivo,
             DATE_FORMAT(i.contrato_item_dt_inicio, '%Y-%m-%d') AS dt_inicio,
             DATE_FORMAT(i.contrato_item_dt_final, '%Y-%m-%d') AS dt_final
@@ -221,6 +238,7 @@ export async function listServicosContratoMve(
     servicoExecutadoId: Number(r.servico_executado_id),
     nome: String(r.servico_executado_nome).trim(),
     inativo: r.servico_executado_inativo === 'S',
+    bloqueioCubagem: r.servico_executado_bloqueio_cubagem === 'S',
     contratoItemId: Number(r.contrato_item_id),
     garantia: r.contrato_item_garantia != null ? Number(r.contrato_item_garantia) : null,
     precoProdutivo:
@@ -317,40 +335,72 @@ export async function getDepositosLocaisDescarga(
   return map
 }
 
-/** Nome e flag de inativo dos serviços — validação "km" e serviço inativo. */
+/**
+ * Nome, flag de inativo e a marca de cubagem travada dos serviços — validação "km", serviço inativo e o volume
+ * que vale (a capacidade do caminhão, em serviço com `servico_executado_bloqueio_cubagem = 'S'`).
+ */
 export async function getServicosRegra(
   ids: Array<number | null>,
-): Promise<Map<number, { nome: string; inativo: boolean }>> {
+): Promise<Map<number, { nome: string; inativo: boolean; bloqueioCubagem: boolean }>> {
   const uniq = idsUnicos(ids)
-  const map = new Map<number, { nome: string; inativo: boolean }>()
+  const map = new Map<number, { nome: string; inativo: boolean; bloqueioCubagem: boolean }>()
   if (uniq.length === 0) return map
   const [rows] = await pool().query<mysql.RowDataPacket[]>(
-    `SELECT servico_executado_id AS id, servico_executado_nome AS nome, servico_executado_inativo AS inativo
+    `SELECT servico_executado_id AS id, servico_executado_nome AS nome, servico_executado_inativo AS inativo,
+            servico_executado_bloqueio_cubagem AS bloqueio_cubagem
        FROM cdt_servico_executado
       WHERE servico_executado_id IN (?) AND servico_executado_deletado = 'N'`,
     [uniq],
   )
-  for (const r of rows) map.set(Number(r.id), { nome: String(r.nome).trim(), inativo: r.inativo === 'S' })
+  for (const r of rows) {
+    map.set(Number(r.id), {
+      nome: String(r.nome).trim(),
+      inativo: r.inativo === 'S',
+      bloqueioCubagem: r.bloqueio_cubagem === 'S',
+    })
+  }
   return map
+}
+
+/** cdt_mve.mve_capacidade_carga por caminhão (nulo quando o cadastro não tem). */
+export async function getCapacidadesCarga(ids: number[]): Promise<Map<number, number | null>> {
+  const uniq = idsUnicos(ids)
+  const map = new Map<number, number | null>()
+  if (uniq.length === 0) return map
+  const [rows] = await pool().query<mysql.RowDataPacket[]>(
+    'SELECT mve_id AS id, mve_capacidade_carga AS capacidade FROM cdt_mve WHERE mve_id IN (?)',
+    [uniq],
+  )
+  for (const r of rows) map.set(Number(r.id), decimalOuNulo(r.capacidade))
+  return map
+}
+
+/** Capacidade de carga do caminhão da ficha: é o volume da viagem em serviço com a cubagem travada. */
+export async function getCapacidadeCargaMve(mveId: number): Promise<number | null> {
+  return (await getCapacidadesCarga([mveId])).get(mveId) ?? null
 }
 
 // ============================================================================
 //  Carreteiro — escrita em mvt_carreteiro + mvt_carreteiro_{rodoviario,urbana}
 // ============================================================================
 
+/** De quem é a ficha: caminhão de terceiro (`mvt_carreteiro`) ou da frota própria (linha do dia em `mvt_mve`). */
+export type SerieDaFicha = 'terceiro' | 'proprio'
+
+/** O número seguinte ao maior da série, com cinco dígitos e zeros à esquerda (a máscara do campo no SIGA web). */
+export function numeroSeguinte(maior: number | null | undefined): string {
+  const atual = maior != null && Number.isFinite(Number(maior)) ? Math.trunc(Number(maior)) : 0
+  return String(atual + 1).padStart(5, '0')
+}
+
 /**
- * Gera o próximo `carreteiro_ficha` (numeração da ficha física) por (obra, ano).
+ * O próximo número de ficha da obra no ano. No SIGA web o número é o do bloco de papel, digitado; no app quem
+ * numera é o sistema (não há campo para o usuário): o maior número da obra no ano, mais um.
  *
- * Lógica: SIGA não auto-numera — operador preenche manualmente o número da ficha
- * de papel. Como o app não dá UI pra isso, geramos automaticamente baseado no
- * padrão observado em fichas reais (obra 1199 / 05.2026: 01001, 01002, 01003…).
- *
- * Retorna string zero-padded em 5 dígitos. Ex.: 01001, 03937.
- *
- * A série é UMA SÓ por obra/ano para terceiro (`carreteiro_ficha`) e frota
- * própria (`mvt_mve.mve_ficha`): no papel os dois saem do mesmo bloco de fichas
- * (mesmo formato de 5 dígitos, mesmas faixas por obra), então o próximo número
- * olha as duas tabelas para não repetir o número de uma na outra.
+ * São DUAS séries, uma por tabela, porque no SIGA as duas numerações não têm relação (cada uma segue o seu bloco):
+ *  - `terceiro`: o maior `mvt_carreteiro.carreteiro_ficha` numérico da obra no ano;
+ *  - `proprio`: o maior `mvt_mve.mve_ficha` numérico, em linha não excluída, da obra no ano.
+ * Uma não olha a outra: com a frota própria da obra em 81921, a ficha de terceiro continua na faixa dos terceiros.
  *
  * Concorrência: dois envios simultâneos na mesma obra/ano podem ler o mesmo MAX
  * e gerar o mesmo número. Não há UNIQUE em `carreteiro_ficha` no SIGA (fichas
@@ -360,32 +410,26 @@ export async function nextCarreteiroFicha(
   conn: mysql.Connection,
   obraId: number,
   ano: number,
+  serie: SerieDaFicha,
 ): Promise<string> {
   const [rows] = await conn.query<mysql.RowDataPacket[]>(
-    `SELECT MAX(CAST(carreteiro_ficha AS UNSIGNED)) AS max_f
-       FROM mvt_carreteiro
-      WHERE carreteiro_obra_id = ?
-        AND YEAR(carreteiro_dt_movimentacao) = ?
-        AND carreteiro_ficha IS NOT NULL
-        AND carreteiro_ficha REGEXP '^[0-9]+$'`,
+    serie === 'terceiro'
+      ? `SELECT MAX(CAST(carreteiro_ficha AS UNSIGNED)) AS max_f
+           FROM mvt_carreteiro
+          WHERE carreteiro_obra_id = ?
+            AND YEAR(carreteiro_dt_movimentacao) = ?
+            AND carreteiro_ficha IS NOT NULL
+            AND carreteiro_ficha REGEXP '^[0-9]+$'`
+      : `SELECT MAX(CAST(mve_ficha AS UNSIGNED)) AS max_f
+           FROM mvt_mve
+          WHERE mve_obra_id = ?
+            AND YEAR(mve_dt_movimentacao) = ?
+            AND mve_deletado = 'N'
+            AND mve_ficha IS NOT NULL
+            AND TRIM(mve_ficha) REGEXP '^[0-9]+$'`,
     [obraId, ano],
   )
-  const [proprio] = await conn.query<mysql.RowDataPacket[]>(
-    `SELECT MAX(CAST(mve_ficha AS UNSIGNED)) AS max_f
-       FROM mvt_mve
-      WHERE mve_obra_id = ?
-        AND YEAR(mve_dt_movimentacao) = ?
-        AND mve_deletado = 'N'
-        AND mve_ficha IS NOT NULL
-        AND TRIM(mve_ficha) REGEXP '^[0-9]+$'`,
-    [obraId, ano],
-  )
-  const maxF = Math.max(
-    rows[0]?.max_f != null ? Number(rows[0].max_f) : 0,
-    proprio[0]?.max_f != null ? Number(proprio[0].max_f) : 0,
-  )
-  const next = maxF + 1
-  return String(next).padStart(5, '0')
+  return numeroSeguinte(rows[0]?.max_f != null ? Number(rows[0].max_f) : null)
 }
 
 export interface CarreteiroHeaderInput {
@@ -404,7 +448,7 @@ export interface CarreteiroHeaderInput {
    * Vai nas duas colunas (_id e _insercao_id), como o SIGA web.
    */
   transferenciaId: number | null
-  /** Número de 5 dígitos zero-padded gerado via `nextCarreteiroFicha`. */
+  /** Número de 5 dígitos zero-padded gerado via `nextCarreteiroFicha` (série do terceiro). */
   ficha: string | null
   /** Σ vpgcar sem arredondar, arredondado no total (`valorFicha` das regras). */
   valorFicha: number
@@ -487,9 +531,13 @@ export interface ViagemGravar {
   localDescargaId: number | null
   concreto: 'N' | 'S'
   nf: string | null
+  /** em serviço com a cubagem travada, a capacidade do caminhão */
   volume: number
+  /** o volume veio da capacidade do caminhão (não é coluna: fica só no registro do envio, para conferência) */
+  volumeTravado?: boolean
   cargaHora: string | null
-  cargaDtFixo: number
+  /** nulo = não informado (o SIGA grava NULL, não 0,00) */
+  cargaDtFixo: number | null
   cargaEstacaOrigem: string | null
   cargaChapaApontador: string | null
   descargaHora: string | null
@@ -550,8 +598,8 @@ export async function insertViagensRodoviario(
   const values = viagens.map((v) => [
     carreteiroId,
     v.servicoExecutadoId,
-    // mve_id da viagem fica NULL: o caminhão está no cabeçalho (padrão do
-    // histórico — 16/16 fichas rodoviárias reais conferidas).
+    // `carreteiro_rodoviario_mve_id` é o EQUIPAMENTO DE CARGA (a máquina que carregou o caminhão, "PF Equip Carga"
+    // na tela do SIGA web), não o caminhão: o caminhão está no cabeçalho. O app não pergunta, e a coluna vai NULL.
     null,
     v.contratoItemId,
     v.localCargaId,
@@ -565,8 +613,10 @@ export async function insertViagensRodoviario(
     v.cargaChapaApontador,
     v.descargaHora,
     v.descargaEstacaDescarga,
-    v.descargaLargura ?? 0,
-    v.descargaComprimento ?? 0,
+    // Largura e comprimento só existem na ficha com NF: vazios, o SIGA web grava NULL. Na ficha sem NF as colunas
+    // nem entram no INSERT de lá e ficam no padrão da tabela (0,00).
+    v.concreto === 'S' ? (v.descargaLargura ?? null) : 0,
+    v.concreto === 'S' ? (v.descargaComprimento ?? null) : 0,
     v.descargaPosicao,
     v.descargaChapaApontador,
     v.calc.qdeVg,
@@ -625,11 +675,12 @@ export async function insertViagensUrbana(
   `
   const cadastrador = cadastradorNome.slice(0, 100)
   const agora = await agoraNoSiga(conn)
-  // Urbana não tem carga_estaca_origem nem mtransp.
+  // Urbana não tem carga_estaca_origem nem mtransp. Largura e comprimento são NOT NULL nela: vazios, o SIGA web
+  // grava 0,00 (diferente do rodoviário). O DT fixo é obrigatório na urbana, então nunca chega nulo aqui.
   const values = viagens.map((v) => [
     carreteiroId,
     v.servicoExecutadoId,
-    null, // mve_id da viagem: NULL, caminhão no cabeçalho
+    null, // `carreteiro_urbana_mve_id` é o equipamento de carga (não o caminhão): o app não pergunta, vai NULL
     v.contratoItemId,
     v.localCargaId,
     v.localDescargaId,

@@ -9,6 +9,7 @@ import { salvarFichaCarreteiroSiga } from '@/features/carreteiroSiga/carreteiroS
 import {
   dadosDaFicha,
   errosDaFicha,
+  quantidadeDaViagem,
   totalProducao,
   totalValor,
   totalVolume,
@@ -222,6 +223,7 @@ export function CarreteiroSigaStep2Route() {
           <ul className="space-y-2">
             {store.viagens.map((v, i) => {
               const comErro = errosFicha.some((f) => f.viagemId === v.id)
+              const quantidade = quantidadeDaViagem(v)
               return (
                 <li
                   key={v.id}
@@ -249,7 +251,7 @@ export function CarreteiroSigaStep2Route() {
                         : ''}
                     </p>
                     <p className="tabular mt-0.5 truncate text-xs text-on-surface-dim">
-                      {v.volume != null ? `${formatNumero(v.volume, 2)} · ` : ''}
+                      {quantidade != null ? `${formatNumero(quantidade, 2)} · ` : ''}
                       produção {formatNumero(viagemProducao(store, v), 2)}
                       {v.nf ? ` · NF ${v.nf}` : ''}
                     </p>

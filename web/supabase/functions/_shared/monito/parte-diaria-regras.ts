@@ -206,6 +206,10 @@ export interface CtxLinhaMve {
 /**
  * Validações de campo da inserção (§3.5, itens 1–13; sem #9b, que é só admin).
  * Devolve todos os erros, na ordem em que o SIGA os testa.
+ *
+ * A equipe é obrigatória em toda linha, principal ou fração. O SIGA web só a cobra ao inserir o dia novo, mas ao
+ * salvar a grade do mês ele exige equipe em TODA linha que já existe (mvtMveSvcValidarEditar): uma fração gravada
+ * sem equipe travaria, na tela de lá, o salvamento do mês inteiro daquele equipamento.
  */
 export function validarLinhaMve(l: LinhaMveRegra, ctx: CtxLinhaMve): ErroLinha[] {
   const erros: ErroLinha[] = []
@@ -215,13 +219,13 @@ export function validarLinhaMve(l: LinhaMveRegra, ctx: CtxLinhaMve): ErroLinha[]
   const temTermino = l.medicaoTermino != null
   const termino = l.medicaoTermino ?? 0
 
-  // 1. Tudo ou nada: obra, serviço, horas (e equipe na principal; término na fração)
+  // 1. Tudo ou nada: obra, serviço, horas e equipe (e o término, na fração)
   const faltando: CampoLinha[] = []
   if (l.obraId == null) faltando.push('obra')
   if (l.servicoExecutadoId == null) faltando.push('servico')
   if (vazio(l.hInicio)) faltando.push('hInicio')
   if (vazio(l.hFim)) faltando.push('hFim')
-  if (!fracao && l.equipeId == null) faltando.push('equipe')
+  if (l.equipeId == null) faltando.push('equipe')
   if (fracao && !temTermino) faltando.push('medicaoTermino')
   if (faltando.length > 0) {
     const msg = fracao ? `Preencha todos os dados do dia fracionado ${X}` : `Preencha todos os dados do dia ${X}`
@@ -363,6 +367,144 @@ export function calcularKmReal(
 ): number {
   if (!enviaKmRabbot || anterior == null) return 0
   return anterior + (termino - inicio)
+}
+
+// ============================================================================
+//  Item de contrato da linha: o do projeto da obra
+// ============================================================================
+
+/**
+ * Item de contrato do equipamento, do tipo do módulo (`MVE` na máquina e no veículo, `EPP` no pequeno porte), como
+ * as regras o leem. Todo item pertence a um projeto: o equipamento que trabalha em obras de projetos diferentes tem
+ * um item por projeto, e os preços podem ser diferentes.
+ */
+export interface ItemContratoRegra {
+  contratoItemId: number
+  /** cdt_contrato_item.contrato_item_projeto_id */
+  projetoId: number | null
+  /** cdt_projeto.projeto_cmve do projeto do item: 'S' é projeto da central de máquinas (frota própria) */
+  projetoCmve: boolean
+  /** contrato_item_servico_executado_id; o item de locação não tem */
+  servicoId: number | null
+  dtInicio: string | null
+  dtFinal: string | null
+}
+
+/**
+ * Por que o item foi o escolhido:
+ *  - UNICO: só havia um que servisse;
+ *  - PROJETO_DA_OBRA: é do mesmo projeto da obra da linha;
+ *  - PROJETO_CMVE: a obra é de projeto da central de máquinas e o item também;
+ *  - ALTERNATIVA_CMVE: a obra é de projeto normal sem item próprio, e o item é da central de máquinas;
+ *  - MENOR_ID: nenhum item é do projeto da obra; vale o de menor número, com aviso.
+ */
+export type CriterioContrato = 'UNICO' | 'PROJETO_DA_OBRA' | 'PROJETO_CMVE' | 'ALTERNATIVA_CMVE' | 'MENOR_ID'
+
+export interface EscolhaContrato<T extends ItemContratoRegra> {
+  item: T
+  criterio: CriterioContrato
+  /** os itens vigentes na data, do menor número para o maior: é entre eles que a escolha foi feita */
+  vigentes: T[]
+  /** só com o critério MENOR_ID: o contrato usado não é do projeto da obra */
+  aviso: string | null
+}
+
+/** A obra e o serviço da linha: é por eles que o item é escolhido. */
+export interface LinhaDoContrato {
+  /** cdt_obra.obra_projeto_id */
+  projetoId: number | null
+  /** cdt_projeto.projeto_cmve do projeto da obra */
+  projetoCmve: boolean
+  servicoId: number | null
+}
+
+/** Os itens que cobrem a data (as duas pontas da vigência contam). */
+export function itensVigentesNaData<T extends ItemContratoRegra>(itens: T[], dt: string): T[] {
+  const d = dt.slice(0, 10)
+  return itens.filter(
+    (i) => i.dtInicio != null && i.dtFinal != null && i.dtInicio.slice(0, 10) <= d && d <= i.dtFinal.slice(0, 10),
+  )
+}
+
+/**
+ * O item de contrato de uma linha, entre os itens do equipamento ativos, não excluídos, do tipo do módulo e
+ * vigentes na data (`vigentes`). É a regra com que o SIGA acerta o item das linhas
+ * (proc_mvt_mve_transferir_id_contrato_2 e proc_mvt_epp_transferir_id_contrato_2):
+ *
+ * Máquina e veículo (`MVE`), só entre os itens sem serviço ou com o serviço da linha:
+ *  a. obra de projeto normal: o item do mesmo projeto da obra; obra de projeto da central de máquinas (CMVE): o item
+ *     de projeto CMVE;
+ *  b. não havendo, e a obra sendo de projeto normal: o item de projeto CMVE (frota própria sem item no projeto);
+ *  c. dentro do grupo: primeiro o item com o serviço da linha, depois o de início de vigência mais recente, depois
+ *     o de maior número.
+ *
+ * Pequeno porte (`EPP`): só o item do mesmo projeto da obra (a procedure dele não tem a regra da central de máquinas
+ * nem olha o serviço) e, havendo mais de um, o de maior número (lá vale o último lido).
+ *
+ * Nos dois: havendo um item só que sirva, é ele; e, se nenhum casar com o projeto, vale o de menor número entre os
+ * vigentes (o que o SIGA web grava ao inserir, por não ordenar a consulta), com um aviso.
+ * null = nenhum item vigente na data.
+ */
+export function escolherItemDeContrato<T extends ItemContratoRegra>(
+  modulo: ModuloParte,
+  itens: T[],
+  linha: LinhaDoContrato,
+): EscolhaContrato<T> | null {
+  const vigentes = [...itens].sort((a, b) => a.contratoItemId - b.contratoItemId)
+  const menor = vigentes[0]
+  if (!menor) return null
+  const feito = (item: T, criterio: CriterioContrato, aviso: string | null = null): EscolhaContrato<T> => ({
+    item,
+    criterio,
+    vigentes,
+    aviso,
+  })
+  if (vigentes.length === 1) return feito(menor, 'UNICO')
+
+  const candidatos =
+    modulo === 'MVE' ? vigentes.filter((i) => i.servicoId == null || i.servicoId === linha.servicoId) : vigentes
+  const unico = candidatos.length === 1 ? candidatos[0] : undefined
+  if (unico) return feito(unico, 'UNICO')
+
+  const doProjeto = candidatos.filter((i) => i.projetoId != null && i.projetoId === linha.projetoId)
+  const daCentral = candidatos.filter((i) => i.projetoCmve)
+  let grupo: T[]
+  let criterio: CriterioContrato
+  if (modulo === 'EPP') {
+    grupo = doProjeto
+    criterio = 'PROJETO_DA_OBRA'
+  } else if (linha.projetoCmve) {
+    grupo = daCentral
+    criterio = 'PROJETO_CMVE'
+  } else if (doProjeto.length > 0) {
+    grupo = doProjeto
+    criterio = 'PROJETO_DA_OBRA'
+  } else {
+    grupo = daCentral
+    criterio = 'ALTERNATIVA_CMVE'
+  }
+  if (grupo.length > 0) {
+    const comServico = (i: T): number => (i.servicoId != null && i.servicoId === linha.servicoId ? 0 : 1)
+    const ordenados = [...grupo].sort((a, b) =>
+      modulo === 'MVE'
+        ? comServico(a) - comServico(b) ||
+          (b.dtInicio ?? '').localeCompare(a.dtInicio ?? '') ||
+          b.contratoItemId - a.contratoItemId
+        : b.contratoItemId - a.contratoItemId,
+    )
+    return feito(ordenados[0] ?? menor, criterio)
+  }
+
+  const deOutro = menor.projetoId != null && menor.projetoId === linha.projetoId ? 'outro serviço' : 'outro projeto'
+  const faltou =
+    modulo === 'MVE'
+      ? 'do projeto desta obra nem da central de máquinas que sirva a este serviço'
+      : 'do projeto desta obra'
+  return feito(
+    menor,
+    'MENOR_ID',
+    `O contrato usado (item ${menor.contratoItemId}) é de ${deOutro}: o equipamento não tem item de contrato ${faltou} vigente na data. Confira o contrato no SIGA.`,
+  )
 }
 
 // ============================================================================

@@ -26,6 +26,7 @@ import {
   novaLinhaComBase,
   origemHorimetro,
   papelDaLinha,
+  precoDoPeriodoEpp,
   previaValorEpp,
   rotuloMve,
   useParteDiariaSigaStore,
@@ -140,17 +141,28 @@ describe('regras do SIGA sobre a linha', () => {
     expect(erros[0]!.mensagem).toBe('Preencha todos os dados do dia 29')
   })
 
-  it('a fração não exige equipe; serviço de parada exige diferença zero', () => {
+  it('a fração também exige equipe (o SIGA cobra equipe em toda linha ao salvar a grade do mês)', () => {
     const s = lancamentoMve({
       linhas: [
         linha({ medicaoTermino: 1204 }),
-        linha({
-          equipeId: null,
-          servico: servicoParada,
-          medicaoTermino: 1206,
-          hInicio: '15:00',
-          hFim: '16:00',
-        }),
+        linha({ equipeId: null, medicaoTermino: 1206, hInicio: '15:00', hFim: '16:00' }),
+      ],
+    })
+    expect(errosDaLinha(s, 0)).toEqual([])
+    expect(errosDaLinha(s, 1)).toEqual([
+      {
+        campo: 'equipe',
+        code: 'CAMPOS_OBRIGATORIOS',
+        mensagem: 'Preencha todos os dados do dia fracionado 29',
+      },
+    ])
+  })
+
+  it('serviço de parada exige diferença zero', () => {
+    const s = lancamentoMve({
+      linhas: [
+        linha({ medicaoTermino: 1204 }),
+        linha({ servico: servicoParada, medicaoTermino: 1206, hInicio: '15:00', hFim: '16:00' }),
       ],
     })
     expect(errosDaLinha(s, 0)).toEqual([])
@@ -239,6 +251,32 @@ describe('período de equipamento de pequeno porte', () => {
     expect(errosEpp(s)).toEqual([])
     // 10 dias de um mês de 30, preço 3.000: 1.000
     expect(previaValorEpp(s)).toEqual({ valor: 1000, valorMes: 1000, dias: 10 })
+  })
+
+  it('equipamento com um item de contrato por projeto: a prévia acompanha a obra escolhida', () => {
+    // a obra do período é do projeto 12; o contrato "do mês" (o de menor número) é o do projeto 40, mais barato
+    const contratos = [
+      { contratoItemId: 2, projetoId: 40, pup: 2400 },
+      { contratoItemId: 5, projetoId: 12, pup: 3000 },
+    ].map((c) => ({
+      ...c,
+      projetoCmve: false,
+      servicoId: null,
+      dtInicio: '2026-01-01',
+      dtFinal: '2026-12-31',
+    }))
+    const doMes = { ...contextoEpp().contratoMes!, contratoItemId: 2, pup: 2400 }
+    const s = lancamentoEpp({ contexto: contextoEpp({ contratoMes: doMes, contratos }) })
+    expect(precoDoPeriodoEpp(contextoEpp({ contratoMes: doMes, contratos }), s.epp)).toBe(3000)
+    expect(previaValorEpp(s)).toEqual({ valor: 1000, valorMes: 1000, dias: 10 })
+    // sem a obra escolhida, ou em contexto guardado por versão anterior (sem os itens), vale o contrato do mês
+    const semObra = lancamentoEpp({
+      contexto: contextoEpp({ contratoMes: doMes, contratos }),
+      epp: { ...s.epp, obraId: null, obraNome: '' },
+    })
+    expect(previaValorEpp(semObra)).toEqual({ valor: 800, valorMes: 800, dias: 10 })
+    const antigo = lancamentoEpp({ contexto: contextoEpp({ contratoMes: doMes }) })
+    expect(previaValorEpp(antigo)).toEqual({ valor: 800, valorMes: 800, dias: 10 })
   })
 
   it('sobreposição com período do mês, data futura e mês diferente', () => {

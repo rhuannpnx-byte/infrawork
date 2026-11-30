@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import { SEM_CAPACIDADE_DE_CARGA } from './carreteiroRegras'
 import {
   cloneViagem,
   dadosDaFicha,
+  errosDaViagem,
   errosDoPadrao,
   guessNextNf,
   newViagemFromDefaults,
   normalizarEstado,
+  quantidadeDaViagem,
+  quantidadeTravada,
   totalValor,
+  totalVolume,
   useCarreteiroSigaStore,
   type CarreteiroSigaFichaState,
   type ViagemDraft,
@@ -360,5 +365,89 @@ describe('ficha em construção', () => {
     store.getState().setObraSiga(78, 'Lote 2', 'R')
     expect([store.getState().mveId, store.getState().mveProprio]).toEqual([null, false])
     store.getState().reset()
+  })
+})
+
+// Regra do SIGA: em serviço com a cubagem travada, a quantidade da viagem é a capacidade do caminhão.
+describe('quantidade travada na capacidade do caminhão', () => {
+  const cascalho: ServicoCarreteiro = {
+    ...servico,
+    id: 904,
+    nome: 'Transporte de cascalho',
+    contratoItemId: 1007,
+    contratoGarantia: 0,
+    contratoPreco: 3,
+    bloqueioCubagem: true,
+    capacidadeCarga: 14,
+  }
+  const comCascalho = (p: Partial<CarreteiroSigaFichaState> = {}): CarreteiroSigaFichaState =>
+    ficha({
+      viagens: [],
+      defaults: {
+        servico: cascalho,
+        localCargaId: 301,
+        localCargaNome: 'Jazida — J1',
+        localCargaOrigem: 'J',
+        localDescargaId: 402,
+        localDescargaNome: 'Bota-fora',
+        localDescargaDeposito: 'BF',
+        cargaEstacaOrigem: null,
+        cargaDtFixo: 5,
+        volume: 9,
+      },
+      ...p,
+    })
+
+  it('viagem nova: a quantidade já vem com a capacidade do caminhão, não com a quantidade padrão nem com a da última', () => {
+    const f = comCascalho()
+    expect(quantidadeTravada(cascalho)).toBe(true)
+    expect(newViagemFromDefaults(f, null).volume).toBe(14)
+    expect(newViagemFromDefaults(f, viagem({ servico: cascalho, volume: 9 })).volume).toBe(14)
+    // com NF também: a quantidade não vem do ticket
+    expect(newViagemFromDefaults({ ...f, fichaConcreto: 'S' }, null).volume).toBe(14)
+  })
+
+  it('repetir a última e a viagem guardada com outro número: vale sempre a capacidade', () => {
+    const guardada = viagem({ servico: cascalho, volume: 9 })
+    expect(cloneViagem(guardada, 'N').volume).toBe(14)
+    expect(quantidadeDaViagem(guardada)).toBe(14)
+    const f = comCascalho({ viagens: [guardada] })
+    expect(errosDaViagem(f, guardada)).toEqual([])
+    expect(totalVolume(f)).toBe(14)
+    // 14 × 3 km (50 estacas + DT fixo 2) × R$ 3,00
+    expect(totalValor(f)).toBe(126)
+    // o que vai ao servidor é a capacidade
+    expect(montarViagemDto({ tipo: 'R', fichaConcreto: 'N', mveId: 501 }, guardada).volume).toBe(14)
+  })
+
+  it('trocar para um serviço sem a marca: a quantidade volta a ser a digitada', () => {
+    const f = comCascalho()
+    const semMarca = { ...f, defaults: { ...f.defaults, servico } }
+    expect(quantidadeTravada(servico)).toBe(false)
+    expect(newViagemFromDefaults(semMarca, null).volume).toBe(9)
+    expect(quantidadeDaViagem(viagem({ volume: 9 }))).toBe(9)
+    // lista guardada por versão anterior do app, sem a marca: nada muda (o servidor aplica a regra no envio)
+    expect(
+      quantidadeDaViagem(viagem({ servico: { ...cascalho, bloqueioCubagem: undefined } })),
+    ).toBe(10)
+  })
+
+  it('caminhão sem capacidade no cadastro: o padrão do dia já acusa, e a viagem não entra na fila', () => {
+    for (const capacidadeCarga of [null, 0, undefined]) {
+      const semCapacidade = { ...cascalho, capacidadeCarga }
+      const f = comCascalho()
+      const padrao = { ...f, defaults: { ...f.defaults, servico: semCapacidade } }
+      expect(errosDoPadrao(padrao)).toEqual([
+        { campo: 'volume', mensagem: SEM_CAPACIDADE_DE_CARGA },
+      ])
+      const v = viagem({ servico: semCapacidade, volume: 12 })
+      expect(quantidadeDaViagem(v)).toBeNull()
+      expect(errosDaViagem(f, v)).toEqual([{ campo: 'volume', mensagem: SEM_CAPACIDADE_DE_CARGA }])
+      expect(() => montarFichaDto({ ...f, viagens: [v] }, '2026-11-29T10:00:00.000Z')).toThrow(
+        `Viagem 1: ${SEM_CAPACIDADE_DE_CARGA}`,
+      )
+    }
+    // com a capacidade no cadastro o padrão do dia não cobra quantidade
+    expect(errosDoPadrao(comCascalho())).toEqual([])
   })
 })

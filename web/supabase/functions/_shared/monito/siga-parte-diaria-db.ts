@@ -2,6 +2,8 @@
 // continuarem sendo as mesmas que já gravam no SIGA em produção; mudou só o encanamento (imports e conexão).
 // No Monito há um pool; aqui cada requisição abre a sua conexão com a credencial da empresa (Vault) e `pool()`
 // devolve a conexão da requisição em curso. A hora de cadastro continua sendo o NOW() do servidor do SIGA.
+// O que não é do original: `listItensContratoMes`, que traz todos os itens de contrato do mês com o projeto de cada
+// um, para a linha escolher o do projeto da obra (`escolherItemDeContrato`, nas regras).
 /**
  * Leituras e escritas da Parte Diária no SIGA (mvt_mve / mvt_equipamento_pequeno).
  *
@@ -306,7 +308,61 @@ export async function getContratoMesMve(
   return mapContrato(r, range[0]?.dt_inicio, range[0]?.dt_final)
 }
 
-/** A.4 — item do tipo vigente na data (primeira linha por id, ≈ "ordem física" do web). */
+export interface ItemContratoRow extends ContratoMesRow {
+  /** cdt_contrato_item.contrato_item_projeto_id */
+  projetoId: number | null
+  /** cdt_projeto.projeto_cmve do projeto do item (projeto da central de máquinas) */
+  projetoCmve: boolean
+  /** contrato_item_servico_executado_id (o item de locação não tem) */
+  servicoId: number | null
+}
+
+/**
+ * Todos os itens de contrato do tipo que encostam no mês (ativos, não excluídos), com o projeto e o serviço de cada
+ * um e as datas da própria vigência. É entre os vigentes na data que a linha escolhe o seu item, pelo projeto da
+ * obra (`escolherItemDeContrato`): o equipamento que trabalha em obras de projetos diferentes tem um item por
+ * projeto.
+ */
+export async function listItensContratoMes(
+  mveId: number,
+  diaInicial: string,
+  diaFinal: string,
+  tp: 'MVE' | 'EPP',
+): Promise<ItemContratoRow[]> {
+  const rows = await q(
+    pool(),
+    `SELECT i.contrato_item_id, i.contrato_item_garantia, i.contrato_item_preco_unitario_produtivo,
+            i.contrato_item_preco_unitario_improdutivo, fr.forma_remuneracao_formulario_medicao,
+            fr.forma_remuneracao_nome, uc.unidade_contrato_nome,
+            DATE_FORMAT(i.contrato_item_dt_inicio, '%Y-%m-%d') AS dt_inicio,
+            DATE_FORMAT(i.contrato_item_dt_final, '%Y-%m-%d') AS dt_final,
+            i.contrato_item_projeto_id, i.contrato_item_servico_executado_id, cp.projeto_cmve
+       FROM cdt_contrato_item i
+       JOIN cdt_mve m                ON m.mve_id = i.contrato_item_mve_id
+       JOIN cdt_forma_remuneracao fr ON fr.forma_remuneracao_id = i.contrato_item_forma_remuneracao_id
+       JOIN cdt_unidade_contrato uc  ON uc.unidade_contrato_id = fr.forma_remuneracao_unidade_contrato_id
+       LEFT JOIN cdt_projeto cp      ON cp.projeto_id = i.contrato_item_projeto_id
+      WHERE m.mve_inativo = 'N' AND m.mve_deletado = 'N' AND m.mve_id = :mveId
+        AND i.contrato_item_inativo = 'N' AND i.contrato_item_deletado = 'N'
+        AND fr.forma_remuneracao_tp = :tp
+        AND (   (i.contrato_item_dt_inicio BETWEEN :ini AND :fim)
+             OR (i.contrato_item_dt_final BETWEEN :ini AND :fim)
+             OR (i.contrato_item_dt_inicio <= :ini AND i.contrato_item_dt_final >= :fim))
+      ORDER BY i.contrato_item_id ASC`,
+    { mveId, tp, ini: diaInicial, fim: diaFinal },
+  )
+  return rows.map((r) => ({
+    ...mapContrato(r, r.dt_inicio, r.dt_final),
+    projetoId: num(r.contrato_item_projeto_id),
+    projetoCmve: sn(r.projeto_cmve),
+    servicoId: num(r.contrato_item_servico_executado_id),
+  }))
+}
+
+/**
+ * A.4 — item do tipo vigente na data (primeira linha por id, ≈ "ordem física" do web). É o contrato "do dia" que o
+ * contexto mostra antes de a obra ser escolhida; o que vale no envio é o da linha (`listItensContratoMes`).
+ */
 export async function getContratoPorData(
   mveId: number,
   dt: string,

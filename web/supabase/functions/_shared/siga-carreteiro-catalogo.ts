@@ -3,7 +3,7 @@
 
 import { consultar, type ConexaoSiga } from './siga.ts'
 import type { PerfilSiga } from './siga-perfil.ts'
-import { listServicosContratoMve } from './monito/siga-db.ts'
+import { getCapacidadeCargaMve, listServicosContratoMve } from './monito/siga-db.ts'
 
 type Linha = Record<string, unknown>
 const txt = (v: unknown): string | null => {
@@ -85,13 +85,18 @@ async function nomesDosFornecedores(con: ConexaoSiga, ids: Array<number | null>)
   return out
 }
 
+// As siglas são as constantes do SIGA web (cdtLocalCargaService, cdtLocalDescargaPavimentoRodoviarioService e
+// cdtLocalDescargaPavimentoUrbanaService). A mesma sigla muda de sentido entre a origem e o destino: `A` é areial
+// no local de carga e avenida no destino urbano. `T` e `BF` existem como origem no código de lá, fora da lista da
+// tela.
 const ORIGEM: Record<string, string> = {
-  R: 'Rua', AV: 'Avenida', U: 'Usina', J: 'Jazida', C: 'Cantina', CE: 'Centro de estoque', D: 'Depósito', O: 'Obra',
-  P: 'Pátio', PE: 'Pedreira', A: 'Almoxarifado', SE: 'Sede'
+  A: 'Areial', AV: 'Avenida', BF: 'Bota-fora', C: 'Cascalheira', CE: 'Caixa de empréstimo', D: 'Depósito',
+  J: 'Jazida', O: 'Obra', P: 'Pista', PE: 'Pedreira', R: 'Rua', SE: 'Subempreiteiro', T: 'Terceiro', U: 'Usina'
 }
+/** Depósito do destino: rodoviário (P, U, D, BF, SE, CE, O) e urbano (BF, R, SE, A, D, O, U). */
 const DEPOSITO: Record<string, string> = {
-  P: 'Pista', U: 'Usina', D: 'Depósito', BF: 'Bota-fora', CE: 'Centro de estoque', SE: 'Sede', O: 'Obra',
-  A: 'Almoxarifado', R: 'Rua'
+  A: 'Avenida', BF: 'Bota-fora', CE: 'Caixa de empréstimo', D: 'Depósito', O: 'Obra', P: 'Pista', R: 'Rua',
+  SE: 'Subempreiteiro', U: 'Usina'
 }
 
 export interface LocalCargaSiga {
@@ -189,6 +194,16 @@ export interface ServicoDoCaminhao {
   contratoDtFinal: string
   /** Mais de um item de contrato vigente para o mesmo serviço: o SIGA usa o de maior número e avisa. */
   contratoItensVigentes: number
+  /**
+   * O serviço trava o volume na capacidade do caminhão (`servico_executado_bloqueio_cubagem = 'S'`): o app mostra
+   * o volume preenchido e sem edição, e o servidor grava a capacidade seja o que for que vier.
+   */
+  bloqueioCubagem: boolean
+  /**
+   * Capacidade de carga do caminhão consultado (`cdt_mve.mve_capacidade_carga`), repetida em cada serviço para o
+   * retrato do serviço guardado na viagem bastar sem sinal. Nula ou zero em serviço travado: a viagem é recusada.
+   */
+  capacidadeCarga: number | null
 }
 
 /** Serviços que o caminhão pode lançar na data: os dos itens de contrato de carreteiro vigentes. */
@@ -201,6 +216,7 @@ export async function servicosDoCaminhao(con: ConexaoSiga, mveId: number, dt: st
     else porServico.set(i.servicoExecutadoId, { item: i, qtd: 1 }) // a lista vem do maior item para o menor
   }
   if (porServico.size === 0) return []
+  const capacidadeCarga = await getCapacidadeCargaMve(mveId)
   const extras = await consultar<Linha>(
     con,
     `select s.servico_executado_id as id, u.unidade_nome as unidade, m.material_nome as material
@@ -223,7 +239,9 @@ export async function servicosDoCaminhao(con: ConexaoSiga, mveId: number, dt: st
       contratoPreco: item.precoProdutivo,
       contratoDtInicio: item.dtInicio,
       contratoDtFinal: item.dtFinal,
-      contratoItensVigentes: qtd
+      contratoItensVigentes: qtd,
+      bloqueioCubagem: item.bloqueioCubagem,
+      capacidadeCarga
     }))
     .sort((a, b) => a.nome.localeCompare(b.nome))
 }

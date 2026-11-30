@@ -1,9 +1,11 @@
 // Carreteiro do SIGA no app de campo, de ponta a ponta no stack local: app (vite na 5183, com VITE_SUPABASE_URL do
 // stack local) → função siga-campo → cópia local do SIGA (MySQL sigateste). Entra com o usuário do SIGA (login falso
-// na 5599). Três cenários: simulacao (confere e não grava), ligada (grava e confere as colunas) e reenvio (módulo
-// desligado com a ficha digitada: recusa, e a mesma ficha vai de novo). O que o roteiro grava, ele apaga no fim.
+// na 5599). Quatro cenários: simulacao (confere e não grava), ligada (grava e confere as colunas), reenvio (módulo
+// desligado com a ficha digitada: recusa, e a mesma ficha vai de novo) e travado (serviço que trava a quantidade na
+// capacidade do caminhão: padrão do dia, viagem rápida, formulário completo e repetir a última, em simulação). O que
+// o roteiro grava, ele apaga no fim.
 // A ficha é de caminhão de terceiro; a do caminhão da frota própria é o roteiro campo-frota-propria.mjs.
-//   node scripts/siga-local/campo-carreteiro.mjs <obra> <simulacao|ligada|reenvio> <pasta das capturas>
+//   node scripts/siga-local/campo-carreteiro.mjs <obra> <simulacao|ligada|reenvio|travado> <pasta das capturas>
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 const require = createRequire(new URL('../../package.json', import.meta.url))
@@ -47,7 +49,10 @@ const contagem = () =>
   )
 
 sql('delete from integracao_login_tentativa')
-const SERVIDOR = MODO === 'reenvio' ? 'simulacao' : MODO
+// travado: o serviço 904 (Transporte de cascalho) trava a quantidade na capacidade do CT-01, que é 14,00
+const TRAVADO = MODO === 'travado'
+const FRASE_TRAVADA = 'Este serviço usa a capacidade do caminhão como quantidade'
+const SERVIDOR = MODO === 'reenvio' || TRAVADO ? 'simulacao' : MODO
 const modoNoServidor = (m) =>
   sql(`update integracao_obra set gravacao_carreteiro = '${m}' where obra_id = '${OBRA}'`)
 modoNoServidor(SERVIDOR)
@@ -78,6 +83,14 @@ const visivel = async (texto, timeout = 15000) => {
     return false
   }
 }
+/** O valor de uma linha só de leitura (rótulo em cima, valor embaixo), dentro de `onde`. */
+const leitura = async (onde, rotulo) => {
+  const linha = onde.locator('div.card-surface-variant', { hasText: rotulo }).first()
+  if ((await linha.count()) === 0) return null
+  return (await linha.locator('p').nth(1).innerText()).trim()
+}
+/** Põe o elemento no meio da tela (o botão flutuante de adicionar cobre o rodapé da lista). */
+const centralizar = (alvo) => alvo.evaluate((el) => el.scrollIntoView({ block: 'center' }))
 async function escolher(campo, item) {
   await page.getByRole('button', { name: campo }).first().click()
   await page.getByRole('dialog').last().getByRole('button', { name: item }).first().click()
@@ -160,12 +173,33 @@ try {
   await continuar.click()
   await page.waitForURL(`${BASE}/carreteiro-siga/step1`)
 
-  await escolher(/Serviço/, /Transporte de material de jazida/)
+  await escolher(/Serviço/, TRAVADO ? /Transporte de cascalho/ : /Transporte de material de jazida/)
   await escolher(/Origem/, /Jazida/)
   await escolher(/Destino padrão/, /Pista/)
   await page.getByLabel('DT fixo (km)').fill('2')
   await page.getByLabel('Estaca de origem').fill('100')
-  await page.getByLabel('Quantidade padrão').fill('10')
+  if (TRAVADO) {
+    check(
+      'padrão do dia: serviço que trava a quantidade mostra a capacidade do caminhão (14), sem campo para digitar, e diz por quê',
+      (await leitura(page, 'Quantidade de cada viagem')) === '14' &&
+        (await visivel(FRASE_TRAVADA)) &&
+        (await page.getByLabel('Quantidade padrão').count()) === 0,
+      String(await leitura(page, 'Quantidade de cada viagem'))
+    )
+    await centralizar(page.getByText(FRASE_TRAVADA).first())
+    await foto('5a_padrao_do_dia_travado')
+    await axe('padrão do dia com a quantidade travada')
+    // trocar para um serviço sem a marca: a quantidade volta a ser um campo; e de volta ao que trava
+    await escolher(/Serviço/, /Transporte de material de jazida/)
+    const campoQtd = page.getByLabel('Quantidade padrão')
+    check(
+      'padrão do dia: ao trocar para um serviço sem a marca, a quantidade volta a ser um campo editável',
+      (await campoQtd.count()) === 1 &&
+        (await campoQtd.isEditable()) &&
+        (await page.getByText(FRASE_TRAVADA).count()) === 0
+    )
+    await escolher(/Serviço/, /Transporte de cascalho/)
+  } else await page.getByLabel('Quantidade padrão').fill('10')
   await page.getByRole('button', { name: 'Adicionar viagem' }).click()
   await page.getByRole('dialog').waitFor()
   const hora =
@@ -173,15 +207,59 @@ try {
       ? ['06:10', '06:40']
       : MODO === 'ligada'
         ? ['09:10', '09:40']
-        : ['11:10', '11:40']
+        : MODO === 'travado'
+          ? ['13:10', '13:40']
+          : ['11:10', '11:40']
   await page.getByLabel('Hora da carga').fill(hora[0])
   await page.getByLabel('Hora da descarga').fill(hora[1])
   await page.getByLabel('Estaca de descarga').fill('150')
+  if (TRAVADO) {
+    const rapida = page.getByRole('dialog')
+    check(
+      'viagem rápida: a quantidade vem preenchida com a capacidade (14), sem campo para digitar, com a frase',
+      (await leitura(rapida, 'Quantidade')) === '14' &&
+        (await rapida.getByText(FRASE_TRAVADA).count()) === 1 &&
+        (await rapida.getByLabel(/Quantidade/).count()) === 0,
+      String(await leitura(rapida, 'Quantidade'))
+    )
+    await foto('5b_viagem_rapida_travada')
+    await axe('viagem rápida com a quantidade travada')
+    await rapida.getByRole('button', { name: 'Mais campos' }).click()
+    const completo = page.getByRole('dialog')
+    await completo.getByRole('heading', { name: 'Transporte de cascalho' }).waitFor()
+    check(
+      'formulário completo: a mesma quantidade travada, só para leitura, com a produção calculada sobre ela (14 × 3 km = 42)',
+      (await leitura(completo, 'Quantidade')) === '14' &&
+        (await completo.getByText(FRASE_TRAVADA).count()) === 1 &&
+        (await completo.getByLabel(/Quantidade/).count()) === 0 &&
+        ((await leitura(completo, 'Produção calculada')) ?? '').startsWith('42'),
+      `${await leitura(completo, 'Quantidade')} / ${await leitura(completo, 'Produção calculada')}`
+    )
+    await centralizar(completo.getByText(FRASE_TRAVADA))
+    await foto('5c_formulario_completo_travado')
+    await axe('formulário completo com a quantidade travada')
+  }
   await page.getByRole('dialog').getByRole('button', { name: 'Adicionar viagem' }).click()
-  check(
-    'viagens: a viagem entrou com o valor estimado pelo contrato (10 × DT pago 5 × 2,50 = 125,00)',
-    (await visivel(`#1 · ${hora[0]}`)) && (await visivel('125,00'))
-  )
+  if (TRAVADO) {
+    check(
+      'viagens: a viagem entrou com a capacidade do caminhão e o valor estimado pelo contrato (14 × DT 3 × 3,00 = 126,00)',
+      (await visivel(`#1 · ${hora[0]}`)) && (await visivel('126,00'))
+    )
+    await page.getByRole('button', { name: 'Repetir última' }).click()
+    check(
+      'repetir a última: a segunda viagem também leva a capacidade (28 no total, R$ 252,00)',
+      (await visivel('#2 ·')) &&
+        (await page.locator('dl').first().innerText())
+          .replace(/\s+/g, ' ')
+          .includes('QUANTIDADE 28 ') &&
+        (await visivel('252,00')),
+      (await page.locator('dl').first().innerText()).replace(/\s+/g, ' ')
+    )
+  } else
+    check(
+      'viagens: a viagem entrou com o valor estimado pelo contrato (10 × DT pago 5 × 2,50 = 125,00)',
+      (await visivel(`#1 · ${hora[0]}`)) && (await visivel('125,00'))
+    )
   await page.evaluate(() => window.scrollTo(0, 0))
   await foto('5_viagens')
   await axe('viagens')
@@ -195,7 +273,11 @@ try {
   await axe('revisão')
   // reenvio: o administrador desliga o módulo com a ficha já digitada
   if (MODO === 'reenvio') modoNoServidor('desligada')
-  await page.getByRole('button', { name: /Salvar ficha \(1 viagem\)/ }).click()
+  await page
+    .getByRole('button', {
+      name: TRAVADO ? /Salvar ficha \(2 viagens\)/ : /Salvar ficha \(1 viagem\)/
+    })
+    .click()
   await page.waitForURL(`${BASE}/carreteiro-siga/success`)
   if (MODO === 'reenvio') {
     check(
@@ -230,7 +312,7 @@ try {
   if (MODO !== 'reenvio')
     check(
       `sucesso: "${titulo}" com o valor que o SIGA calculou`,
-      (await visivel(titulo, 30000)) && (await visivel('125,00')),
+      (await visivel(titulo, 30000)) && (await visivel(TRAVADO ? '252,00' : '125,00')),
       (await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 200)
     )
   await foto('7_sucesso')
@@ -258,6 +340,16 @@ if (MODO !== 'ligada') {
     novos.length === 1 && novos[0].split('|')[1] === 'simulado' && antes === depois,
     `${antes} → ${depois}`
   )
+  if (TRAVADO) {
+    const volumes = sql(
+      `select string_agg((v->>'volume') || ':' || coalesce(v->>'volumeTravado', 'false'), ',') from integracao_documento d, jsonb_array_elements(d.enviado->'viagens') v where d.id = '${novos[0]?.split('|')[0]}'`
+    )
+    check(
+      'servidor: as duas viagens seriam gravadas com a capacidade do caminhão (14), marcadas como volume travado',
+      volumes === '14:true,14:true' && novos[0]?.split('|')[3] === '252',
+      `${volumes} | ${novos[0]}`
+    )
+  }
 } else {
   check(
     'servidor: a ficha ficou registrada como enviada',

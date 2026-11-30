@@ -18,7 +18,7 @@ create table if not exists cdt_mve (
   mve_id int primary key auto_increment, mve_fornecedor_id int null, mve_subgrupo_id int null,
   mve_chefe_equipe_id int not null default 0, mve_tp enum('M','V','E','C') not null default 'M',
   mve_prefixo varchar(45) null, mve_marca varchar(45) null, mve_modelo varchar(45) null, mve_chassi varchar(45) null,
-  mve_capacidade_carga decimal(10,2) null, mve_primeiro_horimetro int null, envia_km_rabbot enum('N','S') not null default 'N',
+  mve_capacidade_carga decimal(10,2) default '0.00', mve_primeiro_horimetro int null, envia_km_rabbot enum('N','S') not null default 'N',
   mve_inativo enum('N','S') not null default 'N', mve_deletado enum('N','S') not null default 'N');
 -- A ordem do tipo importa: a lista de equipamentos da Parte Diária junta os tipos dos contratos do mês em ordem
 -- (GROUP_CONCAT ... ORDER BY) e espera 'CMVE' para o caminhão próprio. Em produção 'C' vem antes de 'MVE' (a consulta
@@ -31,7 +31,7 @@ create table if not exists cdt_forma_remuneracao (
 -- a ordem é a de produção: a lista de equipamentos junta os tipos em ordem e espera 'CMVE' para o caminhão próprio
 alter table cdt_forma_remuneracao modify forma_remuneracao_tp enum('C','MVE','A','EPP') not null;
 create table if not exists cdt_contrato_item (
-  contrato_item_id int primary key auto_increment, contrato_item_mve_id int null, contrato_item_projeto_id int not null,
+  contrato_item_id int primary key auto_increment, contrato_item_mve_id int null, contrato_item_projeto_id int null,
   contrato_item_forma_remuneracao_id int null, contrato_item_unidade_contrato_id int null,
   contrato_item_servico_executado_id int null, contrato_item_preco_unitario_produtivo decimal(10,2) null,
   contrato_item_preco_unitario_improdutivo decimal(10,2) null, contrato_item_dt_inicio date null,
@@ -106,10 +106,10 @@ create table if not exists mvt_carreteiro_rodoviario (
   carreteiro_rodoviario_local_carga_id int null, carreteiro_rodoviario_local_descarga_pavimento_rodoviario_id int null,
   carreteiro_rodoviario_concreto enum('S','N') null, carreteiro_rodoviario_nf char(10) null,
   carreteiro_rodoviario_volume decimal(10,2) null, carreteiro_rodoviario_carga_hora time null,
-  carreteiro_rodoviario_carga_dt_fixo decimal(10,2) null, carreteiro_rodoviario_carga_estaca_origem char(6) null,
+  carreteiro_rodoviario_carga_dt_fixo decimal(10,2) default '0.00', carreteiro_rodoviario_carga_estaca_origem char(6) null,
   carreteiro_rodoviario_carga_chapa_apontador char(6) null, carreteiro_rodoviario_descarga_hora time null,
-  carreteiro_rodoviario_descarga_estaca_descarga char(6) null, carreteiro_rodoviario_descarga_largura decimal(10,2) not null default 0,
-  carreteiro_rodoviario_descarga_comprimento decimal(10,2) not null default 0,
+  carreteiro_rodoviario_descarga_estaca_descarga char(6) null, carreteiro_rodoviario_descarga_largura decimal(10,2) default '0.00',
+  carreteiro_rodoviario_descarga_comprimento decimal(10,2) default '0.00',
   carreteiro_rodoviario_descarga_posicao enum('LD','LE','PD-LD','PD-LE','3-FX-LD','3-FX-LE','AC-PD-LD','AC-PD-LE','AC-LD','AC-LE') null, carreteiro_rodoviario_descarga_chapa_apontador char(6) null,
   carreteiro_rodoviario_qde_vg int null, carreteiro_rodoviario_producao decimal(10,2) null,
   carreteiro_rodoviario_dtcalc decimal(13,4) null, carreteiro_rodoviario_dtpg decimal(13,4) null,
@@ -125,7 +125,7 @@ create table if not exists mvt_carreteiro_urbana (
   carreteiro_urbana_local_carga_id int null, carreteiro_urbana_local_descarga_pavimento_urbana_id int null,
   carreteiro_urbana_concreto enum('S','N') null, carreteiro_urbana_nf char(10) null,
   carreteiro_urbana_volume decimal(10,2) null, carreteiro_urbana_carga_hora time null,
-  carreteiro_urbana_carga_dt_fixo decimal(10,2) null, carreteiro_urbana_carga_chapa_apontador char(6) null,
+  carreteiro_urbana_carga_dt_fixo decimal(10,2) default '0.00', carreteiro_urbana_carga_chapa_apontador char(6) null,
   carreteiro_urbana_descarga_hora time null, carreteiro_urbana_descarga_bairro varchar(50) null,
   carreteiro_urbana_descarga_rua varchar(50) null, carreteiro_urbana_descarga_largura decimal(10,2) not null default 0,
   carreteiro_urbana_descarga_comprimento decimal(10,2) not null default 0, carreteiro_urbana_descarga_posicao enum('LD','LE','PD-LD','PD-LE') null,
@@ -243,6 +243,16 @@ create or replace view mvt_movimentacao_historico as
 alter table mvt_carreteiro_rodoviario modify carreteiro_rodoviario_descarga_posicao
   enum('LD','LE','PD-LD','PD-LE','3-FX-LD','3-FX-LE','AC-PD-LD','AC-PD-LE','AC-LD','AC-LE') null;
 alter table mvt_carreteiro_urbana modify carreteiro_urbana_descarga_posicao enum('LD','LE','PD-LD','PD-LE') null;
+-- Em cópia criada antes de 30/11/2026 estas colunas não seguiam o dump de produção (sigaobras_producao.sql). Lá o DT
+-- fixo, a largura e o comprimento da viagem rodoviária aceitam NULL com o padrão 0,00 (na urbana, largura e
+-- comprimento são NOT NULL), a capacidade de carga do equipamento tem o padrão 0,00 e o projeto do item de contrato
+-- aceita NULL. O SIGA web grava NULL no campo opcional que veio vazio; o conector faz o mesmo.
+alter table mvt_carreteiro_rodoviario modify carreteiro_rodoviario_carga_dt_fixo decimal(10,2) default '0.00';
+alter table mvt_carreteiro_rodoviario modify carreteiro_rodoviario_descarga_largura decimal(10,2) default '0.00';
+alter table mvt_carreteiro_rodoviario modify carreteiro_rodoviario_descarga_comprimento decimal(10,2) default '0.00';
+alter table mvt_carreteiro_urbana modify carreteiro_urbana_carga_dt_fixo decimal(10,2) default '0.00';
+alter table cdt_mve modify mve_capacidade_carga decimal(10,2) default '0.00';
+alter table cdt_contrato_item modify contrato_item_projeto_id int null;
 
 -- ── dados de teste (projeto 174) ──
 replace into cdt_obra_tp_projeto (obra_tp_projeto_id, obra_tp_projeto_nome) values (1, 'Pavimentação urbana'), (2, 'Pavimentação rodoviária');
@@ -403,3 +413,56 @@ replace into cdt_contrato_item (contrato_item_id, contrato_item_mve_id, contrato
 -- histórico da MN-07: é dele que saem o horímetro inicial (520) e o km real da próxima linha (20 + diferença)
 replace into mvt_mve (mve_id, mve_mve_id, mve_contrato_item_id, mve_obra_id, mve_servico_executado_id, mve_chefe_equipe_id, mve_transferencia_id, mve_equipe_id, mve_transferencia_insercao_id, mve_chefe_equipe_nome, mve_dt_movimentacao, mve_medicao_inicio, mve_medicao_termino, mve_km_real, mve_chapa, mve_h_inicio, mve_h_fim, mve_medicao_gerada, mve_cadastrador_nome, mve_cadastrador_dh, mve_deletado) values
   (1, 702, 1102, 1, 911, 2, 21, 5, 21, 'Chefe Administrativo', '2026-01-10', 500, 520, 20, '000000', '07:00', '17:00', 'S', 'carga de teste', '2026-01-10 18:00:00', 'N');
+
+-- ── Carreteiro igual ao SIGA web: volume travado na capacidade do caminhão e rótulos das siglas ──
+-- Capacidade de carga (cdt_mve.mve_capacidade_carga): CT-01 com 14,00 e CB-10 com 12,00. O CT-02 fica sem (0,00, o
+-- padrão da coluna): nele a viagem de serviço com a cubagem travada é recusada.
+update cdt_mve set mve_capacidade_carga = 14.00 where mve_id = 501;
+update cdt_mve set mve_capacidade_carga = 0.00 where mve_id = 502;
+update cdt_mve set mve_capacidade_carga = 12.00 where mve_id = 601;
+-- 904: serviço com a cubagem travada (servico_executado_bloqueio_cubagem = 'S'): o volume da viagem é a capacidade do
+-- caminhão. Em contrato no CT-01 (1007), no CT-02 (1008) e no CB-10 (1009, produção própria).
+replace into cdt_servico_executado (servico_executado_id, servico_executado_unidade_id, servico_executado_tp, servico_executado_bloqueio_cubagem, servico_executado_nome) values
+  (904, (select min(unidade_id) from cdt_unidade), 'C', 'S', 'Transporte de cascalho');
+replace into cdt_contrato_item (contrato_item_id, contrato_item_mve_id, contrato_item_projeto_id, contrato_item_forma_remuneracao_id, contrato_item_servico_executado_id, contrato_item_preco_unitario_produtivo, contrato_item_dt_inicio, contrato_item_dt_final, contrato_item_garantia) values
+  (1007, 501, 174, 1, 904, 3.00, '2026-01-01', '2027-12-31', 0.00),
+  (1008, 502, 174, 1, 904, 3.00, '2026-01-01', '2027-12-31', 0.00),
+  (1009, 601, 174, 3, 904, 2.80, '2026-01-01', '2027-12-31', 0.00);
+-- Locais com as siglas do SIGA: na origem, C cascalheira, CE caixa de empréstimo, A areial, SE subempreiteiro (e P
+-- pista, o 303); no destino rodoviário, CE e SE sem complemento (o nome é o próprio rótulo); no urbano, A avenida.
+replace into cdt_local_carga (local_carga_id, local_carga_projeto_id, local_carga_fornecedor_id, local_carga_origem, local_carga_complemento) values
+  (305, 174, null, 'C', 'Km 30'), (306, 174, null, 'CE', 'Lado direito'), (307, 174, null, 'A', 'Rio Verde'), (308, 174, null, 'SE', 'Britagem Sul');
+replace into cdt_local_descarga_pavimento_rodoviario (local_descarga_pavimento_rodoviario_id, local_descarga_pavimento_rodoviario_projeto_id, local_descarga_pavimento_rodoviario_deposito, local_descarga_pavimento_rodoviario_complemento) values
+  (403, 174, 'CE', null), (404, 174, 'SE', null);
+insert ignore into cdt_local_descarga_pavimento_urbana (local_descarga_pavimento_urbana_id, local_descarga_pavimento_urbana_projeto_id, local_descarga_pavimento_urbana_deposito)
+values (452, 174, 'A');
+
+-- ── Parte Diária igual ao SIGA web: o item de contrato é o do projeto da obra ──
+-- Todo item de contrato é de um projeto (contrato_item_projeto_id). O equipamento que trabalha em obras de projetos
+-- diferentes tem um item por projeto, com preços que podem ser diferentes. O 52 é projeto da central de máquinas
+-- (projeto_cmve = 'S': frota própria); o 175 é outro projeto normal.
+insert ignore into cdt_projeto (projeto_id, projeto_codigo, projeto_cmve) values (52, '034 - CMVE', 'S');
+update cdt_projeto set projeto_cmve = 'S' where projeto_id = 52;
+-- 706 ES-16: item do projeto 175 (1111, o de menor número) e do projeto 174 (1112): a linha em obra do 174 usa o
+--            1112. O 1119, também do 174, é só do serviço 912: a linha com esse serviço usa ele
+-- 707 ES-17: item do projeto 175 (1113) e da central de máquinas (1114): sem item no projeto da obra, vale o 1114
+-- 708 ES-18: itens dos projetos 175 (1115) e 999 (1116): nenhum serve à obra do 174; vale o de menor número, com aviso
+-- 802 PV-31: pequeno porte com item do projeto 175 (1117, R$ 2.400) e do 174 (1118, R$ 3.000)
+replace into cdt_mve (mve_id, mve_subgrupo_id, mve_chefe_equipe_id, mve_tp, mve_prefixo, mve_marca, mve_modelo, mve_primeiro_horimetro, envia_km_rabbot) values
+  (706, 2, 2, 'M', 'ES-16', 'Hyundai', 'R220', 800, 'N'),
+  (707, 2, 2, 'M', 'ES-17', 'Hyundai', 'R220', 900, 'N'),
+  (708, 2, 2, 'M', 'ES-18', 'Hyundai', 'R220', 950, 'N'),
+  (802, 4, 2, 'E', 'PV-31', 'Wacker', 'DPU 4545', null, 'N');
+replace into cdt_mve_transferencia (mve_transferencia_id, mve_transferencia_mve_id, mve_transferencia_chefe_equipe_destino_id, mve_transferencia_situacao, mve_transferencia_dt, mve_transferencia_ultimo_hodometro) values
+  (27, 706, 2, 'S', '2026-01-01', null), (28, 707, 2, 'S', '2026-01-01', null), (29, 708, 2, 'S', '2026-01-01', null),
+  (30, 802, 2, 'S', '2026-01-01', null);
+replace into cdt_contrato_item (contrato_item_id, contrato_item_mve_id, contrato_item_projeto_id, contrato_item_forma_remuneracao_id, contrato_item_servico_executado_id, contrato_item_preco_unitario_produtivo, contrato_item_preco_unitario_improdutivo, contrato_item_dt_inicio, contrato_item_dt_final, contrato_item_garantia) values
+  (1111, 706, 175, 4, null, 150.00, 75.00, '2026-01-01', '2027-12-31', 0.00),
+  (1112, 706, 174, 4, null, 180.00, 90.00, '2026-01-01', '2027-12-31', 0.00),
+  (1119, 706, 174, 4, 912, 200.00, 100.00, '2026-01-01', '2027-12-31', 0.00),
+  (1113, 707, 175, 4, null, 150.00, 75.00, '2026-01-01', '2027-12-31', 0.00),
+  (1114, 707, 52, 4, null, 120.00, 60.00, '2026-01-01', '2027-12-31', 0.00),
+  (1115, 708, 175, 4, null, 150.00, 75.00, '2026-01-01', '2027-12-31', 0.00),
+  (1116, 708, 999, 4, null, 160.00, 80.00, '2026-01-01', '2027-12-31', 0.00),
+  (1117, 802, 175, 5, null, 2400.00, 0.00, '2026-01-01', '2027-12-31', 0.00),
+  (1118, 802, 174, 5, null, 3000.00, 0.00, '2026-01-01', '2027-12-31', 0.00);

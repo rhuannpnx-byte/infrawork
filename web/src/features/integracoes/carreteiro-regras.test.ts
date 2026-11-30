@@ -12,8 +12,11 @@ import {
   hojeSP,
   meioParaCima,
   normalizarViagem,
+  SEM_CAPACIDADE_DE_CARGA,
   validarViagem,
   valorFicha,
+  volumeDaViagem,
+  volumeTravado,
   type CtxRegras,
   type ViagemRegra
 } from '../../../supabase/functions/_shared/monito/carreteiro-regras'
@@ -198,6 +201,60 @@ describe('validarViagem', () => {
     expect(validarViagem('U', viagem(), ctx({ inativo: true })).map((e) => e.campo)).toEqual([
       'servico'
     ])
+  })
+})
+
+// No SIGA web, serviço com `servico_executado_bloqueio_cubagem = 'S'` troca o campo de volume por um valor fixo: a
+// capacidade de carga do caminhão da ficha (cdtServicoExecutadoActionRecuperarCapacidadeCarga).
+describe('volume travado na capacidade do caminhão', () => {
+  const travado = (capacidadeCarga: number | string | null | undefined): CtxRegras => ({
+    ...ctx(),
+    servico: () => ({ nome: 'Transporte de cascalho', inativo: false, bloqueioCubagem: true }),
+    capacidadeCarga
+  })
+  const livre: CtxRegras = { ...ctx(), capacidadeCarga: 14 }
+
+  it('serviço com a marca: o volume que vale é a capacidade, seja o que for que veio', () => {
+    const v = viagem({ volume: 7 })
+    expect(volumeTravado(v.servicoExecutadoId, travado(14))).toBe(true)
+    expect(volumeDaViagem(v, travado(14))).toBe(14)
+    expect(normalizarViagem('U', 'N', v, travado(14)).volume).toBe(14)
+    // o volume que veio nem é lido: vazio ou zero não é erro
+    expect(validarViagem('U', viagem({ volume: null }), travado(14))).toEqual([])
+    expect(validarViagem('U', viagem({ volume: 0 }), travado(14))).toEqual([])
+    // a conta sai da viagem normalizada: 14 × 5 km × R$ 2,00
+    const r = calcularViagem('U', normalizarViagem('U', 'N', v, travado(14)), {
+      garantia: 0,
+      preco: 2
+    })
+    expect([r.producao, r.vpgcar]).toEqual([70, 140])
+  })
+
+  it('serviço sem a marca: o volume é o informado e a capacidade do caminhão não entra', () => {
+    const v = viagem({ volume: 7 })
+    expect(volumeTravado(v.servicoExecutadoId, livre)).toBe(false)
+    expect(volumeDaViagem(v, livre)).toBe(7)
+    expect(normalizarViagem('U', 'N', v, livre).volume).toBe(7)
+    expect(validarViagem('U', viagem({ volume: null }), livre).map((e) => e.mensagem)).toEqual([
+      'Preencha o volume!'
+    ])
+  })
+
+  it('caminhão sem capacidade no cadastro (vazia ou zero): a viagem do serviço travado é recusada no volume', () => {
+    for (const semCapacidade of [null, undefined, 0, '0.00', ''])
+      expect(validarViagem('R', viagem({ volume: 12 }), travado(semCapacidade))).toEqual([
+        { campo: 'volume', mensagem: SEM_CAPACIDADE_DE_CARGA }
+      ])
+    expect(volumeDaViagem(viagem({ volume: 12 }), travado(null))).toBeNull()
+  })
+
+  it('a capacidade vem do banco como texto decimal e vale do mesmo jeito', () => {
+    expect(validarViagem('U', viagem({ volume: null }), travado('14.50'))).toEqual([])
+    const r = calcularViagem('U', normalizarViagem('U', 'N', viagem(), travado('14.50')), {
+      garantia: 0,
+      preco: 1
+    })
+    expect(r.producao).toBe(72.5)
   })
 })
 

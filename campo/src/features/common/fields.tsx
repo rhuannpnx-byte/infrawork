@@ -222,13 +222,32 @@ export function DateField({
 /**
  * Linha read-only com label uppercase + valor. Usada pra unidade do serviço,
  * material vinculado e unidade do material — campos que o operador não escolhe,
- * vêm do cadastro.
+ * vêm do cadastro. `hint` diz por que o valor não é editável; `erro` aparece
+ * embaixo, como nos outros campos (o foco do primeiro campo errado para aqui).
  */
-export function ReadOnlyRow({ label, value }: { label: string; value: string }) {
+export function ReadOnlyRow({
+  label,
+  value,
+  hint,
+  erro,
+}: {
+  label: string
+  value: string
+  hint?: string
+  erro?: string | null
+}) {
+  const id = useId()
   return (
-    <div className="card-surface-variant px-3 py-2">
-      <p className="rotulo">{comUnidade(label)}</p>
-      <p className="mt-0.5 text-on-surface">{value}</p>
+    <div>
+      <div
+        data-invalido={erro ? 'true' : undefined}
+        tabIndex={erro ? -1 : undefined}
+        className={cn('card-surface-variant px-3 py-2', erro && 'border-bad')}
+      >
+        <p className="rotulo">{comUnidade(label)}</p>
+        <p className="mt-0.5 text-on-surface">{value}</p>
+      </div>
+      <Apoio id={`${id}-apoio`} erro={erro} hint={hint} />
     </div>
   )
 }

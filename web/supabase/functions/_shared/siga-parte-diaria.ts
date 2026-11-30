@@ -4,7 +4,10 @@
 //   - o módulo tem modo por obra (integracao_obra.gravacao_parte_diaria): desligada recusa o envio, simulacao
 //     confere e calcula contra o SIGA sem gravar, ligada grava;
 //   - cada envio fica em integracao_documento, e reenviar o mesmo id devolve a resposta guardada;
-//   - a obra do InfraWork é ligada a UM projeto do SIGA: as listas só trazem obras dele e o envio recusa as outras.
+//   - a obra do InfraWork é ligada a UM projeto do SIGA: as listas só trazem obras dele e o envio recusa as outras;
+//   - o item de contrato é o de cada linha (o do projeto da obra dela). Com mais de um item vigente, o registro do
+//     envio guarda em cada linha os candidatos e o critério (`contrato`), e a resposta leva `avisos` quando o
+//     contrato usado é de outro projeto.
 // Só insere no SIGA (mvt_mve e mvt_equipamento_pequeno); alterar e excluir continua no SIGA web.
 
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
@@ -36,7 +39,6 @@ import {
   ultimoDiaDoMes
 } from './monito/parte-diaria-regras.ts'
 import {
-  getContratoPorData,
   getKmRealAnterior,
   getMveCadastro,
   getPacoteOfflineParteDiaria,
@@ -322,17 +324,25 @@ async function enviarMve(p: PedidoParteDiaria): Promise<Response> {
       sigaMveId: sigaMveIds[i] ?? null,
       medicaoInicio: x.input.medicaoInicio ?? null,
       medicaoTermino: x.input.medicaoTermino ?? null,
-      kmReal: kms[i] ?? 0
+      kmReal: kms[i] ?? 0,
+      // o item de contrato é o da linha (o do projeto da obra dela)
+      contratoItemId: x.input.contratoItemId
     })),
     horimetroInicial: av.horimetroInicial,
     chefeEquipeId: av.chefe.id,
     chefeEquipeNome: av.chefe.nome,
     transferenciaId: cabecalho.transferenciaId,
     contratoItemId: cabecalho.contratoItemId,
+    // contrato de outro projeto usado numa linha (o equipamento não tem item no projeto da obra)
+    ...(av.avisos.length > 0 ? { avisos: av.avisos } : {}),
     syncedAt: new Date().toISOString()
   })
+  // com mais de um item de contrato vigente, a linha leva os candidatos e o critério da escolha (`contrato`)
   const linhasEnviadas = (sigaMveIds: Array<number | null>, kms: number[]) =>
-    av.linhas.map((x, i) => ({ linhaId: x.linhaId, papel: x.papel, sigaMveId: sigaMveIds[i] ?? null, ...x.input, kmReal: kms[i] ?? 0 }))
+    av.linhas.map((x, i) => ({
+      linhaId: x.linhaId, papel: x.papel, sigaMveId: sigaMveIds[i] ?? null, ...x.input, kmReal: kms[i] ?? 0,
+      ...(x.contrato ? { contrato: x.contrato } : {})
+    }))
 
   if (p.modo === 'simulacao') {
     const kms = await simularKmReal(ctx, av.linhas)
@@ -423,17 +433,20 @@ async function enviarEpp(p: PedidoParteDiaria): Promise<Response> {
     chefeEquipeNome: av.chefe.nome,
     transferenciaId: av.input.transferenciaId,
     contratoItemId: av.input.contratoItemId,
+    // contrato de outro projeto usado no período (o equipamento não tem item no projeto da obra)
+    ...(av.avisos.length > 0 ? { avisos: av.avisos } : {}),
     syncedAt: new Date().toISOString()
   })
+  // com mais de um item de contrato vigente, o período leva os candidatos e o critério da escolha
+  const contratoDoPeriodo = av.contrato ? { contrato: av.contrato } : {}
 
   if (p.modo === 'simulacao') {
     // O recálculo do mês (§4.7) em memória: as linhas que já estão no SIGA mais a nova, com o isento do serviço e o
     // preço do item de contrato da própria linha, que é o que a consulta depois do INSERT leria. Nada é atualizado.
-    const contrato = await getContratoPorData(ctx.mve.id, l.dtInicial, 'EPP')
     const servico = await getServicoParteDiaria(l.servicoExecutadoId)
     const doMes: Array<{ id: number | string; dtInicial: string; dtFinal: string; isento: boolean; pup: number | null }> = [
       ...ctx.linhasMes.map((x) => ({ id: x.sigaEppId, dtInicial: x.dtInicial, dtFinal: x.dtFinal, isento: x.isento, pup: x.pup })),
-      { id: 'nova', dtInicial: l.dtInicial, dtFinal: l.dtFinal, isento: servico?.isento ?? false, pup: contrato?.pup ?? null }
+      { id: 'nova', dtInicial: l.dtInicial, dtFinal: l.dtFinal, isento: servico?.isento ?? false, pup: av.item.pup }
     ]
     // a mesma ordem da leitura do mês: por data inicial (a nova, com o maior número, fica depois das de mesma data)
     doMes.sort((a, b) => (a.dtInicial < b.dtInicial ? -1 : a.dtInicial > b.dtInicial ? 1 : 0))
@@ -446,7 +459,7 @@ async function enviarEpp(p: PedidoParteDiaria): Promise<Response> {
     const resposta = { ...corpo({ sigaEppId: null, ...valores, valorRealizadoMes: calc.valorRealizadoMes }), simulado: true }
     const erro = await registrar('simulado', resposta, {
       cabecalho,
-      linhas: [{ sigaEppId: null, ...av.input, ...valores }],
+      linhas: [{ sigaEppId: null, ...av.input, ...valores, ...contratoDoPeriodo }],
       // o que o recálculo mudaria nas linhas que já estão no SIGA
       recalculo: calc.linhas.filter((x) => x.id !== 'nova').map((x) => ({ sigaEppId: Number(x.id), valor: x.vr, qr: x.qrGravar }))
     })
@@ -473,7 +486,7 @@ async function enviarEpp(p: PedidoParteDiaria): Promise<Response> {
   const resposta = corpo(resultado)
   await registrar('enviado', resposta, {
     cabecalho,
-    linhas: [{ sigaEppId: resultado.sigaEppId, ...av.input, valor: resultado.valor, qr: resultado.qr }],
+    linhas: [{ sigaEppId: resultado.sigaEppId, ...av.input, valor: resultado.valor, qr: resultado.qr, ...contratoDoPeriodo }],
     recalculo: atualizadas.filter((x) => x.sigaEppId !== resultado.sigaEppId)
   })
   return json(resposta)

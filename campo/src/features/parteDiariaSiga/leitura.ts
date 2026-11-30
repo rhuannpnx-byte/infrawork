@@ -1,6 +1,7 @@
 import type {
   ConfigParteDiariaDto,
   ContextoParteDiaria,
+  ContratoDoMes,
   ContratoMes,
   DiaMve,
   EquipeParte,
@@ -126,6 +127,22 @@ function lerContrato(v: unknown): ContratoMes | null {
   }
 }
 
+/** Item de contrato do mês, com o projeto dele (sem o número do item não serve). */
+function lerContratoDoMes(v: unknown): ContratoDoMes | null {
+  const c = objeto(v)
+  const contratoItemId = numero(c.contratoItemId)
+  if (contratoItemId == null) return null
+  return {
+    contratoItemId,
+    projetoId: numero(c.projetoId),
+    projetoCmve: sim(c.projetoCmve),
+    servicoId: numero(c.servicoId),
+    dtInicio: texto(c.dtInicio),
+    dtFinal: texto(c.dtFinal),
+    pup: numero(c.pup),
+  }
+}
+
 function lerLinhaMve(v: unknown): LinhaMveSiga | null {
   const l = objeto(v)
   const sigaMveId = numero(l.sigaMveId)
@@ -229,6 +246,7 @@ export function lerContexto(corpo: unknown): ContextoParteDiaria | null {
     sessao: lerSessao(r.sessao),
     mve,
     contratoMes: lerContrato(r.contratoMes),
+    contratos: presentes(itens(r.contratos).map(lerContratoDoMes)),
     transferencia: transferenciaDt ? { id: numero(transferencia.id), dt: transferenciaDt } : null,
     obras: presentes(itens(r.obras).map(lerObra)),
     avisos: itens(r.avisos).filter((a): a is string => typeof a === 'string' && a !== ''),

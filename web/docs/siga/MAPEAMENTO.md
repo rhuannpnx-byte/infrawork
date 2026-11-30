@@ -142,13 +142,23 @@ da estrutura real de 29/11/2026 (ver "Conferência com a estrutura real", no fim
 
 No cabeçalho: `_chefe_equipe_id` e `_nome` são o chefe do projeto da obra na data
 (`vw_sys_usuario_tem_projeto_historico`); `_transferencia_id` é a última transferência do caminhão (2 para
-administrador, pelo cadastro ou pela permissão de administrador temporário do módulo); `_ficha` é o maior número da obra no ano mais um, com cinco dígitos; `_valor_ficha` é a soma do
-valor das viagens; `_cadastrador_nome` é o nome do usuário do SIGA de quem lançou; `_medicao_gerada` nasce `'N'`.
+administrador, pelo cadastro ou pela permissão de administrador temporário do módulo); `_ficha` é o maior
+`carreteiro_ficha` numérico das fichas de terceiro da obra no ano, mais um, com cinco dígitos (a frota própria tem
+a série dela, em `mvt_mve.mve_ficha`, e uma não olha a outra; no SIGA web o número é digitado, aqui é o sistema que
+numera); `_valor_ficha` é a soma do valor das viagens; `_cadastrador_nome` é o nome do usuário do SIGA de quem
+lançou; `_medicao_gerada` nasce `'N'`.
 
 Na viagem: `_contrato_item_id` é o item de contrato de carreteiro vigente do caminhão para o serviço (o de maior
 número); `_dtcalc` é a distância pelas estacas (diferença × 20 m) mais o DT fixo; `_dtpg` é o maior entre o DT
 calculado e a garantia do contrato; `_producao` é volume × DT pago; `_vpgcar` é volume × DT pago × preço; `_qde_vg`
 é sempre 1. A hora de cadastro é o `NOW()` do servidor do SIGA, no cabeçalho e nas viagens.
+
+| Coluna da viagem | O que vai |
+|---|---|
+| `_volume` | o volume informado. Em serviço com `cdt_servico_executado.servico_executado_bloqueio_cubagem = 'S'`, a capacidade de carga do caminhão da ficha (`cdt_mve.mve_capacidade_carga`), seja o que for que o app mandou; caminhão sem capacidade (vazia ou zero) tem a viagem recusada, como no SIGA web |
+| `_carga_dt_fixo` | o DT fixo; `NULL` quando não foi informado (não 0,00). Na urbana é obrigatório |
+| `_descarga_largura`, `_descarga_comprimento` | só na ficha com NF. No rodoviário, `NULL` quando vazios e 0,00 (o padrão da coluna) na ficha sem NF; na urbana, sempre 0,00 quando vazios (as colunas não aceitam nulo) |
+| `_mve_id` | o **equipamento de carga** (a máquina que carregou o caminhão; "PF Equip Carga" na tela do SIGA web), não o caminhão: o caminhão está no cabeçalho (`carreteiro_mve_id`) ou na linha do dia (`mvt_mve.mve_mve_id`). O app não pergunta e a coluna vai nula |
 
 Leitura para a produção por viagens: as viagens não excluídas do projeto, do terceiro (pela ficha) e da frota
 própria (pela linha do dia em `mvt_mve`), somadas por dia e por serviço.
@@ -165,10 +175,10 @@ caminhão no SIGA, nunca uma marca vinda do app. O conector só insere as viagen
 |---|---|---|
 | `carreteiro_rodoviario_mvt_mve_id`, `carreteiro_urbana_mvt_mve_id` | o número da linha do dia (`mvt_mve.mve_id`) que recebe a ficha | conector |
 | `carreteiro_*_carreteiro_id` | nulo (a coluna não entra no `INSERT`): nenhuma viagem tem os dois pais | conector |
-| `carreteiro_*_mve_id` | nulo, como no terceiro: o caminhão é o da linha (`mvt_mve.mve_mve_id`) | conector |
+| `carreteiro_*_mve_id` | nulo, como no terceiro: é o equipamento de carga, que o app não pergunta (o caminhão é o da linha, `mvt_mve.mve_mve_id`) | conector |
 | `carreteiro_*_contrato_item_id` | item de contrato de produção (forma `C`) vigente do caminhão para o serviço, o de maior número; o item de locação não tem serviço e não entra | conector |
-| as demais colunas da viagem | as mesmas do terceiro, com as mesmas validações e o mesmo cálculo (`_dtcalc`, `_dtpg`, `_producao`, `_vpgcar`, `_mtransp`, `_qde_vg`) | o app e o conector |
-| `mvt_mve.mve_ficha` | o número da ficha: o que a linha já tiver (posto no SIGA web ou vindo de app antigo); senão, o próximo da série da obra no ano, que é uma só para `carreteiro_ficha` e `mve_ficha` (cinco dígitos) | conector |
+| as demais colunas da viagem | as mesmas do terceiro, com as mesmas validações e o mesmo cálculo (`_dtcalc`, `_dtpg`, `_producao`, `_vpgcar`, `_mtransp`, `_qde_vg`), inclusive o volume travado na capacidade do caminhão (o da linha do dia) e o campo vazio gravado `NULL` | o app e o conector |
+| `mvt_mve.mve_ficha` | o número da ficha: o que a linha já tiver (posto no SIGA web ou vindo de app antigo); senão, o próximo da série da frota própria da obra no ano: o maior `mve_ficha` numérico, em linha não excluída, mais um, com cinco dígitos. As fichas de terceiro (`carreteiro_ficha`) são outra série e não entram na conta | conector |
 | `mvt_mve.mve_ficha_concreto` | `'S'` se as viagens são com NF, `'N'` se não (a ficha é toda de um tipo) | conector |
 | `mvt_mve.mve_alterador_nome`, `mve_alterador_dh` | nome do usuário do SIGA de quem lançou a ficha e o `NOW()` do servidor, ao marcar a linha | conector |
 
@@ -205,9 +215,9 @@ equipamento e a mesma data.
 |---|---|---|
 | `mve_mve_id` | o equipamento (`cdt_mve`) | o app escolhe; o conector confere se é do chefe no mês |
 | `mve_dt_movimentacao` | a data do lançamento | o app; só o dia da captura ou o anterior |
-| `mve_obra_id`, `mve_servico_executado_id`, `mve_equipe_id` | obra do projeto ligado, serviço do equipamento na obra, equipe do projeto | o app; o conector confere cada um (a equipe é obrigatória só na linha principal) |
-| `mve_contrato_item_id` | item de contrato `MVE` do equipamento vigente na data (o de menor número) | conector |
-| `mve_chefe_equipe_id`, `mve_chefe_equipe_nome` | chefe do projeto da obra na data (`vw_sys_usuario_tem_projeto_historico`); o nome corta em 40 | conector |
+| `mve_obra_id`, `mve_servico_executado_id`, `mve_equipe_id` | obra do projeto ligado, serviço do equipamento na obra, equipe do projeto | o app; o conector confere cada um. A equipe é obrigatória em toda linha, principal ou fração: o SIGA web exige equipe em todas as linhas ao salvar a grade do mês |
+| `mve_contrato_item_id` | item de contrato `MVE` do equipamento vigente na data, escolhido **por linha, pelo projeto da obra** (ver "Item de contrato pelo projeto da obra", abaixo) | conector |
+| `mve_chefe_equipe_id`, `mve_chefe_equipe_nome` | chefe do projeto da obra na data (`vw_sys_usuario_tem_projeto_historico`); se o projeto não tem chefe na data, o chefe do cadastro do equipamento (`cdt_mve.mve_chefe_equipe_id`), como no SIGA web; o nome corta em 40 | conector |
 | `mve_transferencia_id`, `mve_transferencia_insercao_id` | a última transferência do equipamento (`cdt_mve_transferencia`); 2 para administrador | conector |
 | `mve_medicao_inicio` (inteiro) | horímetro ou km inicial: o maior entre o último término lançado até a data e o da última transferência ativa; se zero, o primeiro horímetro do cadastro. As linhas seguintes do envio começam no término da anterior. Zero na medição por produção | conector (o app só confirma o que viu; se mudou, `HORIMETRO_INICIAL_DIVERGENTE`) |
 | `mve_medicao_termino` | horímetro ou km final (inteiro), ou a produção (decimal) quando a forma de remuneração mede por produção (`forma_remuneracao_formulario_medicao = 'P'`) | o app |
@@ -230,13 +240,31 @@ equipamento e a mesma data.
 |---|---|---|
 | `equipamento_pequeno_mve_id`, `_obra_id`, `_servico_executado_id` | o equipamento, a obra do projeto ligado e o serviço | o app; o conector confere |
 | `_dt_inicial`, `_dt_final` | o período: dentro do mês da captura, até o dia dela, sem sobrepor outro período do mês | o app |
-| `_contrato_item_id` | item de contrato `EPP` vigente na data inicial (tem de ser o mesmo na final) | conector |
-| `_chefe_equipe_id`, `_chefe_equipe_nome` | chefe do projeto da obra na data inicial | conector |
+| `_contrato_item_id` | item de contrato `EPP` vigente na data inicial, o do projeto da obra (tem de ser o mesmo na final) | conector |
+| `_chefe_equipe_id`, `_chefe_equipe_nome` | chefe do projeto da obra na data inicial; se o projeto não tem chefe na data, o chefe do cadastro do equipamento | conector |
 | `_transferencia_id`, `_transferencia_insercao_id` | a última transferência do equipamento; 2 para administrador | conector |
 | `equipamento_valor`, `equipamento_pequeno_qr` | nascem zerados e, na mesma transação, o conector recalcula **todos os períodos do mês** do equipamento pela fórmula do SIGA (`calcularEppMes`): em geral, dias do período × preço do item de contrato da linha ÷ 30; com o mês todo lançado, ÷ dias do mês; serviço isento vale zero | conector |
 | `_observacao` | texto livre, gravado sem acento | o app |
 | `_medicao_gerada`, `_deletado` | `'N'` | conector |
 | `_cadastrador_nome`, `_cadastrador_dh` | nome do usuário do SIGA de quem lançou e o `NOW()` do servidor do SIGA | conector |
+
+### Item de contrato pelo projeto da obra
+
+Todo item de contrato pertence a um projeto (`cdt_contrato_item.contrato_item_projeto_id`). O equipamento que
+trabalha em obras de projetos diferentes tem um item por projeto, e os preços podem ser diferentes. O conector
+escolhe o item de **cada linha**, pela obra e pelo serviço dela, entre os itens do equipamento ativos, não
+excluídos, do tipo do módulo e vigentes na data. É a regra com que o SIGA acerta o item das linhas (as procedures
+`proc_mvt_mve_transferir_id_contrato_2` e `proc_mvt_epp_transferir_id_contrato_2`):
+
+| Módulo | Regra |
+|---|---|
+| Máquina e veículo (`MVE`) | Só entre os itens sem serviço ou com o serviço da linha. Obra de projeto normal (`cdt_projeto.projeto_cmve = 'N'`): o item do mesmo projeto da obra. Obra de projeto da central de máquinas (`'S'`): o item de projeto da central. Obra de projeto normal sem item próprio: o item de projeto da central (frota própria). No grupo escolhido: primeiro o item com o serviço da linha, depois o de início de vigência mais recente, depois o de maior número |
+| Pequeno porte (`EPP`) | Só o item do mesmo projeto da obra (sem a regra da central de máquinas e sem olhar o serviço); havendo mais de um, o de maior número. Tem de ser o mesmo nas duas pontas do período |
+| Os dois | Um item só que sirva, é ele. Nenhum que case com o projeto: o de menor número entre os vigentes (o que o SIGA web grava ao inserir, por não ordenar a consulta), com aviso na resposta de que o contrato é de outro projeto |
+
+Com mais de um item vigente, o registro do envio (`integracao_documento.enviado.linhas[].contrato`) guarda o
+critério e os candidatos. O SIGA troca o item de linhas já gravadas (edição da linha, "Corrigir movimentações",
+manutenção de vigência, medição do pequeno porte): `mve_contrato_item_id` não é definitivo.
 
 Confirmado pela leitura de 29/11/2026: `cdt_grupo` tem `grupo_id` e `grupo_nome` (os grupos 3 e 4, improdutividade
 e manutenção, exigem horímetro inicial igual ao final), e `cdt_forma_remuneracao.forma_remuneracao_tp` é

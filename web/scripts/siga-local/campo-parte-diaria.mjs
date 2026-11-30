@@ -168,12 +168,7 @@ try {
   )
   await escolher(/^Obra/, /Rota Verde/, folha())
   await escolher(/^Serviço/, /Escavacao de material/, folha())
-  if (
-    await folha()
-      .getByRole('button', { name: /^Equipe/ })
-      .count()
-  )
-    await escolher(/^Equipe/, /Escavacao 01/, folha())
+  await escolher(/^Equipe/, /Escavacao 01/, folha())
   await page.getByLabel('Término').fill('528')
   await page.getByLabel('Hora de início').fill('07:00')
   await page.getByLabel('Hora de fim').fill('16:00')
@@ -188,6 +183,49 @@ try {
     (await tela()).slice(0, 240)
   )
   await foto('5_linhas')
+
+  // A equipe é obrigatória em toda linha, também na fração (o SIGA exige ao salvar a grade do mês). A fração nova
+  // herda a equipe da linha anterior; trocar a obra limpa o serviço e a equipe, e a linha não entra sem ela.
+  await page.getByRole('button', { name: 'Adicionar fração do dia' }).click()
+  await folha().waitFor()
+  await escolher(/^Obra/, /Travessia urbana/, folha())
+  await escolher(/^Serviço/, /Regularizacao de subleito/, folha())
+  await page.getByLabel('Término').fill('533')
+  await page.getByLabel('Hora de fim').fill('17:00')
+  const equipe = folha().getByRole('button', { name: /^Equipe/ })
+  check(
+    'fração: a equipe é obrigatória (o rótulo leva o asterisco e não há mais "opcional na fração")',
+    (await folha()
+      .getByRole('button', { name: /^Equipe \*/ })
+      .count()) === 1 &&
+      (await equipe.innerText()).trim() === 'Selecionar…' &&
+      (await folha().getByText('Opcional na fração').count()) === 0,
+    (await equipe.innerText()).trim()
+  )
+  await folha()
+    .getByRole('button', { name: /^Adicionar linha$/ })
+    .click()
+  const erroDaEquipe = folha().getByRole('alert').filter({ hasText: 'Escolha a equipe.' })
+  check(
+    'fração sem equipe: a linha não entra, e o erro aparece no campo da equipe',
+    (await erroDaEquipe.count()) === 1 &&
+      (await folha().getByRole('alert').count()) === 1 &&
+      (await equipe.getAttribute('data-invalido')) === 'true' &&
+      (await page.getByRole('button', { name: 'Excluir a linha 2' }).count()) === 0,
+    (await folha().innerText()).replace(/\s+/g, ' ').slice(0, 260)
+  )
+  await equipe.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await foto('5b_fracao_sem_equipe')
+  await axe('fração sem equipe')
+  // com a equipe escolhida o erro some; a fração do roteiro não fica (o dia segue com a linha principal)
+  await escolher(/^Equipe/, /Escavacao 01/, folha())
+  check(
+    'fração: com a equipe escolhida o erro some',
+    (await folha().getByRole('alert').count()) === 0
+  )
+  await folha().getByRole('button', { name: 'Fechar' }).click()
+  await folha().waitFor({ state: 'detached' })
+
   await page.getByRole('button', { name: /^Revisar e salvar/ }).click()
   await page.waitForURL(`${BASE}/parte-diaria-siga/step2`)
   const salvar = page.getByRole('button', { name: /^Salvar o (dia|período)/ })

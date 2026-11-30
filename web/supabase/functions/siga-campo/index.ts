@@ -5,8 +5,11 @@
 // (_shared/siga-perfil.ts): administrador, chefe de equipe ou apoio de um chefe, e as permissões por método.
 //   { acao: 'carreteiro_catalogo', dt? }                       obras do projeto, locais de carga e destinos
 //   { acao: 'carreteiro_caminhoes', obra_siga_id, dt? }        chefe da obra na data e os caminhões dele: os de
-//                                                              terceiro e os da frota própria (`proprio: true`)
-//   { acao: 'carreteiro_servicos', mve_id, dt? }               serviços do caminhão por contrato
+//                                                              terceiro e os da frota própria (`proprio: true`),
+//                                                              com a capacidade de carga de cada um
+//   { acao: 'carreteiro_servicos', mve_id, dt? }               serviços do caminhão por contrato; cada um diz se
+//                                                              trava o volume na capacidade do caminhão
+//                                                              (`bloqueioCubagem`, `capacidadeCarga`)
 //   { acao: 'carreteiro_precheck', obra_siga_id, mve_id, dt? } as regras de cabeçalho, sem gravar
 //   { acao: 'carreteiro_enviar', ficha }                       grava a ficha (ou simula, conforme o modo da obra).
 //                                                              Caminhão próprio: as viagens entram na linha do dia
@@ -48,6 +51,7 @@ import { dataBR, hojeSP, valorFicha } from '../_shared/monito/carreteiro-regras.
 import { primeiroDiaDoMes, ultimoDiaDoMes } from '../_shared/monito/parte-diaria-regras.ts'
 import {
   findFichaCarreteiroJaGravada,
+  getCapacidadesCarga,
   getChefeObraNaData,
   getMveTp,
   getObraResumo,
@@ -71,6 +75,17 @@ const data = (v: unknown): string => (typeof v === 'string' && /^\d{4}-\d{2}-\d{
 const inteiro = (v: unknown): number | null => {
   const n = Number(v)
   return Number.isInteger(n) && n > 0 ? n : null
+}
+
+/**
+ * O caminhão tem, na data, serviço que trava o volume na capacidade de carga e não tem a capacidade no cadastro:
+ * a frase para a conferência (null quando não é o caso).
+ */
+async function avisoSemCapacidade(con: ConexaoSiga, mveId: number, dt: string): Promise<string | null> {
+  const travados = (await servicosDoCaminhao(con, mveId, dt)).filter((s) => s.bloqueioCubagem && !((s.capacidadeCarga ?? 0) > 0))
+  if (travados.length === 0) return null
+  const nomes = travados.map((s) => s.nome).join(', ')
+  return `O caminhão está sem capacidade de carga no cadastro do SIGA. ${travados.length === 1 ? `O serviço ${nomes} usa` : `Os serviços ${nomes} usam`} a capacidade como volume e não ${travados.length === 1 ? 'pode ser lançado' : 'podem ser lançados'} até o cadastro ser acertado.`
 }
 
 Deno.serve(async (req) => {
@@ -169,13 +184,19 @@ Deno.serve(async (req) => {
         const caminhoes = await listMvesDoChefeNaData(chefe.id, dt)
         const proprios = await listMvesParteDiaria(chefe.id, primeiroDiaDoMes(dt), ultimoDiaDoMes(dt), { tipos: ['M+C'] })
         const placas = await getPlacasMves(proprios.map((m) => m.id))
+        const capacidades = await getCapacidadesCarga(proprios.map((m) => m.id))
         return json({
           ok: true,
           dt,
           chefe,
           caminhoes: [
-            ...caminhoes.map((m) => ({ id: m.id, prefixo: m.prefixo, placa: m.placa, marca: m.marca, modelo: m.modelo, proprio: false })),
-            ...proprios.map((m) => ({ id: m.id, prefixo: m.prefixo, placa: placas.get(m.id) ?? null, marca: m.marca, modelo: m.modelo, proprio: true }))
+            ...caminhoes.map((m) => ({
+              id: m.id, prefixo: m.prefixo, placa: m.placa, marca: m.marca, modelo: m.modelo, proprio: false, capacidadeCarga: m.capacidadeCarga
+            })),
+            ...proprios.map((m) => ({
+              id: m.id, prefixo: m.prefixo, placa: placas.get(m.id) ?? null, marca: m.marca, modelo: m.modelo, proprio: true,
+              capacidadeCarga: capacidades.get(m.id) ?? null
+            }))
           ]
         })
       }
@@ -200,6 +221,10 @@ Deno.serve(async (req) => {
         const proprio = ((await getMveTp(mveId)) ?? 'C') !== 'C'
         const cab = await avaliarCabecalho({ perfil, obraId: obraSiga, mveId, dt, pararNoPrimeiro: false, proprio })
         const avisos = await avisosContratoDuplicado(mveId, dt)
+        // serviço que trava o volume na capacidade do caminhão, em caminhão sem capacidade no cadastro: a viagem
+        // desse serviço seria recusada no envio. A conferência avisa antes.
+        const semCapacidade = await avisoSemCapacidade(conexao, mveId, dt)
+        if (semCapacidade) avisos.push(semCapacidade)
         if (proprio) {
           const linhas = await listLinhasDoDiaParaFicha(mveId, dt)
           // os avisos são os do Monito; em simulação nada fica guardado, então a frase diz o que aconteceria
@@ -334,7 +359,7 @@ Deno.serve(async (req) => {
       }
 
       if (modo === 'simulacao') {
-        const numeroFicha = await nextCarreteiroFicha(pool(), ficha.obraId, Number(dt.slice(0, 4)))
+        const numeroFicha = await nextCarreteiroFicha(pool(), ficha.obraId, Number(dt.slice(0, 4)), 'terceiro')
         const resposta = { ...base, simulado: true, carreteiroId: null, viagensInseridas: gravar.length, numeroFicha, syncedAt: new Date().toISOString() }
         const erro = await registrar('simulado', resposta, { cabecalho: { ...cabecalho, ficha: numeroFicha }, viagens: gravar })
         if (erro) return recusa(500, 'REGISTRO_FALHOU', erro)
@@ -342,8 +367,9 @@ Deno.serve(async (req) => {
       }
 
       const gravado = await withTransaction(async (conn) => {
-        // o SIGA não numera sozinho: o número é o maior da obra no ano, mais um
-        const numeroFicha = await nextCarreteiroFicha(conn, ficha.obraId, Number(dt.slice(0, 4)))
+        // o SIGA não numera sozinho: o número é o maior das fichas de terceiro da obra no ano, mais um (a frota
+        // própria tem a série dela, em mvt_mve)
+        const numeroFicha = await nextCarreteiroFicha(conn, ficha.obraId, Number(dt.slice(0, 4)), 'terceiro')
         const carreteiroId = await insertCarreteiro(conn, { ...cabecalho, ficha: numeroFicha })
         const viagensInseridas =
           ficha.tipo === 'R'

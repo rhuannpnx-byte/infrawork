@@ -44,7 +44,8 @@ import {
  *  - só grava sem erro (a mesma validação do servidor, em `parteDiariaRegras`);
  *  - o início não é digitado: a primeira linha parte do horímetro do SIGA e cada fração, do término da anterior;
  *  - serviço e equipe são os da obra escolhida (trocar a obra limpa os dois);
- *  - a equipe é obrigatória na linha principal e opcional na fração.
+ *  - a equipe é obrigatória em toda linha, principal ou fração: ao salvar a grade do mês, o SIGA exige equipe em
+ *    todas as linhas, e uma fração sem equipe travaria o mês inteiro do equipamento lá.
  */
 interface Props {
   /** o lançamento aberto */
@@ -336,11 +337,10 @@ export function LinhaMveFormSheet({ state, initial, destaque, onSave, onDismiss 
               }
             />
             <PickerField
-              label={papel === 'PRINCIPAL' ? 'Equipe *' : 'Equipe'}
-              value={equipeNome ?? (papel === 'PRINCIPAL' ? 'Selecionar…' : 'Opcional na fração')}
+              label="Equipe *"
+              value={equipeNome ?? 'Selecionar…'}
               onClick={() => setPicker('equipe')}
-              empty={papel === 'PRINCIPAL' && linha.equipeId == null}
-              opcional={papel !== 'PRINCIPAL' && linha.equipeId == null}
+              empty={linha.equipeId == null}
               erro={erroDe('equipe')}
               hint={semObra ? 'Escolha a obra primeiro.' : undefined}
             />
@@ -550,27 +550,7 @@ export function LinhaMveFormSheet({ state, initial, destaque, onSave, onDismiss 
                     ? `Sem rede e sem as equipes desta obra no aparelho. ${semLista}`
                     : 'Nenhuma equipe ativa no projeto desta obra.'
           }
-          header={
-            <>
-              <SituacaoDaLista lista={equipes} />
-              {papel !== 'PRINCIPAL' && linha.equipeId != null && (
-                <div className="px-4 pb-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    onClick={() => {
-                      setLinha((l) => ({ ...l, equipeId: null, equipeNome: null }))
-                      setPicker(null)
-                    }}
-                  >
-                    Deixar a fração sem equipe
-                  </Button>
-                </div>
-              )}
-            </>
-          }
+          header={<SituacaoDaLista lista={equipes} />}
         />
       )}
     </div>

@@ -1,6 +1,8 @@
 // Carreteiro de terceiros pela função siga-campo, no stack local (cópia local do SIGA + login falso na 5599):
-// catálogos, conferência, modo desligado, simulação, envio com os cálculos conferidos, reenvio e recusas, e quem
-// pode lançar pelo cadastro do SIGA (apoio sem chefe, obras do chefe, permissão por método, administrador temporário).
+// catálogos (com os rótulos das siglas do SIGA, a marca de volume travado e a capacidade do caminhão), conferência,
+// modo desligado, simulação, envio com os cálculos conferidos, a numeração da ficha (só a série dos terceiros), o
+// volume travado na capacidade do caminhão, o campo opcional vazio gravado NULL, reenvio e recusas, e quem pode
+// lançar pelo cadastro do SIGA (apoio sem chefe, obras do chefe, permissão por método, administrador temporário).
 import { execFileSync } from 'node:child_process'
 
 const URL = 'http://127.0.0.1:56421'
@@ -63,6 +65,15 @@ sql(`delete from integracao_documento where obra_id = '${OBRA}'`)
 mysql(
   "delete from mvt_carreteiro_rodoviario; delete from mvt_carreteiro_urbana; delete from mvt_carreteiro; update sys_usuario set usuario_inativo = 'N' where usuario_id = 1"
 )
+// A frota própria da obra já está na ficha 81921 (número posto numa linha de parte diária, em mvt_mve.mve_ficha): é
+// outra série, e a ficha de terceiro não pode sair 81922. A linha é do roteiro e sai no fim.
+const QUEM_SEMEIA = 'roteiro carreteiro-teste'
+const tirarSemente = () =>
+  mysql(`delete from mvt_mve where mve_cadastrador_nome = '${QUEM_SEMEIA}'`)
+tirarSemente()
+mysql(
+  `insert into mvt_mve (mve_mve_id, mve_obra_id, mve_dt_movimentacao, mve_ficha, mve_medicao_gerada, mve_cadastrador_nome, mve_cadastrador_dh, mve_deletado) values (705, 1, '${hoje.slice(0, 4)}-01-15', '81921', 'N', '${QUEM_SEMEIA}', now(), 'N')`
+)
 const god = (
   await (
     await fetch(`${URL}/auth/v1/token?grant_type=password`, {
@@ -99,39 +110,74 @@ check(
     cat.j.obras?.length === 2 &&
     cat.j.obras.some((o) => o.tipo === 'R') &&
     cat.j.obras.some((o) => o.tipo === 'U') &&
-    cat.j.locais_carga?.length === 3 &&
-    cat.j.destinos_rodoviario?.length === 2 &&
-    cat.j.destinos_urbana?.length >= 1,
+    cat.j.locais_carga?.length === 7 &&
+    cat.j.destinos_rodoviario?.length === 4 &&
+    cat.j.destinos_urbana?.length === 2,
   `${cat.status} ${JSON.stringify(cat.j).slice(0, 420)}`
+)
+const nomeDe = (lista, id) => (lista ?? []).find((x) => x.id === id)?.nome
+const rotulos = [
+  nomeDe(cat.j.locais_carga, 301),
+  nomeDe(cat.j.locais_carga, 302),
+  nomeDe(cat.j.locais_carga, 303),
+  nomeDe(cat.j.locais_carga, 305),
+  nomeDe(cat.j.locais_carga, 306),
+  nomeDe(cat.j.locais_carga, 307),
+  nomeDe(cat.j.locais_carga, 308),
+  nomeDe(cat.j.destinos_rodoviario, 403),
+  nomeDe(cat.j.destinos_rodoviario, 404),
+  nomeDe(cat.j.destinos_urbana, 452)
+].join(' | ')
+check(
+  'rótulos das siglas como no SIGA: na origem, P é pista, C cascalheira, CE caixa de empréstimo, A areial e SE subempreiteiro; no destino, CE e SE valem o mesmo e A é avenida',
+  rotulos ===
+    'Jazida — Jazida J1 | Pedreira — Pedreira Boa Vista | Pista — Pista | Cascalheira — Km 30 | Caixa de empréstimo — Lado direito | Areial — Rio Verde | Subempreiteiro — Britagem Sul | Caixa de empréstimo | Subempreiteiro | Avenida',
+  rotulos
 )
 const obraR = cat.j.obras?.find((o) => o.tipo === 'R')?.id
 const obraU = cat.j.obras?.find((o) => o.tipo === 'U')?.id
 const cam = await campo(apt, 'carreteiro_caminhoes', { obra_siga_id: obraR, dt: hoje })
 check(
-  'caminhões: o chefe da obra, os terceiros dele com contrato na data (sem o de contrato vencido) e o caminhão da frota própria, marcado',
+  'caminhões: o chefe da obra, os terceiros dele com contrato na data (sem o de contrato vencido) e o caminhão da frota própria, marcado, cada um com a capacidade de carga do cadastro',
   cam.status === 200 &&
     cam.j.chefe?.id === 2 &&
-    cam.j.caminhoes?.map((c) => `${c.id}:${c.proprio}`).join(',') ===
-      '501:false,502:false,601:true' &&
+    cam.j.caminhoes?.map((c) => `${c.id}:${c.proprio}:${c.capacidadeCarga}`).join(',') ===
+      '501:false:14,502:false:0,601:true:12' &&
     cam.j.caminhoes[0].placa === 'ABC1D23',
   `${cam.status} ${JSON.stringify(cam.j).slice(0, 300)}`
 )
 const srv = await campo(apt, 'carreteiro_servicos', { mve_id: 501, dt: hoje })
+const marca = (r) =>
+  (r.j.servicos ?? [])
+    .map((s) => `${s.id}:${s.bloqueioCubagem}:${s.capacidadeCarga}`)
+    .sort()
+    .join(',')
+const srvSemCapacidade = await campo(apt, 'carreteiro_servicos', { mve_id: 502, dt: hoje })
 check(
-  'serviços do caminhão pelos itens de contrato vigentes',
+  'serviços do caminhão pelos itens de contrato vigentes; cada um diz se trava o volume na capacidade do caminhão, e traz a capacidade dele',
   srv.status === 200 &&
-    srv.j.servicos
-      ?.map((s) => s.id)
-      .sort()
-      .join(',') === '901,902' &&
-    srv.j.servicos.find((s) => s.id === 901)?.contratoPreco === 2.5,
-  `${srv.status} ${JSON.stringify(srv.j).slice(0, 300)}`
+    marca(srv) === '901:false:14,902:false:14,904:true:14' &&
+    srv.j.servicos.find((s) => s.id === 901)?.contratoPreco === 2.5 &&
+    marca(srvSemCapacidade) === '901:false:0,904:true:0',
+  `${srv.status} ${marca(srv)} / ${marca(srvSemCapacidade)} ${JSON.stringify(srv.j.error ?? '')}`
 )
 const pre = await campo(apt, 'carreteiro_precheck', { obra_siga_id: obraR, mve_id: 501, dt: hoje })
+const preSemCapacidade = await campo(apt, 'carreteiro_precheck', {
+  obra_siga_id: obraR,
+  mve_id: 502,
+  dt: hoje
+})
+const falaDaCapacidade = (r) => (r.j.avisos ?? []).filter((a) => /capacidade de carga/.test(a))
 check(
-  'conferência do cabeçalho passa',
-  pre.status === 200 && pre.j.ok === true && pre.j.chefe?.id === 2,
-  JSON.stringify(pre.j).slice(0, 200)
+  'conferência do cabeçalho passa; no caminhão sem capacidade no cadastro, avisa que o serviço de volume travado não pode ser lançado',
+  pre.status === 200 &&
+    pre.j.ok === true &&
+    pre.j.chefe?.id === 2 &&
+    falaDaCapacidade(pre).length === 0 &&
+    preSemCapacidade.j.ok === true &&
+    falaDaCapacidade(preSemCapacidade).length === 1 &&
+    /Transporte de cascalho/.test(falaDaCapacidade(preSemCapacidade)[0]),
+  `${JSON.stringify(pre.j).slice(0, 200)} / ${JSON.stringify(preSemCapacidade.j.avisos)}`
 )
 const preFora = await campo(apt, 'carreteiro_precheck', { obra_siga_id: 3, mve_id: 501, dt: hoje })
 const semVinculo = await campo(god, 'carreteiro_catalogo')
@@ -189,7 +235,7 @@ const docSim = sql(
   `select estado, enviado->'cabecalho'->>'ficha', jsonb_array_length(enviado->'viagens'), enviado->'viagens'->0->'calc'->>'vpgcar' from integracao_documento where id = '${f1.id}'`
 )
 check(
-  'simulação: confere e calcula contra o SIGA, guarda as linhas e não grava',
+  'simulação: confere e calcula contra o SIGA, guarda as linhas e não grava; a ficha de terceiro é a 00001, mesmo com a frota própria da obra em 81921',
   sim.status === 200 &&
     sim.j.simulado === true &&
     sim.j.valorFicha === 281.25 &&
@@ -205,7 +251,7 @@ const cab = mysql(
   `select carreteiro_obra_id, carreteiro_mve_id, carreteiro_chefe_equipe_id, carreteiro_chefe_equipe_nome, carreteiro_transferencia_id, carreteiro_ficha, carreteiro_valor_ficha, carreteiro_ficha_concreto, carreteiro_medicao_gerada, carreteiro_cadastrador_nome, carreteiro_deletado from mvt_carreteiro where carreteiro_id = ${env.j.carreteiroId ?? 0}`
 ).split('\t')
 const v1 = mysql(
-  `select carreteiro_rodoviario_servico_executado_id, carreteiro_rodoviario_contrato_item_id, carreteiro_rodoviario_volume, carreteiro_rodoviario_carga_hora, carreteiro_rodoviario_qde_vg, carreteiro_rodoviario_producao, carreteiro_rodoviario_dtcalc, carreteiro_rodoviario_dtpg, carreteiro_rodoviario_vpgcar, carreteiro_rodoviario_mtransp, carreteiro_rodoviario_cadastrador_nome, timestampdiff(second, carreteiro_rodoviario_cadastrador_dh, now()) < 120 from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${env.j.carreteiroId ?? 0} order by carreteiro_rodoviario_id limit 1`
+  `select carreteiro_rodoviario_servico_executado_id, carreteiro_rodoviario_contrato_item_id, carreteiro_rodoviario_volume, carreteiro_rodoviario_carga_hora, carreteiro_rodoviario_qde_vg, carreteiro_rodoviario_producao, carreteiro_rodoviario_dtcalc, carreteiro_rodoviario_dtpg, carreteiro_rodoviario_vpgcar, carreteiro_rodoviario_mtransp, carreteiro_rodoviario_cadastrador_nome, timestampdiff(second, carreteiro_rodoviario_cadastrador_dh, now()) < 120, ifnull(carreteiro_rodoviario_carga_dt_fixo, 'NULL'), ifnull(carreteiro_rodoviario_mve_id, 'NULL') from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${env.j.carreteiroId ?? 0} order by carreteiro_rodoviario_id limit 1`
 ).split('\t')
 check(
   'ligado: cabeçalho gravado com chefe da obra, transferência, número e valor da ficha, e o nome de quem lançou',
@@ -214,9 +260,9 @@ check(
   `${env.status} ${JSON.stringify(env.j).slice(0, 160)} | ${cab.join('|')}`
 )
 check(
-  'viagem gravada com o item de contrato e os cálculos do SIGA (DT calculado 3, pago 5 pela garantia, valor 125,00)',
+  'viagem gravada com o item de contrato e os cálculos do SIGA (DT calculado 3, pago 5 pela garantia, valor 125,00), o DT fixo informado e o equipamento de carga vazio',
   v1.join('|') ===
-    '901|1001|10.00|07:10:00|1|50.00|3.0000|5.0000|125.00|13.0000|Apontador01-6.508|1',
+    '901|1001|10.00|07:10:00|1|50.00|3.0000|5.0000|125.00|13.0000|Apontador01-6.508|1|2.00|NULL',
   v1.join('|')
 )
 const de = await enviar(apt, f2)
@@ -241,11 +287,92 @@ const segunda = await enviar(
     viagens: [viagem({ mveId: 502, cargaHora: '09:00', descargaHora: '09:30' })]
   })
 )
-check(
-  'segunda ficha da obra no ano recebe o número seguinte',
-  segunda.status === 200 && segunda.j.numeroFicha === '00002',
-  `${segunda.status} ${JSON.stringify(segunda.j).slice(0, 140)}`
+const seriePropria = mysql(
+  `select max(cast(mve_ficha as unsigned)) from mvt_mve where mve_obra_id = ${obraR} and year(mve_dt_movimentacao) = ${hoje.slice(0, 4)} and mve_deletado = 'N'`
 )
+check(
+  'segunda ficha de terceiro da obra no ano recebe o número seguinte da série dos terceiros (00002), sem olhar a da frota própria (81921)',
+  segunda.status === 200 &&
+    env.j.numeroFicha === '00001' &&
+    segunda.j.numeroFicha === '00002' &&
+    seriePropria === '81921',
+  `${segunda.status} ${JSON.stringify(segunda.j).slice(0, 140)} | frota própria em ${seriePropria}`
+)
+
+// ── volume travado na capacidade do caminhão e campo opcional vazio ──
+// As duas fichas daqui são apagadas em seguida: o viagens-producao-teste.mjs conta as viagens que ficam.
+const umaDoServico904 = (extra = {}) =>
+  viagem({
+    servicoExecutadoId: 904,
+    servicoExecutadoNome: 'Transporte de cascalho',
+    cargaHora: '15:00',
+    descargaHora: '15:30',
+    cargaDtFixo: null,
+    volume: 7,
+    ...extra
+  })
+const fTravado = fichaR({ viagens: [umaDoServico904()] })
+const travado = await enviar(apt, fTravado)
+const vTravado = mysql(
+  `select carreteiro_rodoviario_servico_executado_id, carreteiro_rodoviario_contrato_item_id, carreteiro_rodoviario_volume, ifnull(carreteiro_rodoviario_carga_dt_fixo, 'NULL'), carreteiro_rodoviario_descarga_largura, carreteiro_rodoviario_descarga_comprimento, carreteiro_rodoviario_dtcalc, carreteiro_rodoviario_dtpg, carreteiro_rodoviario_producao, carreteiro_rodoviario_vpgcar, carreteiro_rodoviario_mtransp from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${travado.j.carreteiroId ?? 0}`
+)
+  .split('\t')
+  .join('|')
+const docTravado = sql(
+  `select enviado->'viagens'->0->>'volume', enviado->'viagens'->0->>'volumeTravado', payload->'viagens'->0->>'volume', coalesce(enviado->'viagens'->0->>'cargaDtFixo', 'null') from integracao_documento where id = '${fTravado.id}'`
+)
+check(
+  'serviço com a cubagem travada: o volume gravado é a capacidade do caminhão (14,00), não os 7 que o app mandou; o DT fixo que não veio vai NULL (a conta é 14 × 1 km × R$ 3,00) e, sem NF, largura e comprimento ficam 0,00',
+  travado.status === 200 &&
+    travado.j.numeroFicha === '00003' &&
+    travado.j.valorFicha === 42 &&
+    vTravado === '904|1007|14.00|NULL|0.00|0.00|1.0000|1.0000|14.00|42.00|15.0000' &&
+    docTravado === '14|true|7|null',
+  `${travado.status} ${JSON.stringify(travado.j).slice(0, 200)} | ${vTravado} | ${docTravado}`
+)
+const fNf = fichaR({
+  viagens: [
+    viagem({ concreto: 'S', nf: '654321', cargaHora: '16:00', descargaHora: '16:30' }),
+    viagem({
+      concreto: 'S',
+      nf: '654322',
+      cargaHora: '16:40',
+      descargaHora: '17:10',
+      descargaLargura: 3.5,
+      descargaComprimento: 120
+    })
+  ]
+})
+const comNf = await enviar(apt, fNf)
+const vNf = mysql(
+  `select concat_ws('|', carreteiro_rodoviario_nf, ifnull(carreteiro_rodoviario_descarga_largura, 'NULL'), ifnull(carreteiro_rodoviario_descarga_comprimento, 'NULL'), ifnull(carreteiro_rodoviario_carga_dt_fixo, 'NULL')) from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${comNf.j.carreteiroId ?? 0} order by carreteiro_rodoviario_id`
+).replace(/\n/g, ' ; ')
+check(
+  'ficha com NF: largura e comprimento vazios vão NULL (não 0,00); informados, vão os números',
+  comNf.status === 200 && vNf === '654321|NULL|NULL|2.00 ; 654322|3.50|120.00|2.00',
+  `${comNf.status} ${JSON.stringify(comNf.j).slice(0, 160)} | ${vNf}`
+)
+const fSemCapacidade = fichaR({
+  mveId: 502,
+  viagens: [umaDoServico904({ mveId: 502, volume: 12 })]
+})
+const semCapacidade = await enviar(apt, fSemCapacidade)
+check(
+  'serviço com a cubagem travada em caminhão sem capacidade no cadastro: a viagem é recusada no campo volume, com o motivo',
+  semCapacidade.status === 422 &&
+    semCapacidade.j.error?.code === 'VIAGEM_INVALIDA' &&
+    semCapacidade.j.error.campo === 'volume' &&
+    semCapacidade.j.error.viagemId === fSemCapacidade.viagens[0].id &&
+    /sem capacidade de carga no cadastro do SIGA/.test(semCapacidade.j.error.message ?? ''),
+  `${semCapacidade.status} ${JSON.stringify(semCapacidade.j.error)}`
+)
+for (const r of [travado, comNf]) {
+  if (!r.j.carreteiroId) continue
+  mysql(
+    `delete from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${r.j.carreteiroId}; delete from mvt_carreteiro where carreteiro_id = ${r.j.carreteiroId}`
+  )
+}
+sql(`delete from integracao_documento where id in ('${fTravado.id}', '${fNf.id}')`)
 
 // urbana
 const fU = {
@@ -275,11 +402,11 @@ const fU = {
 }
 const urb = await enviar(apt, fU)
 const vu = mysql(
-  `select carreteiro_urbana_dtcalc, carreteiro_urbana_dtpg, carreteiro_urbana_vpgcar, carreteiro_urbana_descarga_bairro, carreteiro_urbana_descarga_chapa_apontador from mvt_carreteiro_urbana where carreteiro_urbana_carreteiro_id = ${urb.j.carreteiroId ?? 0}`
+  `select carreteiro_urbana_dtcalc, carreteiro_urbana_dtpg, carreteiro_urbana_vpgcar, carreteiro_urbana_descarga_bairro, carreteiro_urbana_descarga_chapa_apontador, carreteiro_urbana_carga_dt_fixo, carreteiro_urbana_descarga_largura, carreteiro_urbana_descarga_comprimento from mvt_carreteiro_urbana where carreteiro_urbana_carreteiro_id = ${urb.j.carreteiroId ?? 0}`
 ).split('\t')
 check(
-  'ficha urbana: viagem em mvt_carreteiro_urbana, DT calculado = DT fixo',
-  urb.status === 200 && vu.join('|') === '4.0000|5.0000|100.00|Centro|000000',
+  'ficha urbana: viagem em mvt_carreteiro_urbana, DT calculado = DT fixo (obrigatório lá, gravado como veio); largura e comprimento continuam 0,00',
+  urb.status === 200 && vu.join('|') === '4.0000|5.0000|100.00|Centro|000000|4.00|0.00|0.00',
   `${urb.status} ${JSON.stringify(urb.j).slice(0, 140)} | ${vu.join('|')}`
 )
 
@@ -502,6 +629,7 @@ try {
   reporCadastro()
 }
 
+tirarSemente()
 await modo('desligada')
 console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTUDO OK')
 process.exit(falhas ? 1 : 0)

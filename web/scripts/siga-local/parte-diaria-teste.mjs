@@ -1,8 +1,10 @@
 // Parte Diária pela função siga-campo, no stack local (cópia local do SIGA + login falso na 5599): listas, contexto,
 // módulo desligado, simulação, gravação em mvt_mve e mvt_equipamento_pequeno com as colunas conferidas, frações,
-// reenvio sem duplicar, cada recusa com o seu código e quem pode lançar pelo cadastro do SIGA (apoio sem chefe,
-// permissão do formulário, administrador temporário). Pede o mvt-local.sql aplicado (equipamentos 601 e 701–801).
-// No fim apaga só o que criou, pelo número de cada linha.
+// reenvio sem duplicar, cada recusa com o seu código, a equipe obrigatória em toda linha, o item de contrato de cada
+// linha pelo projeto da obra (com os candidatos e o critério no registro do envio), o chefe do cadastro do
+// equipamento quando o projeto não tem chefe na data e quem pode lançar pelo cadastro do SIGA (apoio sem chefe,
+// permissão do formulário, administrador temporário). Pede o mvt-local.sql aplicado (equipamentos 601, 701–708, 801
+// e 802). No fim apaga só o que criou, pelo número de cada linha, e repõe o cadastro que mudou.
 import { execFileSync } from 'node:child_process'
 
 const URL = 'http://127.0.0.1:56421'
@@ -82,6 +84,11 @@ const ROLO = 703 // RC-03, medida por produção (formulário P)
 const COM_MEDICAO = 704 // ES-14, o roteiro gera a medição do mês nela
 const TRANSFERIDA = 705 // ES-15, hoje com outro chefe
 const PLACA = 801 // PV-30, pequeno porte; R$ 3.000,00 por mês
+// item de contrato por projeto (a obra do roteiro é do projeto 174; o 52 é da central de máquinas)
+const DOIS_PROJETOS = 706 // ES-16: itens 1111 (projeto 175), 1112 (174) e 1119 (174, só do serviço 912)
+const SO_NA_CENTRAL = 707 // ES-17: itens 1113 (projeto 175) e 1114 (projeto 52, da central de máquinas)
+const SEM_PROJETO = 708 // ES-18: itens 1115 (projeto 175) e 1116 (projeto 999)
+const PLACA_DOIS_PROJETOS = 802 // PV-31, pequeno porte: itens 1117 (projeto 175, R$ 2.400) e 1118 (174, R$ 3.000)
 
 // o que o roteiro cria, para apagar no fim
 const criadas = { mve: [], epp: [], docs: [] }
@@ -167,7 +174,10 @@ const reporCadastro = () => {
   mysql(
     `update sys_empresa_tem_usuario set empresa_tem_usuario_tp_acesso = 'SU' where empresa_tem_usuario_usuario_id = 1;
      delete from sys_usuario_tem_usuario where usuario_tem_usuario_usuario_id = 1;
-     insert into sys_usuario_tem_usuario (usuario_tem_usuario_usuario_id, usuario_tem_usuario_chefe_equipe_id) values (1, 2)`
+     insert into sys_usuario_tem_usuario (usuario_tem_usuario_usuario_id, usuario_tem_usuario_chefe_equipe_id) values (1, 2);
+     update sys_usuario_tem_projeto_historico set usuario_tem_projeto_historico_dt_inicial = '2026-01-01' where usuario_tem_projeto_historico_id = 1;
+     update cdt_mve set mve_chefe_equipe_id = 2 where mve_id in (${SEM_PROJETO}, ${PLACA_DOIS_PROJETOS});
+     update cdt_projeto set projeto_cmve = 'N' where projeto_id = 174`
   )
   for (const p of [191, 346]) tirar(p)
   for (const p of [190, 211]) dar(p)
@@ -213,8 +223,8 @@ async function roteiro() {
   }
   // o roteiro não apaga lançamento que não criou: se os equipamentos de teste já têm linha no mês, para aqui
   const sobras = mysql(
-    `select concat('mvt_mve ', mve_id) from mvt_mve where mve_deletado = 'N' and mve_mve_id in (${[CAMINHAO, ESCAVADEIRA, MOTONIVELADORA, ROLO, COM_MEDICAO].join(',')}) and mve_dt_movimentacao >= '${primeiroDia}'
-     union all select concat('mvt_equipamento_pequeno ', equipamento_pequeno_id) from mvt_equipamento_pequeno where equipamento_pequeno_deletado = 'N' and equipamento_pequeno_mve_id = ${PLACA} and equipamento_pequeno_dt_inicial >= '${primeiroDia}'`
+    `select concat('mvt_mve ', mve_id) from mvt_mve where mve_deletado = 'N' and mve_mve_id in (${[CAMINHAO, ESCAVADEIRA, MOTONIVELADORA, ROLO, COM_MEDICAO, DOIS_PROJETOS, SO_NA_CENTRAL, SEM_PROJETO].join(',')}) and mve_dt_movimentacao >= '${primeiroDia}'
+     union all select concat('mvt_equipamento_pequeno ', equipamento_pequeno_id) from mvt_equipamento_pequeno where equipamento_pequeno_deletado = 'N' and equipamento_pequeno_mve_id in (${PLACA}, ${PLACA_DOIS_PROJETOS}) and equipamento_pequeno_dt_inicial >= '${primeiroDia}'`
   )
   if (sobras) {
     check(
@@ -274,7 +284,7 @@ async function roteiro() {
       mves.j.items
         .map((m) => m.id)
         .sort()
-        .join(',') === '601,701,702,703,704,801' &&
+        .join(',') === '601,701,702,703,704,706,707,708,801,802' &&
       tipos[CAMINHAO] === 'M+C' &&
       tipos[ESCAVADEIRA] === 'M' &&
       tipos[PLACA] === 'E' &&
@@ -333,7 +343,7 @@ async function roteiro() {
   check(
     'pacote para uso sem sinal: equipamentos, obras do projeto, horímetro inicial de cada um, serviços fatorados e equipes',
     pac.status === 200 &&
-      pac.j.mves?.length === 6 &&
+      pac.j.mves?.length === 10 &&
       pac.j.obras?.map((o) => o.id).join(',') === '1,2' &&
       pac.j.resumoDia?.[ESCAVADEIRA]?.horimetroSugerido === 1250 &&
       pac.j.resumoDia?.[MOTONIVELADORA]?.horimetroSugerido === 520 &&
@@ -421,7 +431,6 @@ async function roteiro() {
     linha({
       obraId: 2,
       servicoExecutadoId: 912,
-      equipeId: null,
       medicaoTermino: 533,
       hInicio: '13:00',
       hFim: '17:00'
@@ -520,7 +529,7 @@ async function roteiro() {
   check(
     'a segunda linha do envio começa onde a primeira terminou, soma o km real dela e leva a chapa padrão',
     l2 ===
-      `702|1102|2|912|2|Chefe Administrativo|21|21|sem|${hoje}|528|533|33|000000|13:00|17:00|sem|sem|N|Apontador01-6.508|1|N` &&
+      `702|1102|2|912|2|Chefe Administrativo|21|21|5|${hoje}|528|533|33|000000|13:00|17:00|sem|sem|N|Apontador01-6.508|1|N` &&
       env.j.linhas?.map((x) => `${x.medicaoInicio}>${x.medicaoTermino}:${x.kmReal}`).join(' ') ===
         '520>528:28 528>533:33',
     `${l2} | ${curto(env.j.linhas)}`
@@ -580,22 +589,44 @@ async function roteiro() {
   )
   const fr = await enviarMve(
     apt,
-    lancMve(
-      MOTONIVELADORA,
-      [linha({ equipeId: null, medicaoTermino: 540, hInicio: '17:00', hFim: '18:00' })],
-      { modo: 'FRACOES', horimetroInicialEsperado: 533 }
-    )
+    lancMve(MOTONIVELADORA, [linha({ medicaoTermino: 540, hInicio: '17:00', hFim: '18:00' })], {
+      modo: 'FRACOES',
+      horimetroInicialEsperado: 533
+    })
   )
   criadas.mve.push(...(fr.j.sigaMveIds ?? []))
   const l3 = linhaGravada(fr.j.sigaMveIds?.[0])
   check(
-    'fração: entra depois da última linha do dia (início 533), sem equipe, com o km real somado',
+    'fração: entra depois da última linha do dia (início 533), com a equipe e o km real somado',
     fr.status === 200 &&
       fr.j.modo === 'FRACOES' &&
       l3 ===
-        `702|1102|1|911|2|Chefe Administrativo|21|21|sem|${hoje}|533|540|40|000000|17:00|18:00|sem|sem|N|Apontador01-6.508|1|N` &&
+        `702|1102|1|911|2|Chefe Administrativo|21|21|5|${hoje}|533|540|40|000000|17:00|18:00|sem|sem|N|Apontador01-6.508|1|N` &&
       linhasNoSiga(MOTONIVELADORA) === 3,
     `${fr.status} ${curto(fr.j, 200)} | ${l3}`
+  )
+  // a equipe é obrigatória em toda linha: o SIGA web exige equipe em toda linha ao salvar a grade do mês
+  const lSemEquipe = linha({ equipeId: null, medicaoTermino: 545, hInicio: '18:00', hFim: '19:00' })
+  const frSemEquipe = await enviarMve(
+    apt,
+    lancMve(MOTONIVELADORA, [lSemEquipe], { modo: 'FRACOES', horimetroInicialEsperado: 540 })
+  )
+  const lPrincipalSemEquipe = linha({ equipeId: null })
+  const principalSemEquipe = await enviarMve(apt, lancMve(ESCAVADEIRA, [lPrincipalSemEquipe]))
+  check(
+    'linha sem equipe é recusada com a linha e o campo, na fração e na principal, e nada é gravado',
+    frSemEquipe.status === 422 &&
+      frSemEquipe.j.error?.code === 'CAMPOS_OBRIGATORIOS' &&
+      frSemEquipe.j.error.campo === 'equipe' &&
+      frSemEquipe.j.error.linhaId === lSemEquipe.id &&
+      frSemEquipe.j.error.message === `Linha 1: Preencha todos os dados do dia fracionado ${dia}` &&
+      principalSemEquipe.status === 422 &&
+      principalSemEquipe.j.error?.code === 'CAMPOS_OBRIGATORIOS' &&
+      principalSemEquipe.j.error.campo === 'equipe' &&
+      principalSemEquipe.j.error.linhaId === lPrincipalSemEquipe.id &&
+      linhasNoSiga(MOTONIVELADORA) === 3 &&
+      linhasNoSiga(ESCAVADEIRA) === 0,
+    `${frSemEquipe.status} ${curto(frSemEquipe.j.error)} / ${principalSemEquipe.status} ${curto(principalSemEquipe.j.error)}`
   )
 
   // caminhão próprio, medição por produção e serviço de diferença zero
@@ -827,6 +858,163 @@ async function roteiro() {
     docs
   )
 
+  // ── item de contrato de cada linha: o do projeto da obra ──
+  // O equipamento com itens de projetos diferentes na mesma data: cada linha leva o item do projeto da obra dela
+  // (e do serviço dela, quando há item do serviço), e o registro do envio guarda os candidatos e o critério.
+  const contratoDaLinha = (id) =>
+    mysql(`select mve_contrato_item_id from mvt_mve where mve_id = ${id ?? 0}`)
+  const escolhaNoDoc = (id, i = 0) =>
+    doc(
+      id,
+      `enviado->'linhas'->${i}->>'contratoItemId', enviado->'linhas'->${i}->'contrato'->>'criterio', (select string_agg(c->>'contratoItemId', ',' order by (c->>'contratoItemId')::int) from jsonb_array_elements(enviado->'linhas'->${i}->'contrato'->'candidatos') c), (select string_agg(coalesce(c->>'projetoId', 'nulo'), ',' order by (c->>'contratoItemId')::int) from jsonb_array_elements(enviado->'linhas'->${i}->'contrato'->'candidatos') c)`
+    )
+  const cDois = await campo(apt, 'parte_diaria_contexto', { mve_id: DOIS_PROJETOS })
+  check(
+    'contexto do equipamento com itens de dois projetos: o contrato "do dia" continua sendo o de menor número, e os itens do mês vêm com o projeto de cada um',
+    cDois.status === 200 &&
+      cDois.j.contratoMes?.contratoItemId === 1111 &&
+      cDois.j.dia?.contratoDia?.contratoItemId === 1111 &&
+      cDois.j.contratos
+        ?.map((c) => `${c.contratoItemId}:${c.projetoId}:${c.projetoCmve}:${c.servicoId}:${c.pup}`)
+        .join(' ') === '1111:175:false:null:150 1112:174:false:null:180 1119:174:false:912:200',
+    `${cDois.status} ${curto(cDois.j.contratos, 400)} ${curto(cDois.j.error)}`
+  )
+  const duasObras = () => [
+    linha({ medicaoTermino: 808 }),
+    linha({
+      obraId: 2,
+      servicoExecutadoId: 912,
+      medicaoTermino: 815,
+      hInicio: '13:00',
+      hFim: '17:00'
+    })
+  ]
+  await definirModo('simulacao')
+  const sDois = lancMve(DOIS_PROJETOS, duasObras(), { horimetroInicialEsperado: 800 })
+  const simDois = await enviarMve(apt, sDois)
+  check(
+    'simulação com dois itens vigentes: a linha leva o item do projeto da obra (1112, não o 1111 de menor número), a do serviço 912 leva o item desse serviço (1119), e o registro guarda os candidatos e o critério',
+    simDois.status === 200 &&
+      simDois.j.simulado === true &&
+      simDois.j.linhas?.map((x) => x.contratoItemId).join(',') === '1112,1119' &&
+      simDois.j.contratoItemId === 1112 &&
+      simDois.j.avisos === undefined &&
+      escolhaNoDoc(sDois.id, 0) === '1112|PROJETO_DA_OBRA|1111,1112,1119|175,174,174' &&
+      escolhaNoDoc(sDois.id, 1) === '1119|PROJETO_DA_OBRA|1111,1112,1119|175,174,174' &&
+      linhasNoSiga(DOIS_PROJETOS) === 0,
+    `${simDois.status} ${curto(simDois.j, 300)} | ${escolhaNoDoc(sDois.id, 0)} | ${escolhaNoDoc(sDois.id, 1)}`
+  )
+  await definirModo('ligada')
+  const eDois = lancMve(DOIS_PROJETOS, duasObras(), { horimetroInicialEsperado: 800 })
+  const envDois = await enviarMve(apt, eDois)
+  criadas.mve.push(...(envDois.j.sigaMveIds ?? []))
+  check(
+    'ligado: cada linha gravada em mvt_mve com o item de contrato dela (1112 e 1119)',
+    envDois.status === 200 &&
+      contratoDaLinha(envDois.j.sigaMveIds?.[0]) === '1112' &&
+      contratoDaLinha(envDois.j.sigaMveIds?.[1]) === '1119' &&
+      escolhaNoDoc(eDois.id, 0) === '1112|PROJETO_DA_OBRA|1111,1112,1119|175,174,174',
+    `${envDois.status} ${curto(envDois.j, 200)} | ${contratoDaLinha(envDois.j.sigaMveIds?.[0])} ${contratoDaLinha(envDois.j.sigaMveIds?.[1])}`
+  )
+  const eCentral = lancMve(SO_NA_CENTRAL, [linha({ medicaoTermino: 908 })], {
+    horimetroInicialEsperado: 900
+  })
+  const envCentral = await enviarMve(apt, eCentral)
+  criadas.mve.push(...(envCentral.j.sigaMveIds ?? []))
+  check(
+    'equipamento sem item no projeto da obra: vale o item de projeto da central de máquinas (1114), sem aviso',
+    envCentral.status === 200 &&
+      contratoDaLinha(envCentral.j.sigaMveIds?.[0]) === '1114' &&
+      envCentral.j.avisos === undefined &&
+      escolhaNoDoc(eCentral.id) === '1114|ALTERNATIVA_CMVE|1113,1114|175,52',
+    `${envCentral.status} ${curto(envCentral.j, 200)} | ${escolhaNoDoc(eCentral.id)}`
+  )
+  // a obra passa a ser de projeto da central de máquinas (CMVE): vale o item de projeto CMVE
+  mysql("update cdt_projeto set projeto_cmve = 'S' where projeto_id = 174")
+  const eCmve = lancMve(
+    SO_NA_CENTRAL,
+    [linha({ medicaoTermino: 912, hInicio: '13:00', hFim: '15:00' })],
+    { modo: 'FRACOES', horimetroInicialEsperado: 908 }
+  )
+  const envCmve = await enviarMve(apt, eCmve)
+  mysql("update cdt_projeto set projeto_cmve = 'N' where projeto_id = 174")
+  criadas.mve.push(...(envCmve.j.sigaMveIds ?? []))
+  check(
+    'obra de projeto da central de máquinas: o item é o de projeto CMVE (1114)',
+    envCmve.status === 200 &&
+      contratoDaLinha(envCmve.j.sigaMveIds?.[0]) === '1114' &&
+      escolhaNoDoc(eCmve.id) === '1114|PROJETO_CMVE|1113,1114|175,52',
+    `${envCmve.status} ${curto(envCmve.j, 200)} | ${escolhaNoDoc(eCmve.id)}`
+  )
+  const eSem = lancMve(SEM_PROJETO, [linha({ medicaoTermino: 958 })], {
+    horimetroInicialEsperado: 950
+  })
+  const envSem = await enviarMve(apt, eSem)
+  criadas.mve.push(...(envSem.j.sigaMveIds ?? []))
+  check(
+    'nenhum item do projeto da obra nem da central de máquinas: vale o de menor número (1115), como antes, e a resposta avisa que o contrato é de outro projeto',
+    envSem.status === 200 &&
+      contratoDaLinha(envSem.j.sigaMveIds?.[0]) === '1115' &&
+      envSem.j.avisos?.length === 1 &&
+      /^Linha 1: O contrato usado \(item 1115\) é de outro projeto/.test(envSem.j.avisos[0]) &&
+      escolhaNoDoc(eSem.id) === '1115|MENOR_ID|1115,1116|175,999' &&
+      doc(eSem.id, "resposta->'avisos'->>0") === envSem.j.avisos[0],
+    `${envSem.status} ${curto(envSem.j, 300)} | ${escolhaNoDoc(eSem.id)}`
+  )
+
+  // ── sem chefe do projeto na data: o chefe do cadastro do equipamento, como o SIGA web grava ──
+  const nomeDoOutro = mysql('select usuario_nome from sys_usuario where usuario_id = 4')
+  mysql(
+    `update sys_usuario_tem_projeto_historico set usuario_tem_projeto_historico_dt_inicial = '2099-01-01' where usuario_tem_projeto_historico_id = 1;
+     update cdt_mve set mve_chefe_equipe_id = 4 where mve_id in (${SEM_PROJETO}, ${PLACA_DOIS_PROJETOS})`
+  )
+  const eCadastro = lancMve(
+    SEM_PROJETO,
+    [linha({ medicaoTermino: 962, hInicio: '13:00', hFim: '15:00' })],
+    { modo: 'FRACOES', horimetroInicialEsperado: 958 }
+  )
+  const envCadastro = await enviarMve(apt, eCadastro)
+  criadas.mve.push(...(envCadastro.j.sigaMveIds ?? []))
+  const chefeDaLinha = mysql(
+    `select concat_ws('|', mve_chefe_equipe_id, mve_chefe_equipe_nome) from mvt_mve where mve_id = ${envCadastro.j.sigaMveIds?.[0] ?? 0}`
+  )
+  const pDois = lancEpp({ mveId: PLACA_DOIS_PROJETOS })
+  const eppDois = await enviarEpp(apt, pDois)
+  if (eppDois.j.sigaEppId) criadas.epp.push(eppDois.j.sigaEppId)
+  const lEppDois = mysql(
+    `select concat_ws('|', equipamento_pequeno_contrato_item_id, equipamento_pequeno_chefe_equipe_id, equipamento_pequeno_chefe_equipe_nome, cast(equipamento_valor as double)) from mvt_equipamento_pequeno where equipamento_pequeno_id = ${eppDois.j.sigaEppId ?? 0}`
+  )
+  // sem chefe no projeto e sem chefe no cadastro do equipamento: aí sim é recusa
+  mysql(`update cdt_mve set mve_chefe_equipe_id = 0 where mve_id = ${SEM_PROJETO}`)
+  const semNenhum = await enviarMve(
+    apt,
+    lancMve(SEM_PROJETO, [linha({ medicaoTermino: 966, hInicio: '15:00', hFim: '16:00' })], {
+      modo: 'FRACOES',
+      horimetroInicialEsperado: 962
+    })
+  )
+  reporCadastro()
+  check(
+    'projeto sem chefe na data: a linha leva o chefe do cadastro do equipamento (antes era recusa); sem nenhum dos dois, recusa',
+    envCadastro.status === 200 &&
+      envCadastro.j.chefeEquipeId === 4 &&
+      chefeDaLinha === `4|${nomeDoOutro}` &&
+      semNenhum.status === 422 &&
+      semNenhum.j.error?.code === 'OBRA_SEM_CHEFE',
+    `${envCadastro.status} ${curto(envCadastro.j, 200)} | ${chefeDaLinha} / ${semNenhum.status} ${semNenhum.j.error?.code}`
+  )
+  check(
+    'pequeno porte com itens de dois projetos: o período leva o item do projeto da obra (1118, R$ 3.000, não o 1117 de menor número), com o valor desse preço, e o chefe do cadastro quando o projeto não tem chefe na data',
+    eppDois.status === 200 &&
+      eppDois.j.contratoItemId === 1118 &&
+      eppDois.j.valor === 100 &&
+      eppDois.j.chefeEquipeId === 4 &&
+      eppDois.j.avisos === undefined &&
+      lEppDois === `1118|4|${nomeDoOutro}|100` &&
+      escolhaNoDoc(pDois.id) === '1118|PROJETO_DA_OBRA|1117,1118|175,174',
+    `${eppDois.status} ${curto(eppDois.j, 240)} | ${lEppDois} | ${escolhaNoDoc(pDois.id)}`
+  )
+
   // ── quem pode lançar: o perfil e as permissões são os do cadastro do SIGA ──
   const fracao = (extra = {}) =>
     lancMve(ESCAVADEIRA, [linha({ hInicio: '13:00', hFim: '15:00', ...extra })], {
@@ -885,7 +1073,7 @@ async function roteiro() {
       admLista.j.items
         ?.map((m) => m.id)
         .sort()
-        .join(',') === '601,701,702,703,704,705,801' &&
+        .join(',') === '601,701,702,703,704,705,706,707,708,801,802' &&
       admTransferida.status === 200 &&
       admTransferida.j.sessao?.admin === true &&
       admPlaca.status === 200 &&
@@ -897,7 +1085,7 @@ async function roteiro() {
         `701|1101|1|911|2|Chefe Administrativo|2|2|5|${hoje}|1250|1258|0|000000|13:00|15:00|sem|sem|N|Apontador01-6.508|1|N` &&
       voltou.j.sessao?.admin === false &&
       voltou.j.sessao.perfil === 'SU' &&
-      voltou.j.items?.length === 6,
+      voltou.j.items?.length === 10,
     `${admLista.status} ${curto(admLista.j.sessao)} ${curto(admLista.j.items?.map((m) => m.id))} / ${admTransferida.status} ${curto(admTransferida.j.error)} / ${curto(admPlaca.j.sessao)} / ${admEnvio.status} ${curto(admEnvio.j, 200)} | ${lAdm} / ${curto(voltou.j.sessao)}`
   )
 }

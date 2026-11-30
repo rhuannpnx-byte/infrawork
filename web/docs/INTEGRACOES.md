@@ -59,7 +59,7 @@ InfraWork. O app de campo é o mesmo de todas as empresas: quem leva o lançamen
 | G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | em produção desde 29/11/2026 (migração 0074, funções `siga` e `siga-campo`, web e app), com o módulo desligado; simulado na 6.508 em 29/11/2026 com os lançamentos conferidos, falta ligar |
 | G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) e período de pequeno porte (`mvt_equipamento_pequeno`) | em produção desde 29/11/2026 (ações `parte_diaria_*` da função `siga-campo`, app e web, sem migração nova), com o módulo desligado; simulado na 6.508 em 29/11/2026 com os lançamentos conferidos, falta ligar |
 | G3. Frota própria | Viagens do caminhão próprio na linha do dia da Parte Diária; a ficha que chega antes da parte diária fica guardada e entra sozinha | em produção desde 29/11/2026 (migração 0075, funções `siga` e `siga-campo`, app e web), com o Carreteiro desligado; simulado na 6.508 em 29/11/2026 com os lançamentos conferidos, falta ligar |
-| H. Igual ao SIGA web | O conector passa a seguir o que o SIGA web faz (lido no código-fonte dele), e não mais só o Monito: perfil e permissões, número da ficha, volume travado, encarregado da produção, item de contrato por projeto | em andamento (29/11/2026); o estudo do código do SIGA fica fora do repositório |
+| H. Igual ao SIGA web | O conector passa a seguir o que o SIGA web faz (lido no código-fonte dele), e não mais só o Monito: perfil e permissões, encarregado da produção, número da ficha, volume travado, campo vazio gravado NULL, item de contrato por projeto, equipe em toda linha e chefe do cadastro do equipamento | em andamento: perfil, permissões e produção desde 29/11/2026; o resto está no repositório desde 30/11/2026 e falta publicar (funções `siga` e `siga-campo`, e o app). O estudo do código do SIGA fica fora do repositório |
 
 ### Vínculos
 
@@ -166,6 +166,9 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
 - **Função `siga-campo`**: o app fala só com ela. Catálogos (obras do projeto, caminhões do chefe, serviços por
   contrato, locais de carga e destinos), conferência do cabeçalho e envio, na hora, com a resposta que o app
   precisa para reabrir a ficha no campo certo. Exige poder lançar na obra e estar ligado a um usuário do SIGA.
+  Os locais de carga e os destinos vêm com o nome por extenso da sigla do SIGA (`C` cascalheira, `CE` caixa de
+  empréstimo, `P` pista, `SE` subempreiteiro, `BF` bota-fora; `A` é areial no local de carga e avenida no destino
+  urbano).
 - **Quem pode lançar** é o que o SIGA web deixa (perfil em "Usuários"; os métodos, em `docs/siga/MAPEAMENTO.md`):
   - apoio sem chefe e perfil sem acesso são recusados (`PERFIL_NAO_SUPORTADO`, com o motivo);
   - as obras do Carreteiro são as ativas dos projetos do chefe de quem lança (`sys_usuario_tem_projeto`), dentro
@@ -182,7 +185,8 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
 - **Regras portadas**, não reescritas: `_shared/monito/` é o código do Monito (`backend/src/carreteiro`,
   `parteDiaria`, `db/sigaWrite.ts`, `db/sigaParteDiaria.ts`) com o encanamento trocado (uma conexão por
   requisição, entregue por `ctx.ts`) e, no que o Monito divergia do SIGA web, a regra do SIGA (o perfil e as
-  permissões de quem lança). As regras de tela têm uma cópia idêntica no app
+  permissões de quem lança, o número da ficha, o volume travado, o campo vazio, o item de contrato, a equipe e o
+  chefe da linha: ver abaixo). As regras de tela têm uma cópia idêntica no app
   (`campo/src/features/carreteiroSiga/carreteiroRegras.ts`) e um teste compara as duas.
 - **Só insere.** Alterar e excluir depois de enviado continua no SIGA web.
 - **Registro de cada envio** em `integracao_documento` (id gerado no aparelho, o que veio, o que foi gravado, os
@@ -195,6 +199,22 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
 - **Carreteiro de terceiros**: cabeçalho em `mvt_carreteiro` (chefe da obra na data, transferência, número e valor
   da ficha) e viagens em `mvt_carreteiro_rodoviario` ou `_urbana` (item de contrato, DT calculado e pago, valor
   por viagem), numa transação.
+- **Número da ficha**: quem numera é o sistema (o app não tem campo para ele), em duas séries por obra e ano, que
+  não se olham, como no SIGA: a do caminhão de terceiro é o maior `mvt_carreteiro.carreteiro_ficha` mais um; a da
+  frota própria, o maior `mvt_mve.mve_ficha` (em linha não excluída) mais um. Cinco dígitos, com zeros à
+  esquerda.
+- **Volume travado**: serviço com `cdt_servico_executado.servico_executado_bloqueio_cubagem = 'S'` não tem volume
+  digitado: o volume é a capacidade de carga do caminhão da ficha (`cdt_mve.mve_capacidade_carga`).
+  `carreteiro_servicos` diz, em cada serviço, se ele trava o volume (`bloqueioCubagem`) e a capacidade do
+  caminhão (`capacidadeCarga`, que `carreteiro_caminhoes` também traz); o app guarda isso com o serviço, para uso
+  sem sinal, e mostra a quantidade preenchida e sem edição. Na conferência e no envio, do terceiro e da frota
+  própria, o conector grava a capacidade, seja o que for que o app mandou (o registro do envio marca a viagem
+  com `volumeTravado`). Caminhão sem capacidade no cadastro (vazia ou zero) não lança esse serviço: a viagem é
+  recusada (`VIAGEM_INVALIDA`, campo `volume`), como no SIGA web, onde o campo fica travado em 0,00; a
+  conferência do cabeçalho avisa antes.
+- **Campo opcional vazio vai `NULL`**, como o SIGA web grava: o DT fixo que não foi informado e, na ficha
+  rodoviária com NF, a largura e o comprimento. A conta não muda (vazio vale zero). Na urbana o DT fixo é
+  obrigatório e a largura e o comprimento continuam 0,00 (as colunas de lá não aceitam nulo).
 - **Carreteiro de frota própria** (etapa G3; regras portadas em `_shared/monito/carreteiro-proprio.ts`, o que é
   nosso em `_shared/siga-frota-propria.ts`). O caminhão próprio (`mve_tp` diferente de `'C'`, com contrato de
   locação e de produção no mês: o "M+C" da Parte Diária) não tem ficha em `mvt_carreteiro`: as viagens são filhas
@@ -204,8 +224,8 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
     do chefe no mês e avisa se a parte diária do dia já foi lançada);
   - `carreteiro_enviar` com caminhão próprio: se existe linha do dia que sirva (da obra da ficha, do mesmo tipo,
     com serviço produtivo, sem viagens e sem medição gerada), as viagens são anexadas a ela numa transação, e a
-    linha recebe o número da ficha (`mve_ficha`: o que ela já tiver ou o próximo da série da obra no ano, que é a
-    mesma do terceiro) e o tipo (`mve_ficha_concreto`). A resposta é a do Monito: `proprio`, `sigaMveId`,
+    linha recebe o número da ficha (`mve_ficha`: o que ela já tiver ou o próximo da série da frota própria da
+    obra no ano) e o tipo (`mve_ficha_concreto`). A resposta é a do Monito: `proprio`, `sigaMveId`,
     `numeroFicha`, `viagensInseridas`, `valorFicha`. A ficha não leva quilometragem e o app não digita o número;
   - se não há linha que sirva, **nada vai para o SIGA**: a ficha fica em `integracao_documento` com o estado
     `aguardando` (a ficha, a hora da captura e o usuário do SIGA de quem lançou) e a resposta é
@@ -233,11 +253,39 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
     contrato do mês, horímetro inicial, linhas do mês, dias bloqueados e os bloqueios), `parte_diaria_obras`,
     `parte_diaria_servicos`, `parte_diaria_equipes` e `parte_diaria_pacote` (tudo de uma vez, para uso sem sinal);
   - máquina e veículo (`parte_diaria_enviar_mve`): as linhas do dia em `mvt_mve`, numa transação. Quem decide é o
-    conector: o início (o horímetro sugerido, e cada linha começa onde a anterior terminou), o item de contrato do
-    dia, o chefe da obra na data, a transferência e o km real. A primeira linha do dia é a principal; com o dia já
+    conector: o início (o horímetro sugerido, e cada linha começa onde a anterior terminou), o item de contrato
+    de cada linha, o chefe, a transferência e o km real. A primeira linha do dia é a principal; com o dia já
     lançado, entram frações. Só o dia da captura e o anterior;
   - pequeno porte (`parte_diaria_enviar_epp`): um período em `mvt_equipamento_pequeno` e, na mesma transação, o
     valor e o QR de todos os períodos do mês recalculados;
+  - **equipe em toda linha**: principal ou fração, a linha sem equipe é recusada (`CAMPOS_OBRIGATORIOS`, com a
+    linha e o campo `equipe`). O SIGA web exige equipe em todas as linhas ao salvar a grade do mês: uma fração
+    gravada sem equipe travaria lá o salvamento do mês inteiro do equipamento;
+  - **chefe da linha**: o chefe do projeto da obra na data; se o projeto não tem chefe na data, o chefe do
+    cadastro do equipamento (`cdt_mve.mve_chefe_equipe_id`), como o SIGA web grava. Só sem nenhum dos dois o
+    lançamento é recusado (`OBRA_SEM_CHEFE`). Vale para a máquina, o veículo e o pequeno porte;
+  - **item de contrato pelo projeto da obra, por linha**. Todo item de contrato é de um projeto
+    (`cdt_contrato_item.contrato_item_projeto_id`), e o equipamento que trabalha em obras de projetos diferentes
+    tem um item por projeto, com preços que podem ser diferentes. Entre os itens do equipamento ativos, não
+    excluídos, do tipo do módulo e vigentes na data (`escolherItemDeContrato`, nas regras; é a regra com que o
+    SIGA acerta o item das linhas):
+    - máquina e veículo, só entre os itens sem serviço ou com o serviço da linha: obra de projeto normal leva o
+      item do mesmo projeto; obra de projeto da central de máquinas (`cdt_projeto.projeto_cmve = 'S'`), o item
+      de projeto da central; obra de projeto normal sem item próprio, o item de projeto da central (frota
+      própria). No grupo escolhido vem primeiro o item com o serviço da linha, depois o de início de vigência
+      mais recente, depois o de maior número;
+    - pequeno porte: só o item do mesmo projeto da obra (sem a regra da central de máquinas e sem olhar o
+      serviço) e, havendo mais de um, o de maior número. O item tem de ser o mesmo nas duas pontas do período;
+    - um item só que sirva, é ele; nenhum que case com o projeto, vale o de menor número entre os vigentes (o
+      que era feito antes) e a resposta leva `avisos` dizendo que o contrato usado é de outro projeto (o app
+      mostra na tela final);
+    - com mais de um item vigente, o registro do envio guarda, em cada linha de `enviado.linhas`, `contrato`
+      com o critério (`UNICO`, `PROJETO_DA_OBRA`, `PROJETO_CMVE`, `ALTERNATIVA_CMVE` ou `MENOR_ID`) e os
+      candidatos (número, projeto, se é da central, serviço, vigência e preço): é por ele que a simulação é
+      conferida;
+    - `parte_diaria_contexto` continua trazendo o contrato "do mês" e "do dia" de antes de a obra ser escolhida
+      (o de menor número) e passa a trazer `contratos`, os itens do mês com o projeto de cada um: a prévia do
+      valor do pequeno porte no app usa o do projeto da obra escolhida;
   - escopo: a obra do InfraWork é ligada a um projeto do SIGA. As listas de obras só trazem as desse projeto e o
     envio com obra de outro é recusado (`PROJETO_NAO_AUTORIZADO`). Os equipamentos são os do chefe de quem lança
     (todos, para o administrador), como no SIGA;
@@ -257,8 +305,11 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
   rascunho automático, fila local e as listas do SIGA guardadas para uso sem sinal. Recusa corrigível reabre a
   ficha no campo; recusa que o administrador resolve (módulo desligado, usuário sem vínculo; no SIGA, apoio sem
   chefe ou falta da permissão da tela) deixa reenviar a mesma ficha. O caminhão da frota própria vem marcado; a ficha que o servidor guardou aparece como "Aguardando a
-  Parte Diária", com o que falta, e sai da lista quando entra. Na Parte Diária, a linha do caminhão com viagens
-  avisa que a ficha é lançada no Carreteiro.
+  Parte Diária", com o que falta, e sai da lista quando entra. Em serviço que trava o volume, a quantidade aparece
+  preenchida com a capacidade do caminhão e sem edição, com a frase que diz por quê (no padrão do dia, na viagem
+  rápida, no formulário completo e ao repetir a última); trocar para um serviço sem a marca devolve o campo. Na
+  Parte Diária, a equipe é obrigatória em toda linha, e a linha do caminhão com viagens avisa que a ficha é
+  lançada no Carreteiro.
 - **No web**: uma linha por módulo na seção Gravação no SIGA, o selo Carreteiro na aba Serviços (com "Vira
   produção" ou "Não vira produção") e a consulta Acompanhamento › Lançamentos no SIGA.
 - Roteiros de teste contra a cópia local: `scripts/siga-local/` (o perfil na entrada e na conferência, a
@@ -268,7 +319,10 @@ Regras que valem sempre:
 
 - **O SIGA é a verdade.** Em conflito, vale o que está lá.
 - **A escrita segue o SIGA web**, e o Monito onde os dois fazem igual: no que o Monito divergia (o perfil de quem
-  lança, e o encarregado, a prioridade e o material da produção), vale o SIGA web. O conector só inclui e altera
+  lança; o encarregado, a prioridade e o material da produção; no Carreteiro, o volume travado e o campo vazio
+  gravado `NULL`; na Parte Diária, o item de contrato pelo projeto da obra, a equipe em toda linha e o chefe do
+  cadastro do equipamento), vale o SIGA web. O número da ficha é a exceção combinada: no SIGA web ele é digitado
+  (é o do bloco de papel) e aqui é o sistema que numera. O conector só inclui e altera
   linhas de `pnj_controle_producao`, nunca apaga e nunca toca em cadastro. Não há base de homologação do SIGA: a gravação é provada numa cópia local e, em
   produção, em simulação e depois numa obra piloto.
 - **De-para obrigatório.** Para gravar é preciso o código do SIGA do serviço, da equipe, do encarregado e do

@@ -1,5 +1,6 @@
 // Portado do Monito Mobile (backend/src/schemas/parteDiaria.ts). Mantido o mais próximo possível do original, para as regras
-// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou só o encanamento (imports e conexão).
+// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou só o encanamento (imports e conexão). A equipe
+// passou a ser obrigatória em toda linha, como o SIGA web exige ao salvar a grade do mês: ver `equipeId`.
 import { z } from 'npm:zod@3.23.8';
 
 /**
@@ -14,6 +15,10 @@ export const linhaMveSchema = z.object({
   id: z.string().uuid(),
   obraId: z.number().int().positive(),
   servicoExecutadoId: z.number().int().positive(),
+  /**
+   * Obrigatória em toda linha (principal e fração). O formato ainda aceita vazio de propósito: quem cobra é a regra
+   * (`validarLinhaMve`), para a recusa voltar com a linha e o campo e o app reabrir nele.
+   */
   equipeId: z.number().int().positive().nullable().optional(),
   /** Número da ficha de papel (só MVE "M+C"). */
   ficha: z.string().max(10).nullable().optional(),

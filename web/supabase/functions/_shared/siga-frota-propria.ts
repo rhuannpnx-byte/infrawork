@@ -174,10 +174,11 @@ export async function enviarFichaPropria(p: PedidoFichaPropria): Promise<Respons
         ...chefe, sigaMveId: null, ficha: numeroFicha, fichaConcreto: av.prep.fichaConcreto, valorFicha: total, aguardaria: av.motivo
       })
     } else {
-      // o número que a ficha receberia: o digitado (app antigo), o que já está na linha ou o próximo da série
+      // o número que a ficha receberia: o digitado (app antigo), o que já está na linha ou o próximo da série da
+      // frota própria
       const numeroFicha =
         av.numero ?? (av.linha.ficha?.trim() || null) ??
-        (await nextCarreteiroFicha(pool(), av.linha.obraId ?? ficha.obraId, Number(dt.slice(0, 4))))
+        (await nextCarreteiroFicha(pool(), av.linha.obraId ?? ficha.obraId, Number(dt.slice(0, 4)), 'proprio'))
       resposta = { ...base, aguardariaParteDiaria: false, sigaMveId: av.linha.sigaMveId, numeroFicha, syncedAt: agora() }
       cabecalho = cabecalhoDoRegistro(ficha, usuario, {
         ...chefe, sigaMveId: av.linha.sigaMveId, ficha: numeroFicha, fichaConcreto: av.prep.fichaConcreto, valorFicha: total
@@ -210,7 +211,7 @@ export async function enviarFichaPropria(p: PedidoFichaPropria): Promise<Respons
     const r = await tentarAnexar(ficha, usuario)
     if (r.estado === 'IMPOSSIVEL') return { resposta: recusar(r), anexou: false }
     if (r.estado === 'AGUARDANDO') {
-      // Nº da ficha: o servidor numera ao anexar (mesma série do terceiro). App antigo ainda manda o digitado.
+      // Nº da ficha: o servidor numera ao anexar (série da frota própria). App antigo ainda manda o digitado.
       const resposta = {
         ok: true, proprio: true, aguardandoParteDiaria: true, motivo: r.motivo, appUuid: ficha.id, viagensInseridas: 0,
         tipo: ficha.tipo, numeroFicha: numeroFichaValido(ficha.ficha) ?? undefined, syncedAt: agora()

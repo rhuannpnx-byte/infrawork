@@ -23,8 +23,6 @@ describe('montarLancamentoMve', () => {
     const fracao = linha({
       medicaoTermino: 1204,
       servico: servicoParada,
-      equipeId: null,
-      equipeNome: null,
       hInicio: '11:00',
       hFim: '12:30',
       observacao: '  troca de mangueira  ',
@@ -56,7 +54,8 @@ describe('montarLancamentoMve', () => {
           id: fracao.id,
           obraId: 77,
           servicoExecutadoId: 950,
-          equipeId: null,
+          // a equipe é obrigatória também na fração
+          equipeId: 31,
           ficha: null,
           // a fração parte do término da linha anterior
           medicaoInicio: 1204,
@@ -74,7 +73,7 @@ describe('montarLancamentoMve', () => {
   it('dia que já tem linha no SIGA vai como frações, a partir do último término', () => {
     const s = lancamentoMve({
       contexto: contextoMve({}, { modo: 'FRACOES', horimetroSugerido: 1204 }),
-      linhas: [linha({ medicaoTermino: 1210, equipeId: null })],
+      linhas: [linha({ medicaoTermino: 1210 })],
     })
     const dto = montarLancamentoMve(s, CAPTURA)
     expect([dto.modo, dto.horimetroInicialEsperado, dto.linhas[0]!.medicaoInicio]).toEqual([
@@ -82,6 +81,22 @@ describe('montarLancamentoMve', () => {
       1204,
       1204,
     ])
+  })
+
+  it('linha sem equipe não entra na fila, seja a principal ou uma fração', () => {
+    const semEquipe = { equipeId: null, equipeNome: null }
+    expect(() =>
+      montarLancamentoMve(lancamentoMve({ linhas: [linha(semEquipe)] }), CAPTURA),
+    ).toThrow('Linha 1: Preencha todos os dados do dia 29')
+    const comFracao = lancamentoMve({
+      linhas: [
+        linha({ medicaoTermino: 1204, hInicio: '07:00', hFim: '11:00' }),
+        linha({ ...semEquipe, medicaoTermino: 1208, hInicio: '11:00', hFim: '15:00' }),
+      ],
+    })
+    expect(() => montarLancamentoMve(comFracao, CAPTURA)).toThrow(
+      'Linha 2: Preencha todos os dados do dia fracionado 29',
+    )
   })
 
   it('sem rede e sem horímetro conhecido: o início vai em branco (o servidor define)', () => {

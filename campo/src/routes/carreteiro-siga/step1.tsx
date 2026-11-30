@@ -4,14 +4,18 @@ import { ArrowLeft, ChevronDown, ChevronRight, Copy, Loader2, Plus, X } from 'lu
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { PickerSheet } from '@/features/common/PickerSheet'
-import { LabeledInput, NumericField, PickerField } from '@/features/common/fields'
+import { LabeledInput, NumericField, PickerField, ReadOnlyRow } from '@/features/common/fields'
 import { Aviso } from '@/features/carreteiroSiga/Aviso'
 import type { ErroViagem } from '@/features/carreteiroSiga/carreteiroRegras'
 import {
+  MOTIVO_QUANTIDADE_TRAVADA,
+  capacidadeDoCaminhao,
   cloneViagem,
   errosDaViagem,
   errosDoPadrao,
   newViagemFromDefaults,
+  quantidadeDaViagem,
+  quantidadeTravada,
   totalProducao,
   totalValor,
   totalVolume,
@@ -42,7 +46,8 @@ const reais = (n: number): string =>
  *
  * O padrão do dia guarda o que não muda de uma viagem para a outra (serviço, origem, destino, DT fixo, estaca de
  * origem, com ou sem NF). As viagens entram pela folha rápida (hora, estaca, quantidade, NF); a exceção vai pelo
- * formulário completo. "Repetir última" copia a viagem anterior com a hora de agora.
+ * formulário completo. "Repetir última" copia a viagem anterior com a hora de agora. Em serviço que trava a
+ * quantidade (regra do SIGA) ela é a capacidade do caminhão: aparece preenchida e sem edição.
  *
  * As regras são as do SIGA (`carreteiroRegras`): só dá para adicionar viagem com o padrão do dia válido, e a
  * viagem com erro fica marcada.
@@ -304,6 +309,9 @@ function PadraoDoDia({
   const completo = erros.length === 0
   const comNf = store.fichaConcreto === 'S'
   const rodoviaria = store.tipo === 'R'
+  // regra do SIGA: o serviço trava a quantidade na capacidade do caminhão (não há quantidade padrão a digitar)
+  const travada = quantidadeTravada(d.servico)
+  const capacidade = capacidadeDoCaminhao(d.servico)
   const servicoKm = d.servico?.nome.toLowerCase().includes('km') ?? false
   const dtFixoObrigatorio = !rodoviaria || servicoKm
   const estacaOrigemObrigatoria =
@@ -430,8 +438,17 @@ function PadraoDoDia({
             <div className="mt-1 grid grid-cols-2 gap-2">
               {(
                 [
-                  { valor: 'N', titulo: 'Sem NF', apoio: 'Quantidade padrão' },
-                  { valor: 'S', titulo: 'Com NF', apoio: 'NF e quantidade por viagem' },
+                  // em serviço que trava a quantidade ela não é digitada, com nota ou sem
+                  {
+                    valor: 'N',
+                    titulo: 'Sem NF',
+                    apoio: travada ? 'Viagens sem nota' : 'Quantidade padrão',
+                  },
+                  {
+                    valor: 'S',
+                    titulo: 'Com NF',
+                    apoio: travada ? 'NF em cada viagem' : 'NF e quantidade por viagem',
+                  },
                 ] as const
               ).map((o) => (
                 <button
@@ -456,15 +473,25 @@ function PadraoDoDia({
             </p>
           </div>
 
-          {/* Quantidade padrão só sem NF: com NF ela vem do ticket de cada viagem. */}
-          {!comNf && (
-            <NumeroDoPadrao
-              key={`qtd-${store.id}`}
-              label="Quantidade padrão (m³/t)"
-              valor={d.volume}
-              onChange={(n) => store.setDefaults({ volume: n })}
-              hint="Opcional: já vem preenchida em cada viagem nova"
+          {/* Quantidade padrão só sem NF: com NF ela vem do ticket de cada viagem. Em serviço que trava a
+              quantidade ela é a capacidade do caminhão, com ou sem NF, e não se digita. */}
+          {travada ? (
+            <ReadOnlyRow
+              label="Quantidade de cada viagem (m³/t)"
+              value={capacidade != null ? formatNumero(capacidade, 2) : '—'}
+              hint={MOTIVO_QUANTIDADE_TRAVADA}
+              erro={erroDe('volume')}
             />
+          ) : (
+            !comNf && (
+              <NumeroDoPadrao
+                key={`qtd-${store.id}`}
+                label="Quantidade padrão (m³/t)"
+                valor={d.volume}
+                onChange={(n) => store.setDefaults({ volume: n })}
+                hint="Opcional: já vem preenchida em cada viagem nova"
+              />
+            )
           )}
 
           {!completo && (
@@ -681,6 +708,7 @@ function ViagemCard({
   const erros = errosDaViagem(ficha, viagem)
   const recusada = ficha.rejeicao?.viagemId === viagem.id
   const unidade = viagem.servico.unidade ?? ''
+  const quantidade = quantidadeDaViagem(viagem)
   return (
     <div
       className={cn(
@@ -702,7 +730,7 @@ function ViagemCard({
             (viagem.descargaEstacaDescarga ? ` (est. ${viagem.descargaEstacaDescarga})` : '')}
         </p>
         <p className="tabular mt-0.5 font-semibold text-accent">
-          {viagem.volume != null ? formatNumero(viagem.volume, 2) : '—'}
+          {quantidade != null ? formatNumero(quantidade, 2) : '—'}
           <span className="text-xs font-normal text-on-surface-dim">
             {' '}
             · produção {formatNumero(viagemProducao(ficha, viagem), 2)}

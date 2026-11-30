@@ -7,6 +7,7 @@ import { useObra } from '@/core/db/daos'
 import { db } from '@/core/db/dexie'
 import type { SyncStatus } from '@/core/db/entities'
 import type { PushSummary } from '@/core/sync/carreteiroSigaSync'
+import { Aviso } from '@/features/carreteiroSiga/Aviso'
 import { SeloEnvio } from '@/features/common/SyncStatusIndicator'
 import { ROTULO_ENVIO, TOM_ENVIO } from '@/features/common/rotulosEnvio'
 import { recusaPodeReenviar } from '@/features/carreteiroSiga/recusa'
@@ -54,6 +55,8 @@ export function ParteDiariaSigaSuccessRoute() {
   const simulada = status === 'SYNCED' && resposta?.simulado === true
   const corrigivel = status === 'REJEITADA' && parte?.rejeicao?.corrigivel === true
   const linhas = parte?.mve?.linhas.length ?? 0
+  // o servidor aceitou, mas usou um contrato de outro projeto (o equipamento não tem item no projeto da obra)
+  const avisos = (resposta?.avisos ?? []).filter((a) => typeof a === 'string' && a !== '')
   // o que foi lançado, em poucas palavras
   const oQue = !parte
     ? null
@@ -141,6 +144,13 @@ export function ParteDiariaSigaSuccessRoute() {
           <p className="mt-2 text-sm text-on-surface">
             Chefe de equipe: {resposta.chefeEquipeNome}.
           </p>
+        )}
+        {status === 'SYNCED' && avisos.length > 0 && (
+          <Aviso tom="warn" titulo="Confira o contrato" className="mt-4 text-left">
+            {avisos.map((a) => (
+              <p key={a}>{a}</p>
+            ))}
+          </Aviso>
         )}
         {(status === 'REJEITADA' || status === 'FAILED') && parte?.failureReason && (
           <p

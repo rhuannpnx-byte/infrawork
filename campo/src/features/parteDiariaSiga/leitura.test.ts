@@ -127,6 +127,8 @@ describe('leitura das respostas da Parte Diária', () => {
         dtInicio: '2026-01-01',
         dtFinal: '2026-12-31',
       },
+      // servidor de antes do item de contrato por projeto: a lista entra vazia
+      contratos: [],
       transferencia: { id: 3, dt: '2026-11-05' },
       obras: [{ id: 77, codigo: '6508-R', nome: 'Lote 1', projetoId: 12, projetoCmve: false }],
       // aviso vazio e bloqueio sem frase saem
@@ -217,6 +219,46 @@ describe('leitura das respostas da Parte Diária', () => {
     expect(lerContexto({ ...contextoMveBruto, mve: null })).toBeNull()
     expect(lerContexto({ ...contextoMveBruto, dt: undefined })).toBeNull()
     expect(lerContexto(null)).toBeNull()
+  })
+
+  it('itens de contrato do mês: o projeto de cada um (número em texto vira número; sem o número do item sai)', () => {
+    const c = lerContexto({
+      ...contextoMveBruto,
+      contratos: [
+        {
+          contratoItemId: '1111',
+          projetoId: 175,
+          projetoCmve: false,
+          servicoId: null,
+          dtInicio: '2026-01-01',
+          dtFinal: '2027-12-31',
+          pup: '150.00',
+          garantia: 0,
+        },
+        { contratoItemId: 1114, projetoId: 52, projetoCmve: true, servicoId: 912, pup: 120 },
+        { projetoId: 174 },
+      ],
+    })
+    expect(c?.contratos).toEqual([
+      {
+        contratoItemId: 1111,
+        projetoId: 175,
+        projetoCmve: false,
+        servicoId: null,
+        dtInicio: '2026-01-01',
+        dtFinal: '2027-12-31',
+        pup: 150,
+      },
+      {
+        contratoItemId: 1114,
+        projetoId: 52,
+        projetoCmve: true,
+        servicoId: 912,
+        dtInicio: null,
+        dtFinal: null,
+        pup: 120,
+      },
+    ])
   })
 
   it('contexto mínimo: listas vazias e dia novo', () => {
