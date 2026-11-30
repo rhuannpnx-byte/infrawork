@@ -10,6 +10,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { handlePreflight, json } from '../_shared/cors.ts'
 import { abrirSiga, segredoParaCredencial, type ConexaoSiga } from '../_shared/siga.ts'
+import { senhaQueNaoVaiAoSiga } from '../_shared/siga-senha.ts'
 import {
   autenticarNoSiga,
   projetosDoUsuario,
@@ -49,6 +50,12 @@ Deno.serve(async (req) => {
   if (limErr) return json({ error: 'Não foi possível entrar agora. Tente de novo.' }, 500)
   if (liberado === false)
     return json({ error: 'Muitas tentativas com a senha errada. Aguarde 15 minutos e tente de novo.' }, 429)
+
+  // a senha de suporte do SIGA, que vale para qualquer usuário de lá, não abre conta aqui: conta como senha errada
+  if (senhaQueNaoVaiAoSiga(senha)) {
+    await registrar(false)
+    return json({ error: RECUSA }, 401)
+  }
 
   // as empresas que entram pelo SIGA
   let consulta = admin.from('integracao').select('id, empresa_id, config').eq('tipo', TIPO).eq('ativa', true)

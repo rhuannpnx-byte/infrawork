@@ -153,9 +153,11 @@ export async function autenticarNoSiga(url: string, usuario: string, senha: stri
       redirect: 'manual',
       signal: prazo.signal
     })
-    const corpo = (await r.json().catch(() => null)) as { code?: unknown } | null
+    const corpo = (await r.json().catch(() => null)) as { code?: unknown; type?: unknown } | null
     if (!corpo || typeof corpo !== 'object' || !('code' in corpo)) return { ok: false, motivo: 'indisponivel' }
-    return Number(corpo.code) === 1030 ? { ok: true } : { ok: false, motivo: 'credencial' }
+    if (Number(corpo.code) === 1030) return { ok: true }
+    // "error" é falha do próprio SIGA (banco fora, por exemplo), não senha errada: não conta como tentativa
+    return corpo.type === 'error' ? { ok: false, motivo: 'indisponivel' } : { ok: false, motivo: 'credencial' }
   } catch {
     return { ok: false, motivo: 'indisponivel' }
   } finally {
