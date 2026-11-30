@@ -218,6 +218,14 @@ const viagensUrbanasDaLinha = (sigaMveId) =>
     .split('\n')
     .filter(Boolean)
 
+// dá ou tira uma permissão do apontador01 (usuário 1) no SIGA
+const permissao = (acao, id) =>
+  mysql(
+    acao === 'delete'
+      ? `delete from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id = 1 and usuario_tem_permissao_permissao_id = ${id}`
+      : `insert into sys_usuario_tem_permissao (usuario_tem_permissao_usuario_id, usuario_tem_permissao_empresa_id, usuario_tem_permissao_permissao_id) select 1, 1, ${id} from dual where not exists (select 1 from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id = 1 and usuario_tem_permissao_permissao_id = ${id})`
+  )
+
 async function roteiro() {
   // ── preparo ──
   for (let i = 0; i < 20; i++) {
@@ -336,6 +344,30 @@ async function roteiro() {
       preMaquina.j.proprio === true &&
       preMaquina.j.bloqueios?.[0]?.code === 'MVE_SEM_CONTRATO_OU_PERMISSAO',
     `${curto(pre.j)} / ${curto(preMaquina.j.bloqueios)}`
+  )
+  // As viagens do caminhão próprio saem da linha do dia, na tela MVE do SIGA: a permissão que vale é a do formulário
+  // dela (Inserir, 190), e não a da tela Carreteiros (197).
+  permissao('delete', 197)
+  const preSemCarreteiro = await campo(apt, 'carreteiro_precheck', {
+    obra_siga_id: 1,
+    mve_id: CAMINHAO,
+    dt: hoje
+  })
+  permissao('insert', 197)
+  permissao('delete', 190)
+  const preSemMve = await campo(apt, 'carreteiro_precheck', {
+    obra_siga_id: 1,
+    mve_id: CAMINHAO,
+    dt: hoje
+  })
+  permissao('insert', 190)
+  check(
+    'permissão do caminhão próprio: a do formulário da MVE; sem ela a conferência diz o que falta, e a da tela Carreteiros não é exigida',
+    preSemCarreteiro.j.ok === true &&
+      preSemMve.j.ok === false &&
+      preSemMve.j.bloqueios?.[0]?.code === 'SEM_PERMISSAO_METODO' &&
+      /tela MVE/.test(preSemMve.j.bloqueios[0].message ?? ''),
+    `${curto(preSemCarreteiro.j.bloqueios)} / ${curto(preSemMve.j.bloqueios)}`
   )
 
   // ── módulo desligado ──
@@ -884,6 +916,7 @@ try {
 } finally {
   // limpeza: só o que o roteiro criou, pelo número; e os módulos de volta ao que eram
   try {
+    for (const id of [190, 197]) permissao('insert', id)
     const mve = criadas.mve.filter((id) => Number.isInteger(id) && id > 0)
     if (mve.length)
       mysql(

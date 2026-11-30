@@ -1,6 +1,7 @@
 // Parte Diária pela função siga-campo, no stack local (cópia local do SIGA + login falso na 5599): listas, contexto,
 // módulo desligado, simulação, gravação em mvt_mve e mvt_equipamento_pequeno com as colunas conferidas, frações,
-// reenvio sem duplicar e cada recusa com o seu código. Pede o mvt-local.sql aplicado (equipamentos 601 e 701–801).
+// reenvio sem duplicar, cada recusa com o seu código e quem pode lançar pelo cadastro do SIGA (apoio sem chefe,
+// permissão do formulário, administrador temporário). Pede o mvt-local.sql aplicado (equipamentos 601 e 701–801).
 // No fim apaga só o que criou, pelo número de cada linha.
 import { execFileSync } from 'node:child_process'
 
@@ -153,6 +154,24 @@ const linhaGravada = (id) =>
     .split('\t')
     .join('|')
 const doc = (id, colunas) => sql(`select ${colunas} from integracao_documento where id = '${id}'`)
+// o cadastro do apontador01 (1, apoio do chefe 2) no SIGA: as permissões que o roteiro dá e tira, e a volta ao que era
+const dar = (permissao) =>
+  mysql(
+    `insert into sys_usuario_tem_permissao (usuario_tem_permissao_usuario_id, usuario_tem_permissao_empresa_id, usuario_tem_permissao_permissao_id) select 1, 1, ${permissao} from dual where not exists (select 1 from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id = 1 and usuario_tem_permissao_permissao_id = ${permissao})`
+  )
+const tirar = (permissao) =>
+  mysql(
+    `delete from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id = 1 and usuario_tem_permissao_permissao_id = ${permissao}`
+  )
+const reporCadastro = () => {
+  mysql(
+    `update sys_empresa_tem_usuario set empresa_tem_usuario_tp_acesso = 'SU' where empresa_tem_usuario_usuario_id = 1;
+     delete from sys_usuario_tem_usuario where usuario_tem_usuario_usuario_id = 1;
+     insert into sys_usuario_tem_usuario (usuario_tem_usuario_usuario_id, usuario_tem_usuario_chefe_equipe_id) values (1, 2)`
+  )
+  for (const p of [191, 346]) tirar(p)
+  for (const p of [190, 211]) dar(p)
+}
 
 async function roteiro() {
   // ── preparo ──
@@ -715,16 +734,12 @@ async function roteiro() {
   mysql(
     "update sys_empresa_tem_usuario set empresa_tem_usuario_tp_acesso = 'SU' where empresa_tem_usuario_usuario_id = 1"
   )
-  mysql(
-    'delete from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id = 1 and usuario_tem_permissao_permissao_id = 2'
-  )
+  tirar(211)
   const rMetodo = await enviarEpp(
     apt,
     lancEpp({ dtInicial: hoje, dtFinal: hoje, servicoExecutadoId: 923 })
   )
-  mysql(
-    'insert into sys_usuario_tem_permissao (usuario_tem_permissao_usuario_id, usuario_tem_permissao_empresa_id, usuario_tem_permissao_permissao_id) values (1, 1, 2)'
-  )
+  dar(211)
   check(
     'perfil que não lança parte diária e usuário sem a permissão do método no SIGA são recusados (403)',
     rPerfil.status === 403 &&
@@ -811,6 +826,80 @@ async function roteiro() {
       'parte_diaria_epp|enviado|2 parte_diaria_epp|simulado|1 parte_diaria_mve|enviado|6 parte_diaria_mve|simulado|1',
     docs
   )
+
+  // ── quem pode lançar: o perfil e as permissões são os do cadastro do SIGA ──
+  const fracao = (extra = {}) =>
+    lancMve(ESCAVADEIRA, [linha({ hInicio: '13:00', hFim: '15:00', ...extra })], {
+      modo: 'FRACOES'
+    })
+  // apoio sem chefe: no SIGA não vê equipamento nem lança
+  mysql('delete from sys_usuario_tem_usuario where usuario_tem_usuario_usuario_id = 1')
+  const semChefeLista = await campo(apt, 'parte_diaria_mves')
+  const semChefeEnvio = await enviarMve(apt, fracao())
+  reporCadastro()
+  check(
+    'apoio sem chefe: a lista de equipamentos e o envio são recusados com o motivo (403)',
+    semChefeLista.status === 403 &&
+      semChefeLista.j.error?.code === 'PERFIL_NAO_SUPORTADO' &&
+      /sem chefe/.test(semChefeLista.j.error?.message ?? '') &&
+      semChefeEnvio.status === 403 &&
+      semChefeEnvio.j.error?.code === 'PERFIL_NAO_SUPORTADO',
+    `${semChefeLista.status} ${curto(semChefeLista.j.error)} / ${semChefeEnvio.status} ${semChefeEnvio.j.error?.code}`
+  )
+
+  // máquina e veículo: a barreira do SIGA web é o formulário (Inserir, Editar ou Clonar), não o método que grava
+  tirar(190)
+  const semFormulario = await campo(apt, 'parte_diaria_contexto', { mve_id: ESCAVADEIRA })
+  const semFormularioEnvio = await enviarMve(apt, fracao())
+  dar(191)
+  const soEditar = await campo(apt, 'parte_diaria_contexto', { mve_id: ESCAVADEIRA })
+  reporCadastro()
+  check(
+    'sem a permissão do formulário da MVE no SIGA: o contexto diz o que falta e o envio é recusado; só com Editar, lança',
+    semFormulario.j.bloqueios?.[0]?.code === 'SEM_PERMISSAO_METODO' &&
+      /tela MVE/.test(semFormulario.j.bloqueios[0].message ?? '') &&
+      semFormularioEnvio.status === 403 &&
+      semFormularioEnvio.j.error?.code === 'SEM_PERMISSAO_METODO' &&
+      soEditar.status === 200 &&
+      soEditar.j.bloqueios?.length === 0 &&
+      soEditar.j.sessao?.permissoes?.inserirMve === true,
+    `${curto(semFormulario.j.bloqueios)} / ${semFormularioEnvio.status} ${semFormularioEnvio.j.error?.code} / ${curto(soEditar.j.bloqueios)} ${curto(soEditar.j.sessao?.permissoes)}`
+  )
+
+  // administrador temporário da MVE (permissão 346): age como administrador só naquele módulo
+  dar(346)
+  const admLista = await campo(apt, 'parte_diaria_mves')
+  const admTransferida = await campo(apt, 'parte_diaria_contexto', { mve_id: TRANSFERIDA })
+  const admPlaca = await campo(apt, 'parte_diaria_contexto', { mve_id: PLACA })
+  const admEnvio = await enviarMve(apt, fracao())
+  criadas.mve.push(...(admEnvio.j.sigaMveIds ?? []))
+  const lAdm = linhaGravada(admEnvio.j.sigaMveIds?.[0])
+  reporCadastro()
+  const voltou = await campo(apt, 'parte_diaria_mves')
+  check(
+    'administrador temporário da MVE: vê as máquinas de todos os chefes (o pequeno porte segue sendo o do chefe dele), não tem bloqueio de chefe e grava a transferência 2; sem a permissão volta a ser apoio',
+    admLista.status === 200 &&
+      admLista.j.sessao?.admin === true &&
+      admLista.j.sessao.perfil === 'AS' &&
+      admLista.j.sessao.chefeSessaoId === null &&
+      admLista.j.items
+        ?.map((m) => m.id)
+        .sort()
+        .join(',') === '601,701,702,703,704,705,801' &&
+      admTransferida.status === 200 &&
+      admTransferida.j.sessao?.admin === true &&
+      admPlaca.status === 200 &&
+      admPlaca.j.sessao?.admin === false &&
+      admPlaca.j.sessao.perfil === 'SU' &&
+      admEnvio.status === 200 &&
+      admEnvio.j.transferenciaId === 2 &&
+      lAdm ===
+        `701|1101|1|911|2|Chefe Administrativo|2|2|5|${hoje}|1250|1258|0|000000|13:00|15:00|sem|sem|N|Apontador01-6.508|1|N` &&
+      voltou.j.sessao?.admin === false &&
+      voltou.j.sessao.perfil === 'SU' &&
+      voltou.j.items?.length === 6,
+    `${admLista.status} ${curto(admLista.j.sessao)} ${curto(admLista.j.items?.map((m) => m.id))} / ${admTransferida.status} ${curto(admTransferida.j.error)} / ${curto(admPlaca.j.sessao)} / ${admEnvio.status} ${curto(admEnvio.j, 200)} | ${lAdm} / ${curto(voltou.j.sessao)}`
+  )
 }
 
 try {
@@ -821,12 +910,7 @@ try {
 } finally {
   // limpeza: só o que o roteiro criou, pelo número; e o cadastro de teste de volta ao que era
   try {
-    mysql(
-      "update sys_empresa_tem_usuario set empresa_tem_usuario_tp_acesso = 'SU' where empresa_tem_usuario_usuario_id = 1"
-    )
-    mysql(
-      'insert into sys_usuario_tem_permissao (usuario_tem_permissao_usuario_id, usuario_tem_permissao_empresa_id, usuario_tem_permissao_permissao_id) select 1, 1, 2 from dual where not exists (select 1 from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id = 1 and usuario_tem_permissao_permissao_id = 2)'
-    )
+    reporCadastro()
     const mve = criadas.mve.filter((id) => Number.isInteger(id) && id > 0)
     const epp = criadas.epp.filter((id) => Number.isInteger(id) && id > 0)
     if (mve.length) mysql(`delete from mvt_mve where mve_id in (${mve.join(',')})`)

@@ -131,6 +131,8 @@ describe('classificarFalhaEnvio', () => {
       'SEM_PERMISSAO',
       'OBRA_SEM_VINCULO',
       'TIPO_DIFERENTE_DA_OBRA',
+      'PERFIL_NAO_SUPORTADO',
+      'SEM_PERMISSAO_METODO',
     ])
   })
 
@@ -217,6 +219,9 @@ describe('recusa que o administrador resolve', () => {
       'USUARIO_INATIVO',
       'SEM_PERMISSAO',
       'OBRA_SEM_VINCULO',
+      // do cadastro de quem lança no SIGA: apoio sem chefe (ou perfil que não lança) e falta da permissão da tela
+      'PERFIL_NAO_SUPORTADO',
+      'SEM_PERMISSAO_METODO',
     ]) {
       expect(recusaPodeReenviar(code)).toBe(true)
       expect(recusaTemCorrecao(code)).toBe(false)

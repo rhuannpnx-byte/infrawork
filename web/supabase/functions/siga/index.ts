@@ -45,7 +45,8 @@ import {
   segredoParaCredencial,
   type ConexaoSiga
 } from '../_shared/siga.ts'
-import { listarUsuarios, projetosDoUsuario, situacaoDosUsuarios, usuarioPorId } from '../_shared/siga-usuario.ts'
+import { perfilNoSiga } from '../_shared/siga-perfil.ts'
+import { listarUsuarios, situacaoDosUsuarios, usuarioPorId } from '../_shared/siga-usuario.ts'
 import { enviarFila, type ResumoEnvio } from '../_shared/siga-saida.ts'
 import { amostraDoProjeto, estruturaDaMovimentacao } from '../_shared/siga-reconhecimento.ts'
 import { comConexao } from '../_shared/monito/ctx.ts'
@@ -622,7 +623,7 @@ Deno.serve(async (req) => {
         _login: u.login,
         _nome: u.nome,
         _origem: 'vinculo',
-        _projetos: await projetosDoUsuario(con, u.id),
+        _projetos: (await perfilNoSiga(con, u.id)).projetos,
         _por: caller.id
       })
       if (error) return json({ ok: false, error: error.message }, 400)

@@ -68,6 +68,8 @@ export const integracoes = ferramenta({
     'Para gravar no SIGA o lançamento leva o nome do usuário de lá: o apontador entra no app de campo com o ' +
     'usuário e a senha do SIGA (a conta nasce sozinha, e as obras são as dos projetos liberados para ele lá); ' +
     'engenheiro e apoio seguem com a conta do InfraWork, ligada ao usuário do SIGA por vincular_usuario. ' +
+    'Os projetos saem do perfil do usuário no SIGA (administrador: todos; chefe de equipe: os dele; apoio: os do ' +
+    'chefe; apoio sem chefe ou perfil sem acesso: nenhum, e quem for ligado a um deles não lança). ' +
     'Gravação: gravacao (modo: desligada | simulacao | ligada; modulo: producao (padrão) | carreteiro | ' +
     'parte_diaria; só god e adm) define se a obra recebe lançamento pelo InfraWork. O Carreteiro e a Parte Diária ' +
     'são módulos do app de campo que gravam no SIGA como o Monito (só inserem), cada um com o seu modo; documentos ' +

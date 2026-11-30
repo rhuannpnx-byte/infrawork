@@ -12,7 +12,8 @@ import { RECUSAS_SEM_CORRECAO, classificarFalhaSync, type CampoViagem } from './
 
 /**
  * Recusas que editar a ficha não resolve, além das do SIGA (`RECUSAS_SEM_CORRECAO`, no arquivo de regras): são as
- * da ligação com o InfraWork (módulo desligado, usuário sem vínculo, obra sem vínculo…).
+ * da ligação com o InfraWork (módulo desligado, usuário sem vínculo, obra sem vínculo…) e as do cadastro de quem
+ * lança no SIGA (perfil que não lança, como o apoio sem chefe, e falta da permissão da tela).
  */
 export const RECUSAS_SEM_CORRECAO_APP = [
   'MODULO_DESLIGADO',
@@ -21,6 +22,8 @@ export const RECUSAS_SEM_CORRECAO_APP = [
   'SEM_PERMISSAO',
   'OBRA_SEM_VINCULO',
   'TIPO_DIFERENTE_DA_OBRA',
+  'PERFIL_NAO_SUPORTADO',
+  'SEM_PERMISSAO_METODO',
 ] as const
 
 const SEM_CORRECAO: readonly string[] = [...RECUSAS_SEM_CORRECAO, ...RECUSAS_SEM_CORRECAO_APP]
@@ -31,7 +34,8 @@ export function recusaTemCorrecao(code: string): boolean {
 
 /**
  * Recusas que não são da ficha, e sim da ligação do usuário ou da obra com o SIGA: quem resolve é o administrador
- * (ligar o módulo, vincular o usuário, dar a permissão). Resolvido, a mesma ficha vai de novo, sem redigitar.
+ * (ligar o módulo, vincular o usuário, dar a permissão; no SIGA, ligar o apoio a um chefe ou dar a permissão da
+ * tela). Resolvido, a mesma ficha vai de novo, sem redigitar.
  */
 export const RECUSAS_QUE_O_ADMINISTRADOR_RESOLVE = [
   'MODULO_DESLIGADO',
@@ -39,6 +43,8 @@ export const RECUSAS_QUE_O_ADMINISTRADOR_RESOLVE = [
   'USUARIO_INATIVO',
   'SEM_PERMISSAO',
   'OBRA_SEM_VINCULO',
+  'PERFIL_NAO_SUPORTADO',
+  'SEM_PERMISSAO_METODO',
 ] as const
 
 export function recusaPodeReenviar(code: string | null | undefined): boolean {

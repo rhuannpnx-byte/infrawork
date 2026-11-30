@@ -56,9 +56,10 @@ InfraWork. O app de campo é o mesmo de todas as empresas: quem leva o lançamen
 | E. Gravação | Fila de saída que grava no SIGA o que é lançado no web e no app | em produção desde 29/11/2026 (migração 0073), com a gravação desligada; falta o piloto na 6.508 |
 | F. Fotos | Fotos do SIGA para cá e daqui para lá; alerta de falha | a fazer |
 | G0. Reconhecimento | Diagnóstico lê as tabelas de movimentação (`mvt_*`), as visões e uma amostra do projeto | concluída: leitura rodada em 29/11/2026 e conferida com o conector (ver `docs/siga/MAPEAMENTO.md`) |
-| G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | em produção desde 29/11/2026 (migração 0074, funções `siga` e `siga-campo`, web e app), com o módulo desligado; falta a simulação na 6.508 |
-| G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) e período de pequeno porte (`mvt_equipamento_pequeno`) | em produção desde 29/11/2026 (ações `parte_diaria_*` da função `siga-campo`, app e web, sem migração nova), com o módulo desligado; falta a simulação na 6.508 |
-| G3. Frota própria | Viagens do caminhão próprio na linha do dia da Parte Diária; a ficha que chega antes da parte diária fica guardada e entra sozinha | em produção desde 29/11/2026 (migração 0075, funções `siga` e `siga-campo`, app e web), com o Carreteiro desligado; falta a simulação na 6.508 |
+| G1. Carreteiro de terceiros | Ficha e viagens pelo app de campo, gravadas no SIGA como o Monito; viagens que viram produção | em produção desde 29/11/2026 (migração 0074, funções `siga` e `siga-campo`, web e app), com o módulo desligado; simulado na 6.508 em 29/11/2026 com os lançamentos conferidos, falta ligar |
+| G2. Parte Diária | Boletim de máquina e veículo por horímetro (`mvt_mve`) e período de pequeno porte (`mvt_equipamento_pequeno`) | em produção desde 29/11/2026 (ações `parte_diaria_*` da função `siga-campo`, app e web, sem migração nova), com o módulo desligado; simulado na 6.508 em 29/11/2026 com os lançamentos conferidos, falta ligar |
+| G3. Frota própria | Viagens do caminhão próprio na linha do dia da Parte Diária; a ficha que chega antes da parte diária fica guardada e entra sozinha | em produção desde 29/11/2026 (migração 0075, funções `siga` e `siga-campo`, app e web), com o Carreteiro desligado; simulado na 6.508 em 29/11/2026 com os lançamentos conferidos, falta ligar |
+| H. Igual ao SIGA web | O conector passa a seguir o que o SIGA web faz (lido no código-fonte dele), e não mais só o Monito: perfil e permissões, número da ficha, volume travado, encarregado da produção, item de contrato por projeto | em andamento (29/11/2026); o estudo do código do SIGA fica fora do repositório |
 
 ### Vínculos
 
@@ -82,13 +83,28 @@ usuário do SIGA (`integracao_usuario`: usuário do InfraWork ↔ id, login e no
 - **Apontador (`origem = 'login'`)**: entra no app de campo com o usuário e a senha do SIGA. A função
   `siga-login` acha o usuário no cadastro do SIGA, manda a senha para a tela de login do próprio SIGA (não
   reproduzimos o formato da senha nem a guardamos), cria a conta no primeiro acesso (papel apontador) e devolve
-  uma sessão normal do InfraWork. As obras são as ligadas a um projeto que o SIGA libera para ele
-  (`sys_usuario_tem_projeto`; apoio herda do chefe; quem não é apoio nem chefe vê todos), gravadas em
+  uma sessão normal do InfraWork. As obras são as ligadas a um projeto que o SIGA libera para ele, gravadas em
   `obra_permissoes` por `siga_usuario_permissoes`.
+- **Perfil**: quem o usuário é para o SIGA sai do cadastro de lá
+  (`sys_empresa_tem_usuario.empresa_tem_usuario_tp_acesso`), lido num lugar só (`_shared/siga-perfil.ts`) e usado
+  na entrada, na conferência automática, na produção, no Carreteiro e na Parte Diária:
+
+  | Perfil no SIGA | Projetos e obras | Chefe que vale |
+  |---|---|---|
+  | `AS`, `AC` (administrador) | todos | nenhum |
+  | `CE` (chefe de equipe) | os dele em `sys_usuario_tem_projeto` | ele mesmo |
+  | `SU` (apoio) | os do chefe ligado em `sys_usuario_tem_usuario`; apoio sem chefe não tem projeto nem obra | o chefe ligado (o primeiro) |
+  | `AD`, `UC`, sem vínculo de empresa ou com mais de um | nenhum | — |
+
+  Quem fica sem projeto continua entrando (a senha é a do SIGA), mas não recebe obra e não lança. O vínculo guarda
+  os projetos em `integracao_usuario.projetos`: nulo é "todos"; lista vazia, "nenhum".
 - **Engenheiro, apoio e adm (`origem = 'vinculo'`)**: continuam com a conta do InfraWork; o administrador liga a
   conta ao usuário do SIGA em **Gerencial › Usuários**. Essa conta não entra por `siga-login`.
-- A rodada automática confere, a cada 10 minutos, quem continua ativo no SIGA e com quais projetos
-  (`siga_usuarios_conferir`): o desligado perde as obras com a sessão aberta.
+- A rodada automática confere, a cada 10 minutos, quem continua ativo no SIGA e com quais projetos, pelo mesmo
+  perfil (`siga_usuarios_conferir`): o desligado, o apoio que ficou sem chefe e o chefe que perdeu o projeto perdem
+  as obras com a sessão aberta.
+- O nome gravado no SIGA como quem cadastrou é o `usuario_nome` de lá sem os espaços das pontas e sem espaço
+  repetido, como o SIGA o guarda ao entrar.
 - Limite de entrada: 8 senhas erradas por usuário e 40 por origem em 15 minutos (`integracao_login_tentativa`).
 - A conta de quem entra pelo SIGA tem um endereço interno (`siga-<id>@<empresa>.siga.infrawork-web.vercel.app`)
   e uma senha que ninguém conhece: ela só entra por `siga-login`.
@@ -109,16 +125,29 @@ adm):
 - **Fila de saída** (`integracao_saida`): o gatilho da produção põe um envio por lançamento mudado; o conector
   (`siga`, ação `enviar`) lê o lote (`siga_saida_lote`), grava e marca o resultado (`siga_saida_concluir`). O
   banco avisa o conector quando algo entra na fila (pg_net) e a rodada de 10 minutos envia o que sobrou.
-- **Como grava** (igual ao Monito): `INSERT ... ON DUPLICATE KEY UPDATE` pela chave `app_uuid`, que leva o `id`
-  do nosso lançamento, então repetir o envio não duplica. Código e nome vão juntos, lidos do cadastro do SIGA; a
+- **Como grava**: `INSERT ... ON DUPLICATE KEY UPDATE` pela chave `app_uuid`, que leva o `id` do nosso
+  lançamento, então repetir o envio não duplica. Código e nome vão juntos, lidos do cadastro do SIGA; a
   quantidade vai na unidade de lá (quantidade daqui ÷ fator do de-para); a estaca vai como `"45+390 - 46+429"`;
   `cadastrador_nome` é o nome do usuário do SIGA de quem lançou.
+- **O que sai do cadastro do SIGA**, como o SIGA web grava, na inclusão e na alteração
+  (`_shared/siga-producao-regras.ts`):
+  - o **encarregado** é o da equipe naquele projeto (`cdt_projeto_tem_equipe`), não o escolhido no lançamento. O
+    do lançamento só vai, pelo de-para, quando o SIGA não tem esse vínculo. Na leitura seguinte o lançamento
+    daqui passa a mostrar o encarregado que ficou no SIGA;
+  - a **prioridade** é a do serviço no projeto (`cdt_projeto_tem_servico_executado`); `'N'` sem o vínculo;
+  - o **material** é o do serviço (código, nome e unidade), sempre que o serviço tem material, com a quantidade
+    lançada ou 0,00. Serviço que no SIGA não tem material vai sem material: o nome do material daqui não é
+    gravado sem o código de lá, e na leitura seguinte o material aplicado sai também do lançamento daqui.
 - **Lançamento que nasceu no SIGA**: alterado pelo número dele, e só nas colunas que mudaram (a fila guarda o
-  antes e o depois). Texto da estaca, prioridade, material e quem cadastrou não são reescritos.
+  antes e o depois). Trocar a equipe leva o encarregado dela no projeto; trocar o serviço leva a unidade e a
+  prioridade dele. Texto da estaca, material e quem cadastrou não são reescritos.
 - **Exclusão**: `deletado = 'S'` com quem excluiu. Nada é apagado.
-- **Quem pode**: o usuário precisa estar ligado a um usuário ativo do SIGA com o projeto da obra, e o serviço, a
-  equipe, o encarregado e o local do lançamento precisam ter de-para. A recusa acontece na hora de lançar, com o
-  motivo; o conector confere de novo no SIGA antes de gravar.
+- **Quem pode**: o usuário precisa estar ligado a um usuário ativo do SIGA com perfil para lançar e com o projeto
+  da obra (ver "Usuários"), e o serviço, a equipe, o encarregado e o local do lançamento precisam ter de-para. A
+  recusa acontece na hora de lançar, com o motivo; o conector confere o perfil de novo no SIGA antes de gravar, e o
+  envio de quem perdeu o perfil fica com o motivo. A produção não pede permissão de método do SIGA: o app de
+  campo é o canal de lançamento combinado com a Tecpav, e quase nenhum chefe tem a permissão da tela de produção
+  do SIGA web.
 - **Vários cadastros do SIGA para um daqui**: vale o que o lançamento já tem lá; no lançamento novo, o marcado
   como principal.
 - **Falha**: o lançamento fica aqui, o envio fica com o motivo e é tentado de novo (5 vezes; depois, só com
@@ -137,9 +166,23 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
 - **Função `siga-campo`**: o app fala só com ela. Catálogos (obras do projeto, caminhões do chefe, serviços por
   contrato, locais de carga e destinos), conferência do cabeçalho e envio, na hora, com a resposta que o app
   precisa para reabrir a ficha no campo certo. Exige poder lançar na obra e estar ligado a um usuário do SIGA.
+- **Quem pode lançar** é o que o SIGA web deixa (perfil em "Usuários"; os métodos, em `docs/siga/MAPEAMENTO.md`):
+  - apoio sem chefe e perfil sem acesso são recusados (`PERFIL_NAO_SUPORTADO`, com o motivo);
+  - as obras do Carreteiro são as ativas dos projetos do chefe de quem lança (`sys_usuario_tem_projeto`), dentro
+    do projeto ligado; o administrador vê todas as do projeto ligado. O chefe administrativo da obra
+    (`cdt_obra.obra_chefe_administrativo_id`) é outro cargo e não entra na conta. Obra de projeto que o chefe não
+    tem é recusada (`PROJETO_NAO_AUTORIZADO`);
+  - a permissão exigida é a do formulário da tela, que é a barreira do SIGA web (ele não confere os métodos que
+    gravam a parte diária, a ficha e as viagens): Carreteiros para o caminhão de terceiro, MVE para a parte
+    diária e para as viagens do caminhão próprio; no pequeno porte, a de inserir. No Carreteiro ela é pedida de
+    quem não é administrador pelo cadastro; na Parte Diária, de todos. Sem ela, a conferência e o envio recusam
+    (`SEM_PERMISSAO_METODO`) dizendo o que falta;
+  - quem tem a permissão de administrador temporário do módulo age nele como administrador: transferência 2, sem
+    prazo retroativo, sem bloqueio de chefe. Vale só naquele módulo (Carreteiro, MVE ou pequeno porte).
 - **Regras portadas**, não reescritas: `_shared/monito/` é o código do Monito (`backend/src/carreteiro`,
   `parteDiaria`, `db/sigaWrite.ts`, `db/sigaParteDiaria.ts`) com o encanamento trocado (uma conexão por
-  requisição, entregue por `ctx.ts`). As regras de tela têm uma cópia idêntica no app
+  requisição, entregue por `ctx.ts`) e, no que o Monito divergia do SIGA web, a regra do SIGA (o perfil e as
+  permissões de quem lança). As regras de tela têm uma cópia idêntica no app
   (`campo/src/features/carreteiroSiga/carreteiroRegras.ts`) e um teste compara as duas.
 - **Só insere.** Alterar e excluir depois de enviado continua no SIGA web.
 - **Registro de cada envio** em `integracao_documento` (id gerado no aparelho, o que veio, o que foi gravado, os
@@ -196,7 +239,8 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
   - pequeno porte (`parte_diaria_enviar_epp`): um período em `mvt_equipamento_pequeno` e, na mesma transação, o
     valor e o QR de todos os períodos do mês recalculados;
   - escopo: a obra do InfraWork é ligada a um projeto do SIGA. As listas de obras só trazem as desse projeto e o
-    envio com obra de outro é recusado (`PROJETO_NAO_AUTORIZADO`). Os equipamentos são os do chefe, como no Monito;
+    envio com obra de outro é recusado (`PROJETO_NAO_AUTORIZADO`). Os equipamentos são os do chefe de quem lança
+    (todos, para o administrador), como no SIGA;
   - simulação: confere tudo contra o SIGA e guarda as linhas que seriam gravadas (com o início encadeado, o km
     real e, no pequeno porte, o recálculo do mês feito em memória), sem inserir nem atualizar nada;
   - reenvio: o mesmo id devolve a resposta guardada; as mesmas linhas já gravadas (pelo Monito ou sem o registro
@@ -211,19 +255,21 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
 - **No app** (`campo/src/features/carreteiroSiga/`, `routes/carreteiro-siga/`): em obra do SIGA o cartão Carreteiro
   entra no lugar de Viagens. Lista, ficha, viagens (padrão do dia, viagem rápida, repetir última) e revisão, com
   rascunho automático, fila local e as listas do SIGA guardadas para uso sem sinal. Recusa corrigível reabre a
-  ficha no campo; recusa que o administrador resolve (módulo desligado, usuário sem vínculo) deixa reenviar a
-  mesma ficha. O caminhão da frota própria vem marcado; a ficha que o servidor guardou aparece como "Aguardando a
+  ficha no campo; recusa que o administrador resolve (módulo desligado, usuário sem vínculo; no SIGA, apoio sem
+  chefe ou falta da permissão da tela) deixa reenviar a mesma ficha. O caminhão da frota própria vem marcado; a ficha que o servidor guardou aparece como "Aguardando a
   Parte Diária", com o que falta, e sai da lista quando entra. Na Parte Diária, a linha do caminhão com viagens
   avisa que a ficha é lançada no Carreteiro.
 - **No web**: uma linha por módulo na seção Gravação no SIGA, o selo Carreteiro na aba Serviços (com "Vira
   produção" ou "Não vira produção") e a consulta Acompanhamento › Lançamentos no SIGA.
-- Roteiros de teste contra a cópia local: `scripts/siga-local/`.
+- Roteiros de teste contra a cópia local: `scripts/siga-local/` (o perfil na entrada e na conferência, a
+  produção, o Carreteiro, a Parte Diária e a frota própria).
 
 Regras que valem sempre:
 
 - **O SIGA é a verdade.** Em conflito, vale o que está lá.
-- **A escrita segue o Monito.** O conector só inclui e altera linhas de `pnj_controle_producao`, nunca apaga e
-  nunca toca em cadastro. Não há base de homologação do SIGA: a gravação é provada numa cópia local e, em
+- **A escrita segue o SIGA web**, e o Monito onde os dois fazem igual: no que o Monito divergia (o perfil de quem
+  lança, e o encarregado, a prioridade e o material da produção), vale o SIGA web. O conector só inclui e altera
+  linhas de `pnj_controle_producao`, nunca apaga e nunca toca em cadastro. Não há base de homologação do SIGA: a gravação é provada numa cópia local e, em
   produção, em simulação e depois numa obra piloto.
 - **De-para obrigatório.** Para gravar é preciso o código do SIGA do serviço, da equipe, do encarregado e do
   local.

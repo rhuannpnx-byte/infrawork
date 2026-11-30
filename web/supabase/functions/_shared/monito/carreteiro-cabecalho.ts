@@ -1,5 +1,12 @@
 // Portado do Monito Mobile (backend/src/carreteiro/cabecalho.ts). Mantido o mais próximo possível do original, para as regras
-// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou só o encanamento (imports e conexão).
+// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou o encanamento (imports e conexão) e, para
+// ficar igual ao SIGA web, quem é o usuário:
+//  - o perfil vem do cadastro (_shared/siga-perfil.ts), não mais da dedução do Monito: apoio sem chefe e perfil que
+//    o SIGA não deixa lançar são recusados, e a obra tem de ser de um projeto do chefe de quem lança;
+//  - quem tem `mvtCarreteiroActionAdministradorTemporario` age como administrador (transferência 2, sem prazo
+//    retroativo, sem bloqueio de chefe nem de medição);
+//  - quem não é administrador pelo cadastro precisa da permissão do formulário do módulo, que é a barreira do SIGA
+//    web para lançar (os métodos que gravam a ficha e as viagens não são conferidos lá).
 /**
  * Regras de cabeçalho da ficha de carreteiro (seção 6.1–6.7 do
  * APP-CARRETEIRO-ALINHAMENTO-SIGA.md). Usadas pelo `POST /sync/carreteiro`
@@ -8,10 +15,8 @@
 import { listMvesParteDiaria } from './siga-parte-diaria-db.ts';
 import { primeiroDiaDoMes, ultimoDiaDoMes } from './parte-diaria-regras.ts';
 import {
-  getAcessoUsuario,
   getChefeAtualDoMve,
   getChefeObraNaData,
-  getChefeVinculadoAoSuporte,
   getDiasRetroativoLancamento,
   getObraResumo,
   getUltimaTransferenciaMve,
@@ -19,12 +24,20 @@ import {
   listServicosContratoMve,
   mveTemContratoVigente,
   mveTemMedicaoGerada,
-  temPermissaoInibirRetroativo,
-  userHasProjeto,
   type ObraResumo,
   type UsuarioResumo,
 } from './siga-db.ts';
 import { bloqueadoPorTransferencia, dataBR, hojeSP } from './carreteiro-regras.ts';
+import { pool } from './ctx.ts';
+import {
+  adminDoCadastro,
+  perfilNoModulo,
+  perfilNoSiga,
+  perfilTemMetodo,
+  recusaDoPerfil,
+  temProjeto,
+  type PerfilSiga,
+} from '../siga-perfil.ts';
 
 export interface Recusa {
   status: number;
@@ -32,18 +45,26 @@ export interface Recusa {
   message: string;
 }
 
-/** 6.1 — obra existe e o usuário tem acesso ao projeto dela. */
+/** O perfil de quem lança no Carreteiro: o do cadastro, ou administrador para quem tem o administrador temporário do módulo. */
+export async function perfilDoCarreteiro(usuarioId: number): Promise<PerfilSiga> {
+  return perfilNoModulo(pool(), await perfilNoSiga(pool(), usuarioId), 'mvtCarreteiro');
+}
+
+/**
+ * 6.1 — obra existe e o perfil alcança o projeto dela: administrador, qualquer projeto; chefe de equipe, os dele;
+ * apoio, os do chefe. Quem não tem perfil para lançar (apoio sem chefe, perfil sem acesso) é recusado com o motivo.
+ */
 export async function autorizarObra(
-  user: { sub: number; projetos: number[] },
+  perfil: PerfilSiga,
   obraId: number,
 ): Promise<{ obra: ObraResumo } | { recusa: Recusa }> {
   const obra = await getObraResumo(obraId);
   if (obra == null) {
     return { recusa: { status: 404, code: 'OBRA_NAO_ENCONTRADA', message: `Obra ${obraId} não encontrada.` } };
   }
-  const cachedOk = user.projetos.length === 0 || user.projetos.includes(obra.projetoId);
-  const dbOk = await userHasProjeto(user.sub, obra.projetoId);
-  if (!cachedOk || !dbOk) {
+  const semPerfil = recusaDoPerfil(perfil);
+  if (semPerfil) return { recusa: semPerfil };
+  if (!temProjeto(perfil, obra.projetoId)) {
     return {
       recusa: {
         status: 403,
@@ -54,6 +75,13 @@ export async function autorizarObra(
   }
   return { obra };
 }
+
+/**
+ * O método que o SIGA web exige para lançar: o do formulário do módulo. Caminhão de terceiro é lançado na tela
+ * Carreteiros; as viagens do caminhão próprio, a partir da linha do dia na tela MVE (parte diária).
+ */
+export const METODO_DO_CARRETEIRO = 'mvtCarreteiroActionIncluirFormulario';
+export const METODO_DO_CARRETEIRO_PROPRIO = 'mvtMveActionIncluirFormulario';
 
 export interface AvaliacaoCabecalho {
   ehAdmin: boolean;
@@ -72,12 +100,13 @@ function somarDias(iso: string, dias: number): string {
 }
 
 /**
- * 6.2–6.7. Admin (tp_acesso AS/AC) pula 6.4, 6.5 e 6.6, como no SIGA.
+ * 6.2–6.7. Admin (AS/AC, ou administrador temporário do módulo) pula 6.4, 6.5 e 6.6, como no SIGA.
  * `capturedAt` é a referência do prazo retroativo (decisão (b) do documento:
  * quem lançou offline dentro do prazo não é punido pela demora do envio).
  */
 export async function avaliarCabecalho(input: {
-  usuarioId: number;
+  /** O perfil de quem lança, já no módulo (`perfilDoCarreteiro`). */
+  perfil: PerfilSiga;
   obraId: number;
   mveId: number;
   dt: string;
@@ -91,13 +120,38 @@ export async function avaliarCabecalho(input: {
    */
   proprio?: boolean;
 }): Promise<AvaliacaoCabecalho> {
-  const { usuarioId, obraId, mveId, dt } = input;
+  const { perfil, obraId, mveId, dt } = input;
   const res: AvaliacaoCabecalho = { ehAdmin: false, chefe: null, transferenciaId: null, bloqueios: [], avisos: [] };
   const bloquear = (status: number, code: string, message: string) => {
     res.bloqueios.push({ status, code, message });
     return input.pararNoPrimeiro;
   };
   const semPermissao = `Você não possui permissão para inserir movimentação no dia ${dataBR(dt)}.`;
+
+  // Quem não tem perfil para lançar não tem mais o que conferir.
+  const semPerfil = recusaDoPerfil(perfil);
+  if (semPerfil) {
+    res.bloqueios.push(semPerfil);
+    return res;
+  }
+  res.ehAdmin = perfil.papel === 'admin';
+
+  // Permissão do formulário do módulo, para quem não é administrador pelo cadastro.
+  if (!adminDoCadastro(perfil)) {
+    const metodo = input.proprio ? METODO_DO_CARRETEIRO_PROPRIO : METODO_DO_CARRETEIRO;
+    if (
+      !(await perfilTemMetodo(pool(), perfil, metodo)) &&
+      bloquear(
+        403,
+        'SEM_PERMISSAO_METODO',
+        input.proprio
+          ? 'Seu usuário não tem permissão para lançar viagens de caminhão próprio no SIGA: falta a permissão Inserir, Editar ou Clonar da tela MVE. Peça ao administrador do SIGA.'
+          : 'Seu usuário não tem permissão para lançar Carreteiro no SIGA: falta a permissão Inserir, Editar ou Clonar da tela Carreteiros. Peça ao administrador do SIGA.',
+      )
+    ) {
+      return res;
+    }
+  }
 
   // 6.2 Chefe: histórico do projeto da obra na data; senão, chefe atual do caminhão.
   res.chefe = (await getChefeObraNaData(obraId, dt)) ?? (await getChefeAtualDoMve(mveId));
@@ -126,9 +180,6 @@ export async function avaliarCabecalho(input: {
     }
   }
 
-  const acesso = await getAcessoUsuario(usuarioId);
-  res.ehAdmin = acesso != null && (acesso.tpAcesso === 'AS' || acesso.tpAcesso === 'AC');
-
   if (res.ehAdmin) {
     res.transferenciaId = 2; // mesmo valor que o SIGA web grava para admin
   } else {
@@ -141,10 +192,8 @@ export async function avaliarCabecalho(input: {
       return res;
     }
 
-    // 6.5 Transferência — "chefe da sessão" conforme o perfil
-    let chefeSessao = res.chefe?.id ?? null;
-    if (acesso?.tpAcesso === 'CE') chefeSessao = usuarioId;
-    else if (acesso?.tpAcesso === 'SU') chefeSessao = (await getChefeVinculadoAoSuporte(usuarioId)) ?? chefeSessao;
+    // 6.5 Transferência — "chefe da sessão" conforme o perfil: o próprio chefe de equipe, ou o chefe do apoio
+    const chefeSessao = perfil.chefeEfetivo;
     const ult = await getUltimaTransferenciaMve(mveId);
     res.transferenciaId = ult?.id ?? null;
     if (
@@ -156,21 +205,19 @@ export async function avaliarCabecalho(input: {
       return res;
     }
 
-    // 6.6 Prazo retroativo — só CE/SU sem a permissão de inibir
-    if (acesso != null && (acesso.tpAcesso === 'CE' || acesso.tpAcesso === 'SU')) {
-      const dias = await getDiasRetroativoLancamento();
-      if (dias != null && !(await temPermissaoInibirRetroativo(usuarioId, acesso.empresaId))) {
-        const referencia = input.capturedAt ? hojeSP(new Date(input.capturedAt)) : hojeSP();
-        if (
-          dt < somarDias(referencia, -dias) &&
-          bloquear(
-            422,
-            'PRAZO_RETROATIVO',
-            `Você possui ${dias} dias de prazo para realizar seus lançamentos das movimentações. Contate o administrador!`,
-          )
-        ) {
-          return res;
-        }
+    // 6.6 Prazo retroativo — só CE/SU (quem chega aqui) sem a permissão de inibir
+    const dias = await getDiasRetroativoLancamento();
+    if (dias != null && !(await perfilTemMetodo(pool(), perfil, 'mvtCarreteiroActionInibirDataRetroativa'))) {
+      const referencia = input.capturedAt ? hojeSP(new Date(input.capturedAt)) : hojeSP();
+      if (
+        dt < somarDias(referencia, -dias) &&
+        bloquear(
+          422,
+          'PRAZO_RETROATIVO',
+          `Você possui ${dias} dias de prazo para realizar seus lançamentos das movimentações. Contate o administrador!`,
+        )
+      ) {
+        return res;
       }
     }
   }

@@ -18,6 +18,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { json } from './cors.ts'
 import { lerTodas } from './paginar.ts'
+import type { PerfilSiga } from './siga-perfil.ts'
 import { pool } from './monito/ctx.ts'
 import { avaliarCabecalho } from './monito/carreteiro-cabecalho.ts'
 import {
@@ -125,6 +126,8 @@ export interface PedidoFichaPropria {
   modo: 'simulacao' | 'ligada'
   /** O usuário do SIGA de quem lança: é o nome dele que vai gravado. */
   usuario: UsuarioFicha
+  /** O perfil dele no SIGA, no módulo do Carreteiro (quem recebe as viagens do caminhão próprio). */
+  perfil: PerfilSiga
   /** O usuário do InfraWork (integracao_documento.usuario_id). */
   callerId: string
   ficha: FichaCarreteiroDto
@@ -146,7 +149,7 @@ export async function enviarFichaPropria(p: PedidoFichaPropria): Promise<Respons
   }
   const agora = (): string => new Date().toISOString()
   const cabecalhoDaFicha = () =>
-    avaliarCabecalho({ usuarioId: usuario.sub, obraId: ficha.obraId, mveId: ficha.mveId, dt, capturedAt: ficha.capturedAt, pararNoPrimeiro: true, proprio: true })
+    avaliarCabecalho({ perfil: p.perfil, obraId: ficha.obraId, mveId: ficha.mveId, dt, capturedAt: ficha.capturedAt, pararNoPrimeiro: true, proprio: true })
 
   // ── simulação: confere e calcula contra o SIGA, sem gravar e sem deixar nada esperando ──
   if (p.modo === 'simulacao') {
@@ -275,7 +278,7 @@ const documentoDe = (d: DocAguardando): Documento => ({
 async function usuarioDaEspera(admin: SupabaseClient, d: DocAguardando): Promise<UsuarioFicha | null> {
   const u = (d.enviado?.espera as { usuario?: { sub?: unknown; nome?: unknown } } | undefined)?.usuario
   const sub = Number(u?.sub)
-  if (Number.isInteger(sub) && sub > 0 && typeof u?.nome === 'string' && u.nome.trim() !== '') return { sub, nome: u.nome, projetos: [] }
+  if (Number.isInteger(sub) && sub > 0 && typeof u?.nome === 'string' && u.nome.trim() !== '') return { sub, nome: u.nome }
   if (!d.usuario_id) return null
   const { data } = await admin
     .from('integracao_usuario')
@@ -283,7 +286,7 @@ async function usuarioDaEspera(admin: SupabaseClient, d: DocAguardando): Promise
     .eq('user_id', d.usuario_id)
     .eq('integracao_id', d.integracao_id)
     .maybeSingle()
-  return data ? { sub: Number(data.externo_id), nome: String(data.externo_nome), projetos: [] } : null
+  return data ? { sub: Number(data.externo_id), nome: String(data.externo_nome) } : null
 }
 
 /** De quais (caminhão, dia) já existe linha do dia no SIGA: uma consulta por dia, para não custar uma dezena por ficha. */

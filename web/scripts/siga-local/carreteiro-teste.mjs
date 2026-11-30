@@ -1,5 +1,6 @@
 // Carreteiro de terceiros pela função siga-campo, no stack local (cópia local do SIGA + login falso na 5599):
-// catálogos, conferência, modo desligado, simulação, envio com os cálculos conferidos, reenvio e recusas.
+// catálogos, conferência, modo desligado, simulação, envio com os cálculos conferidos, reenvio e recusas, e quem
+// pode lançar pelo cadastro do SIGA (apoio sem chefe, obras do chefe, permissão por método, administrador temporário).
 import { execFileSync } from 'node:child_process'
 
 const URL = 'http://127.0.0.1:56421'
@@ -345,6 +346,161 @@ check(
   docs === 'enviado|4 simulado|1',
   docs
 )
+
+// ── quem pode lançar: o perfil e as permissões são os do cadastro do SIGA ──
+// O roteiro muda o cadastro do apontador01 (1, apoio do chefe 2) e o repõe em seguida. Nada aqui fica gravado: a
+// única ficha que entra (a do administrador temporário) é apagada, para o viagens-producao-teste.mjs contar as de antes.
+const dar = (permissao) =>
+  mysql(
+    `insert into sys_usuario_tem_permissao (usuario_tem_permissao_usuario_id, usuario_tem_permissao_empresa_id, usuario_tem_permissao_permissao_id) select 1, 1, ${permissao} from dual where not exists (select 1 from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id = 1 and usuario_tem_permissao_permissao_id = ${permissao})`
+  )
+const tirar = (permissao) =>
+  mysql(
+    `delete from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id = 1 and usuario_tem_permissao_permissao_id = ${permissao}`
+  )
+const reporCadastro = () => {
+  mysql(
+    `delete from sys_usuario_tem_usuario where usuario_tem_usuario_usuario_id = 1;
+     insert into sys_usuario_tem_usuario (usuario_tem_usuario_usuario_id, usuario_tem_usuario_chefe_equipe_id) values (1, 2);
+     delete from sys_usuario_tem_projeto where usuario_tem_projeto_usuario_id = 2;
+     insert into sys_usuario_tem_projeto (usuario_tem_projeto_usuario_id, usuario_tem_projeto_projeto_id) values (2, 174), (2, 999);
+     update sys_plano set plano_inativo = 'N' where plano_id = 1`
+  )
+  for (const p of [198, 348]) tirar(p)
+  dar(197)
+}
+const conferir = (token, dt = hoje, mve = 501) =>
+  campo(token, 'carreteiro_precheck', { obra_siga_id: obraR, mve_id: mve, dt })
+const umaViagem = (hora, mve = 501) =>
+  fichaR({
+    mveId: mve,
+    viagens: [viagem({ mveId: mve, cargaHora: `${hora}:00`, descargaHora: `${hora}:30` })]
+  })
+const codigos = (r) => (r.j.bloqueios ?? []).map((b) => b.code).join(',')
+const antesDoPerfil = fichas()
+try {
+  // apoio sem chefe: no SIGA não vê obra nem lança
+  mysql('delete from sys_usuario_tem_usuario where usuario_tem_usuario_usuario_id = 1')
+  const catSemChefe = await campo(apt, 'carreteiro_catalogo')
+  const camSemChefe = await campo(apt, 'carreteiro_caminhoes', { obra_siga_id: obraR, dt: hoje })
+  const preSemChefe = await conferir(apt)
+  const envSemChefe = await enviar(apt, umaViagem(13))
+  reporCadastro()
+  check(
+    'apoio sem chefe: sem obra no catálogo; a lista de caminhões, a conferência e o envio são recusados com o motivo',
+    catSemChefe.status === 200 &&
+      catSemChefe.j.obras?.length === 0 &&
+      camSemChefe.status === 403 &&
+      camSemChefe.j.error?.code === 'PERFIL_NAO_SUPORTADO' &&
+      preSemChefe.j.ok === false &&
+      codigos(preSemChefe) === 'PERFIL_NAO_SUPORTADO' &&
+      envSemChefe.status === 403 &&
+      envSemChefe.j.error?.code === 'PERFIL_NAO_SUPORTADO' &&
+      /sem chefe/.test(envSemChefe.j.error?.message ?? ''),
+    `${catSemChefe.j.obras?.length} / ${camSemChefe.status} ${camSemChefe.j.error?.code} / ${codigos(preSemChefe)} / ${envSemChefe.status} ${envSemChefe.j.error?.code} ${envSemChefe.j.error?.message}`
+  )
+
+  // chefe de equipe: só as obras dos projetos dele (e o apoio segue o chefe)
+  const chf = (
+    await (
+      await fetch(`${URL}/functions/v1/siga-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: ANON },
+        body: JSON.stringify({ usuario: 'chefe', senha: 'senha-certa' })
+      })
+    ).json()
+  ).access_token
+  const catChefe = await campo(chf, 'carreteiro_catalogo')
+  mysql(
+    'delete from sys_usuario_tem_projeto where usuario_tem_projeto_usuario_id = 2 and usuario_tem_projeto_projeto_id = 174'
+  )
+  const catChefeFora = await campo(chf, 'carreteiro_catalogo')
+  const catApoioFora = await campo(apt, 'carreteiro_catalogo')
+  const preChefeFora = await conferir(chf)
+  const envChefeFora = await enviar(chf, umaViagem(13))
+  reporCadastro()
+  check(
+    'chefe de equipe: vê as obras dos projetos dele (a urbana tem outro chefe administrativo e vem); sem o projeto, nem ele nem o apoio veem obra, e o envio é recusado',
+    catChefe.j.obras?.length === 2 &&
+      catChefeFora.status === 200 &&
+      catChefeFora.j.obras?.length === 0 &&
+      catApoioFora.j.obras?.length === 0 &&
+      codigos(preChefeFora) === 'PROJETO_NAO_AUTORIZADO' &&
+      envChefeFora.status === 403 &&
+      envChefeFora.j.error?.code === 'PROJETO_NAO_AUTORIZADO',
+    `${catChefe.j.obras?.length} / ${catChefeFora.j.obras?.length} ${catApoioFora.j.obras?.length} / ${codigos(preChefeFora)} / ${envChefeFora.status} ${envChefeFora.j.error?.code}`
+  )
+
+  // permissão por método: a do formulário da tela Carreteiros (Inserir, Editar ou Clonar), em plano ativo
+  tirar(197)
+  const preSemMetodo = await conferir(apt)
+  const envSemMetodo = await enviar(apt, umaViagem(13))
+  dar(198)
+  const preSoEditar = await conferir(apt)
+  mysql("update sys_plano set plano_inativo = 'S' where plano_id = 1")
+  const prePlanoInativo = await conferir(apt)
+  reporCadastro()
+  check(
+    'sem a permissão do formulário do Carreteiro no SIGA: a conferência diz o que falta e o envio é recusado; só com Editar passa; com o plano inativo a permissão não vale',
+    preSemMetodo.j.ok === false &&
+      codigos(preSemMetodo) === 'SEM_PERMISSAO_METODO' &&
+      /Carreteiros/.test(preSemMetodo.j.bloqueios?.[0]?.message ?? '') &&
+      envSemMetodo.status === 403 &&
+      envSemMetodo.j.error?.code === 'SEM_PERMISSAO_METODO' &&
+      preSoEditar.j.ok === true &&
+      codigos(prePlanoInativo) === 'SEM_PERMISSAO_METODO',
+    `${codigos(preSemMetodo)} ${preSemMetodo.j.bloqueios?.[0]?.message} / ${envSemMetodo.status} ${envSemMetodo.j.error?.code} / ${preSoEditar.j.ok} / ${codigos(prePlanoInativo)}`
+  )
+
+  // administrador temporário (permissão 348): age como administrador no módulo
+  const antiga = new Date(Date.parse(`${hoje}T12:00:00Z`) - 280 * 86_400_000)
+    .toISOString()
+    .slice(0, 10)
+  const preAntigaApoio = await conferir(apt, antiga)
+  dar(348)
+  const preAdm = await conferir(apt)
+  const preAntigaAdm = await conferir(apt, antiga)
+  mysql(
+    'delete from sys_usuario_tem_projeto where usuario_tem_projeto_usuario_id = 2 and usuario_tem_projeto_projeto_id = 174'
+  )
+  const catAdm = await campo(apt, 'carreteiro_catalogo')
+  const fAdm = umaViagem(14, 502)
+  const envAdm = await enviar(apt, fAdm)
+  const cabAdm = mysql(
+    `select carreteiro_transferencia_id, carreteiro_transferencia_insercao_id, carreteiro_chefe_equipe_id from mvt_carreteiro where carreteiro_id = ${envAdm.j.carreteiroId ?? 0}`
+  )
+    .split('\t')
+    .join('|')
+  reporCadastro()
+  const preDepois = await conferir(apt)
+  check(
+    'administrador temporário do Carreteiro: grava a transferência 2, não tem prazo retroativo e vê as obras do projeto mesmo sem o chefe ter o projeto; sem a permissão volta a ser apoio',
+    codigos(preAntigaApoio) === 'PRAZO_RETROATIVO' &&
+      preAdm.j.ok === true &&
+      preAdm.j.transferenciaId === 2 &&
+      preAntigaAdm.j.ok === true &&
+      catAdm.j.obras?.length === 2 &&
+      envAdm.status === 200 &&
+      cabAdm === '2|2|2' &&
+      preDepois.j.ok === true &&
+      preDepois.j.transferenciaId === 10,
+    `${codigos(preAntigaApoio)} / ${preAdm.j.ok} ${preAdm.j.transferenciaId} / ${preAntigaAdm.j.ok} ${codigos(preAntigaAdm)} / ${catAdm.j.obras?.length} / ${envAdm.status} ${JSON.stringify(envAdm.j).slice(0, 120)} ${cabAdm} / ${preDepois.j.transferenciaId}`
+  )
+  // a ficha do administrador temporário não fica: as de antes são as que o próximo roteiro conta
+  if (envAdm.j.carreteiroId) {
+    mysql(
+      `delete from mvt_carreteiro_rodoviario where carreteiro_rodoviario_carreteiro_id = ${envAdm.j.carreteiroId}; delete from mvt_carreteiro where carreteiro_id = ${envAdm.j.carreteiroId}`
+    )
+    sql(`delete from integracao_documento where id = '${fAdm.id}'`)
+  }
+  check(
+    'as recusas de perfil e de permissão não gravaram nada',
+    fichas() === antesDoPerfil,
+    String(fichas())
+  )
+} finally {
+  reporCadastro()
+}
 
 await modo('desligada')
 console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTUDO OK')

@@ -1,7 +1,8 @@
 // POST /functions/v1/siga-campo — os módulos do SIGA no app de campo: Carreteiro e Parte Diária.
 // O app fala só com esta função; ela é quem fala com o SIGA, com as regras portadas do Monito (_shared/monito).
 // Toda ação leva `obra_id` (a obra do InfraWork, ligada a um projeto do SIGA) e exige: poder lançar na obra e
-// estar ligado a um usuário do SIGA.
+// estar ligado a um usuário do SIGA. O que esse usuário pode lá sai do perfil dele no cadastro do SIGA
+// (_shared/siga-perfil.ts): administrador, chefe de equipe ou apoio de um chefe, e as permissões por método.
 //   { acao: 'carreteiro_catalogo', dt? }                       obras do projeto, locais de carga e destinos
 //   { acao: 'carreteiro_caminhoes', obra_siga_id, dt? }        chefe da obra na data e os caminhões dele: os de
 //                                                              terceiro e os da frota própria (`proprio: true`)
@@ -28,7 +29,6 @@
 import { handlePreflight, json } from '../_shared/cors.ts'
 import { resolveCaller } from '../_shared/auth.ts'
 import { abrirSiga, consultar, motivoDoErroSiga, segredoParaCredencial, type ConexaoSiga } from '../_shared/siga.ts'
-import { papelDoUsuario } from '../_shared/siga-usuario.ts'
 import {
   destinosDoProjeto,
   locaisDeCarga,
@@ -37,7 +37,12 @@ import {
 } from '../_shared/siga-carreteiro-catalogo.ts'
 import { comConexao, pool, withTransaction } from '../_shared/monito/ctx.ts'
 import { fichaCarreteiroSchema } from '../_shared/monito/carreteiro-schema.ts'
-import { autorizarObra, avaliarCabecalho, avisosContratoDuplicado } from '../_shared/monito/carreteiro-cabecalho.ts'
+import {
+  autorizarObra,
+  avaliarCabecalho,
+  avisosContratoDuplicado,
+  perfilDoCarreteiro
+} from '../_shared/monito/carreteiro-cabecalho.ts'
 import { prepararViagens } from '../_shared/monito/carreteiro-viagens.ts'
 import { dataBR, hojeSP, valorFicha } from '../_shared/monito/carreteiro-regras.ts'
 import { primeiroDiaDoMes, ultimoDiaDoMes } from '../_shared/monito/parte-diaria-regras.ts'
@@ -116,7 +121,7 @@ Deno.serve(async (req) => {
   if (!quem)
     return recusa(403, 'USUARIO_SEM_VINCULO', 'O seu usuário precisa estar ligado ao usuário do SIGA (Gerencial › Usuários).')
   if (!quem.ativo) return recusa(403, 'USUARIO_INATIVO', 'O seu usuário está inativo no SIGA.')
-  const usuario = { sub: Number(quem.externo_id), nome: String(quem.externo_nome), projetos: [] as number[] }
+  const usuario = { sub: Number(quem.externo_id), nome: String(quem.externo_nome) }
 
   const { data: seg, error: segErr } = await admin
     .rpc('integracao_segredo', { _empresa_id: integracao.empresa_id, _tipo: 'siga' })
@@ -138,9 +143,8 @@ Deno.serve(async (req) => {
     const conexao = con
     return await comConexao(conexao, async () => {
       if (acao === 'carreteiro_catalogo') {
-        const papel = await papelDoUsuario(conexao, usuario.sub)
         const [obras, locais, rodoviario, urbana] = [
-          await obrasDoProjeto(conexao, projeto, papel.papel === 'admin' ? null : papel.chefeEfetivo),
+          await obrasDoProjeto(conexao, projeto, await perfilDoCarreteiro(usuario.sub)),
           await locaisDeCarga(conexao, projeto),
           await destinosDoProjeto(conexao, projeto, 'rodoviario'),
           await destinosDoProjeto(conexao, projeto, 'urbana')
@@ -153,6 +157,8 @@ Deno.serve(async (req) => {
         if (!obraSiga) return recusa(400, 'OBRA_ID_INVALIDO', 'Informe a obra do SIGA.')
         const fora = await obraDoProjeto(obraSiga)
         if (fora) return fora
+        const auth = await autorizarObra(await perfilDoCarreteiro(usuario.sub), obraSiga)
+        if ('recusa' in auth) return recusa(auth.recusa.status, auth.recusa.code, auth.recusa.message)
         const dt = data(body.dt)
         const chefe = await getChefeObraNaData(obraSiga, dt)
         if (!chefe)
@@ -187,11 +193,12 @@ Deno.serve(async (req) => {
         const dt = data(body.dt)
         const fora = await obraDoProjeto(obraSiga)
         if (fora) return fora
-        const auth = await autorizarObra(usuario, obraSiga)
+        const perfil = await perfilDoCarreteiro(usuario.sub)
+        const auth = await autorizarObra(perfil, obraSiga)
         if ('recusa' in auth)
           return json({ ok: false, chefe: null, transferenciaId: null, bloqueios: [{ code: auth.recusa.code, message: auth.recusa.message }], avisos: [] })
         const proprio = ((await getMveTp(mveId)) ?? 'C') !== 'C'
-        const cab = await avaliarCabecalho({ usuarioId: usuario.sub, obraId: obraSiga, mveId, dt, pararNoPrimeiro: false, proprio })
+        const cab = await avaliarCabecalho({ perfil, obraId: obraSiga, mveId, dt, pararNoPrimeiro: false, proprio })
         const avisos = await avisosContratoDuplicado(mveId, dt)
         if (proprio) {
           const linhas = await listLinhasDoDiaParaFicha(mveId, dt)
@@ -259,8 +266,9 @@ Deno.serve(async (req) => {
 
       const fora = await obraDoProjeto(ficha.obraId)
       if (fora) return fora
-      // 6.1 obra e acesso ao projeto
-      const auth = await autorizarObra(usuario, ficha.obraId)
+      // 6.1 obra e acesso ao projeto, pelo perfil de quem lança no SIGA
+      const perfil = await perfilDoCarreteiro(usuario.sub)
+      const auth = await autorizarObra(perfil, ficha.obraId)
       if ('recusa' in auth) return recusa(auth.recusa.status, auth.recusa.code, auth.recusa.message)
       if (ficha.viagens.length === 0) return recusa(422, 'VIAGEM_INVALIDA', 'Ficha sem viagens.')
       // o tipo da ficha é o da obra (no Monito o servidor aceitava o que o app mandava)
@@ -275,7 +283,7 @@ Deno.serve(async (req) => {
       const mveTp = await getMveTp(ficha.mveId)
       if (mveTp != null && mveTp !== 'C')
         return await enviarFichaPropria({
-          admin, obraId, integracaoId: vinc.integracao_id, projeto, modo, usuario, callerId: caller.id, ficha,
+          admin, obraId, integracaoId: vinc.integracao_id, projeto, modo, usuario, perfil, callerId: caller.id, ficha,
           prefixo: caminhao?.prefixo != null ? String(caminhao.prefixo) : null,
           anterior: anterior ? { estado: String(anterior.estado), resposta: anterior.resposta } : null
         })
@@ -305,7 +313,7 @@ Deno.serve(async (req) => {
       }
 
       // 6.2–6.7 cabeçalho: chefe, caminhão, medição, transferência, retroativo, vigência
-      const cab = await avaliarCabecalho({ usuarioId: usuario.sub, obraId: ficha.obraId, mveId: ficha.mveId, dt, capturedAt: ficha.capturedAt, pararNoPrimeiro: true })
+      const cab = await avaliarCabecalho({ perfil, obraId: ficha.obraId, mveId: ficha.mveId, dt, capturedAt: ficha.capturedAt, pararNoPrimeiro: true })
       const bloqueio = cab.bloqueios[0]
       if (bloqueio) return recusa(bloqueio.status, bloqueio.code, bloqueio.message)
       const chefe = cab.chefe!

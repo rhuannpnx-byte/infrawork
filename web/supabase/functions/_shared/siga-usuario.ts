@@ -1,8 +1,9 @@
-// Usuários do SIGA: quem são, em quais projetos podem lançar e a conferência da senha.
-// A senha tem formato próprio do SIGA, que não reproduzimos: quem confere é a tela de login dele (como faz o
-// Monito). Nada aqui guarda nem registra a senha.
+// Usuários do SIGA: quem são e a conferência da senha. Em quais projetos cada um pode lançar sai do perfil dele
+// (siga-perfil.ts). A senha tem formato próprio do SIGA, que não reproduzimos: quem confere é a tela de login dele
+// (como faz o Monito). Nada aqui guarda nem registra a senha.
 
 import { consultar, type ConexaoSiga } from './siga.ts'
+import { nomeComoNoSiga, perfilNoSiga } from './siga-perfil.ts'
 
 export interface UsuarioSiga {
   id: number
@@ -16,7 +17,7 @@ const COLUNAS = 'usuario_id as id, trim(usuario_login) as login, trim(usuario_no
 const paraUsuario = (l: { id: unknown; login: unknown; nome: unknown }): UsuarioSiga => ({
   id: Number(l.id),
   login: String(l.login ?? ''),
-  nome: String(l.nome ?? '')
+  nome: nomeComoNoSiga(l.nome)
 })
 
 /** Os usuários ativos do SIGA, por nome. */
@@ -46,70 +47,12 @@ export async function usuarioPorId(con: ConexaoSiga, id: number): Promise<Usuari
   return linhas[0] ? paraUsuario(linhas[0]) : null
 }
 
-/**
- * Projetos em que o usuário pode lançar; null = todos. A regra é a do SIGA, como o Monito a lê:
- *   - usuário de apoio (tem chefe em sys_usuario_tem_usuario): os projetos do chefe;
- *   - chefe (chefia obra ativa ou tem apoio): os projetos dele em sys_usuario_tem_projeto;
- *   - quem não é nem um nem outro é administrador: todos.
- */
-export async function projetosDoUsuario(con: ConexaoSiga, id: number): Promise<number[] | null> {
-  const apoio = await consultar<{ chefe: unknown }>(
-    con,
-    `select usuario_tem_usuario_chefe_equipe_id as chefe from sys_usuario_tem_usuario
-      where usuario_tem_usuario_usuario_id = ? limit 1`,
-    [id]
-  )
-  let dono: number
-  if (apoio[0]) dono = Number(apoio[0].chefe)
-  else {
-    const chefia = await consultar<{ n: unknown }>(
-      con,
-      `select (select count(*) from cdt_obra where obra_chefe_administrativo_id = ? and obra_status = 'A')
-            + (select count(*) from sys_usuario_tem_usuario where usuario_tem_usuario_chefe_equipe_id = ?) as n`,
-      [id, id]
-    )
-    if (Number(chefia[0]?.n ?? 0) === 0) return null
-    dono = id
-  }
-  const projetos = await consultar<{ projeto: unknown }>(
-    con,
-    `select usuario_tem_projeto_projeto_id as projeto from sys_usuario_tem_projeto
-      where usuario_tem_projeto_usuario_id = ?`,
-    [dono]
-  )
-  return projetos.map((p) => Number(p.projeto))
-}
-
-export interface PapelNoSiga {
-  /** suporte: tem chefe; chefe: chefia obra ativa ou tem apoio; admin: nenhum dos dois (vê tudo). */
-  papel: 'suporte' | 'chefe' | 'admin'
-  /** O chefe cujas obras e projetos valem para o usuário; null no administrador. */
-  chefeEfetivo: number | null
-}
-
-/** O papel do usuário como o Monito o deduz do SIGA (a mesma regra de `projetosDoUsuario`). */
-export async function papelDoUsuario(con: ConexaoSiga, id: number): Promise<PapelNoSiga> {
-  const apoio = await consultar<{ chefe: unknown }>(
-    con,
-    `select usuario_tem_usuario_chefe_equipe_id as chefe from sys_usuario_tem_usuario
-      where usuario_tem_usuario_usuario_id = ? limit 1`,
-    [id]
-  )
-  if (apoio[0]) return { papel: 'suporte', chefeEfetivo: Number(apoio[0].chefe) }
-  const chefia = await consultar<{ n: unknown }>(
-    con,
-    `select (select count(*) from cdt_obra where obra_chefe_administrativo_id = ? and obra_status = 'A')
-          + (select count(*) from sys_usuario_tem_usuario where usuario_tem_usuario_chefe_equipe_id = ?) as n`,
-    [id, id]
-  )
-  return Number(chefia[0]?.n ?? 0) > 0 ? { papel: 'chefe', chefeEfetivo: id } : { papel: 'admin', chefeEfetivo: null }
-}
-
 export interface SituacaoUsuario {
   externo_id: number
   ativo: boolean
   login?: string
   nome?: string
+  /** null = todos os projetos (administrador do SIGA); lista vazia = nenhum (sem perfil para lançar) */
   projetos?: number[] | null
 }
 
@@ -119,7 +62,7 @@ export async function situacaoDosUsuarios(con: ConexaoSiga, ids: number[]): Prom
   for (const id of ids) {
     const u = await usuarioPorId(con, id)
     if (!u) saida.push({ externo_id: id, ativo: false })
-    else saida.push({ externo_id: id, ativo: true, login: u.login, nome: u.nome, projetos: await projetosDoUsuario(con, id) })
+    else saida.push({ externo_id: id, ativo: true, login: u.login, nome: u.nome, projetos: (await perfilNoSiga(con, id)).projetos })
   }
   return saida
 }

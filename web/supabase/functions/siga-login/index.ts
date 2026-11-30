@@ -1,7 +1,8 @@
 // POST /functions/v1/siga-login  { usuario, senha, empresa_id? }
 // Entrada do apontador no app de campo com o usuário e a senha do SIGA (não há sessão ainda: é a entrada).
 //   1. confere o limite de tentativas;
-//   2. lê no SIGA quem é o usuário (ativo) e em quais projetos pode lançar;
+//   2. lê no SIGA quem é o usuário (ativo) e, pelo perfil dele no cadastro de lá, em quais projetos pode lançar
+//      (administrador: todos; chefe de equipe: os dele; apoio: os do chefe; sem perfil para lançar: nenhum);
 //   3. manda o usuário e a senha para a tela de login do SIGA da empresa; a senha não é guardada nem registrada;
 //   4. no primeiro acesso cria o usuário no InfraWork (apontador); em todo acesso atualiza as obras liberadas;
 //   5. devolve uma sessão normal do InfraWork.
@@ -11,13 +12,8 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { handlePreflight, json } from '../_shared/cors.ts'
 import { abrirSiga, segredoParaCredencial, type ConexaoSiga } from '../_shared/siga.ts'
 import { senhaQueNaoVaiAoSiga } from '../_shared/siga-senha.ts'
-import {
-  autenticarNoSiga,
-  projetosDoUsuario,
-  urlDeLogin,
-  usuarioPorLogin,
-  type UsuarioSiga
-} from '../_shared/siga-usuario.ts'
+import { perfilNoSiga } from '../_shared/siga-perfil.ts'
+import { autenticarNoSiga, urlDeLogin, usuarioPorLogin, type UsuarioSiga } from '../_shared/siga-usuario.ts'
 
 const TIPO = 'siga'
 const RECUSA = 'Usuário ou senha inválidos.'
@@ -87,7 +83,7 @@ Deno.serve(async (req) => {
       if (segErr || !seg) continue
       con = await abrirSiga(segredoParaCredencial((seg as { segredo: string }).segredo))
       const u = await usuarioPorLogin(con, usuario)
-      if (u) achados.push({ integracao: i, u, projetos: await projetosDoUsuario(con, u.id) })
+      if (u) achados.push({ integracao: i, u, projetos: (await perfilNoSiga(con, u.id)).projetos })
     } catch {
       semResposta = true
     } finally {

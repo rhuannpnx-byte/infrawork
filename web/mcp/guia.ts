@@ -87,10 +87,21 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   Quem lança em obra do SIGA precisa ser usuário de lá (o lançamento guarda o nome): o apontador entra no app de
   campo com o usuário e a senha do SIGA e recebe as obras dos projetos liberados para ele lá; engenheiro e apoio
   usam a conta do InfraWork ligada ao usuário do SIGA (integracoes.usuarios e integracoes.vincular_usuario).
+  Os projetos de cada um saem do perfil dele no cadastro do SIGA: administrador (AS, AC) tem todos; chefe de
+  equipe (CE), os dele; apoio (SU), os do chefe a que está ligado. Apoio sem chefe, perfil que o SIGA não usa
+  (AD, UC) e usuário sem empresa lá não têm projeto: entram, mas não recebem obra nem lançam, e ligar um usuário
+  do InfraWork a um deles não o deixa lançar ("não tem o projeto desta obra"). A conferência de 10 minutos
+  refaz essa conta: quem perde o chefe ou o projeto no SIGA perde a obra aqui.
   A obra ligada ao SIGA tem um modo de gravação (integracoes.gravacao): desligada (só leitura), simulacao (aceita o
   lançamento e mostra o que gravaria) ou ligada (lançar, alterar e excluir aqui grava no SIGA, por uma fila:
   integracoes.fila). Com a gravação ligada ou em simulação, o lançamento exige de-para do serviço, da equipe, do
   encarregado e do local, e quem lança precisa estar ligado a um usuário ativo do SIGA; a recusa diz o que falta.
+  Três campos da linha gravada saem do cadastro do SIGA, como o SIGA web grava, e não do lançamento: o
+  encarregado é o da equipe naquele projeto (o escolhido no lançamento só vai se o SIGA não tiver encarregado
+  para a equipe), a prioridade é a do serviço no projeto e o material é o do serviço (com a quantidade lançada,
+  ou zero; serviço sem material no SIGA vai sem material). Como o SIGA é a verdade, depois da leitura seguinte
+  o lançamento daqui mostra o encarregado e o material que ficaram lá. A produção não pede permissão de tela
+  do SIGA; o envio de quem perdeu o perfil fica na fila com o motivo.
   O Carreteiro (ficha do caminhão e viagens, para pagar o carreteiro) e a Parte Diária (boletim do equipamento)
   dessas obras são lançados no app de campo e gravados direto no SIGA, com as regras de lá; cada módulo tem o seu
   modo (integracoes.gravacao com modulo: desligada recusa o envio, simulacao confere e calcula contra o SIGA sem
@@ -106,7 +117,13 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   último do SIGA, a primeira linha do dia é a principal e as outras são frações; só hoje e ontem), e equipamento
   de pequeno porte, por período dentro do mês (o valor de todos os períodos do mês é recalculado a cada inserção).
   Os equipamentos são os do chefe de equipe de quem lança, e as obras, só as do projeto do SIGA ligado à obra do
-  InfraWork. Esses módulos só inserem, e só pelo app: não há lançamento, alteração nem exclusão deles pelo MCP
+  InfraWork (as dos projetos do chefe dele; o administrador do SIGA vê todas as do projeto ligado). No Carreteiro
+  e na Parte Diária vale o que o SIGA web deixa: além do perfil, a permissão do formulário da tela (Carreteiros
+  para caminhão de terceiro; MVE para a parte diária e para as viagens do caminhão próprio; inserir, no pequeno
+  porte), e quem tem a permissão de administrador temporário do módulo age nele como administrador (sem prazo
+  retroativo nem bloqueio de chefe). A recusa vem com o código (PERFIL_NAO_SUPORTADO, SEM_PERMISSAO_METODO,
+  PROJETO_NAO_AUTORIZADO) e diz o que falta; quem resolve é o administrador do SIGA.
+  Esses módulos só inserem, e só pelo app: não há lançamento, alteração nem exclusão deles pelo MCP
   (alterar e excluir é no SIGA web). Um serviço do
   orçamento parametrizado como lançado por viagens recebe como produção as viagens do carreteiro do SIGA ligadas a
   ele (de-para de serviço): a soma dos volumes do dia, lida do SIGA a cada 10 minutos.

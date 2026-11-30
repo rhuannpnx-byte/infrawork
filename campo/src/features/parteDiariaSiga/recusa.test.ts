@@ -101,6 +101,11 @@ describe('classificarFalhaEnvioPD', () => {
     }
     // as da ligação o administrador resolve: o mesmo lançamento vai de novo; as do SIGA, não
     for (const code of daLigacao) expect(recusaPodeReenviar(code)).toBe(true)
+    // as do cadastro de quem lança no SIGA (perfil e permissão da tela) também se resolvem lá, sem redigitar
+    for (const code of ['PERFIL_NAO_SUPORTADO', 'SEM_PERMISSAO_METODO']) {
+      expect(recusaTemCorrecaoPD(code)).toBe(false)
+      expect(recusaPodeReenviar(code)).toBe(true)
+    }
     for (const code of [
       'MEDICAO_GERADA',
       'DIA_BLOQUEADO',

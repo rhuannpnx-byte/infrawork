@@ -2,29 +2,13 @@
 // continuarem sendo as mesmas que já gravam no SIGA em produção; mudou só o encanamento (imports e conexão).
 // Aqui só o que o Carreteiro usa. No Monito há um pool; aqui cada requisição abre a sua conexão com a credencial
 // da empresa (Vault) e `pool()` devolve a conexão da requisição em curso.
+// O que saiu do original: quem é o usuário para o SIGA (perfil, chefe do apoio, projetos e permissão por método).
+// O Monito deduzia o perfil; aqui ele é lido do cadastro, num lugar só (_shared/siga-perfil.ts).
 import type mysql from 'npm:mysql2@3.11.5/promise'
 import { agoraNoSiga, pool, withTransaction } from './ctx.ts'
 import type { ResultadoCalculo } from './carreteiro-regras.ts'
 
 export { withTransaction }
-
-/** Verifica se o usuário tem permissão no projeto (SELECT no sys_usuario_tem_projeto). */
-export async function userHasProjeto(usuarioId: number, projetoId: number): Promise<boolean> {
-  // Admins veem todos os projetos — replicamos a regra do auth.service.ts:
-  // se não tem nenhuma linha em sys_usuario_tem_projeto, é admin.
-  const [vinculos] = await pool().query<mysql.RowDataPacket[]>(
-    `SELECT 1 FROM sys_usuario_tem_projeto WHERE usuario_tem_projeto_usuario_id = ? LIMIT 1`,
-    [usuarioId],
-  )
-  if (vinculos.length === 0) return true // admin
-  const [match] = await pool().query<mysql.RowDataPacket[]>(
-    `SELECT 1 FROM sys_usuario_tem_projeto
-      WHERE usuario_tem_projeto_usuario_id = ? AND usuario_tem_projeto_projeto_id = ?
-      LIMIT 1`,
-    [usuarioId, projetoId],
-  )
-  return match.length > 0
-}
 
 /** Resolve o projeto_id de uma obra (usado em authz de endpoints que recebem obra_id). */
 export async function getProjetoIdByObra(obraId: number): Promise<number | null> {
@@ -91,69 +75,6 @@ export async function usuarioExiste(usuarioId: number): Promise<boolean> {
 // ============================================================================
 
 export type Executor = mysql.Connection
-
-export interface AcessoUsuario {
-  empresaId: number
-  /** AS=adm sistema, AC=adm contratante, CE=chefe de equipe, SU=suporte, AD/UC=outros */
-  tpAcesso: string
-}
-
-/** Cada usuário do SIGA está em uma única empresa (conferido em 2026-09-14). */
-export async function getAcessoUsuario(usuarioId: number): Promise<AcessoUsuario | null> {
-  const [rows] = await pool().query<mysql.RowDataPacket[]>(
-    `SELECT empresa_tem_usuario_empresa_id AS empresa_id, empresa_tem_usuario_tp_acesso AS tp
-       FROM sys_empresa_tem_usuario
-      WHERE empresa_tem_usuario_usuario_id = ?
-      LIMIT 1`,
-    [usuarioId],
-  )
-  const r = rows[0]
-  return r ? { empresaId: Number(r.empresa_id), tpAcesso: String(r.tp) } : null
-}
-
-/** Chefe a quem o suporte está vinculado (sessaoId do SIGA para perfil SU). */
-export async function getChefeVinculadoAoSuporte(usuarioId: number): Promise<number | null> {
-  const [rows] = await pool().query<mysql.RowDataPacket[]>(
-    `SELECT usuario_tem_usuario_chefe_equipe_id AS chefe_id
-       FROM sys_usuario_tem_usuario
-      WHERE usuario_tem_usuario_usuario_id = ?
-      LIMIT 1`,
-    [usuarioId],
-  )
-  return rows[0]?.chefe_id != null ? Number(rows[0].chefe_id) : null
-}
-
-/** Permissão `mvtCarreteiroActionInibirDataRetroativa` (mesma consulta de sysUsuarioModel). */
-export async function temPermissaoInibirRetroativo(usuarioId: number, empresaId: number): Promise<boolean> {
-  return temPermissaoMetodo(usuarioId, empresaId, "mvtCarreteiroActionInibirDataRetroativa")
-}
-
-/** Usuário tem o método (sys_metodo.metodo_nome) no plano de permissões da empresa (A.13). */
-export async function temPermissaoMetodo(usuarioId: number, empresaId: number, metodoNome: string): Promise<boolean> {
-  const [rows] = await pool().query<mysql.RowDataPacket[]>(
-    `SELECT 1
-       FROM sys_plano_tem_permissao ptp
-       JOIN sys_permissao p               ON p.permissao_id = ptp.plano_tem_permissao_permissao_id
-       JOIN sys_usuario_tem_permissao utp ON utp.usuario_tem_permissao_permissao_id = ptp.plano_tem_permissao_permissao_id
-       JOIN sys_permissao_tem_metodo ptm  ON ptm.permissao_tem_metodo_permissao_id = utp.usuario_tem_permissao_permissao_id
-       JOIN sys_metodo me                 ON me.metodo_id = ptm.permissao_tem_metodo_metodo_id
-       JOIN sys_modulo mo                 ON mo.modulo_id = me.metodo_modulo_id
-       JOIN sys_pacote pa                 ON pa.pacote_id = mo.modulo_pacote_id
-       JOIN sys_plano pl                  ON pl.plano_id = ptp.plano_tem_permissao_plano_id
-       JOIN sys_empresa em                ON em.empresa_id = utp.usuario_tem_permissao_empresa_id
-      WHERE utp.usuario_tem_permissao_usuario_id = ?
-        AND utp.usuario_tem_permissao_empresa_id = ?
-        AND em.empresa_inativo = 'N' AND em.empresa_deletado = 'N'
-        AND p.permissao_inativo = 'N' AND p.permissao_deletado = 'N'
-        AND mo.modulo_inativo = 'N' AND mo.modulo_deletado = 'N'
-        AND me.metodo_deletado = 'N'
-        AND pa.pacote_inativo = 'N' AND pa.pacote_deletado = 'N'
-        AND me.metodo_nome = ?
-      LIMIT 1`,
-    [usuarioId, empresaId, metodoNome],
-  )
-  return rows.length > 0
-}
 
 /** Dias de prazo retroativo (sys_configuracao). null = sem configuração ativa. */
 export async function getDiasRetroativoLancamento(): Promise<number | null> {

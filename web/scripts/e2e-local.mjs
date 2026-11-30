@@ -1167,6 +1167,15 @@ await sbAp.auth.signOut()
       !modoSim.error && !lancaSim.error && envSim.j?.resumo?.simulados === 1 && filaSim.data?.[0]?.estado === 'simulado' &&
         Number(filaSim.data[0].enviado?.servico_executado_qtd) === 20,
       `${modoSim.error?.message ?? ''} ${lancaSim.error?.message ?? ''} ${JSON.stringify(envSim.j).slice(0, 110)} ${JSON.stringify(filaSim.data?.[0] ?? filaSim.error?.message).slice(0, 110)}`)
+    // o que a linha leva do cadastro do SIGA, como o SIGA web grava: a prioridade do serviço no projeto e o material do
+    // serviço (com 0,00 quando o lançamento não tem quantidade; nunca um nome de material sem o código)
+    const linhaSim = filaSim.data?.[0]?.enviado ?? {}
+    const cadSiga = await fnComo(u.eng.token, 'siga', { acao: 'cadastros', obra_id: obraId })
+    const servSiga = (cadSiga.j?.servicos ?? []).find((s) => Number(s.id) === Number(linhaSim.servico_executado_id))
+    check('siga: a linha leva a prioridade e o material do cadastro de lá (material só com o código, quantidade 0,00 sem lançamento)',
+      ['S', 'N'].includes(linhaSim.servico_executado_prioridade) && linhaSim.material_qtd === 0 &&
+        (linhaSim.material_id == null) === (linhaSim.material_nome == null) && !!servSiga && (linhaSim.material_nome ?? null) === (servSiga.material ?? null),
+      `${linhaSim.servico_executado_prioridade} / ${linhaSim.material_id} ${linhaSim.material_nome} ${linhaSim.material_qtd} / cadastro: ${JSON.stringify(servSiga ?? cadSiga.j?.error ?? null).slice(0, 120)}`)
     await u.admA.c.rpc('siga_gravacao_definir', { _obra_id: obraId, _modo: 'ligada' })
     const semLigacao = await u.admA.c.rpc('producao_salvar', { _registros: [{ obra_id: obraId, data: '2026-10-03', item_orcamentario_id: grupoComp.id, quantidade: 1 }] })
     const lancaLig = await u.eng.c.rpc('producao_salvar', { _registros: [{ obra_id: obraId, data: '2026-10-03', item_orcamentario_id: grupoComp.id, quantidade: 7, obs: 'e2e gravação' }] })

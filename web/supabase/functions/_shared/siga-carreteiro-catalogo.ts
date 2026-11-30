@@ -2,6 +2,7 @@
 // do caminhão por contrato. São as mesmas leituras do Monito (routes/catalogs), em SQL direto: aqui não há Prisma.
 
 import { consultar, type ConexaoSiga } from './siga.ts'
+import type { PerfilSiga } from './siga-perfil.ts'
 import { listServicosContratoMve } from './monito/siga-db.ts'
 
 type Linha = Record<string, unknown>
@@ -24,14 +25,13 @@ export interface ObraSiga {
 }
 
 /**
- * As obras ativas do projeto. Quem não é administrador no SIGA vê só as obras em que o chefe dele (ou ele mesmo)
- * é o chefe administrativo, como no Monito.
+ * As obras que o SIGA oferece ao usuário, dentro do projeto ligado à obra do InfraWork: as ativas dos projetos do
+ * chefe dele (ou dele mesmo, se for o chefe) em sys_usuario_tem_projeto; o administrador vê todas. O chefe
+ * administrativo da obra (cdt_obra.obra_chefe_administrativo_id) é outro cargo e não entra na conta.
  */
-export async function obrasDoProjeto(
-  con: ConexaoSiga,
-  projeto: number,
-  chefeEfetivo: number | null
-): Promise<ObraSiga[]> {
+export async function obrasDoProjeto(con: ConexaoSiga, projeto: number, perfil: PerfilSiga): Promise<ObraSiga[]> {
+  if (perfil.semAcesso != null) return []
+  const doChefe = perfil.papel !== 'admin'
   const linhas = await consultar<Linha>(
     con,
     `select o.obra_id as id, o.obra_codigo as codigo, o.obra_nome as nome,
@@ -39,9 +39,14 @@ export async function obrasDoProjeto(
        from cdt_obra o
        left join cdt_obra_tp_projeto t on t.obra_tp_projeto_id = o.obra_obra_tp_projeto_id
       where o.obra_projeto_id = ? and o.obra_inativo = 'N' and o.obra_deletado = 'N' and o.obra_status = 'A'
-        ${chefeEfetivo != null ? 'and o.obra_chefe_administrativo_id = ?' : ''}
+        ${
+          doChefe
+            ? `and o.obra_projeto_id in (select utp.usuario_tem_projeto_projeto_id from sys_usuario_tem_projeto utp
+                                          where utp.usuario_tem_projeto_usuario_id = ?)`
+            : ''
+        }
       order by o.obra_nome`,
-    chefeEfetivo != null ? [projeto, chefeEfetivo] : [projeto]
+    doChefe ? [projeto, perfil.chefeEfetivo] : [projeto]
   )
   return linhas.map((l) => ({
     id: Number(l.id),

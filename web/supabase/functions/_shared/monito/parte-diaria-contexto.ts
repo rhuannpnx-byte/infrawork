@@ -1,5 +1,11 @@
 // Portado do Monito Mobile (backend/src/parteDiaria/contexto.ts). Mantido o mais próximo possível do original, para as regras
-// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou só o encanamento (imports e conexão).
+// continuarem sendo as mesmas que já gravam no SIGA em produção; mudou o encanamento (imports e conexão) e, para
+// ficar igual ao SIGA web, a sessão:
+//  - o perfil vem de _shared/siga-perfil.ts (a mesma leitura da entrada no app, da produção e do Carreteiro);
+//  - a sessão é por módulo, porque quem tem `mvtMveActionAdministradorTemporario` ou
+//    `mvtEquipamentoPequenoActionAdministradorTemporario` age como administrador só naquele módulo;
+//  - a permissão exigida de máquina e veículo é a do formulário (`mvtMveActionIncluirFormulario`), que é a barreira
+//    do SIGA web: o método que grava (`mvtMveActionInserir`) não é conferido lá.
 /**
  * Contexto e avaliação de inserção da Parte Diária (MVE e EPP) — a parte das
  * regras que depende do banco (equivalente ao `carreteiro/cabecalho.ts`).
@@ -10,13 +16,16 @@
  */
 import type { Connection } from 'npm:mysql2@3.11.5/promise'
 import { autorizarObra } from './carreteiro-cabecalho.ts'
+import { getChefeObraNaData, type UsuarioResumo } from './siga-db.ts'
+import { pool } from './ctx.ts'
 import {
-  getAcessoUsuario,
-  getChefeObraNaData,
-  getChefeVinculadoAoSuporte,
-  temPermissaoMetodo,
-  type UsuarioResumo,
-} from './siga-db.ts'
+  perfilNoModulo,
+  perfilNoSiga,
+  perfilTemMetodo,
+  recusaDoPerfil,
+  tpAcessoEfetivo,
+  type PerfilSiga,
+} from '../siga-perfil.ts'
 import {
   contarLancamentosOutroChefeNoDia,
   getConfiguracoesParteDiaria,
@@ -55,8 +64,6 @@ import {
   dataBR,
   dataDoLancamentoValida,
   diasNoMes,
-  ehAdmin,
-  ehChefeOuSuporte,
   encadearInicios,
   foraDoPrazoRetroativo,
   hojeSP,
@@ -73,6 +80,7 @@ import {
   type ContextoBloqueioMve,
   type LinhaBloqueio,
   type ModoDia,
+  type ModuloParte,
   type MotivoBloqueio,
   type Perfil,
   type ServicoParte,
@@ -98,34 +106,78 @@ const recusa = (status: number, code: string, message: string, extra?: Record<st
 export interface SessaoParte {
   usuarioId: number
   nome: string
+  /** O perfil que vale no módulo: o do cadastro, ou AS para quem tem o administrador temporário dele. */
   perfil: Perfil
   admin: boolean
   empresaId: number
   /** CE = o próprio; SU = chefe vinculado; admin = null. */
   chefeSessaoId: number | null
   permissoes: { inserirMve: boolean; inserirEpp: boolean; inibirRetroativo: boolean }
+  /** O perfil do SIGA por trás da sessão: é dele que saem os projetos em que o usuário pode lançar. */
+  perfilSiga: PerfilSiga
 }
 
-export async function resolverSessao(usuarioId: number, nome: string): Promise<SessaoParte | { recusa: Recusa }> {
-  const acesso = await getAcessoUsuario(usuarioId)
-  if (!acesso) return recusa(403, 'PERFIL_NAO_SUPORTADO', 'Usuário sem empresa/perfil no SIGA.')
-  const perfil = acesso.tpAcesso as Perfil
-  const admin = ehAdmin(perfil)
-  if (!admin && !ehChefeOuSuporte(perfil)) {
-    return recusa(403, 'PERFIL_NAO_SUPORTADO', `Perfil ${perfil} não pode lançar parte diária.`)
-  }
-  let chefeSessaoId: number | null = null
-  if (perfil === 'CE') chefeSessaoId = usuarioId
-  else if (perfil === 'SU') {
-    chefeSessaoId = await getChefeVinculadoAoSuporte(usuarioId)
-    if (chefeSessaoId == null) return recusa(403, 'PERFIL_NAO_SUPORTADO', 'Suporte sem chefe de equipe vinculado.')
-  }
+/** A sessão em cada módulo da Parte Diária. É a mesma nos dois, a não ser para o administrador temporário de um deles. */
+export type SessoesParte = Record<ModuloParte, SessaoParte | { recusa: Recusa }>
+
+const CONTROLLER: Record<ModuloParte, 'mvtMve' | 'mvtEquipamentoPequeno'> = { MVE: 'mvtMve', EPP: 'mvtEquipamentoPequeno' }
+
+/**
+ * Quem é o usuário para o SIGA em cada módulo. Apoio sem chefe e perfil que o SIGA não deixa lançar vêm como recusa.
+ * As permissões são as do usuário: o SIGA as confere antes de olhar o perfil, de todos, inclusive do administrador.
+ */
+export async function resolverSessoes(usuarioId: number, nome: string): Promise<SessoesParte> {
+  const con = pool()
+  const cadastro = await perfilNoSiga(con, usuarioId)
   const [inserirMve, inserirEpp, inibirRetroativo] = await Promise.all([
-    temPermissaoMetodo(usuarioId, acesso.empresaId, 'mvtMveActionInserir'),
-    temPermissaoMetodo(usuarioId, acesso.empresaId, 'mvtEquipamentoPequenoActionInserir'),
-    temPermissaoMetodo(usuarioId, acesso.empresaId, 'mvtMveActionInibirDataRetroativa'),
+    perfilTemMetodo(con, cadastro, 'mvtMveActionIncluirFormulario'),
+    perfilTemMetodo(con, cadastro, 'mvtEquipamentoPequenoActionInserir'),
+    perfilTemMetodo(con, cadastro, 'mvtMveActionInibirDataRetroativa'),
   ])
-  return { usuarioId, nome, perfil, admin, empresaId: acesso.empresaId, chefeSessaoId, permissoes: { inserirMve, inserirEpp, inibirRetroativo } }
+  const permissoes = { inserirMve, inserirEpp, inibirRetroativo }
+  const sessao = async (modulo: ModuloParte): Promise<SessaoParte | { recusa: Recusa }> => {
+    const p = await perfilNoModulo(con, cadastro, CONTROLLER[modulo])
+    const semPerfil = recusaDoPerfil(p)
+    if (semPerfil) return { recusa: semPerfil }
+    return {
+      usuarioId,
+      nome,
+      perfil: tpAcessoEfetivo(p) as Perfil,
+      admin: p.papel === 'admin',
+      empresaId: p.empresaId as number,
+      chefeSessaoId: p.chefeEfetivo,
+      permissoes,
+      perfilSiga: p,
+    }
+  }
+  return { MVE: await sessao('MVE'), EPP: await sessao('EPP') }
+}
+
+/** A sessão que responde pelas listas dos dois módulos, ou a recusa de quem não lança em nenhum. */
+export function sessaoDasListas(sessoes: SessoesParte): SessaoParte | { recusa: Recusa } {
+  return 'recusa' in sessoes.MVE ? sessoes.EPP : sessoes.MVE
+}
+
+/**
+ * Os equipamentos do mês como o usuário os vê: cada módulo com a sua sessão (os do chefe; todos, para o
+ * administrador). Com a mesma sessão nos dois módulos é uma leitura só.
+ */
+export async function listarMvesDasSessoes(
+  sessoes: SessoesParte,
+  diaInicial: string,
+  diaFinal: string,
+  opts: { mveId?: number } = {},
+): Promise<MveParteDiariaRow[]> {
+  const { MVE, EPP } = sessoes
+  const mve = 'recusa' in MVE ? null : MVE
+  const epp = 'recusa' in EPP ? null : EPP
+  if (mve && epp && mve.chefeSessaoId === epp.chefeSessaoId) {
+    return listMvesParteDiaria(mve.chefeSessaoId, diaInicial, diaFinal, opts)
+  }
+  const itens: MveParteDiariaRow[] = []
+  if (mve) itens.push(...(await listMvesParteDiaria(mve.chefeSessaoId, diaInicial, diaFinal, { ...opts, tipos: ['M+C', 'M'] })))
+  if (epp) itens.push(...(await listMvesParteDiaria(epp.chefeSessaoId, diaInicial, diaFinal, { ...opts, tipos: ['E'] })))
+  return itens.sort((a, b) => (a.prefixo ?? '').localeCompare(b.prefixo ?? '') || a.id - b.id)
 }
 
 export function sessaoPublica(s: SessaoParte) {
@@ -210,13 +262,15 @@ export function chefeParaObras(sessao: SessaoParte, chefeDoEquipamento: number |
 }
 
 export async function carregarContexto(
-  sessao: SessaoParte,
+  sessoes: SessoesParte,
   mveId: number,
   dt: string,
 ): Promise<Contexto | { recusa: Recusa }> {
+  const semSessao = sessaoDasListas(sessoes)
+  if ('recusa' in semSessao) return semSessao
   const diaInicial = primeiroDiaDoMes(dt)
   const diaFinal = ultimoDiaDoMes(dt)
-  const [item] = await listMvesParteDiaria(sessao.chefeSessaoId, diaInicial, diaFinal, { mveId })
+  const [item] = await listarMvesDasSessoes(sessoes, diaInicial, diaFinal, { mveId })
   if (!item) {
     const cad = await getMveCadastro(mveId)
     if (!cad) return recusa(404, 'MVE_NAO_ENCONTRADA', `MVE ${mveId} não encontrada.`)
@@ -227,6 +281,8 @@ export async function carregarContexto(
     )
   }
   const modulo = item.tipo === 'E' ? 'EPP' : 'MVE'
+  // o equipamento veio da lista do módulo dele: a sessão desse módulo existe
+  const sessao = sessoes[modulo] as SessaoParte
   const [contratoMes, transferencia, avisos] = await Promise.all([
     getContratoMesMve(mveId, diaInicial, diaFinal, modulo),
     getUltimaTransferenciaCompleta(mveId),
@@ -250,7 +306,13 @@ export async function carregarContexto(
   }
   const permitido = modulo === 'MVE' ? sessao.permissoes.inserirMve : sessao.permissoes.inserirEpp
   if (!permitido) {
-    base.bloqueios.push({ code: 'SEM_PERMISSAO_METODO', message: 'Seu usuário não tem permissão para lançar este módulo no SIGA.' })
+    base.bloqueios.push({
+      code: 'SEM_PERMISSAO_METODO',
+      message:
+        modulo === 'MVE'
+          ? 'Seu usuário não tem permissão para lançar parte diária no SIGA: falta a permissão Inserir, Editar ou Clonar da tela MVE. Peça ao administrador do SIGA.'
+          : 'Seu usuário não tem permissão para lançar pequeno porte no SIGA: falta a permissão Inserir ou Clonar da tela Equipamento pequeno porte. Peça ao administrador do SIGA.',
+    })
   }
   if (!contratoMes) {
     base.bloqueios.push({ code: 'SEM_CONTRATO_NO_MES', message: 'Não existe nenhum contrato nesta data de vigência!' })
@@ -427,12 +489,11 @@ const paraServicoParte = (s: ServicoParteDiariaRow): ServicoParte => ({
 
 async function autorizarObraDoModulo(
   sessao: SessaoParte,
-  user: { sub: number; projetos: number[] },
   ctx: ContextoBase,
   obraId: number,
   extra: Record<string, unknown>,
 ): Promise<ObraParteDiariaRow | { recusa: Recusa }> {
-  const auth = await autorizarObra(user, obraId)
+  const auth = await autorizarObra(sessao.perfilSiga, obraId)
   if ('recusa' in auth) return recusa(auth.recusa.status, auth.recusa.code, auth.recusa.message, extra)
   const obra = ctx.obras.find((o) => o.id === obraId)
   if (!obra) return recusa(422, 'OBRA_NAO_PERMITIDA', `A obra ${obraId} não está disponível para ${sessao.admin ? 'lançamento' : 'o chefe de equipe'}.`, extra)
@@ -447,7 +508,6 @@ export interface LinhaPreparada {
 
 export async function avaliarInsercaoMve(
   sessao: SessaoParte,
-  user: { sub: number; projetos: number[] },
   ctx: ContextoMve,
   p: LancamentoMveDto,
 ): Promise<{ linhas: LinhaPreparada[]; chefe: UsuarioResumo; horimetroInicial: number | null } | { recusa: Recusa }> {
@@ -511,7 +571,7 @@ export async function avaliarInsercaoMve(
     const extra = { linhaId: l.id }
     const papel: 'PRINCIPAL' | 'FRACAO' = p.modo === 'DIA_NOVO' && i === 0 ? 'PRINCIPAL' : 'FRACAO'
 
-    const obra = await autorizarObraDoModulo(sessao, user, ctx, l.obraId, { ...extra, campo: 'obra' })
+    const obra = await autorizarObraDoModulo(sessao, ctx, l.obraId, { ...extra, campo: 'obra' })
     if ('recusa' in obra) return obra
 
     if (!servicosPorObra.has(l.obraId)) servicosPorObra.set(l.obraId, await listServicosMveObra(ctx.mve.id, l.obraId))
@@ -611,7 +671,6 @@ export async function gravarLinhasMve(
 
 export async function avaliarInsercaoEpp(
   sessao: SessaoParte,
-  user: { sub: number; projetos: number[] },
   ctx: ContextoEpp,
   p: LancamentoEppDto,
 ): Promise<{ input: EppInsertInput; chefe: UsuarioResumo } | { recusa: Recusa }> {
@@ -627,7 +686,7 @@ export async function avaliarInsercaoEpp(
     return recusa(422, ctx.motivo === 'MEDICAO_GERADA' ? 'MEDICAO_GERADA' : 'NAO_E_DESTINO', ctx.message ?? 'Inserção não permitida.', { motivo: ctx.motivo })
   }
 
-  const obra = await autorizarObraDoModulo(sessao, user, ctx, p.obraId, { campo: 'obra' })
+  const obra = await autorizarObraDoModulo(sessao, ctx, p.obraId, { campo: 'obra' })
   if ('recusa' in obra) return obra
 
   const servicos = await listServicosMveObra(ctx.mve.id, p.obraId)

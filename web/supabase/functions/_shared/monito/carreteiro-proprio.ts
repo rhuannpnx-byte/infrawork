@@ -54,7 +54,6 @@ export function esperaExpirada(recebidaEm: string, agora: number = Date.now()): 
 export interface UsuarioFicha {
   sub: number
   nome: string
-  projetos: number[]
 }
 
 export type ResultadoAnexo =

@@ -18,15 +18,15 @@ Todas as colunas têm o prefixo `controle_producao_`. A linha guarda o código *
 | `_servico_executado_qtd` | `quantidade` | na unidade do SIGA; `fator_conversao` do de-para leva à unidade do plano |
 | `_servico_executado_unidade_nome` | `unidade` | |
 | `_equipe_id`, `_equipe_nome` | de-para `equipe` → `equipe_id` | sem vínculo, o nome fica em `externo.equipe` |
-| `_encarregado_id`, `_encarregado_nome` | de-para `encarregado` → `encarregado_id` | idem |
+| `_encarregado_id`, `_encarregado_nome` | de-para `encarregado` → `encarregado_id` | idem. Na gravação vai o encarregado da equipe no projeto (`cdt_projeto_tem_equipe`), como no SIGA web |
 | `_trecho_id`, `_trecho_nome` | de-para `local` → `trecho_id` | idem |
 | `_estaca`, `_estaca_inicial`, `_estaca_final` | `estaca_inicial`, `estaca_final`, `posicao_inicio_m`, `posicao_fim_m` | texto livre; ver "Estaca" |
-| `_material_nome`, `_material_qtd`, `_material_unidade_nome` | `acompanhamento_producao_material` | só quando o lançamento tem material |
+| `_material_id`, `_material_nome`, `_material_qtd`, `_material_unidade_*` | `acompanhamento_producao_material` | na leitura, só quando há nome e quantidade maior que zero. Na gravação vai o material do serviço (`cdt_servico_executado`), com a quantidade lançada ou 0,00 |
 | `_obs` | `obs` | |
 | `_chuva` (`'S'`/`'N'`) | `externo.chuva` | |
 | `_cadastrador_nome` | `externo.cadastrador` | é o **nome** do usuário do SIGA; não há id |
 | `_deletado`, `_inativo` (`'S'`/`'N'`) | a linha sai do espelho | |
-| `_servico_executado_prioridade` | não usado na leitura | o Monito grava sempre `'N'` |
+| `_servico_executado_prioridade` | não usado na leitura | na gravação, a do serviço no projeto (`cdt_projeto_tem_servico_executado`); `'N'` se o serviço não está ligado ao projeto |
 | `_altura_media`, `_material_rede_*`, `_diametro_*`, `_tp_rede_*` | não usados | obras de rede |
 
 O que ainda não tem vínculo não se perde: o lançamento entra com o nome que veio do SIGA (em `externo`) e
@@ -63,21 +63,61 @@ cadastrado do local.
   `usuario_deletado`). A senha tem formato próprio do SIGA: quem confere é a tela de login dele
   (`POST https://sigaobras.com.br/action/action.php`, `pacote=sys`, `modulo=login`,
   `metodo=AutenticarAcesso`, `login_login`, `login_senha`; `code === 1030` é sucesso).
-- Projetos do usuário: `sys_usuario_tem_projeto`. Usuário de apoio herda os do chefe
-  (`sys_usuario_tem_usuario.usuario_tem_usuario_chefe_equipe_id`); sem projeto nenhum, vê todos.
+- Perfil do usuário: `sys_empresa_tem_usuario.empresa_tem_usuario_tp_acesso`, lido por `_shared/siga-perfil.ts`
+  (a única leitura de perfil do conector):
+
+  | Perfil | O que é | Chefe que vale | Projetos |
+  |---|---|---|---|
+  | `AS`, `AC` | administrador do sistema e do contratante | nenhum | todos |
+  | `CE` | chefe de equipe | ele mesmo | os dele em `sys_usuario_tem_projeto` |
+  | `SU` | apoio de um chefe | o primeiro chefe ligado em `sys_usuario_tem_usuario` (o SIGA fixa esse ao entrar; a tela de lá só deixa ligar um) | os do chefe; sem chefe, nenhum |
+  | `AD`, `UC`, sem vínculo | não usados pelo SIGA | — | nenhum |
+
+  O SIGA só define o perfil de quem está em exatamente uma empresa: com dois vínculos o usuário fica sem perfil, e
+  aqui sem projeto. O nome gravado em `*_cadastrador_nome` é o `usuario_nome` sem os espaços das pontas e sem
+  espaço repetido, como o SIGA o guarda na sessão.
+- Permissão por método: `sys_usuario_tem_permissao` → `sys_permissao_tem_metodo` → `sys_metodo`, na empresa do
+  vínculo, com a permissão em algum plano ativo (`temMetodo`, a mesma consulta com que o SIGA monta as permissões
+  do usuário). O SIGA web não confere os métodos que gravam a parte diária, a ficha e as viagens do carreteiro: a
+  barreira é o método do formulário de cada tela.
+
+  | Módulo | Método exigido | Permissões do SIGA que o trazem |
+  |---|---|---|
+  | Carreteiro de terceiros | `mvtCarreteiroActionIncluirFormulario` | Inserir, Editar, Clonar e as de administrador da tela Carreteiros |
+  | Carreteiro de caminhão próprio | `mvtMveActionIncluirFormulario` (as viagens saem da linha do dia, na tela MVE) | Inserir, Editar, Clonar e as de administrador da tela MVE |
+  | Parte Diária de máquina e veículo | `mvtMveActionIncluirFormulario` | as mesmas |
+  | Parte Diária de pequeno porte | `mvtEquipamentoPequenoActionInserir` (este o SIGA confere) | Inserir, Clonar e as de administrador da tela Equipamento pequeno porte |
+  | Produção | nenhum | — |
+
+  A produção não pede permissão de método: o app de campo é o canal de lançamento de produção combinado com a
+  Tecpav, e quase nenhum chefe de equipe tem a permissão da tela de produção do SIGA web.
+- Administrador temporário: quem tem `mvtCarreteiroActionAdministradorTemporario`,
+  `mvtMveActionAdministradorTemporario` ou `mvtEquipamentoPequenoActionAdministradorTemporario` age como `AS`
+  naquele módulo (e só nele): transferência 2, sem prazo retroativo, sem bloqueio de chefe. A permissão do
+  formulário continua exigida dele, como no SIGA, que a confere antes de trocar o perfil.
 
 ## Gravação
 
-Como o Monito faz, e como o conector faz (`_shared/siga-saida.ts`):
+Como o conector faz (`_shared/siga-saida.ts`; o que sai do cadastro, em `_shared/siga-producao-regras.ts`):
 
 - `INSERT ... ON DUPLICATE KEY UPDATE` pela chave `controle_producao_app_uuid`;
 - nomes e códigos juntos, copiados do cadastro; `_cadastrador_nome` com o nome do usuário do SIGA;
-- `_estaca` como `"inicial - final"` e os dois campos separados; `_prioridade` `'N'`; `_chuva` `'S'`/`'N'`;
+- `_estaca` como `"inicial - final"` e os dois campos separados; `_chuva` `'S'`/`'N'`;
+- três campos saem do cadastro do SIGA, como o SIGA web os grava, na inclusão e na alteração:
+  - **encarregado**: o da equipe naquele projeto (`cdt_projeto_tem_equipe` → `cdt_encarregado`, a primeira linha).
+    O encarregado escolhido no lançamento só vai quando o SIGA não tem esse vínculo (equipe fora do projeto, ou
+    lançamento sem equipe), pelo de-para;
+  - **prioridade**: a do serviço no projeto (`cdt_projeto_tem_servico_executado`); `'N'` sem o vínculo;
+  - **material**: o do serviço (código, nome e unidade), sempre que o serviço tem material, com a quantidade
+    lançada ou 0,00. Serviço sem material no SIGA vai sem material e com 0,00: o nome do material do InfraWork
+    não é gravado sem o código de lá;
 - exclusão é `_deletado = 'S'` com `_excluidor_nome` e `_excluidor_dh`; nada é apagado;
 - lançamento que nasceu no SIGA é alterado pelo `_id`, só nas colunas que mudaram aqui: data, quantidade,
-  observação, serviço (com a unidade), equipe, encarregado, trecho (cada um com o nome), estaca (quando a posição
-  foi mudada aqui) e quantidade de material. `_cadastrador_nome`, `_prioridade` e o texto da estaca que não
-  mudou ficam como estão;
+  observação, serviço (com a unidade e a prioridade, que acompanham o código), equipe (com o encarregado dela no
+  projeto), trecho (cada um com o nome), estaca (quando a posição foi mudada aqui) e quantidade de material
+  (quando o lançamento tem material). Com a equipe igual, o encarregado que está na linha não é reescrito.
+  `_cadastrador_nome`, a prioridade e o material de quem não trocou de serviço e o texto da estaca que não mudou
+  ficam como estão;
 - diferente do Monito, a alteração também leva a data e o serviço, porque aqui eles podem ser editados;
 - tamanhos respeitados: `_equipe_nome` 30, `_encarregado_nome` 50, `_unidade_nome` 60, `_cadastrador_nome` 100,
   quantidades com duas casas.
@@ -102,7 +142,7 @@ da estrutura real de 29/11/2026 (ver "Conferência com a estrutura real", no fim
 
 No cabeçalho: `_chefe_equipe_id` e `_nome` são o chefe do projeto da obra na data
 (`vw_sys_usuario_tem_projeto_historico`); `_transferencia_id` é a última transferência do caminhão (2 para
-administrador); `_ficha` é o maior número da obra no ano mais um, com cinco dígitos; `_valor_ficha` é a soma do
+administrador, pelo cadastro ou pela permissão de administrador temporário do módulo); `_ficha` é o maior número da obra no ano mais um, com cinco dígitos; `_valor_ficha` é a soma do
 valor das viagens; `_cadastrador_nome` é o nome do usuário do SIGA de quem lançou; `_medicao_gerada` nasce `'N'`.
 
 Na viagem: `_contrato_item_id` é o item de contrato de carreteiro vigente do caminhão para o serviço (o de maior
@@ -148,8 +188,9 @@ mesma ficha ao mesmo tempo.
 Estrutura pelo dump de produção transcrito no estudo do Monito (`ESTUDO-LANCAMENTO-MVE-EPP-APP.md`, Anexo C) e
 pelo código dele, que grava nessas tabelas em produção. O conector só insere (`siga-campo`, ações
 `parte_diaria_enviar_mve` e `parte_diaria_enviar_epp`); alterar, excluir e gerar a medição continua no SIGA web.
-Quem lança precisa do perfil de chefe de equipe, apoio ou administrador (`sys_empresa_tem_usuario`) e da permissão
-do método no SIGA (`mvtMveActionInserir`, `mvtEquipamentoPequenoActionInserir`).
+Quem lança precisa do perfil de chefe de equipe, apoio com chefe ou administrador e da permissão do método no SIGA
+(`mvtMveActionIncluirFormulario` na máquina e no veículo, `mvtEquipamentoPequenoActionInserir` no pequeno porte):
+ver "Usuários". O perfil vale por módulo, por causa do administrador temporário.
 
 Que equipamento entra em qual tabela sai dos contratos do mês (`cdt_contrato_item` → `cdt_forma_remuneracao`):
 só `MVE` é máquina ou veículo (`M`); `C` + `MVE` é o caminhão próprio (`M+C`); só `EPP` é pequeno porte (`E`). O

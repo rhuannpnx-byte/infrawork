@@ -18,7 +18,9 @@ import {
   carregarContexto,
   chefeParaObras,
   gravarLinhasMve,
-  resolverSessao,
+  listarMvesDasSessoes,
+  resolverSessoes,
+  sessaoDasListas,
   sessaoPublica,
   type ContextoMve,
   type LinhaPreparada,
@@ -45,7 +47,6 @@ import {
   insertMvtMve,
   listEquipesPorObra,
   listLinhasMesEpp,
-  listMvesParteDiaria,
   listObrasDoChefe,
   listServicosMveObra,
   updateValoresEpp,
@@ -67,7 +68,7 @@ export interface PedidoParteDiaria {
   /** integracao_obra.gravacao_carreteiro: as fichas de frota própria que esperam a linha do dia só entram com ele ligado */
   modoCarreteiro: ModoModulo
   /** O usuário do SIGA de quem chama: é o nome dele que vai gravado. */
-  usuario: { sub: number; nome: string; projetos: number[] }
+  usuario: { sub: number; nome: string }
   /** O usuário do InfraWork (integracao_documento.usuario_id). */
   callerId: string
   admin: SupabaseClient
@@ -133,10 +134,11 @@ export async function parteDiaria(p: PedidoParteDiaria): Promise<Response> {
   // ── leituras (GET /parte-diaria/* do Monito). Respondem com o módulo desligado, como as do Carreteiro. ──
   if (acao === 'parte_diaria_mves') {
     const dt = data(body.dt)
-    const sessao = await resolverSessao(usuario.sub, usuario.nome)
+    const sessoes = await resolverSessoes(usuario.sub, usuario.nome)
+    const sessao = sessaoDasListas(sessoes)
     if ('recusa' in sessao) return recusar(sessao.recusa)
-    // a lista de equipamentos é a do chefe da sessão, como no Monito
-    const items = await listMvesParteDiaria(sessao.chefeSessaoId, primeiroDiaDoMes(dt), ultimoDiaDoMes(dt))
+    // a lista de equipamentos é a do chefe da sessão (todos, para o administrador), como no SIGA
+    const items = await listarMvesDasSessoes(sessoes, primeiroDiaDoMes(dt), ultimoDiaDoMes(dt))
     return json({ ok: true, modo, hoje: hojeSP(), dt, mes: dt.slice(0, 7), sessao: sessaoPublica(sessao), items: items.map(comEstado) })
   }
 
@@ -144,21 +146,22 @@ export async function parteDiaria(p: PedidoParteDiaria): Promise<Response> {
     const mveId = inteiro(body.mve_id)
     if (!mveId) return recusar({ status: 400, code: 'MVE_ID_INVALIDO', message: 'Informe o equipamento.' })
     const dt = data(body.dt)
-    const sessao = await resolverSessao(usuario.sub, usuario.nome)
-    if ('recusa' in sessao) return recusar(sessao.recusa)
-    const ctx = await carregarContexto(sessao, mveId, dt)
+    const ctx = await carregarContexto(await resolverSessoes(usuario.sub, usuario.nome), mveId, dt)
     if ('recusa' in ctx) return recusar(ctx.recusa)
     return json({ ok: true, modo, ...ctx, obras: ctx.obras.filter((o) => o.projetoId === projeto) })
   }
 
   if (acao === 'parte_diaria_obras') {
     const mveId = body.mve_id == null || body.mve_id === '' ? null : inteiro(body.mve_id)
-    const sessao = await resolverSessao(usuario.sub, usuario.nome)
+    const sessoes = await resolverSessoes(usuario.sub, usuario.nome)
+    const cad = mveId != null ? await getMveCadastro(mveId) : null
+    // a sessão é a do módulo do equipamento; sem equipamento, a das listas
+    const sessao = cad ? sessoes[cad.mveTp === 'E' ? 'EPP' : 'MVE'] : sessaoDasListas(sessoes)
     if ('recusa' in sessao) return recusar(sessao.recusa)
     // Admin: obras do chefe responsável pelo equipamento, não as do sistema inteiro (ver chefeParaObras).
     let chefeDoEquipamento: number | null = null
     if (sessao.chefeSessaoId == null && mveId != null) {
-      const [tr, cad] = await Promise.all([getUltimaTransferenciaCompleta(mveId), getMveCadastro(mveId)])
+      const tr = await getUltimaTransferenciaCompleta(mveId)
       chefeDoEquipamento = tr?.destinoId ?? cad?.chefeEquipeId ?? null
     }
     const items = await listObrasDoChefe(chefeParaObras(sessao, chefeDoEquipamento))
@@ -185,10 +188,13 @@ export async function parteDiaria(p: PedidoParteDiaria): Promise<Response> {
   // Pré-carga para uso sem sinal: o app monta localmente as listas de qualquer (equipamento, obra) do chefe.
   if (acao === 'parte_diaria_pacote') {
     const dt = data(body.dt)
-    const sessao = await resolverSessao(usuario.sub, usuario.nome)
+    const sessoes = await resolverSessoes(usuario.sub, usuario.nome)
+    const sessao = sessaoDasListas(sessoes)
     if ('recusa' in sessao) return recusar(sessao.recusa)
-    const mves = await listMvesParteDiaria(sessao.chefeSessaoId, primeiroDiaDoMes(dt), ultimoDiaDoMes(dt))
-    const obras = (await listObrasDoChefe(sessao.chefeSessaoId)).filter((o) => o.projetoId === projeto)
+    const mves = await listarMvesDasSessoes(sessoes, primeiroDiaDoMes(dt), ultimoDiaDoMes(dt))
+    // as obras de quem é administrador em algum dos módulos são todas as do projeto ligado
+    const adminEmAlgum = Object.values(sessoes).some((s) => !('recusa' in s) && s.admin)
+    const obras = (await listObrasDoChefe(adminEmAlgum ? null : sessao.chefeSessaoId)).filter((o) => o.projetoId === projeto)
     const ontem = somarDias(dt, -1)
     const idsHorimetro = mves.filter((m) => m.tipo !== 'E').map((m) => m.id)
     const pacote = await getPacoteOfflineParteDiaria(mves.map((m) => m.id), obras)
@@ -256,10 +262,11 @@ async function enviarMve(p: PedidoParteDiaria): Promise<Response> {
     conferidas.add(linha.obraId)
   }
 
-  const sessao = await resolverSessao(p.usuario.sub, p.usuario.nome)
-  if ('recusa' in sessao) return recusar(sessao.recusa)
-  const ctx = await carregarContexto(sessao, l.mveId, l.dtMovimentacao)
+  const sessoes = await resolverSessoes(p.usuario.sub, p.usuario.nome)
+  const ctx = await carregarContexto(sessoes, l.mveId, l.dtMovimentacao)
   if ('recusa' in ctx) return recusar(ctx.recusa)
+  const sessao = sessoes.MVE
+  if ('recusa' in sessao) return recusar(sessao.recusa)
   if (ctx.tipo !== 'MVE')
     return recusar({ status: 422, code: 'MVE_TIPO_INCOMPATIVEL', message: 'Este equipamento é de pequeno porte (EPP); use o lançamento por período.' })
   ctx.obras = ctx.obras.filter((o) => o.projetoId === p.projeto)
@@ -298,7 +305,7 @@ async function enviarMve(p: PedidoParteDiaria): Promise<Response> {
     }
   }
 
-  const av = await avaliarInsercaoMve(sessao, p.usuario, ctx, l)
+  const av = await avaliarInsercaoMve(sessao, ctx, l)
   if ('recusa' in av) return recusar(av.recusa)
   const cabecalho = {
     mveId: ctx.mve.id, prefixo: ctx.mve.prefixo, dtMovimentacao: l.dtMovimentacao, modo: l.modo, horimetroInicial: av.horimetroInicial,
@@ -369,13 +376,14 @@ async function enviarEpp(p: PedidoParteDiaria): Promise<Response> {
   const fora = await foraDoProjeto(l.obraId, p.projeto, { campo: 'obra' })
   if (fora) return fora
 
-  const sessao = await resolverSessao(p.usuario.sub, p.usuario.nome)
-  if ('recusa' in sessao) return recusar(sessao.recusa)
+  const sessoes = await resolverSessoes(p.usuario.sub, p.usuario.nome)
   // o mês do contexto é o da captura (o período tem de ser do mês em que a parte diária foi feita)
   const capturada = new Date(l.capturedAt)
   const dtRef = Number.isNaN(capturada.getTime()) ? hojeSP() : hojeSP(capturada)
-  const ctx = await carregarContexto(sessao, l.mveId, dtRef)
+  const ctx = await carregarContexto(sessoes, l.mveId, dtRef)
   if ('recusa' in ctx) return recusar(ctx.recusa)
+  const sessao = sessoes.EPP
+  if ('recusa' in sessao) return recusar(sessao.recusa)
   if (ctx.tipo !== 'EPP')
     return recusar({ status: 422, code: 'MVE_TIPO_INCOMPATIVEL', message: 'Este equipamento é MVE (horímetro/odômetro); use o lançamento diário.' })
   ctx.obras = ctx.obras.filter((o) => o.projetoId === p.projeto)
@@ -404,7 +412,7 @@ async function enviarEpp(p: PedidoParteDiaria): Promise<Response> {
     }
   }
 
-  const av = await avaliarInsercaoEpp(sessao, p.usuario, ctx, l)
+  const av = await avaliarInsercaoEpp(sessao, ctx, l)
   if ('recusa' in av) return recusar(av.recusa)
   const cabecalho = { mveId: ctx.mve.id, prefixo: ctx.mve.prefixo, chefeEquipeId: av.chefe.id, chefeEquipeNome: av.chefe.nome }
   const corpo = (r: { sigaEppId: number | null; valor: number; qr: number; valorRealizadoMes: number }) => ({

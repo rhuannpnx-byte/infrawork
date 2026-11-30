@@ -249,9 +249,22 @@ replace into cdt_obra_tp_projeto (obra_tp_projeto_id, obra_tp_projeto_nome) valu
 update cdt_obra set obra_obra_tp_projeto_id = 2, obra_chefe_administrativo_id = 2 where obra_id = 1;
 insert ignore into cdt_obra (obra_id, obra_projeto_id, obra_obra_tp_projeto_id, obra_chefe_administrativo_id, obra_codigo, obra_nome, obra_status)
 values (2, 174, 1, 2, '6.508-U', 'Travessia urbana (teste)', 'A'), (3, 999, 2, 2, '9.999', 'Obra de outro projeto (teste)', 'A');
+-- O chefe administrativo da obra é um cargo, não o chefe de equipe: a obra urbana tem outro, e continua sendo
+-- oferecida a quem é do projeto (as obras do usuário saem de sys_usuario_tem_projeto, pelo chefe dele).
+update cdt_obra set obra_chefe_administrativo_id = 4 where obra_id = 2;
 replace into sys_usuario_tem_projeto_historico values (1, 174, 2, '2026-01-01', null, now());
 replace into sys_empresa (empresa_id, empresa_tp) values (1, 'c');
 replace into sys_empresa_tem_usuario values (1, 1, 'SU'), (1, 2, 'CE');
+-- Os usuários de teste e o perfil de cada um no SIGA (sys_empresa_tem_usuario.empresa_tem_usuario_tp_acesso):
+--   1 apontador01, apoio (SU) do chefe 2; 2 chefe, chefe de equipe (CE) com os projetos 174 e 999;
+--   4 engenheiro, sem vínculo de empresa (sem perfil: não lança). Os roteiros mudam esse cadastro e o repõem.
+insert ignore into sys_usuario (usuario_id, usuario_login, usuario_nome) values (4, 'engenheiro', 'Engenheiro Residente');
+delete from sys_empresa_tem_usuario where empresa_tem_usuario_usuario_id = 4;
+insert into sys_usuario_tem_usuario (usuario_tem_usuario_usuario_id, usuario_tem_usuario_chefe_equipe_id)
+  select 1, 2 from dual where not exists (select 1 from sys_usuario_tem_usuario where usuario_tem_usuario_usuario_id = 1);
+insert into sys_usuario_tem_projeto (usuario_tem_projeto_usuario_id, usuario_tem_projeto_projeto_id)
+  select 2, 174 from dual
+   where not exists (select 1 from sys_usuario_tem_projeto where usuario_tem_projeto_usuario_id = 2 and usuario_tem_projeto_projeto_id = 174);
 replace into sys_configuracao (configuracao_id, configuracao_chave, configuracao_valor) values (1, 'MVT_PADRAO_QUANTIDADE_DIA_RETROATIVO_LANCAMENTO', '270');
 replace into cdt_subgrupo (subgrupo_id, subgrupo_nome) values (1, 'Caminhão basculante');
 replace into cdt_mve (mve_id, mve_subgrupo_id, mve_chefe_equipe_id, mve_tp, mve_prefixo, mve_marca, mve_modelo, mve_chassi) values
@@ -291,20 +304,46 @@ insert into sys_usuario_tem_projeto (usuario_tem_projeto_usuario_id, usuario_tem
 replace into sys_configuracao (configuracao_id, configuracao_chave, configuracao_valor) values
   (2, 'MVT_MVE_CONSISTENCIA_CAMPO_HORA_INICIO_FIM', '24'), (3, 'MVT_MVE_CONSISTENCIA_CAMPO_DIFERENCA_KM', '1600'),
   (4, 'MVT_MVE_CONSISTENCIA_CAMPO_DIFERENCA_HORA', '22');
--- Permissões por método (Anexo F): lançar MVE, lançar pequeno porte e a isenção do prazo retroativo (ninguém tem).
+-- Permissões por método, com os números de produção (sys_modulo, sys_metodo, sys_permissao e
+-- sys_permissao_tem_metodo; das permissões, só os métodos que o conector confere):
+--   módulos    35 MVE, 36 Carreteiros, 38 Equipamento pequeno porte;
+--   permissões 190 Inserir, 191 Editar e 192 Clonar (MVE); 197, 198 e 199 (Carreteiros); 211, 212 e 213 (pequeno
+--              porte); 346, 347 e 348 Administrador temporário (MVE, pequeno porte, Carreteiros); 419 e 420 "Inibe
+--              configuração 8" (a 419 traz também o administrador temporário da MVE).
+-- O SIGA web não confere o método que grava a parte diária (mvtMveActionInserir) nem os que gravam a ficha e as
+-- viagens do carreteiro: a barreira é o método do formulário (…ActionIncluirFormulario). No pequeno porte o
+-- método que grava é conferido.
+-- O chefe (2) e o apoio dele (1) têm Inserir nos três módulos. Ninguém tem administrador temporário nem a isenção
+-- do prazo retroativo: os roteiros dão e tiram.
 replace into sys_pacote (pacote_id) values (1);
-replace into sys_modulo (modulo_id, modulo_pacote_id) values (1, 1), (2, 1);
+delete from sys_modulo where modulo_id in (1, 2);
+replace into sys_modulo (modulo_id, modulo_pacote_id) values (35, 1), (36, 1), (38, 1);
+delete from sys_metodo where metodo_id in (1, 2, 3);
 replace into sys_metodo (metodo_id, metodo_modulo_id, metodo_nome) values
-  (1, 1, 'mvtMveActionInserir'), (2, 2, 'mvtEquipamentoPequenoActionInserir'), (3, 1, 'mvtMveActionInibirDataRetroativa');
+  (350, 35, 'mvtMveActionInserir'), (352, 35, 'mvtMveActionIncluirFormulario'), (355, 35, 'mvtMveActionEditar'),
+  (364, 36, 'mvtCarreteiroActionIncluirFormulario'),
+  (386, 38, 'mvtEquipamentoPequenoActionInserir'), (388, 38, 'mvtEquipamentoPequenoActionIncluirFormulario'),
+  (646, 35, 'mvtMveActionAdministradorTemporario'), (647, 38, 'mvtEquipamentoPequenoActionAdministradorTemporario'),
+  (648, 36, 'mvtCarreteiroActionAdministradorTemporario'),
+  (814, 35, 'mvtMveActionInibirDataRetroativa'), (815, 36, 'mvtCarreteiroActionInibirDataRetroativa');
 replace into sys_plano (plano_id) values (1);
-replace into sys_permissao (permissao_id) values (1), (2), (3);
-delete from sys_permissao_tem_metodo where permissao_tem_metodo_permissao_id in (1, 2, 3);
-insert into sys_permissao_tem_metodo (permissao_tem_metodo_permissao_id, permissao_tem_metodo_metodo_id) values (1, 1), (2, 2), (3, 3);
+delete from sys_permissao where permissao_id in (1, 2, 3);
+replace into sys_permissao (permissao_id) values
+  (190), (191), (192), (197), (198), (199), (211), (212), (213), (346), (347), (348), (419), (420);
+delete from sys_permissao_tem_metodo;
+insert into sys_permissao_tem_metodo (permissao_tem_metodo_permissao_id, permissao_tem_metodo_metodo_id) values
+  (190, 350), (190, 352), (191, 352), (191, 355), (192, 350), (192, 352),
+  (197, 364), (198, 364), (199, 364),
+  (211, 386), (211, 388), (212, 388), (213, 386), (213, 388),
+  (346, 350), (346, 352), (346, 355), (346, 646), (347, 386), (347, 388), (347, 647), (348, 364), (348, 648),
+  (419, 646), (419, 814), (420, 815);
 delete from sys_plano_tem_permissao where plano_tem_permissao_plano_id = 1;
-insert into sys_plano_tem_permissao (plano_tem_permissao_plano_id, plano_tem_permissao_permissao_id) values (1, 1), (1, 2), (1, 3);
+insert into sys_plano_tem_permissao (plano_tem_permissao_plano_id, plano_tem_permissao_permissao_id) values
+  (1, 190), (1, 191), (1, 192), (1, 197), (1, 198), (1, 199), (1, 211), (1, 212), (1, 213),
+  (1, 346), (1, 347), (1, 348), (1, 419), (1, 420);
 delete from sys_usuario_tem_permissao where usuario_tem_permissao_usuario_id in (1, 2);
 insert into sys_usuario_tem_permissao (usuario_tem_permissao_usuario_id, usuario_tem_permissao_empresa_id, usuario_tem_permissao_permissao_id) values
-  (1, 1, 1), (1, 1, 2), (2, 1, 1), (2, 1, 2);
+  (1, 1, 190), (1, 1, 197), (1, 1, 211), (2, 1, 190), (2, 1, 197), (2, 1, 211);
 
 replace into cdt_subgrupo (subgrupo_id, subgrupo_nome) values
   (2, 'Escavadeira hidráulica'), (3, 'Motoniveladora'), (4, 'Placa vibratória'), (5, 'Rolo compactador');
