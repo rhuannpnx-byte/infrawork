@@ -1,6 +1,7 @@
 // E2E do MCP do InfraWork contra o stack local: um cliente MCP de verdade (stdio) monta uma obra do zero só pelas
 // ferramentas — recursos, composição, orçamento com rateio, plano, cronograma (motor), linha de base, produção,
-// transporte e viagens (com a medição em QDM) — confere confirmação, papéis e exclui a obra no fim.
+// transporte e viagens (com a medição em QDM) — confere confirmação, papéis e exclui a obra no fim. Inclui o indireto
+// analítico: a grade mês a mês no orçamento e a tarefa mês a mês no cronograma.
 //
 //   node mcp/build.mjs --modo=local
 //   E2E_EMAIL=<adm> E2E_PASSWORD=<senha> [E2E_APONTADOR=<email> E2E_APONTADOR_SENHA=<senha>] node mcp/e2e-mcp.mjs
@@ -594,6 +595,91 @@ try {
   )
   const leitura = await chamar('cronograma', { acao: 'ler', planejamento_id: plano.id })
   check('cronograma.ler devolve as 2 tarefas', leitura.tarefas.length === 2)
+
+  // ── 4b. Indireto mês a mês no cronograma (migração 0077) ───────────────────────────────────────
+  const indM = await chamar('indiretos', {
+    acao: 'salvar',
+    obra_id: O,
+    codigo: 'IM-01',
+    descricao: 'Administração mês a mês',
+    tipo: 'admin_local',
+    modo: 'analitico',
+    meses: 3
+  })
+  const gm0 = await chamar('indiretos', { acao: 'grade', id: indM.id })
+  const gm = await chamar('indiretos', {
+    acao: 'grade_salvar',
+    id: indM.id,
+    rev: gm0.rev,
+    insumos: [{ recurso: { codigo: 'ADM-01' }, qtd: { 1: 1, 2: 1, 3: 0.5 } }]
+  })
+  const agM = await chamar('agrupadores', {
+    acao: 'criar',
+    obra_id: O,
+    descricao: 'Administração mês a mês',
+    qtd_ref_modo: 'manual',
+    quantidade_referencia: 1,
+    unidade_referencia: 'vb'
+  })
+  await chamar('agrupadores', { acao: 'editar', id: agM.id, indireto_id: indM.id })
+  const cfgM = { distribuicao: 'analitico', receita_modo: 'mesma_logica_custo' }
+  const tM = await chamar('tarefas', {
+    acao: 'indireta',
+    planejamento_id: plano.id,
+    item_orcamentario_id: agM.id,
+    indireto_config: cfgM
+  })
+  const tM2 = await tentar('tarefas', {
+    acao: 'indireta',
+    planejamento_id: plano.id,
+    item_orcamentario_id: agM.id,
+    indireto_config: cfgM
+  })
+  const tCont = await tentar('tarefas', {
+    acao: 'indireta',
+    planejamento_id: plano.id,
+    item_orcamentario_id: agM.id,
+    indireto_config: { ...cfgM, distribuicao: 'continuo', custo_periodicidade: 'mes' }
+  })
+  check(
+    'tarefa mês a mês criada pelo MCP; a segunda do mesmo item e a contínua dele são recusadas',
+    !!tM.resultado?.id &&
+      tM.calculo?.recalculado === true &&
+      tM2.erro &&
+      /uma vez só/.test(tM2.texto) &&
+      tCont.erro &&
+      /mês a mês/.test(tCont.texto),
+    `${tM2.texto.slice(0, 80)} | ${tCont.texto.slice(0, 80)}`
+  )
+  const lerM = await chamar('cronograma', { acao: 'ler', planejamento_id: plano.id })
+  const iM = lerM.indiretos?.find((x) => x.tarefa_id === tM.resultado.id)
+  // 18.500,005 → 18.500,01 nos meses 1 e 2; 9.250,0025 → 9.250,00 no mês 3
+  check(
+    'cronograma.ler: o mês a mês com o custo da grade ao centavo e a abertura por mês (Mês 1 = nov/26)',
+    gm.ok === true &&
+      Number(gm.valor_total) === 46250.02 &&
+      iM?.distribuicao === 'analitico' &&
+      iM.custo === 46250.02 &&
+      iM.meses.map((m) => m.custo).join() === '18500.01,18500.01,9250' &&
+      iM.meses[0].mes === 'Mês 1 · nov/26' &&
+      iM.inicio === '2026-11-02' &&
+      iM.fim === '2027-01-31' &&
+      lerM.tarefas.length === 2,
+    JSON.stringify(iM).slice(0, 300)
+  )
+  const listaM = await chamar('tarefas', {
+    acao: 'listar',
+    planejamento_id: plano.id,
+    filtro_servico: agM.id
+  })
+  check(
+    'tarefas.listar traz a configuração mês a mês, com a barra gravada pelo cálculo',
+    listaM.length === 1 &&
+      listaM[0].indireto_config?.distribuicao === 'analitico' &&
+      listaM[0].data_inicio === '2026-11-02' &&
+      listaM[0].data_fim === '2027-01-31',
+    JSON.stringify(listaM[0]?.indireto_config)
+  )
   const escopo = await chamar('planos', { acao: 'escopo', planejamento_id: plano.id })
   check(
     'planos.escopo soma as tarefas de cada serviço do orçamento',

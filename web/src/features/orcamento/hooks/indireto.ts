@@ -1,15 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidarCadeia } from '@/lib/query/cadeia'
 import { supabase } from '@/lib/supabase/client'
-import type { Indireto, IndiretoTipo } from '@/types/orcamento'
+import type { GradeIndireto } from '@/lib/indireto/grade'
+import {
+  ancoraDoPlano,
+  mesesEntre,
+  planoDosMeses,
+  type AncoraMeses,
+  type PlanoDosMeses
+} from '@/lib/indireto/meses'
+import type { Indireto, IndiretoModo, IndiretoTipo } from '@/types/orcamento'
+
+const COLUNAS =
+  'id, obra_id, parent_id, codigo, descricao, tipo, valor_total, distribuicao_perc, ordem, created_at, modo, meses, grade_rev'
 
 /** Itens de custo indireto cadastrados na obra. */
 export async function carregarIndireto(obraId: string): Promise<Indireto[]> {
   const { data, error } = await supabase
     .from('indireto_item')
-    .select(
-      'id, obra_id, parent_id, codigo, descricao, tipo, valor_total, distribuicao_perc, ordem, created_at'
-    )
+    .select(COLUNAS)
     .eq('obra_id', obraId)
     .order('ordem')
     .order('codigo')
@@ -34,9 +43,17 @@ export interface UpsertIndiretoInput {
   codigo: string
   descricao: string
   tipo: IndiretoTipo
-  valor_total: number
+  /**
+   * Só no valor fechado. No item em composição mês a mês o total é a soma da grade (o banco recusa a edição):
+   * deixe sem.
+   */
+  valor_total?: number
   distribuicao_perc?: number
   ordem?: number
+  /** Só na criação: o item pode nascer em composição mês a mês. O modo de um item existente muda por `useDefinirModoIndireto`. */
+  modo?: IndiretoModo
+  /** Só na criação analítica: meses da grade (sem informar, o banco usa os meses do plano; sem plano, 12). */
+  meses?: number | null
 }
 
 export function useUpsertIndireto(): ReturnType<
@@ -45,20 +62,26 @@ export function useUpsertIndireto(): ReturnType<
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, ...body }) => {
-      const payload = {
+      const payload: Record<string, unknown> = {
         obra_id: body.obra_id,
         parent_id: body.parent_id ?? null,
         codigo: body.codigo.trim(),
         descricao: body.descricao.trim(),
         tipo: body.tipo,
-        valor_total: body.valor_total,
         distribuicao_perc: body.distribuicao_perc ?? 1.0,
         ordem: body.ordem ?? 0
       }
+      if (body.valor_total !== undefined) payload.valor_total = body.valor_total
       if (id) {
         const { error } = await supabase.from('indireto_item').update(payload).eq('id', id)
         if (error) throw error
         return { id }
+      }
+      if (body.modo === 'analitico') {
+        // nasce com a grade vazia: o total é a soma da grade (zero até preencher)
+        payload.modo = 'analitico'
+        payload.meses = body.meses ?? null
+        payload.valor_total = 0
       }
       const { data, error } = await supabase
         .from('indireto_item')
@@ -72,6 +95,7 @@ export function useUpsertIndireto(): ReturnType<
       invalidarCadeia(qc)
       void qc.invalidateQueries({ queryKey: ['orcamento', 'indireto', vars.obra_id] })
       void qc.invalidateQueries({ queryKey: ['orcamento', 'lucratividade', vars.obra_id] })
+      if (vars.id) void qc.invalidateQueries({ queryKey: ['indireto-grade', vars.id] })
     }
   })
 }
@@ -93,10 +117,228 @@ export function useDeleteIndireto(): ReturnType<
   })
 }
 
-/** Total ponderado de indireto (valor_total × distribuicao_perc). */
+/** Total ponderado de indireto (valor_total × distribuicao_perc). No analítico, o valor_total já é a soma da grade. */
 export function totalIndireto(items: Indireto[]): number {
   return items.reduce(
     (acc, i) => acc + Number(i.valor_total ?? 0) * Number(i.distribuicao_perc ?? 1),
     0
   )
+}
+
+// ─── Modo do item (valor fechado ↔ composição mês a mês) ──────────────────
+
+/** Resposta de `indireto_definir_modo`. `ok: false` com `motivo: 'apagar_composicao'` pede confirmação. */
+export interface RespostaModoIndireto {
+  ok: boolean
+  inalterado?: boolean
+  motivo?: 'apagar_composicao'
+  /** quantos insumos a composição tem (na recusa por apagar_composicao) */
+  insumos?: number
+  modo: IndiretoModo
+  meses: number | null
+  rev: number
+  valor_total: number
+}
+
+export interface DefinirModoInput {
+  id: string
+  obra_id: string
+  modo: IndiretoModo
+  /** só ao virar analítico; sem informar, os meses do plano */
+  meses?: number | null
+  /** voltar a valor fechado apagando a composição (sem isto o banco devolve `apagar_composicao`) */
+  apagar_composicao?: boolean
+}
+
+/**
+ * Muda o modo do item. Virar composição mês a mês zera o total até a grade ser preenchida; voltar a valor fechado
+ * mantém o total como o valor e só apaga a composição com `apagar_composicao`. O banco recusa (exceção) quando o
+ * item tem tarefa no plano em edição.
+ */
+export function useDefinirModoIndireto(): ReturnType<
+  typeof useMutation<RespostaModoIndireto, Error, DefinirModoInput>
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (v) => {
+      const { data, error } = await supabase.rpc('indireto_definir_modo', {
+        _indireto_id: v.id,
+        _modo: v.modo,
+        _meses: v.meses ?? null,
+        _apagar_composicao: v.apagar_composicao ?? false
+      })
+      if (error) throw error
+      return data as RespostaModoIndireto
+    },
+    onSuccess: (r, vars) => {
+      if (!r.ok) return
+      invalidarCadeia(qc)
+      void qc.invalidateQueries({ queryKey: ['orcamento', 'indireto', vars.obra_id] })
+      void qc.invalidateQueries({ queryKey: ['indireto-grade', vars.id] })
+    }
+  })
+}
+
+// ─── Grade do item analítico ──────────────────────────────────────────────
+
+export interface GradeIndiretoLida {
+  item: Indireto
+  /** `null` quando o item é de valor fechado */
+  grade: GradeIndireto | null
+}
+
+/**
+ * O item e a composição mês a mês dele. A versão (`item.grade_rev`) é lida antes da grade: se alguém gravar entre
+ * as duas leituras, a próxima gravação é recusada como desatualizada e a tela relê (nunca grava por cima).
+ *
+ * Fica fora da chave `orcamento` de propósito: cada gravação invalida a cadeia, e a grade aberta não pode ser
+ * relida no meio da digitação.
+ */
+export function useGradeIndireto(
+  id: string | null | undefined
+): ReturnType<typeof useQuery<GradeIndiretoLida | null>> {
+  return useQuery({
+    queryKey: ['indireto-grade', id],
+    enabled: !!id,
+    queryFn: async (): Promise<GradeIndiretoLida | null> => {
+      const { data: item, error } = await supabase
+        .from('indireto_item')
+        .select(COLUNAS)
+        .eq('id', id!)
+        .maybeSingle()
+      if (error) throw error
+      if (!item) return null
+      if ((item as Indireto).modo !== 'analitico') return { item: item as Indireto, grade: null }
+      const { data: grade, error: e2 } = await supabase.rpc('indireto_analitico_json', {
+        _indireto_id: id!
+      })
+      if (e2) throw e2
+      return {
+        item: item as Indireto,
+        grade: normalizarGrade(grade as GradeIndireto | null, (item as Indireto).meses ?? 1)
+      }
+    }
+  })
+}
+
+/** Números do JSON chegam como número; a chave de mês é texto. Garante a forma esperada pela tela. */
+function normalizarGrade(g: GradeIndireto | null, meses: number): GradeIndireto {
+  if (!g) return { meses, insumos: [] }
+  return {
+    meses: Number(g.meses ?? meses),
+    insumos: (g.insumos ?? []).map((i) => ({
+      ...i,
+      preco: i.preco === null || i.preco === undefined ? null : Number(i.preco),
+      qtd: Object.fromEntries(Object.entries(i.qtd ?? {}).map(([k, v]) => [k, Number(v)]))
+    }))
+  }
+}
+
+/** Um insumo no envio de `indireto_grade_salvar`. */
+export interface InsumoGradeEnvio {
+  recurso_id?: string
+  recurso?: {
+    grupo?: string
+    codigo?: string | null
+    nome?: string
+    unidade?: string
+    preco?: number | null
+  }
+  ordem?: number
+  observacao?: string | null
+  /** quantidade por mês; `null` ou 0 apaga a célula */
+  qtd?: Record<string, number | null>
+  remover?: boolean
+}
+
+export interface SalvarGradeInput {
+  id: string
+  obra_id: string
+  rev: number
+  meses?: number
+  modo?: 'mesclar' | 'substituir'
+  criar_recursos?: boolean
+  insumos: InsumoGradeEnvio[]
+}
+
+export type RespostaGrade =
+  | { ok: true; rev: number; valor_total: number; meses: number; recursos_criados: number }
+  | { ok: false; motivo: 'desatualizado'; rev: number }
+
+/** Grava a grade numa transação. Versão antiga volta `{ok:false, motivo:'desatualizado'}` sem gravar nada. */
+export function useSalvarGradeIndireto(): ReturnType<
+  typeof useMutation<RespostaGrade, Error, SalvarGradeInput>
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, obra_id: _obra, ...dados }) => {
+      const { data, error } = await supabase.rpc('indireto_grade_salvar', {
+        _indireto_id: id,
+        _dados: dados
+      })
+      if (error) throw error
+      return data as RespostaGrade
+    },
+    onSuccess: (r, vars) => {
+      if (!r.ok) return
+      // o total do item mudou: lista, serviço ligado, lucratividade e plano
+      invalidarCadeia(qc)
+      if (r.recursos_criados > 0)
+        void qc.invalidateQueries({ queryKey: ['orcamento', 'recursos', vars.obra_id] })
+    }
+  })
+}
+
+// ─── Meses do plano (Mês 1 e duração) ─────────────────────────────────────
+
+export interface PlanoDosMesesInfo {
+  /** o plano que dá o Mês 1 (em edição; sem ele, a linha de base de referência); `null` sem plano */
+  plano: { id: string; nome: string; is_baseline: boolean; data_referencia_inicio: string } | null
+  ancora: AncoraMeses | null
+  /** meses do plano, do mês do início ao mês do último término (sem tarefas, do prazo); `null` sem datas */
+  meses: number | null
+}
+
+/**
+ * O plano que dá o calendário dos meses da grade e quantos meses ele tem. Mesma regra do banco
+ * (`fn_indireto_meses_padrao`): o fim é o último término das tarefas do plano; sem tarefas, o prazo.
+ */
+export function usePlanoDosMeses(
+  obraId: string | null | undefined
+): ReturnType<typeof useQuery<PlanoDosMesesInfo>> {
+  return useQuery({
+    queryKey: ['planejamento', 'indireto-meses', obraId],
+    enabled: !!obraId,
+    queryFn: async (): Promise<PlanoDosMesesInfo> => {
+      const { data, error } = await supabase
+        .from('planejamento')
+        .select(
+          'id, nome, is_baseline, vigente, vigente_em, created_at, data_referencia_inicio, prazo'
+        )
+        .eq('obra_id', obraId!)
+      if (error) throw error
+      type Linha = PlanoDosMeses & { nome: string; prazo: string | null }
+      const p = planoDosMeses((data ?? []) as Linha[])
+      if (!p) return { plano: null, ancora: null, meses: null }
+      const { data: ult, error: e2 } = await supabase
+        .from('planejamento_tarefa')
+        .select('data_fim')
+        .eq('planejamento_id', p.id)
+        .not('data_fim', 'is', null)
+        .order('data_fim', { ascending: false })
+        .limit(1)
+      if (e2) throw e2
+      const fim = (ult?.[0] as { data_fim: string } | undefined)?.data_fim ?? p.prazo
+      return {
+        plano: {
+          id: p.id,
+          nome: p.nome,
+          is_baseline: p.is_baseline,
+          data_referencia_inicio: p.data_referencia_inicio ?? ''
+        },
+        ancora: ancoraDoPlano(p),
+        meses: mesesEntre(p.data_referencia_inicio, fim)
+      }
+    }
+  })
 }

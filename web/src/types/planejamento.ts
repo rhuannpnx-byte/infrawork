@@ -155,10 +155,18 @@ export interface SucessoraRef {
 export type CustoPeriodicidade = 'dia' | 'mes' | 'ano'
 export type ReceitaModoIndireto = 'mesma_logica_custo' | 'percentual_dos_servicos'
 
+/**
+ * continuo: custo unitário × períodos enquanto durarem as diretas; parcela: percentual do valor total do item nos
+ * primeiros ou últimos N dias úteis (pontual = 100%); analitico: composição mês a mês do orçamento (o custo de cada
+ * mês vem da grade; Mês 1 = mês do início do plano).
+ */
+export type DistribuicaoIndireto = 'continuo' | 'parcela' | 'analitico'
+
 export interface IndiretoConfig {
-  /** Periodicidade do custo unitário. */
+  /** Periodicidade do custo unitário (na distribuição mês a mês, sempre 'mes'). */
   custo_periodicidade: CustoPeriodicidade
-  custo_unitario: number
+  /** Override do custo por período; null = o do orçamento (sempre null no mês a mês). */
+  custo_unitario: number | null
   receita_modo: ReceitaModoIndireto
   /** Preenchido só quando receita_modo='mesma_logica_custo'. */
   receita_unitaria: number | null
@@ -177,8 +185,40 @@ export interface IndiretoConfig {
   receita_extrapola: boolean
   aplica_taxas: boolean
   taxa_regime_id: string | null
-  /** Cache: N períodos (dias/meses/anos) cobertos. Populado pela edge. */
+  /** Cache: N períodos (dias/meses/anos) cobertos, gravado com o cálculo do cronograma. */
   periodos_calc: number | null
+  distribuicao: DistribuicaoIndireto
+  /** Só na parcela: fração 0–1 do valor total do item. */
+  parcela_percentual: number | null
+  parcela_ancora: 'inicio' | 'fim' | null
+  /** Só na parcela: dias úteis. */
+  parcela_dias: number | null
+}
+
+/** Composição mês a mês da view (`indireto_analitico_json`): a quantidade de cada insumo por mês da obra. */
+export interface IndiretoAnaliticoView {
+  meses: number
+  insumos: {
+    insumo_id: string
+    recurso_id: string
+    codigo: string | null
+    nome: string
+    grupo: string
+    unidade: string
+    /** preço vigente (null = sem preço, conta zero) */
+    preco: number | null
+    ordem: number
+    observacao: string | null
+    /** {"1": 2, "3": 1.5}: chave = mês da obra */
+    qtd: Record<string, number>
+  }[]
+}
+
+/** Custo e receita de uma semana do indireto mês a mês (planejamento_tarefa_indireto_semana). */
+export interface IndiretoSemana {
+  semana_segunda: string
+  custo: number
+  receita: number
 }
 
 /** Vinda da view vw_planejamento_tarefa_completa v12. */
@@ -235,4 +275,11 @@ export interface PlanejamentoTarefaCompleta extends PlanejamentoTarefa {
   sucessoras: SucessoraRef[]
   /** Perfil semanal agregado (ordenado por semana_segunda asc). Vazio em grupo/marco. */
   perfil_semanas: SemanaPerfil[]
+  /**
+   * Indireto mês a mês: a composição (viva no plano em edição; a congelada na promoção, na linha de base). NULL fora
+   * do indireto analítico.
+   */
+  indireto_analitico: IndiretoAnaliticoView | null
+  /** Indireto mês a mês: custo e receita por semana gravados com o cálculo ([] fora dele ou antes de calcular). */
+  indireto_semanas: IndiretoSemana[]
 }

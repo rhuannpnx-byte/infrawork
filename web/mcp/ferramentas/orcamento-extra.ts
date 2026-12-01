@@ -3,7 +3,15 @@ import { z } from 'zod'
 import { ctxAtual, rpc } from '../contexto'
 import { CONFIRMAR, exigir, ferramenta, pedirConfirmacao } from '../ferramenta'
 import { eq, gravar, ler } from '../lib/banco'
+import { ARQUIVO, abrirPlanilha, blobBase64, resumoParse } from '../lib/planilha'
 import { custoDoInsumo, custoPorMes, totalDaGrade, type GradeIndireto } from '@/lib/indireto/grade'
+import { ancoraDoPlano, planoDosMeses, type PlanoDosMeses } from '@/lib/indireto/meses'
+import {
+  exportarGradeIndireto,
+  gradeIndiretoParaEnvio,
+  parseGradeIndireto,
+  type ContextoGradeIndireto
+} from '@/lib/xlsx/templates/indireto-grade'
 
 const OBRA = z.string().uuid().describe('id da obra')
 
@@ -15,6 +23,7 @@ function patchDe<T extends Record<string, unknown>>(a: T, campos: (keyof T)[]) {
 
 interface ItemIndireto {
   id: string
+  obra_id: string
   codigo: string
   descricao: string
   modo: 'valor' | 'analitico'
@@ -39,12 +48,52 @@ interface RespostaGrade {
 
 async function lerItemIndireto(id: string): Promise<ItemIndireto> {
   const [item] = await ler<ItemIndireto>('indireto_item', {
-    colunas: 'id, codigo, descricao, modo, meses, grade_rev, valor_total',
+    colunas: 'id, obra_id, codigo, descricao, modo, meses, grade_rev, valor_total',
     filtros: [eq('id', id)]
   })
   if (!item) throw new Error('Custo indireto não encontrado.')
   return item
 }
+
+/** Item analítico e a grade dele (a planilha só existe para a composição mês a mês). */
+async function lerGradeAnalitica(
+  id: string
+): Promise<{ item: ItemIndireto; grade: GradeIndireto }> {
+  const item = await lerItemIndireto(id)
+  if (item.modo !== 'analitico')
+    throw new Error(
+      'Item de valor fechado: não tem composição mês a mês. Use definir_modo com modo "analitico" antes.'
+    )
+  const grade = await rpc<GradeIndireto | null>('indireto_analitico_json', {
+    _indireto_id: item.id
+  })
+  return { item, grade: grade ?? { meses: item.meses ?? 1, insumos: [] } }
+}
+
+/** Mês do calendário do Mês 1: o do início do plano em edição (sem ele, da linha de base de referência). */
+async function ancoraDaObra(obraId: string) {
+  const planos = await ler<PlanoDosMeses>('planejamento', {
+    colunas: 'id, is_baseline, vigente, vigente_em, created_at, data_referencia_inicio',
+    filtros: [eq('obra_id', obraId)]
+  })
+  return ancoraDoPlano(planoDosMeses(planos))
+}
+
+async function ctxPlanilha(obraId: string) {
+  const [o] = await ler<{ codigo: string; nome: string; empresa_id: string }>('obras', {
+    colunas: 'codigo, nome, empresa_id',
+    filtros: [eq('id', obraId)]
+  })
+  if (!o) throw new Error('Obra não encontrada ou sem acesso.')
+  const [e] = await ler<{ nome: string }>('empresas', {
+    colunas: 'nome',
+    filtros: [eq('id', o.empresa_id)]
+  })
+  return { empresaNome: e?.nome ?? '', obraCodigo: o.codigo, obraNome: o.nome }
+}
+
+const nomeArquivoGrade = (codigo: string): string =>
+  `indireto-${codigo.replace(/[^\w.-]+/g, '_')}-mes-a-mes.xlsx`
 
 export const indiretos = ferramenta({
   nome: 'indiretos',
@@ -62,10 +111,26 @@ export const indiretos = ferramenta({
     '"substituir" troca a grade inteira e pede confirmar; criar_recursos cria no cadastro o recurso que faltar; ' +
     'meses muda o tamanho da grade) | definir_modo (modo valor ou analitico: virar analitico zera o total até a ' +
     'grade ser preenchida; voltar a valor mantém o total como valor fechado, apaga a composição e pede ' +
-    'confirmar; recusado se o item tem tarefa no plano em edição). Para o indireto entrar no orçamento, crie um ' +
-    'agrupador com indireto_id (o item analítico aceita um só, e o custo dele é o total da composição).',
+    'confirmar; recusado se o item tem tarefa no plano em edição) | modelo (a planilha .xlsx da grade em base64: ' +
+    'abas Instruções, Indireto e Exemplo; colunas Grupo, Código, Insumo, Unidade, Custo unitário e Mês 1..N com o ' +
+    'mês do calendário; já vem com a grade atual, então serve também de exportação) | importar (lê a planilha em ' +
+    'arquivo_base64 ou url; a 1ª chamada devolve a prévia com erros por linha e o que entra e sai, e só grava com ' +
+    'confirmar; modo_grade padrão "substituir" (a grade fica igual ao arquivo; recusado se houver linha com erro) ' +
+    'ou "mesclar" (só os insumos do arquivo mudam); criar_recursos cria no cadastro o recurso que faltar, com o ' +
+    'grupo, a unidade e o custo unitário da planilha; o recurso que já existe usa o preço do cadastro). Para o ' +
+    'indireto entrar no orçamento, crie um agrupador com indireto_id (o item analítico aceita um só, e o custo ' +
+    'dele é o total da composição).',
   entrada: {
-    acao: z.enum(['listar', 'salvar', 'excluir', 'grade', 'grade_salvar', 'definir_modo']),
+    acao: z.enum([
+      'listar',
+      'salvar',
+      'excluir',
+      'grade',
+      'grade_salvar',
+      'definir_modo',
+      'modelo',
+      'importar'
+    ]),
     obra_id: OBRA.optional(),
     id: z.string().uuid().optional().describe('item de indireto'),
     parent_id: z.string().uuid().nullable().optional(),
@@ -87,7 +152,10 @@ export const indiretos = ferramenta({
       .optional()
       .describe('meses da grade (sem informar, os meses do plano; sem plano, 12)'),
     rev: z.number().int().optional().describe('grade_salvar: versão devolvida por grade'),
-    modo_grade: z.enum(['mesclar', 'substituir']).optional().describe('padrão: mesclar'),
+    modo_grade: z
+      .enum(['mesclar', 'substituir'])
+      .optional()
+      .describe('grade_salvar: padrão mesclar; importar: padrão substituir'),
     criar_recursos: z.boolean().optional(),
     insumos: z
       .array(
@@ -113,6 +181,7 @@ export const indiretos = ferramenta({
         })
       )
       .optional(),
+    ...ARQUIVO,
     confirmar: CONFIRMAR
   },
   destrutiva: true,
@@ -191,6 +260,91 @@ export const indiretos = ferramenta({
           ...r,
           instrucao:
             'A grade mudou depois da leitura e nada foi gravado. Leia de novo (acao "grade") e reenvie com o rev atual.'
+        }
+      return r
+    }
+    if (a.acao === 'modelo') {
+      const { item, grade } = await lerGradeAnalitica(exigir(a.id, 'id', a.acao))
+      const ancora = await ancoraDaObra(item.obra_id)
+      return {
+        arquivo: nomeArquivoGrade(item.codigo),
+        meses: grade.meses,
+        insumos: grade.insumos.length,
+        base64: await blobBase64(
+          exportarGradeIndireto(await ctxPlanilha(item.obra_id), grade, ancora, item)
+        )
+      }
+    }
+    if (a.acao === 'importar') {
+      const id = exigir(a.id, 'id', a.acao)
+      const { item, grade } = await lerGradeAnalitica(id)
+      const wb = await abrirPlanilha(a)
+      if (!wb)
+        throw new Error(
+          'Envie a planilha em arquivo_base64 ou url (peça o modelo com acao "modelo").'
+        )
+      const recursos = await ler<ContextoGradeIndireto['recursos'][number]>(
+        'vw_recurso_com_preco',
+        {
+          colunas: 'id, codigo, grupo, nome, unidade, preco_vigente',
+          filtros: [eq('obra_id', item.obra_id)]
+        }
+      )
+      const p = parseGradeIndireto(wb, {
+        meses: grade.meses,
+        recursos,
+        insumosNaGrade: grade.insumos
+      })
+      const substituir = (a.modo_grade ?? 'substituir') === 'substituir'
+      const criar = a.criar_recursos ?? false
+      const validas = p.rows.filter((r) => r.acao !== 'erro')
+      const enviar = validas.filter((r) => r.data.recurso_id || criar)
+      const novos = validas.filter((r) => !r.data.recurso_id)
+      const noArquivo = new Set(enviar.map((r) => r.data.recurso_id).filter(Boolean))
+      const nome = (x: { codigo: string | null; nome: string }) =>
+        x.codigo ? `${x.codigo} ${x.nome}` : x.nome
+      const previa = {
+        ...resumoParse(p),
+        meses_da_grade: grade.meses,
+        modo_grade: substituir ? 'substituir' : 'mesclar',
+        insumos_que_entram: enviar.length,
+        recursos_novos: novos.map((r) => nome(r.data)),
+        recursos_novos_ignorados: criar ? 0 : novos.length,
+        insumos_que_saem: substituir
+          ? grade.insumos.filter((i) => !noArquivo.has(i.recurso_id)).map(nome)
+          : [],
+        total_atual: totalDaGrade(grade)
+      }
+      const comErro =
+        p.rows.some((r) => r.acao === 'erro') || p.errosGerais.some((e) => e.nivel === 'erro')
+      if (substituir && comErro)
+        return {
+          ...previa,
+          recusado:
+            'O arquivo tem linhas com erro: para substituir a grade inteira, corrija o arquivo (senão os insumos dessas linhas sairiam da grade), ou use modo_grade "mesclar" para gravar só as linhas válidas.'
+        }
+      if (enviar.length === 0)
+        return {
+          ...previa,
+          recusado:
+            'Nenhum insumo para gravar: corrija o arquivo ou use criar_recursos para os recursos que não estão no cadastro.'
+        }
+      const pedido = pedirConfirmacao(a.confirmar, 'importar a grade do indireto', previa)
+      if (pedido) return pedido
+      const r = await rpc<RespostaGrade>('indireto_grade_salvar', {
+        _indireto_id: id,
+        _dados: {
+          rev: item.grade_rev,
+          modo: substituir ? 'substituir' : 'mesclar',
+          criar_recursos: criar,
+          insumos: gradeIndiretoParaEnvio(enviar, grade.meses)
+        }
+      })
+      if (!r.ok && r.motivo === 'desatualizado')
+        return {
+          ...r,
+          instrucao:
+            'A grade mudou depois da leitura e nada foi gravado. Chame importar de novo (a prévia é refeita sobre a grade atual).'
         }
       return r
     }

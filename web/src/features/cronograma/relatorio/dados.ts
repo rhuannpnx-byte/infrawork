@@ -22,6 +22,7 @@ import type {
   AgrupadorRelatorio,
   ComposicaoRelatorio,
   DadosViabilidade,
+  IndiretoMesAMes,
   IndiretoNoPlano,
   LigacaoGantt,
   LinhaGantt,
@@ -400,19 +401,39 @@ export async function carregarDadosViabilidade({
   const tarefaPorId = new Map(e.tarefas.map((t) => [t.id, t]))
   const indiretoPlano: IndiretoNoPlano[] = r.indiretos.map((i) => {
     const t = tarefaPorId.get(i.tarefa_id)
+    const mesAMes = t?.indireto?.distribuicao === 'analitico'
     return {
       nome: t?.nome ?? 'Indireto',
       inicio: i.fim > i.inicio ? segParaData(i.inicio) : null,
       fim: i.fim > i.inicio ? diaDoFim(i.inicio, i.fim) : null,
       diasUteis: i.dias_uteis,
       periodos: i.periodos,
-      periodicidade: t?.indireto?.custo_periodicidade ?? 'mes',
-      custoUnitario:
-        t?.indireto?.custo_unitario ?? (i.periodos > 0 ? i.custo_total / i.periodos : null),
+      periodicidade: mesAMes ? 'mes' : (t?.indireto?.custo_periodicidade ?? 'mes'),
+      custoUnitario: mesAMes
+        ? null
+        : (t?.indireto?.custo_unitario ?? (i.periodos > 0 ? i.custo_total / i.periodos : null)),
       custoTotal: i.custo_total,
       receitaTotal: i.receita_total,
-      custoTaxas: i.custo_taxas
+      custoTaxas: i.custo_taxas,
+      ...(mesAMes ? { mesAMes: true } : {})
     }
+  })
+  const indiretoMeses: IndiretoMesAMes[] = r.indiretos.flatMap((i) => {
+    const t = tarefaPorId.get(i.tarefa_id)
+    if (t?.indireto?.distribuicao !== 'analitico' || !i.meses) return []
+    return [
+      {
+        nome: t.nome,
+        meses: i.meses,
+        insumos: (t.indireto.analitico?.insumos ?? []).map((x) => ({
+          codigo: x.codigo,
+          nome: x.nome,
+          unidade: x.unidade,
+          preco: x.preco,
+          qtd: x.qtd
+        }))
+      }
+    ]
   })
 
   return {
@@ -440,6 +461,7 @@ export async function carregarDadosViabilidade({
     taxas: taxasDoPlano(regimes, e),
     indiretoCadastro,
     indiretoPlano,
+    indiretoMeses,
     orcamento: achatar(planOrc.tree),
     agrupadores,
     composicoes: cpus.map((c) => c.composicao),

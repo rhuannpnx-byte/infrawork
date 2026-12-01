@@ -7,6 +7,7 @@ import { aplicarComando } from '@/features/cronograma/motor/edicao'
 import { isoParaSeg } from '@/features/cronograma/motor/tempo'
 import { criterioCritico } from '@/features/cronograma/motor/critico'
 import { resumoDoEscopo } from '@/features/cronograma/visoes/escopo'
+import { rotuloMesDaObra } from '@/features/cronograma/motor/mes-da-obra'
 import type { TarefaEntrada } from '@/features/cronograma/motor/tipos'
 
 const OBRA = z.string().uuid().describe('id da obra')
@@ -305,7 +306,8 @@ export const tarefas = ferramenta({
     'quantidade, qtd_origem}]) | criar_grupo (resumo) | editar (campos; arrastar o término muda nº de equipes, ' +
     'nunca o coef_producao) | editar_varias (mesmos campos em várias) | mover (ids, pai, antes) | excluir | ' +
     'locais (substitui os locais da tarefa) | dividir_estaca | dividir_quantidade | combinar | renomear_auto | ' +
-    'mudar_trecho | equipes (substitui as equipes) | indireta (cria tarefa de indireto) | indireta_config. ' +
+    'mudar_trecho | equipes (substitui as equipes) | indireta (cria tarefa de indireto; item analítico do ' +
+    'orçamento = distribuição mês a mês, uma tarefa só) | indireta_config. ' +
     '"não antes de" (restricao_inicio) só alerta; para fixar o início use asap=false + inicio_em. Depois de ' +
     'cada mudança o cronograma é recalculado e gravado.',
   entrada: {
@@ -364,7 +366,10 @@ export const tarefas = ferramenta({
           'administração: unitário × períodos) | parcela (canteiro, mob/desmob: parcela_percentual 0–1 do valor ' +
           'total orçado do item, parcela_ancora inicio|fim, parcela_dias = primeiros/últimos N dias úteis das ' +
           'diretas). Pontual = uma tarefa com parcela 1; parcelado = uma tarefa por parcela do mesmo item (o banco ' +
-          'recusa soma acima de 100%)'
+          'recusa soma acima de 100%) | analitico (só para indireto em composição mês a mês no orçamento, e é a ' +
+          'única dele; sem distribuicao o banco escolhe pelo modo do item): uma tarefa só por item, o custo de cada ' +
+          'mês vem da grade (Mês 1 = mês do início do plano), sem periodicidade, folgas nem parcelas; mande só ' +
+          'receita_modo e as taxas'
       ),
     notas: z.string().nullable().optional(),
     filtro_servico: z.string().uuid().optional().describe('listar: só um serviço'),
@@ -406,7 +411,7 @@ export const tarefas = ferramenta({
             'producao_diaria_efetiva, qtd_equipes, coef_producao, asap, inicio_em, fim_em, data_inicio, ' +
             'data_fim, duracao_dias_uteis_calc, folga_total_h, is_critico, sentido, restricao_inicio, ' +
             'restricao_inicio_em, restricao_fim, restricao_fim_em, equipes, predecessoras, sucessoras, ' +
-            'is_indireto, violacoes, locais',
+            'is_indireto, indireto_config, violacoes, locais',
           filtros: [
             eq('planejamento_id', plan),
             ...(a.filtro_servico ? [eq('item_orcamentario_id', a.filtro_servico)] : [])
@@ -743,7 +748,9 @@ export const cronograma = ferramenta({
     'fim = término desejado → nº de equipes; dependencia = liga duas tarefas; compactar = puxa tudo para o mais ' +
     'cedo possível) | controle (só em linha de base, que fica sempre em modo controle: por tarefa, o executado, o ' +
     'grau, a taxa real e o término previsto pela produção lançada; o término previsto da obra; e, se a obra ' +
-    'atrasar, o indireto contínuo a mais até lá — o pontual e o parcelado têm valor fechado e não mudam).',
+    'atrasar, o indireto contínuo a mais até lá e, no mês a mês, o custo do último mês da grade repetido a ' +
+    'cada mês que o término previsto passa dela — o pontual e o parcelado têm valor fechado e não mudam). O ler traz também os indiretos ' +
+    '(custo, receita, taxas e, no mês a mês, o custo e a receita de cada mês da obra e os avisos).',
   entrada: {
     acao: z.enum(['calcular', 'ler', 'comando', 'controle']),
     planejamento_id: PLANO,
@@ -764,7 +771,8 @@ export const cronograma = ferramenta({
       'planejamento_tarefa_wp',
       'planejamento_tarefa_perfil_dia',
       'planejamento_tarefa_perfil_semana',
-      'planejamento_tarefa_indireto'
+      'planejamento_tarefa_indireto',
+      'planejamento_tarefa_indireto_semana'
     ],
     rpcs: ['planejamento_gravar_calculo', 'obra_equipes_vivas']
   },
@@ -787,7 +795,33 @@ export const cronograma = ferramenta({
         }))
         .filter((t) => !a.so_criticas || t.critica)
         .sort((x, y) => x.inicio.localeCompare(y.inicio))
-      return { tarefas: lista, avisos: resultado.avisos }
+      const cfgDe = new Map(entrada.tarefas.map((t) => [t.id, t.indireto]))
+      const dia = (s: number) => new Date(s * 1000).toISOString().slice(0, 10)
+      const indiretos = resultado.indiretos.map((i) => {
+        const mesAMes = cfgDe.get(i.tarefa_id)?.distribuicao === 'analitico'
+        return {
+          tarefa_id: i.tarefa_id,
+          nome: nomes.get(i.tarefa_id) ?? null,
+          distribuicao: cfgDe.get(i.tarefa_id)?.distribuicao ?? 'continuo',
+          inicio: i.fim > i.inicio ? dia(i.inicio) : null,
+          fim: i.fim > i.inicio ? dia(i.fim - 1) : null,
+          periodos: i.periodos,
+          custo: i.custo_total,
+          receita: i.receita_total,
+          taxas: i.custo_taxas,
+          ...(mesAMes
+            ? {
+                meses: (i.meses ?? []).map((m) => ({
+                  mes: rotuloMesDaObra(entrada.plano.inicio, m.k),
+                  custo: m.custo,
+                  receita: m.receita
+                })),
+                avisos: i.avisos ?? []
+              }
+            : {})
+        }
+      })
+      return { tarefas: lista, indiretos, avisos: resultado.avisos }
     }
     if (a.acao === 'controle') {
       const { entrada, resultado } = await calcularSemGravar(plan)
@@ -817,7 +851,11 @@ export const cronograma = ferramenta({
           ate: dia(x.fim_previsto),
           periodicidade: x.periodicidade,
           periodos_a_mais: x.periodos_extra,
-          custo_a_mais: x.custo_extra
+          custo_a_mais: x.custo_extra,
+          // mês a mês: o mês planejado cujo custo se repete a cada mês de atraso
+          ...(x.mes_repetido
+            ? { mes_repetido: rotuloMesDaObra(entrada.plano.inicio, x.mes_repetido) }
+            : {})
         })),
         tarefas: [...resultado.tarefas.values()].map((t) => {
           const x = c.tarefas[t.id]

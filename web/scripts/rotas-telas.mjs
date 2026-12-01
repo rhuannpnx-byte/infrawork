@@ -12,6 +12,7 @@ export const ROTAS = [
   '/orcamento/obra/plan-orc',
   '/orcamento/obra/lucratividade',
   '/orcamento/obra/indireto',
+  '/orcamento/obra/indireto/00000000-0000-0000-0000-000000000000',
   '/orcamento/obra/aditivos',
   '/orcamento/obra/planilha-inicial',
   '/orcamento/obra/reajustes',

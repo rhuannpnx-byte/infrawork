@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Trash2, X } from 'lucide-react'
+import { Table2, Trash2, X } from 'lucide-react'
 import { Sheet, SheetHeader, SheetTitle, SheetBody, SheetFooter } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,6 +11,7 @@ import { Segmentado } from '@/components/ui/segmentado'
 import { Carregando, ErroConsulta } from '@/components/ui/estado'
 import { fmtBRL, fmtBRL4, fmtPct2, fmtQtd, parseBR } from '@/lib/money'
 import { contar } from '@/lib/rotulos'
+import { formatNumber } from '@/lib/format'
 import {
   useItemDetalhe,
   usePlanOrc,
@@ -20,8 +22,15 @@ import {
 } from '../hooks/plan-orc'
 import { useServicos } from '../hooks/servicos'
 import { useLucratividade } from '../hooks/lucratividade'
-import { useIndireto } from '../hooks/indireto'
-import { CPU_ITEM_GRUPO_LABEL, type CriterioRateio, type ItemDetalhe } from '@/types/orcamento'
+import { useGradeIndireto, useIndireto } from '../hooks/indireto'
+import { custoDoInsumo, totalDaGrade } from '@/lib/indireto/grade'
+import {
+  CPU_ITEM_GRUPO_LABEL,
+  RECURSO_GRUPO_LABEL,
+  type CriterioRateio,
+  type ItemDetalhe,
+  type RecursoGrupo
+} from '@/types/orcamento'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useExcluirServico, useRemoverAlocacoes, useSetCompoe } from '../hooks/alocacao'
 import { CommentsPanel } from './CommentsPanel'
@@ -339,8 +348,11 @@ function GeralTab({
     if (ehIndireto) {
       if (!indiretoSel) return { custoUnit: null, custoTotal: 0 }
       const qtdI = manual ? parseBR(qtdRef).toNumber() || 0 : qtdAuto
-      const cuI = Number(indiretoSel.valor_total ?? 0)
-      return { custoUnit: cuI, custoTotal: cuI * qtdI }
+      const valorI = Number(indiretoSel.valor_total ?? 0)
+      // composição mês a mês: o valor do item já é o total do serviço (a mesma conta do banco)
+      if (indiretoSel.modo === 'analitico')
+        return { custoUnit: qtdI > 0 ? valorI / qtdI : valorI, custoTotal: valorI }
+      return { custoUnit: valorI, custoTotal: valorI * qtdI }
     }
     if (!servicoId) return { custoUnit: null, custoTotal: 0 }
     if (!compSel) return null
@@ -581,7 +593,9 @@ function GeralTab({
                 indiretos.length === 0
                   ? 'Nenhum custo indireto cadastrado. Cadastre em Orçamento, Indireto.'
                   : indiretoSel
-                    ? `Custo do serviço = ${fmtBRL(indiretoSel.valor_total)} × quantidade de referência.`
+                    ? indiretoSel.modo === 'analitico'
+                      ? `Custo do serviço = total da composição mês a mês (${fmtBRL(indiretoSel.valor_total)}), sem multiplicar pela quantidade de referência.`
+                      : `Custo do serviço = ${fmtBRL(indiretoSel.valor_total)} × quantidade de referência.`
                     : undefined
               }
             >
@@ -599,7 +613,9 @@ function GeralTab({
                   const usado = indiretoUsadoPor.get(i.id)
                   return (
                     <option key={i.id} value={i.id} disabled={!!usado}>
-                      {i.codigo} · {i.descricao} · {fmtBRL(i.valor_total)}
+                      {i.codigo} · {i.descricao}
+                      {i.modo === 'analitico' ? ' · composição mês a mês' : ''} ·{' '}
+                      {fmtBRL(i.valor_total)}
                       {usado ? ` (já vinculado a ${usado})` : ''}
                     </option>
                   )
@@ -835,13 +851,7 @@ function Metric({ label, value }: { label: string; value: string }): ReactNode {
 
 function CpuTab({ item }: { item: ItemDetalhe }): ReactNode {
   const { data: comp, isLoading, error, refetch } = useComposicaoViva(item.servico_id)
-  if (item.indireto_id) {
-    return (
-      <p className="text-sm text-text-muted">
-        O custo deste serviço vem de um item do indireto (aba Geral), não de composição.
-      </p>
-    )
-  }
+  if (item.indireto_id) return <IndiretoDoServico indiretoId={item.indireto_id} />
   if (!item.servico_id) {
     return (
       <p className="text-sm text-text-muted">
@@ -922,6 +932,115 @@ function CpuTab({ item }: { item: ItemDetalhe }): ReactNode {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** Aba Composição de um serviço ligado a um indireto: o resumo da composição mês a mês (somente leitura). */
+function IndiretoDoServico({ indiretoId }: { indiretoId: string }): ReactNode {
+  const navigate = useNavigate()
+  const { data, isLoading, error, refetch } = useGradeIndireto(indiretoId)
+  if (isLoading) return <Carregando className="py-2" />
+  if (error)
+    return (
+      <ErroConsulta
+        erro={error}
+        oQue="a composição do indireto"
+        aoTentar={() => void refetch()}
+        compacto
+      />
+    )
+  if (!data?.grade)
+    return (
+      <p className="text-sm text-text-muted">
+        O custo deste serviço vem de um item do indireto de valor fechado (aba Geral), não de
+        composição.
+      </p>
+    )
+  const { item, grade } = data
+  const linhas = grade.insumos.map((i) => {
+    const qtd = Object.entries(i.qtd).reduce(
+      (s, [k, v]) => (Number(k) <= grade.meses ? s + v : s),
+      0
+    )
+    return { ...i, qtdTotal: qtd, total: custoDoInsumo(i, grade.meses) }
+  })
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-xs text-text-muted">
+        O custo deste serviço é o total da composição mês a mês do indireto {item.codigo}{' '}
+        {item.descricao}: {contar(grade.meses, 'mês', 'meses')}, ao preço vigente dos recursos.
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        <Metric label="Total da composição" value={fmtBRL(totalDaGrade(grade))} />
+        <Metric label="Insumos" value={String(grade.insumos.length)} />
+      </div>
+      {linhas.length === 0 ? (
+        <p className="text-sm text-text-muted">A composição ainda não tem insumos.</p>
+      ) : (
+        <div className="overflow-x-auto rounded border border-border">
+          <table className="w-full text-xs">
+            <thead className="bg-bg-elevated">
+              <tr className="border-b border-border-strong">
+                <th scope="col" className={`${ROTULO} text-left px-2 py-1.5`}>
+                  Insumo
+                </th>
+                <th scope="col" className={`${ROTULO} text-right px-2 py-1.5`}>
+                  Custo unit. (R$)
+                </th>
+                <th scope="col" className={`${ROTULO} text-right px-2 py-1.5`}>
+                  Qtd. total
+                </th>
+                <th scope="col" className={`${ROTULO} text-right px-2 py-1.5`}>
+                  Total (R$)
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {linhas.map((l) => (
+                <tr key={l.recurso_id} className="border-b border-border last:border-b-0">
+                  <td
+                    className="px-2 py-1 text-text truncate max-w-[140px]"
+                    title={`${RECURSO_GRUPO_LABEL[l.grupo as RecursoGrupo] ?? l.grupo}: ${l.nome}`}
+                  >
+                    {l.nome}
+                  </td>
+                  <td className="px-2 py-1 text-right tabular">
+                    {l.preco === null ? (
+                      <span
+                        className="whitespace-nowrap text-warn"
+                        title="Recurso sem preço vigente: conta zero"
+                      >
+                        sem preço
+                      </span>
+                    ) : (
+                      l.preco.toLocaleString('pt-BR', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 4
+                      })
+                    )}
+                  </td>
+                  <td className="px-2 py-1 text-right tabular">
+                    {l.qtdTotal ? `${fmtQtd(l.qtdTotal)} ${l.unidade}` : '—'}
+                  </td>
+                  <td className="px-2 py-1 text-right tabular text-text">
+                    {formatNumber(l.total, 2)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() =>
+          void navigate({ to: '/orcamento/obra/indireto/$id', params: { id: indiretoId } })
+        }
+      >
+        <Table2 size={12} aria-hidden /> Abrir a composição mês a mês
+      </Button>
     </div>
   )
 }

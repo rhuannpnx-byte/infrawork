@@ -448,6 +448,85 @@ describe('adaptador do cronograma (motor do ApeX)', () => {
     expect(i.receita_total).toBeCloseTo(50000, 2)
   })
 
+  it('indireto mês a mês: custo da grade ao centavo, barra pelos meses e perfil semanal na gravação', () => {
+    const ind = tarefa('I2', {
+      is_indireto: true,
+      servico_id: null,
+      locais: [],
+      quantidade: 1,
+      venda_total_item: 30000,
+      indireto: {
+        custo_periodicidade: 'mes',
+        custo_unitario: null,
+        receita_modo: 'mesma_logica_custo',
+        receita_unitaria: null,
+        receita_percentual: null,
+        offset_dias_antes: 0,
+        offset_dias_depois: 0,
+        receita_extrapola: true,
+        aplica_taxas: false,
+        taxa_percentual: null,
+        distribuicao: 'analitico',
+        // Mês 1 = nov/26 (o plano começa em 09/11): 2 meses de engenheiro e meio de vigia no Mês 2
+        analitico: {
+          meses: 3,
+          insumos: [
+            {
+              recurso_id: 'eng',
+              codigo: 'AD-01',
+              nome: 'Engenheiro',
+              grupo: 'ADM',
+              unidade: 'mês',
+              preco: 18500.005,
+              qtd: [1, 1, 0]
+            },
+            {
+              recurso_id: 'vig',
+              codigo: 'AD-09',
+              nome: 'Vigia',
+              grupo: 'ADM',
+              unidade: 'mês',
+              preco: 2500,
+              qtd: [0, 0.5, 0]
+            }
+          ]
+        }
+      }
+    })
+    const e = plano([tarefa('T1'), ind])
+    const r = calcularPlano(e, MODELO).resultado
+    const i = r.indiretos.find((x) => x.tarefa_id === 'I2')!
+    // 18.500,005 → 18.500,01 (Mês 1); 18.500,005 + 1.250 → 19.750,01 (Mês 2)
+    expect(i.custo_total).toBe(38250.02)
+    expect(ts(i.inicio)).toBe('2026-11-09T00:00:00')
+    expect(ts(i.fim)).toBe('2027-01-01T00:00:00')
+    expect(i.periodos).toBe(2)
+    const p = payloadGravacao(e, r) as Record<string, Record<string, unknown>[]>
+    const semanas = p.indiretos_semana.filter((s) => s.tarefa_id === 'I2')
+    const cent = (k: 'custo' | 'receita'): number =>
+      semanas.reduce((a, s) => a + Math.round(Number(s[k]) * 100), 0)
+    expect(cent('custo')).toBe(3825002)
+    expect(cent('receita')).toBe(3000000)
+    expect(semanas.every((s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s.semana_segunda)))).toBe(true)
+    expect(p.tarefas).toContainEqual(
+      expect.objectContaining({
+        id: 'I2',
+        data_inicio: '2026-11-09',
+        data_fim: '2026-12-31',
+        quantidade: 2
+      })
+    )
+    expect(p.indiretos).toContainEqual(
+      expect.objectContaining({ tarefa_id: 'I2', custo_total_calc: 38250.02, periodos_calc: 2 })
+    )
+  })
+
+  it('payload sem indireto mês a mês leva a chave do perfil semanal vazia (o banco limpa o perfil)', () => {
+    const e = plano([tarefa('T1')])
+    const p = payloadGravacao(e, calcularPlano(e, MODELO).resultado) as Record<string, unknown>
+    expect(p.indiretos_semana).toEqual([])
+  })
+
   it('linha de base: as datas congeladas valem como estão; folgas e violações sobre elas', () => {
     const e = plano([tarefa('T1')], {
       wpsCongelados: [

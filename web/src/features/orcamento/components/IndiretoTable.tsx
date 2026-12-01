@@ -1,9 +1,11 @@
 import { useMemo, type ReactNode } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { useNavigate } from '@tanstack/react-router'
+import { Pencil, Table2, Trash2 } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { DataTable } from '@/components/data-table/DataTable'
 import { IconButton } from '@/components/ui/IconButton'
 import { fmtBRL, fmtPct2 } from '@/lib/money'
+import { contar, rotuloIndiretoModo } from '@/lib/rotulos'
 import { INDIRETO_TIPO_LABEL, type Indireto, type IndiretoTipo } from '@/types/orcamento'
 import { useDeleteIndireto } from '../hooks/indireto'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
@@ -19,6 +21,7 @@ interface Props {
 export function IndiretoTable({ obraId, data, loading, podeEditar, onEditar }: Props): ReactNode {
   const { mutate: excluir, isPending: excluindo } = useDeleteIndireto()
   const confirm = useConfirm()
+  const navigate = useNavigate()
 
   const columns = useMemo<ColumnDef<Indireto, unknown>[]>(
     () => [
@@ -32,7 +35,25 @@ export function IndiretoTable({ obraId, data, loading, podeEditar, onEditar }: P
       {
         accessorKey: 'descricao',
         header: 'Descrição',
-        cell: (info) => <span className="text-text">{String(info.getValue())}</span>,
+        // no analítico, a descrição leva à grade da composição mês a mês
+        cell: ({ row }) =>
+          row.original.modo === 'analitico' ? (
+            <button
+              type="button"
+              className="text-left text-accent underline-offset-2 hover:underline"
+              onClick={() =>
+                void navigate({
+                  to: '/orcamento/obra/indireto/$id',
+                  params: { id: row.original.id }
+                })
+              }
+              title="Abrir a composição mês a mês"
+            >
+              {row.original.descricao}
+            </button>
+          ) : (
+            <span className="text-text">{row.original.descricao}</span>
+          ),
         meta: { label: 'Descrição' }
       },
       {
@@ -47,9 +68,35 @@ export function IndiretoTable({ obraId, data, loading, podeEditar, onEditar }: P
         size: 170
       },
       {
+        id: 'modo',
+        header: 'Modo',
+        accessorFn: (row) => rotuloIndiretoModo(row.modo),
+        cell: ({ row }) => (
+          <span className="text-text-muted">
+            {rotuloIndiretoModo(row.original.modo)}
+            {row.original.modo === 'analitico' && row.original.meses ? (
+              <span className="text-text-dim"> · {contar(row.original.meses, 'mês', 'meses')}</span>
+            ) : null}
+          </span>
+        ),
+        meta: { label: 'Modo' },
+        size: 250
+      },
+      {
         accessorKey: 'valor_total',
         header: 'Valor total',
-        cell: (info) => <span className="text-text">{fmtBRL(info.getValue() as number)}</span>,
+        cell: ({ row }) => (
+          <span
+            className="text-text"
+            title={
+              row.original.modo === 'analitico'
+                ? 'Soma da composição mês a mês, ao preço vigente dos recursos'
+                : undefined
+            }
+          >
+            {fmtBRL(row.original.valor_total)}
+          </span>
+        ),
         meta: { label: 'Valor total', align: 'right' },
         size: 140
       },
@@ -77,10 +124,25 @@ export function IndiretoTable({ obraId, data, loading, podeEditar, onEditar }: P
             {
               id: 'acoes',
               header: '',
-              size: 80,
+              size: 110,
               enableSorting: false,
               cell: ({ row }) => (
                 <div className="flex justify-end gap-1">
+                  {row.original.modo === 'analitico' ? (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Abrir a composição mês a mês de ${row.original.descricao}`}
+                      onClick={() =>
+                        void navigate({
+                          to: '/orcamento/obra/indireto/$id',
+                          params: { id: row.original.id }
+                        })
+                      }
+                    >
+                      <Table2 size={12} aria-hidden />
+                    </IconButton>
+                  ) : null}
                   <IconButton
                     size="sm"
                     variant="ghost"
@@ -100,7 +162,9 @@ export function IndiretoTable({ obraId, data, loading, podeEditar, onEditar }: P
                       const ok = await confirm({
                         title: `Excluir "${row.original.descricao}"?`,
                         description:
-                          'O custo indireto sai do orçamento e deixa de contar na lucratividade. Não dá para desfazer.',
+                          row.original.modo === 'analitico'
+                            ? 'O custo indireto sai do orçamento, com a composição mês a mês, e deixa de contar na lucratividade. Os recursos continuam no cadastro. Não dá para desfazer.'
+                            : 'O custo indireto sai do orçamento e deixa de contar na lucratividade. Não dá para desfazer.',
                         confirmLabel: 'Excluir',
                         variant: 'danger'
                       })
@@ -116,7 +180,7 @@ export function IndiretoTable({ obraId, data, loading, podeEditar, onEditar }: P
           ]
         : [])
     ],
-    [confirm, excluir, excluindo, obraId, onEditar, podeEditar]
+    [confirm, excluir, excluindo, navigate, obraId, onEditar, podeEditar]
   )
 
   return (

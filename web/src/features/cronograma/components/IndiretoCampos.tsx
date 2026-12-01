@@ -1,5 +1,6 @@
 /**
- * Parâmetros da tarefa de indireto: a distribuição (contínuo, como a aba Indireto do desktop; pontual; parcelado),
+ * Parâmetros da tarefa de indireto: a distribuição (contínuo, como a aba Indireto do desktop; pontual; parcelado;
+ * mês a mês, fixa no item analítico do orçamento),
  * e, no contínuo, periodicidade do custo, receita e folgas; taxas em todos.
  */
 import type { ReactNode } from 'react'
@@ -57,6 +58,44 @@ export function IndiretoCampos({
     set({ distribuicao: d, parcelas })
   }
   const somaPct = valor.parcelas.reduce((a, p) => a + (lerPct(p.pct) ?? 0), 0)
+  if (valor.distribuicao === 'analitico')
+    return (
+      <div className="space-y-4">
+        <Secao titulo="Distribuição do custo">
+          <p className="text-sm text-text">Mês a mês (composição do orçamento)</p>
+          <p className="text-xs text-text-muted">
+            O custo de cada mês vem da grade de insumos do item no orçamento: soma de quantidade ×
+            preço, arredondada em centavos. O Mês 1 é o mês do início do plano; a barra vai do
+            primeiro ao último mês com quantidade. Não há periodicidade, folgas nem parcelas.
+          </p>
+        </Secao>
+        <Secao titulo="Receita">
+          <div className="space-y-2">
+            <Opcao
+              marcado={valor.receitaModo === 'mesma_logica_custo'}
+              ro={ro}
+              onClick={() => set({ receitaModo: 'mesma_logica_custo' })}
+            >
+              Mesma lógica do custo (a venda orçada do item acompanha o custo de cada mês)
+            </Opcao>
+            <Opcao
+              marcado={valor.receitaModo === 'percentual_dos_servicos'}
+              ro={ro}
+              onClick={() => set({ receitaModo: 'percentual_dos_servicos' })}
+            >
+              No ritmo dos serviços diretos
+            </Opcao>
+            {valor.receitaModo === 'percentual_dos_servicos' ? (
+              <p className="pl-6 text-xs text-text-muted">
+                Em cada período, a receita orçada do indireto × (faturamento dos serviços diretos no
+                período ÷ faturamento total dos serviços diretos).
+              </p>
+            ) : null}
+          </div>
+        </Secao>
+        <Taxas valor={valor} set={set} ro={ro} regimes={regimes} />
+      </div>
+    )
   return (
     <div className="space-y-4">
       <Secao titulo="Distribuição do custo">
@@ -282,32 +321,48 @@ export function IndiretoCampos({
         </>
       ) : null}
 
-      <Secao titulo="Taxas">
-        <Caixa
-          marcado={valor.aplicaTaxas}
-          desabilitado={ro}
-          onMudar={(v) => set({ aplicaTaxas: v, regimeId: v ? valor.regimeId : '' })}
-        >
-          Aplicar taxas (regime) sobre o faturamento como custo
-        </Caixa>
-        {valor.aplicaTaxas ? (
-          <Campo rotulo="Regime de taxas" className="max-w-sm">
-            <Select
-              value={valor.regimeId}
-              disabled={ro}
-              onChange={(e) => set({ regimeId: e.target.value })}
-            >
-              <option value="">— escolher —</option>
-              {regimes.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.nome} ({(Number(r.total_perc_calc) * 100).toFixed(2).replace('.', ',')} %)
-                </option>
-              ))}
-            </Select>
-          </Campo>
-        ) : null}
-      </Secao>
+      <Taxas valor={valor} set={set} ro={ro} regimes={regimes} />
     </div>
+  )
+}
+
+function Taxas({
+  valor,
+  set,
+  ro,
+  regimes
+}: {
+  valor: FormIndireto
+  set: (p: Partial<FormIndireto>) => void
+  ro: boolean
+  regimes: { id: string; nome: string; total_perc_calc: number | string | null }[]
+}): ReactNode {
+  return (
+    <Secao titulo="Taxas">
+      <Caixa
+        marcado={valor.aplicaTaxas}
+        desabilitado={ro}
+        onMudar={(v) => set({ aplicaTaxas: v, regimeId: v ? valor.regimeId : '' })}
+      >
+        Aplicar taxas (regime) sobre o faturamento como custo
+      </Caixa>
+      {valor.aplicaTaxas ? (
+        <Campo rotulo="Regime de taxas" className="max-w-sm">
+          <Select
+            value={valor.regimeId}
+            disabled={ro}
+            onChange={(e) => set({ regimeId: e.target.value })}
+          >
+            <option value="">— escolher —</option>
+            {regimes.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.nome} ({(Number(r.total_perc_calc) * 100).toFixed(2).replace('.', ',')} %)
+              </option>
+            ))}
+          </Select>
+        </Campo>
+      ) : null}
+    </Secao>
   )
 }
 

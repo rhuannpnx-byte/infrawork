@@ -3,6 +3,7 @@
  * sincronizada, menus de contexto (`ContextMenuHelper`), dica das barras e os comandos que vão ao motor.
  */
 import { fmtBRL } from '@/lib/money'
+import { contar } from '@/lib/rotulos'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Calendar, getWorkDaysBetween } from '@apex/calendar'
 import { toast } from 'sonner'
@@ -41,6 +42,7 @@ import {
   type ModoGantt
 } from './GanttLinhaTempo'
 import { criterioCritico } from '../../motor/critico'
+import { mesAbreviado, mesDaObraDe, mesDaObraIso, rotuloMesDaObra } from '../../motor/mes-da-obra'
 
 export type AcoesGantt = AcoesCronograma
 
@@ -118,6 +120,7 @@ export function GanttVista({
   const { entrada, resultado } = calc
   const ui = useCronogramaUi()
   const planoId = entrada?.plano.id ?? ''
+  const inicioPlano = entrada?.plano.inicio ?? ''
   const atualizarTarefa = useAtualizarTarefa()
   const mudarTrecho = useMudarTrecho()
 
@@ -869,9 +872,21 @@ export function GanttVista({
         out.push(['Esticar o término', 'muda o número de equipes (a produção é a da composição)'])
       if (t.is_indireto) {
         const ri = resultado?.indiretos.find((x) => x.tarefa_id === t.id)
+        const mesAMes = t.indireto?.distribuicao === 'analitico'
+        if (mesAMes) out.push(['Distribuição', 'mês a mês (composição)'])
         if (ri) {
-          out.push(['Período', `${fmtData(ri.inicio)} → ${fmtData(ri.fim - 1)}`])
+          if (ri.fim > ri.inicio)
+            out.push(['Período', `${fmtData(ri.inicio)} → ${fmtData(ri.fim - 1)}`])
+          if (mesAMes && ri.fim > ri.inicio) {
+            const a = mesDaObraDe(inicioPlano, ri.inicio)
+            const u = mesDaObraDe(inicioPlano, ri.fim - 1)
+            out.push([
+              'Meses',
+              `${contar(ri.periodos, 'mês', 'meses')} · ${mesAbreviado(mesDaObraIso(inicioPlano, a))} a ${mesAbreviado(mesDaObraIso(inicioPlano, u))}`
+            ])
+          }
           out.push(['Custo', fmtBRL(ri.custo_total)])
+          if (mesAMes) avisos.push(...(ri.avisos ?? []))
         }
         const ex = resultado?.controle?.indiretos?.[t.id]
         const obra = resultado?.controle?.obra
@@ -889,7 +904,9 @@ export function GanttVista({
             `${fmtBRL(ex.custo_extra)} (${fmtNum(ex.periodos_extra, 'auto')} ${un})`
           ])
           avisos.push(
-            `A obra deve terminar ${dias} dias depois do planejado: este indireto segue correndo e custa ${fmtBRL(ex.custo_extra)} a mais (parte hachurada da barra).`
+            mesAMes && ex.mes_repetido
+              ? `A obra deve terminar ${dias} dias depois do planejado e passa do último mês da grade: cada mês a mais repete o custo de ${rotuloMesDaObra(inicioPlano, ex.mes_repetido)} e o indireto custa ${fmtBRL(ex.custo_extra)} a mais (parte hachurada da barra).`
+              : `A obra deve terminar ${dias} dias depois do planejado: este indireto segue correndo e custa ${fmtBRL(ex.custo_extra)} a mais (parte hachurada da barra).`
           )
         }
       }

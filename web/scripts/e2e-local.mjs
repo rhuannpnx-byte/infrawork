@@ -906,7 +906,7 @@ check('foto registrada uma vez, ligada ao lançamento do campo', f1?.duplicada =
 await sbAp.auth.signOut()
 }
 
-// ── 10b. Indireto analítico (migração 0076): composição de insumos mês a mês, em obra própria ──────────────────────
+// ── 10b. Indireto analítico (0076 e 0077): composição mês a mês no orçamento e no plano, em obra própria ──────────
 const obraInd = await fn('create-obra', { empresa_id: empresa.id, nome: `Obra indireto ${STAMP}`, codigo: `IND-${STAMP}` })
 /** Total da grade como o banco calcula: o custo de cada mês arredondado em centavos (meio para cima) e, depois, a soma. */
 const totalGrade = (linhas) => {
@@ -1093,10 +1093,10 @@ check(
 const [planInd] = await q('planejamento', (t) => t.insert({ obra_id: obraInd.id, nome: 'Rev 0', data_referencia_inicio: '2026-11-02', prazo: '2027-06-15' }).select())
 const cfgInd = { custo_periodicidade: 'mes', receita_modo: 'mesma_logica_custo' }
 const tarefaV = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: planInd.id, p_item_orcamentario_id: agrV.id, p_indireto_config: cfgInd })
-const tarefaA = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: planInd.id, p_item_orcamentario_id: agrA.id, p_indireto_config: cfgInd })
+const tarefaA = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: planInd.id, p_item_orcamentario_id: agrA.id, p_indireto_config: { ...cfgInd, distribuicao: 'continuo' } })
 const tarefasA = await q('planejamento_tarefa', (t) => t.select('id').eq('planejamento_id', planInd.id).eq('item_orcamentario_id', agrA.id))
 check(
-  'tarefa de plano para item analítico é recusada (por enquanto); a do valor fechado é criada',
+  'tarefa contínua para item analítico é recusada (a dele é mês a mês, 0077); a do valor fechado é criada',
   !tarefaV.error && !!tarefaV.data && !!tarefaA.error && /mês a mês/.test(tarefaA.error.message) && tarefasA.length === 0,
   tarefaV.error?.message ?? tarefaA.error?.message?.slice(0, 90)
 )
@@ -1162,6 +1162,173 @@ await rpc('desmarcar_vigente', { _obra_id: obraInd.id })
 await rpc('planejamento_copiar', { _origem_id: planInd.id, _nome: 'Rev 1 (edição)', _inicio: null })
 const gLivre = await gradeSalvar(indA.id, { rev: 3, insumos: [{ recurso_id: recInd['AD-01'], qtd: { 2: 1 } }] })
 check('com plano em edição de novo, a grade volta a gravar', gLivre.data?.ok === true && Number(gLivre.data.valor_total) === 80000 && Number(gLivre.data.rev) === 4, gLivre.error?.message ?? JSON.stringify(gLivre.data))
+
+// 0077: o indireto mês a mês no cronograma. Plano em edição "Rev 1" (início 02/11/2026); item novo, com venda
+const [rev1] = await q('planejamento', (t) => t.select('id, data_referencia_inicio').eq('obra_id', obraInd.id).eq('is_baseline', false))
+const orcInd = await fn('import-orcamento', {
+  obra_id: obraInd.id,
+  itens: [
+    { row: 2, codigo: '01', descricao: 'ADMINISTRAÇÃO' },
+    { row: 3, codigo: '01.01', descricao: 'Administração local da obra', unidade: 'mês', quantidade: 4, venda_unitaria: 25000 }
+  ],
+  alocacoes: [{ row: 3, codigo: '01.01', criterio: 'percentual', compoe: true, destinos: pct([['Administração do plano', 100]]) }],
+  opcoes: {}
+})
+const [agrP0] = await q('item_orcamentario', (t) => t.select('id').eq('obra_id', obraInd.id).eq('tipo', 'servico_grupo').eq('descricao', 'Administração do plano'))
+const [indP] = await q('indireto_item', (t) =>
+  t.insert({ obra_id: obraInd.id, codigo: 'IP-01', descricao: 'Administração do plano', tipo: 'admin_local', valor_total: 0, modo: 'analitico', meses: 4 }).select()
+)
+await q('item_orcamentario', (t) => t.update({ indireto_id: indP.id }).eq('id', agrP0.id).select())
+const gradeP = [
+  { preco: 20000, qtd: { 1: 1, 2: 1, 4: 0.5 } },
+  { preco: 6.333, qtd: { 1: 150.5 } },
+  { preco: 6400.005, qtd: { 2: 1 } }
+]
+const gP = await gradeSalvar(indP.id, {
+  rev: 0,
+  insumos: [
+    { recurso_id: recInd['AD-01'], qtd: gradeP[0].qtd },
+    { recurso_id: recInd['CB-01'], qtd: gradeP[1].qtd },
+    { recurso_id: recInd['VE-01'], qtd: gradeP[2].qtd }
+  ]
+})
+const [agrP] = await q('item_orcamentario', (t) => t.select('id, venda_total_calc, custo_total_calc').eq('id', agrP0.id))
+check(
+  'item mês a mês do plano: grade de 4 meses e venda de 100.000 no serviço ligado',
+  orcInd.ok && gP.data?.ok === true && Number(gP.data.valor_total) === totalGrade(gradeP) && Number(agrP.venda_total_calc) === 100000 && Number(agrP.custo_total_calc) === totalGrade(gradeP),
+  JSON.stringify({ g: gP.data ?? gP.error?.message, agrP })
+)
+const cfgMes = { receita_modo: 'mesma_logica_custo', distribuicao: 'analitico' }
+const tarefaP = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: rev1.id, p_item_orcamentario_id: agrP.id, p_indireto_config: cfgMes })
+const tarefaP2 = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: rev1.id, p_item_orcamentario_id: agrP.id, p_indireto_config: cfgMes })
+const tarefaVMes = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: rev1.id, p_item_orcamentario_id: agrV.id, p_indireto_config: cfgMes })
+const tarefaPCont = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: rev1.id, p_item_orcamentario_id: agrP.id, p_indireto_config: { custo_periodicidade: 'mes', receita_modo: 'mesma_logica_custo', distribuicao: 'continuo' } })
+const tarefasP = await q('planejamento_tarefa', (t) => t.select('id').eq('planejamento_id', rev1.id).eq('item_orcamentario_id', agrP.id))
+check(
+  'tarefa mês a mês do item analítico é criada; a segunda do mesmo item, a contínua dele e a mês a mês de item de valor fechado são recusadas',
+  !tarefaP.error && !!tarefaP.data && /uma vez só/.test(tarefaP2.error?.message ?? '') && /só vale para indireto em composição/.test(tarefaVMes.error?.message ?? '') &&
+    /mês a mês/.test(tarefaPCont.error?.message ?? '') && tarefasP.length === 1,
+  [tarefaP.error?.message, tarefaP2.error?.message, tarefaVMes.error?.message, tarefaPCont.error?.message].map((x) => (x ?? 'ok').slice(0, 50)).join(' | ')
+)
+const [cfgP] = await q('planejamento_tarefa_indireto', (t) => t.select('distribuicao, custo_periodicidade, custo_unitario, offset_dias_antes, parcela_percentual').eq('tarefa_id', tarefaP.data))
+const semDist = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: rev1.id, p_item_orcamentario_id: agrA.id, p_indireto_config: { receita_modo: 'mesma_logica_custo' } })
+const [cfgSemDist] = semDist.data ? await q('planejamento_tarefa_indireto', (t) => t.select('distribuicao').eq('tarefa_id', semDist.data)) : [null]
+if (semDist.data) await q('planejamento_tarefa', (t) => t.delete().eq('id', semDist.data).select('id'))
+check(
+  'mês a mês: sem periodicidade, folgas, parcela nem custo próprio; sem "distribuicao", o banco escolhe pelo modo do item',
+  cfgP?.distribuicao === 'analitico' && cfgP.custo_periodicidade === 'mes' && cfgP.custo_unitario === null && cfgP.offset_dias_antes === 0 && cfgP.parcela_percentual === null &&
+    cfgSemDist?.distribuicao === 'analitico',
+  JSON.stringify({ cfgP, cfgSemDist, erro: semDist.error?.message })
+)
+
+// cálculo: o custo da tarefa é o total da grade ao centavo, e a soma das semanas também
+const rP = await calcular(rev1.id)
+const vistaP = async (planejamento) =>
+  (await q('vw_planejamento_tarefa_completa', (t) =>
+    t.select('id, data_inicio, data_fim, quantidade_alocada, custo_total_calc, receita_total_calc, indireto_config, indireto_analitico, indireto_semanas').eq('planejamento_id', planejamento).eq('item_orcamentario_id', agrP.id)
+  ))[0]
+const vP = await vistaP(rev1.id)
+const somaCent = (xs, k) => xs.reduce((a, x) => a + Math.round(Number(x[k]) * 100), 0) / 100
+check(
+  'cálculo do mês a mês: custo do plano = valor_total do orçamento ao centavo; barra de nov/26 a fev/27 (4 meses); receita = venda do item',
+  Number(vP.custo_total_calc) === Number((await indItem(indP.id)).valor_total) && Number(vP.custo_total_calc) === totalGrade(gradeP) &&
+    Number(vP.receita_total_calc) === 100000 && vP.data_inicio === '2026-11-02' && vP.data_fim === '2027-02-28' && Number(vP.quantidade_alocada) === 4 &&
+    vP.indireto_analitico?.meses === 4 && vP.indireto_config?.distribuicao === 'analitico' && rP.indiretos.length === 1,
+  JSON.stringify({ vP: { ...vP, indireto_semanas: vP.indireto_semanas?.length, indireto_analitico: !!vP.indireto_analitico }, total: totalGrade(gradeP) })
+)
+check(
+  'perfil semanal do indireto gravado: a soma das semanas = custo e receita da tarefa; janeiro (mês vazio) sem semana própria',
+  vP.indireto_semanas.length > 10 && somaCent(vP.indireto_semanas, 'custo') === totalGrade(gradeP) && somaCent(vP.indireto_semanas, 'receita') === 100000 &&
+    !vP.indireto_semanas.some((s) => s.semana_segunda >= '2027-01-04' && s.semana_segunda <= '2027-01-25'),
+  `${vP.indireto_semanas.length} semanas · ${somaCent(vP.indireto_semanas, 'custo')} · ${somaCent(vP.indireto_semanas, 'receita')}`
+)
+const calcVelho = await rpc('planejamento_gravar_calculo', {
+  _planejamento_id: rev1.id,
+  _dados: { dados_rev: (await q('planejamento', (t) => t.select('dados_rev').eq('id', rev1.id)))[0].dados_rev, tarefas: [{ id: tarefaP.data, data_inicio: '2026-11-02', data_fim: '2030-01-01', quantidade: 99 }], indiretos: [{ tarefa_id: tarefaP.data, custo_total_calc: 1, receita_total_calc: 1, custo_taxas_calc: 0, periodos_calc: 99 }] }
+})
+const vVelho = await vistaP(rev1.id)
+check(
+  'navegador antigo (sem a chave do perfil semanal) não apaga o perfil nem regrava a tarefa mês a mês',
+  calcVelho.ok && calcVelho.indiretos_semana === null && vVelho.indireto_semanas.length === vP.indireto_semanas.length && Number(vVelho.custo_total_calc) === Number(vP.custo_total_calc) && vVelho.data_fim === vP.data_fim,
+  JSON.stringify({ calcVelho, custo: vVelho.custo_total_calc, fim: vVelho.data_fim })
+)
+
+// grade mudou: o plano precisa recalcular antes de travar
+const gP2 = await gradeSalvar(indP.id, { rev: Number(gP.data.rev), insumos: [{ recurso_id: recInd['AD-01'], qtd: { 4: 1 } }] })
+gradeP[0].qtd = { 1: 1, 2: 1, 4: 1 }
+const [pend] = await q('planejamento', (t) => t.select('recalculo_pendente').eq('id', rev1.id))
+const promoVelha = await sb.rpc('planejamento_promover', { _planejamento_id: rev1.id, _marcar_vigente: false })
+check('grade do mês a mês mudou: o plano fica para recalcular e travar antes disso é recusado', gP2.data?.ok === true && pend.recalculo_pendente === true && /desatualizado/.test(promoVelha.error?.message ?? ''), promoVelha.error?.message?.slice(0, 80))
+await calcular(rev1.id)
+const promoRev1 = await rpc('planejamento_promover', { _planejamento_id: rev1.id, _marcar_vigente: false })
+const [premP] = await q('planejamento_lb_premissa', (t) => t.select('indireto_analitico').eq('tarefa_id', tarefaP.data))
+const jsonP = await rpc('indireto_analitico_json', { _indireto_id: indP.id })
+const vLb = await vistaP(rev1.id)
+check(
+  'promover: a linha de base guarda a composição (quantidades e preço) e o custo recalculado',
+  promoRev1.ok && JSON.stringify(premP?.indireto_analitico?.insumos?.map((i) => [i.recurso_id, i.preco, i.qtd])) === JSON.stringify(jsonP.insumos.map((i) => [i.recurso_id, i.preco, i.qtd])) &&
+    Number(vLb.custo_total_calc) === totalGrade(gradeP),
+  JSON.stringify({ prem: premP?.indireto_analitico?.insumos?.[0], custo: vLb.custo_total_calc, esperado: totalGrade(gradeP) })
+)
+
+// linha de base imutável: a configuração do indireto e o perfil semanal
+const updLb = await sb.from('planejamento_tarefa_indireto').update({ receita_modo: 'percentual_dos_servicos', receita_percentual: 100 }).eq('tarefa_id', tarefaP.data).select('tarefa_id')
+const rpcLb = await sb.rpc('atualizar_tarefa_indireta', { p_tarefa_id: tarefaP.data, p_indireto_config: { aplica_taxas: false } })
+const insSem = await sb.from('planejamento_tarefa_indireto_semana').insert({ tarefa_id: tarefaP.data, semana_segunda: '2030-01-07', custo: 1, receita: 1 })
+const delSem = await sb.from('planejamento_tarefa_indireto_semana').delete().eq('tarefa_id', tarefaP.data).select('semana_segunda')
+const vLb2 = await vistaP(rev1.id)
+check(
+  'linha de base: update na configuração do indireto (direto e pela função) e gravação direta no perfil semanal são recusados',
+  !!updLb.error && !!rpcLb.error && !!insSem.error && (!!delSem.error || (delSem.data ?? []).length === 0) &&
+    vLb2.indireto_config?.receita_modo === 'mesma_logica_custo' && vLb2.indireto_semanas.length === vLb.indireto_semanas.length,
+  [updLb.error?.message, rpcLb.error?.message, insSem.error?.code, delSem.error?.code ?? `${delSem.data?.length} apagadas`].map((x) => String(x ?? 'passou').slice(0, 40)).join(' | ')
+)
+
+// grade redistribuída depois de travar (mesmo total; a grade só muda com plano em edição): a linha de base acusa a
+// premissa, não volta a ser vigente e segue a grade congelada
+const copiaPre = await rpc('planejamento_copiar', { _origem_id: rev1.id, _nome: 'Rev 1b (edição)', _inicio: null })
+const gP3 = await gradeSalvar(indP.id, { rev: Number(gP2.data.rev), insumos: [{ recurso_id: recInd['AD-01'], qtd: { 3: 1, 4: 0 } }] })
+const diffP = await rpc('lb_premissas_diff', { _planejamento_id: rev1.id })
+const vigP = await sb.rpc('marcar_vigente', { _planejamento_id: rev1.id })
+const vLb3 = await vistaP(rev1.id)
+const eLb = await carregarPlanoEntrada(rev1.id)
+const iLb = calcularPlano(eLb, MODELO).resultado.indiretos.find((x) => x.tarefa_id === tarefaP.data)
+check(
+  'grade mudou depois de travar (mesmo total): a premissa acusa a composição, marcar como vigente é recusado e a linha de base segue a grade congelada',
+  gP3.data?.ok === true && Number(gP3.data.valor_total) === totalGrade(gradeP) && diffP.mudou === true &&
+    diffP.itens.some((i) => i.item_orcamentario_id === agrP.id && i.grade === true && !i.custo_unit) && !!vigP.error &&
+    JSON.stringify(vLb3.indireto_analitico) === JSON.stringify(premP.indireto_analitico) &&
+    iLb?.meses?.[2]?.custo === 0 && iLb?.meses?.[3]?.custo === 20000 && iLb?.custo_total === totalGrade(gradeP),
+  JSON.stringify({ g: gP3.data ?? gP3.error?.message, diff: diffP.itens, vig: vigP.error?.message?.slice(0, 60), meses: iLb?.meses?.map((m) => m.custo) })
+)
+
+// cópia do plano: a distribuição segue o modo atual do item. Na "Rev 1b" o item de valor fechado ganha duas
+// parcelas; travada, o item vira mês a mês e o item mês a mês volta a valor fechado (com um plano em edição vazio,
+// que a trava do orçamento pede)
+const parc = (pct, ancora) => ({ custo_periodicidade: 'mes', receita_modo: 'mesma_logica_custo', distribuicao: 'parcela', parcela_percentual: pct, parcela_ancora: ancora, parcela_dias: 10 })
+await rpc('criar_tarefa_indireta', { p_planejamento_id: copiaPre.novo_id, p_item_orcamentario_id: agrV.id, p_indireto_config: parc('0.5', 'inicio'), p_ordem: 5 })
+await rpc('criar_tarefa_indireta', { p_planejamento_id: copiaPre.novo_id, p_item_orcamentario_id: agrV.id, p_indireto_config: parc('0.5', 'fim'), p_ordem: 6 })
+await calcular(copiaPre.novo_id)
+await rpc('planejamento_promover', { _planejamento_id: copiaPre.novo_id, _marcar_vigente: false })
+const [rascunho] = await q('planejamento', (t) => t.insert({ obra_id: obraInd.id, nome: 'Rascunho', data_referencia_inicio: '2026-11-02' }).select('id'))
+const indV2 = await indItem(indV.id)
+const viraV = await rpc('indireto_definir_modo', { _indireto_id: indV.id, _modo: 'analitico', _meses: 3 })
+await rpc('indireto_grade_salvar', { _indireto_id: indV.id, _dados: { rev: Number(viraV.rev), insumos: [{ recurso_id: recInd['VE-01'], qtd: { 1: 1 } }] } })
+const voltaP = await rpc('indireto_definir_modo', { _indireto_id: indP.id, _modo: 'valor', _apagar_composicao: true })
+await q('planejamento', (t) => t.delete().eq('id', rascunho.id).select('id'))
+const copiaInd = await rpc('planejamento_copiar', { _origem_id: copiaPre.novo_id, _nome: 'Rev 2 (edição)', _inicio: null })
+const tarefas2 = await q('vw_planejamento_tarefa_completa', (t) => t.select('id, item_orcamentario_id, indireto_config').eq('planejamento_id', copiaInd.novo_id))
+const dist2 = (item) => tarefas2.filter((x) => x.item_orcamentario_id === item).map((x) => x.indireto_config?.distribuicao)
+const pcfg = tarefas2.find((x) => x.item_orcamentario_id === agrP.id)?.indireto_config
+check(
+  'copiar o plano: o item que virou mês a mês fica com uma tarefa mês a mês (a outra parcela sai) e o que voltou a valor fechado vira parcela de 100% da obra',
+  indV2.modo === 'valor' && viraV.ok && voltaP.ok && copiaInd.ok && copiaInd.indiretos_ajustados === 2 && copiaInd.indiretos_removidos === 1 &&
+    JSON.stringify(dist2(agrV.id)) === '["analitico"]' && JSON.stringify(dist2(agrP.id)) === '["parcela"]' &&
+    Number(pcfg?.parcela_percentual) === 1 && pcfg?.parcela_ancora === 'inicio' && Number(pcfg?.parcela_dias) === 99999,
+  JSON.stringify({ copiaInd, v: dist2(agrV.id), p: pcfg })
+)
+const rCopia = await calcular(copiaInd.novo_id)
+check('a cópia ajustada calcula (o mês a mês do item que virou analítico com a grade nova)', rCopia.indiretos.some((x) => x.custo_total === 6400.01), JSON.stringify(rCopia.indiretos.map((x) => x.custo_total)))
 
 // ── 11. Segurança e papéis (migração 0035): duas empresas, um usuário de cada papel ───────────────────────────
 {
@@ -1270,6 +1437,21 @@ check('com plano em edição de novo, a grade volta a gravar', gLivre.data?.ok =
       !!engDireto.error && !!engInterna.error && !!engMeses.error,
     `${engLe.data?.length} / ${engGrava.error?.message ?? JSON.stringify(engGrava.data)} / ${engDireto.error?.code ?? 'inseriu'} / ${engInterna.error?.code ?? 'chamou'} / ${engMeses.error?.code ?? 'chamou'}`
   )
+
+  // 0077: perfil semanal do indireto mês a mês (linha de base Rev 1 da obra do indireto). Outra empresa, o cliente
+  // da obra e quem não entrou não leem; o engenheiro da obra lê, mas não grava direto (só o cálculo grava)
+  {
+    const ler = (c) => c.from('planejamento_tarefa_indireto_semana').select('semana_segunda').eq('tarefa_id', tarefaP.data)
+    const [semB, semC, semAnon, semE] = await Promise.all([ler(u.admB.c), ler(u.cli.c), ler(novoCliente()), ler(u.eng.c)])
+    const semGrava = await u.eng.c.from('planejamento_tarefa_indireto_semana').insert({ tarefa_id: tarefaP.data, semana_segunda: '2030-01-07', custo: 1, receita: 1 })
+    const assinatura = await u.eng.c.rpc('fn_indireto_grade_assinatura', { _j: { insumos: [] } })
+    check(
+      'indireto mês a mês: o perfil semanal não é lido por outra empresa, pelo cliente nem sem login; o engenheiro lê e não grava direto nem chama a função interna',
+      (semB.data ?? []).length === 0 && (semC.data ?? []).length === 0 && (semAnon.data ?? []).length === 0 && (semE.data ?? []).length > 0 && !!semGrava.error &&
+        !!assinatura.error,
+      `B=${semB.data?.length ?? semB.error?.code} cli=${semC.data?.length ?? semC.error?.code} anon=${semAnon.data?.length ?? semAnon.error?.code} eng=${semE.data?.length ?? semE.error?.code} grava=${semGrava.error?.code ?? 'gravou'} interna=${assinatura.error?.code ?? 'chamou'}`
+    )
+  }
 
   // 0069: estoque. O saldo segue a leitura que ajusta; quem é de outra empresa não lê nem lança; o cliente não vê.
   const matEstoque = (await u.admA.c.from('recurso').select('id').eq('obra_id', obraId).eq('grupo', 'MATERIAL').limit(1)).data?.[0]

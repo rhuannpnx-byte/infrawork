@@ -293,6 +293,9 @@ export interface ItemDetalhe extends ItemOrcamentario {
   servico?: { id: string; codigo: string; nome: string; unidade: string | null } | null
 }
 
+/** `valor` = valor fechado (digitado); `analitico` = composição de insumos mês a mês (total = soma da grade). */
+export type IndiretoModo = 'valor' | 'analitico'
+
 export interface Indireto {
   id: string
   obra_id: string
@@ -300,10 +303,16 @@ export interface Indireto {
   codigo: string
   descricao: string
   tipo: IndiretoTipo
+  /** No analítico, calculado pelo banco: a soma da grade (não se edita). */
   valor_total: number
   distribuicao_perc: number
   ordem: number
   created_at: string
+  modo: IndiretoModo
+  /** Só no analítico: quantos meses a grade tem (Mês 1 = mês do início do plano). */
+  meses: number | null
+  /** Versão da grade: `indireto_grade_salvar` recusa gravar sobre uma versão antiga. */
+  grade_rev: number
 }
 
 export const INDIRETO_TIPO_LABEL: Record<IndiretoTipo, string> = {

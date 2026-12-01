@@ -9,7 +9,9 @@
 //   - Receita/Custo projetados = valor agregado ACUMULADO do que foi produzido
 //     (qtd real × preço/custo unitário do item). A série projetada vai só até hoje.
 //   - Indireto é IDÊNTICO em planejado e projetado (usuário não imputa indireto
-//     real). Distribuído linearmente por semana ISO, igual à Curva-S.
+//     real). Distribuído linearmente por semana ISO, igual à Curva-S; o mês a mês
+//     (analítico) segue o perfil semanal gravado no cálculo (perfilIndireto).
+//     Medição do mês a mês: receita planejada das semanas do período ÷ receita total.
 //   - Impostos entram como CUSTO, calculados sobre o faturamento PROJETADO
 //     (taxa efetiva derivada do planejamento: Σ custo_taxas / Σ receita).
 //   - Medição: avanço do agregador (servico_grupo) no período é aplicado
@@ -24,6 +26,7 @@
 
 import type { PlanejamentoTarefaCompleta } from '@/types/planejamento'
 import {
+  perfilIndireto,
   receitaPeloFaturamento,
   repartirPor,
   segundaDaSemanaISO,
@@ -280,18 +283,17 @@ export function montarCurvaValorAgregado(input: MontarCurvaInput): ValorAgregado
   const custIndSem = new Map<string, number>()
   const totalPlanDireto = [...recPlanSem.values()].reduce((a, b) => a + b, 0)
   for (const t of tarefas) {
-    if (!t.is_indireto || !t.data_inicio || !t.data_fim) continue
-    const sems = semanasEntre(t.data_inicio, t.data_fim)
-    if (!sems.length) continue
-    const frac = 1 / sems.length
-    const cust = num(t.custo_total_calc)
+    if (!t.is_indireto) continue
+    // perfil do indireto: o gravado no cálculo (mês a mês) ou por igual entre as semanas da barra
+    const perfil = perfilIndireto(t)
+    if (!perfil.length) continue
     const rec = num(t.receita_total_calc)
     const peloRitmo = receitaPeloFaturamento(t)
-    for (const s of sems) {
-      custIndSem.set(s, (custIndSem.get(s) ?? 0) + cust * frac)
+    for (const s of perfil) {
+      custIndSem.set(s.semana, (custIndSem.get(s.semana) ?? 0) + s.custo)
       if (peloRitmo) continue
-      recIndSem.set(s, (recIndSem.get(s) ?? 0) + rec * frac)
-      recIndProjSem.set(s, (recIndProjSem.get(s) ?? 0) + rec * frac)
+      recIndSem.set(s.semana, (recIndSem.get(s.semana) ?? 0) + s.receita)
+      recIndProjSem.set(s.semana, (recIndProjSem.get(s.semana) ?? 0) + s.receita)
     }
     if (peloRitmo) {
       repartirPor(recIndSem, recPlanSem, rec)
@@ -480,6 +482,17 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
       let fracPeriodo: number
       if (receitaPeloFaturamento(t)) {
         fracPeriodo = diretoTotal > 0 ? diretoMedido / diretoTotal : 0
+      } else if (t.indireto_semanas?.length) {
+        // mês a mês: a receita planejada das semanas do período ÷ a receita total (sem receita, pelo custo)
+        const perfil = perfilIndireto(t)
+        const peso = (s: { receita: number; custo: number }, porReceita: boolean): number =>
+          porReceita ? s.receita : s.custo
+        const porReceita = perfil.some((s) => s.receita > 0)
+        const total = perfil.reduce((a, s) => a + peso(s, porReceita), 0)
+        const dentro = perfil
+          .filter((s) => s.semana >= semDe && s.semana <= ate)
+          .reduce((a, s) => a + peso(s, porReceita), 0)
+        fracPeriodo = total > 0 ? dentro / total : 0
       } else {
         const sems = semanasEntre(t.data_inicio, t.data_fim)
         if (!sems.length) continue

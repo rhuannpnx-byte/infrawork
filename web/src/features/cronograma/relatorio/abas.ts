@@ -269,7 +269,7 @@ export function abaPremissas(wb: Workbook, d: DadosViabilidade): void {
           i.inicio ? `${dataBR(i.inicio)} a ${dataBR(i.fim)}` : 'Sem janela calculada',
           i.diasUteis,
           i.periodos,
-          PERIODICIDADE[i.periodicidade],
+          i.mesAMes ? 'mês a mês' : PERIODICIDADE[i.periodicidade],
           i.custoUnitario,
           i.custoTotal,
           i.receitaTotal,
@@ -634,3 +634,133 @@ function abaHistograma(wb: Workbook, d: DadosViabilidade, def: DefHistograma): v
 export function abasHistogramas(wb: Workbook, d: DadosViabilidade): void {
   for (const def of HISTOGRAMAS) abaHistograma(wb, d, def)
 }
+
+/**
+ * Indireto mês a mês: o custo (e a receita) de cada mês da obra por item analítico e, abaixo de cada item, os insumos
+ * com a quantidade de cada mês. Cabeçalho de mês como o dos histogramas: o número do mês da obra em cima e o mês do
+ * calendário embaixo. Só entra quando o plano tem indireto analítico.
+ */
+export function abaIndiretoMesAMes(wb: Workbook, d: DadosViabilidade): void {
+  if (!d.indiretoMeses.length) return
+  const ws = novaAba(wb, 'Indireto mês a mês', 'Indireto mês a mês', d)
+  ws.getCell(3, 1).value =
+    'Mês 1 = mês do início do plano. Custo do mês = soma de quantidade × preço dos insumos, arredondada em centavos; o total do item é a soma dos meses.'
+  ws.getCell(3, 1).font = { size: 9, italic: true, color: argb(COR.fraco) }
+  // os meses da obra (todos os itens contam a partir do mesmo Mês 1)
+  const porK = new Map<number, string>()
+  for (const it of d.indiretoMeses) for (const m of it.meses) porK.set(m.k, m.mes)
+  const meses = [...porK].sort(([a], [b]) => a - b)
+  const FIXAS = 4
+  ;[300, 60, 110, 120].forEach((px, i) => (ws.getColumn(i + 1).width = larguraParaPx(px)))
+  meses.forEach((_, j) => (ws.getColumn(FIXAS + 1 + j).width = larguraParaPx(84)))
+
+  const estiloCab = (lin: number, col: number): void => {
+    const cel = ws.getCell(lin, col)
+    cel.font = { bold: true, size: 9, color: argb(COR.branco) }
+    cel.fill = fundo(COR.cabecalho)
+    cel.alignment = { vertical: 'middle', horizontal: col <= 1 ? 'left' : 'center' }
+  }
+  /** cabeçalho de duas linhas: colunas fixas mescladas; em cada mês, "Mês k" e "nov/26" */
+  const cabecalho = (lin: number, fixas: string[]): number => {
+    fixas.forEach((t, i) => {
+      ws.mergeCells(lin, i + 1, lin + 1, i + 1)
+      ws.getCell(lin, i + 1).value = t
+      estiloCab(lin, i + 1)
+    })
+    meses.forEach(([k, mes], j) => {
+      const c = FIXAS + 1 + j
+      ws.getCell(lin, c).value = `Mês ${k}`
+      ws.getCell(lin + 1, c).value = `${MESES[Number(mes.slice(5, 7)) - 1]}/${mes.slice(2, 4)}`
+      estiloCab(lin, c)
+      estiloCab(lin + 1, c)
+      ws.getCell(lin + 1, c).font = { size: 8, color: argb(COR.branco) }
+    })
+    return lin + 2
+  }
+  const escrever = (
+    r: number,
+    fixos: Valor[],
+    formatosFixos: (string | undefined)[],
+    valores: number[],
+    formato: string,
+    estilo?: 'total' | 'sub'
+  ): void => {
+    fixos.forEach((v, i) => {
+      const cel = ws.getCell(r, i + 1)
+      cel.value = v
+      if (typeof v === 'number' && formatosFixos[i]) cel.numFmt = formatosFixos[i]!
+      cel.font = {
+        size: 9,
+        bold: estilo === 'total',
+        color: argb(estilo === 'sub' ? COR.fraco : COR.texto)
+      }
+      cel.alignment = {
+        vertical: 'middle',
+        horizontal: i === 0 ? 'left' : i === 1 ? 'center' : 'right'
+      }
+      cel.border = { bottom: { style: 'thin', color: argb(COR.linha) } }
+      if (estilo === 'total') cel.fill = fundo(COR.faixa)
+    })
+    valores.forEach((v, j) => {
+      const cel = ws.getCell(r, FIXAS + 1 + j)
+      cel.border = { bottom: { style: 'thin', color: argb(COR.linha) } }
+      if (estilo === 'total') cel.fill = fundo(COR.faixa)
+      if (!v) return
+      cel.value = v
+      cel.numFmt = formato
+      cel.font = {
+        size: 9,
+        bold: estilo === 'total',
+        color: argb(estilo === 'sub' ? COR.fraco : COR.texto)
+      }
+      cel.alignment = { horizontal: 'right', vertical: 'middle' }
+      if (!estilo) cel.fill = fundo(COR.marca)
+    })
+  }
+  const valorDoMes = (
+    it: DadosViabilidade['indiretoMeses'][number],
+    k: number,
+    campo: 'custo' | 'receita'
+  ): number => it.meses.find((m) => m.k === k)?.[campo] ?? 0
+
+  // R$ por mês, por item (só a coluna do total tem formato)
+  const SO_TOTAL_MOEDA = [undefined, undefined, undefined, MOEDA]
+  let r = cabecalho(5, ['Item', '', '', 'Total'])
+  for (const it of d.indiretoMeses) {
+    const custo = meses.map(([k]) => valorDoMes(it, k, 'custo'))
+    const receita = meses.map(([k]) => valorDoMes(it, k, 'receita'))
+    escrever(r++, [`${it.nome}: custo`, null, null, soma(custo)], SO_TOTAL_MOEDA, custo, MOEDA)
+    escrever(r++, ['receita', null, null, soma(receita)], SO_TOTAL_MOEDA, receita, MOEDA, 'sub')
+  }
+  if (d.indiretoMeses.length > 1) {
+    const total = meses.map(([k]) =>
+      d.indiretoMeses.reduce((s, it) => s + valorDoMes(it, k, 'custo'), 0)
+    )
+    escrever(r++, ['Custo total', null, null, soma(total)], SO_TOTAL_MOEDA, total, MOEDA, 'total')
+  }
+
+  // insumos de cada item: quantidade por mês, na unidade do recurso
+  for (const it of d.indiretoMeses) {
+    r = secao(ws, r + 1, `${it.nome}: insumos (quantidade por mês, na unidade do recurso)`)
+    r = cabecalho(r, ['Insumo', 'Un.', 'Preço', 'Quantidade'])
+    if (!it.insumos.length) {
+      ws.getCell(r, 1).value = 'Composição vazia.'
+      ws.getCell(r, 1).font = { size: 9, color: argb(COR.fraco) }
+      r++
+      continue
+    }
+    for (const x of it.insumos) {
+      const qtd = meses.map(([k]) => x.qtd[k - 1] ?? 0)
+      escrever(
+        r++,
+        [x.codigo ? `${x.codigo} ${x.nome}` : x.nome, x.unidade, x.preco ?? 'sem preço', soma(qtd)],
+        [undefined, undefined, MOEDA, NUM],
+        qtd,
+        NUM
+      )
+    }
+  }
+  ws.views = [{ state: 'frozen', xSplit: FIXAS, ySplit: 6, showGridLines: false }]
+}
+
+const soma = (xs: number[]): number => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100

@@ -73,6 +73,10 @@ const IndiretoPage = lazyRouteComponent(
   () => import('@/app/routes/orcamento/indireto'),
   'IndiretoPage'
 )
+const IndiretoGradePage = lazyRouteComponent(
+  () => import('@/app/routes/orcamento/indireto-grade'),
+  'IndiretoGradePage'
+)
 const LucratividadePage = lazyRouteComponent(
   () => import('@/app/routes/orcamento/lucratividade'),
   'LucratividadePage'
@@ -290,6 +294,11 @@ function buildRouteTree() {
       getParentRoute: () => orcamentoObraLayout,
       path: 'indireto',
       component: IndiretoPage
+    }),
+    createRoute({
+      getParentRoute: () => orcamentoObraLayout,
+      path: 'indireto/$id',
+      component: IndiretoGradePage
     }),
     createRoute({
       getParentRoute: () => orcamentoObraLayout,

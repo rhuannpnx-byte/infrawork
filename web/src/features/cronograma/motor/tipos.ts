@@ -135,6 +135,8 @@ export interface TarefaEntrada {
     codigo: string | null
     notas: string | null
     aparencia: { cor?: string; rotulo?: boolean } | null
+    /** item de indireto do orçamento (atalho para a composição mês a mês) */
+    indireto_id?: string | null
   }
 }
 
@@ -155,12 +157,34 @@ export interface IndiretoConfig {
    * continuo (administração): custo unitário × períodos na janela das diretas ± folgas.
    * parcela (canteiro, mobilização/desmobilização): `parcela_percentual` do valor total orçado do item nos primeiros
    * (`inicio`) ou nos últimos (`fim`) `parcela_dias` dias úteis da janela das diretas.
+   * analitico (composição mês a mês do orçamento): o custo de cada mês da obra vem da grade (`analitico`).
    */
-  distribuicao?: 'continuo' | 'parcela'
+  distribuicao?: 'continuo' | 'parcela' | 'analitico'
   /** fração 0–1 */
   parcela_percentual?: number | null
   parcela_ancora?: 'inicio' | 'fim' | null
   parcela_dias?: number | null
+  /** só na distribuição mês a mês: a composição (viva no plano em edição; congelada na linha de base) */
+  analitico?: ComposicaoAnalitica | null
+}
+
+/** Insumo da composição mês a mês: recurso do cadastro, preço vigente e quantidade de cada mês da obra. */
+export interface InsumoAnalitico {
+  recurso_id: string
+  codigo: string | null
+  nome: string
+  grupo: string
+  unidade: string
+  /** preço vigente do recurso; null = sem preço (conta zero) */
+  preco: number | null
+  /** quantidade por mês da obra: índice 0 = Mês 1 */
+  qtd: number[]
+}
+
+export interface ComposicaoAnalitica {
+  /** quantos meses a grade tem (Mês 1 = mês do início do plano) */
+  meses: number
+  insumos: InsumoAnalitico[]
 }
 
 export type TipoDependencia = 'FS' | 'SS' | 'FF' | 'SF' | 'EST'

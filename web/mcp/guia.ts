@@ -34,9 +34,10 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   **aditivos**. Reajuste por índices em **reajustes** (12 meses da data-base e entre reajustes).
 - **Modo do plano**: não se escolhe. Plano em edição = programação; plano travado (linha de base) = controle, em
   que a produção lançada vira executado e término previsto (cronograma, acao "controle"). Se a obra for terminar
-  depois do planejado, o indireto contínuo é projetado até o término previsto ("indireto a mais"); o pontual e o
-  parcelado não mudam.
-- **Indireto**: três distribuições. *Contínuo* (administração, padrão): custo = valor unitário × períodos enquanto
+  depois do planejado, o indireto contínuo é projetado até o término previsto ("indireto a mais") e o mês a mês
+  repete o custo do último mês da grade a cada mês que o término previsto passa dela; o pontual e o parcelado não
+  mudam.
+- **Indireto** (valor fechado): três distribuições; o analítico tem a quarta, mês a mês (abaixo). *Contínuo* (administração, padrão): custo = valor unitário × períodos enquanto
   durarem as diretas (± folgas). Receita: a mesma lógica (R$ por período) ou no ritmo dos serviços diretos
   (receita_modo "percentual_dos_servicos"): em cada período, a receita orçada do indireto × faturamento direto do
   período ÷ faturamento direto total. *Pontual* (canteiro): uma tarefa com distribuicao "parcela" e
@@ -47,16 +48,31 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   (padrão): o valor é informado. *Composição mês a mês* (indiretos.definir_modo com modo "analitico", ou já na
   criação): o item é uma lista de insumos do cadastro de recursos (qualquer grupo e unidade: engenheiro em mês,
   caminhonete em mês, diesel em litro), cada um com a quantidade de cada mês da obra. Mês 1 é o mês do início do
-  plano. indiretos.grade lê a composição e indiretos.grade_salvar grava, sempre com a versão lida (rev): se outra
-  pessoa gravou antes, o banco recusa e é preciso ler de novo. O custo vem do cadastro: custo do mês = soma de
+  plano em edição (sem ele, o da linha de base de referência); a tela e a planilha mostram o mês do calendário
+  ("Mês 1 · nov/26"). indiretos.grade lê a composição e indiretos.grade_salvar grava, sempre com a versão lida
+  (rev): se outra pessoa gravou antes, o banco recusa e é preciso ler de novo. Planilha: indiretos.modelo devolve o
+  .xlsx da grade (o modelo já preenchido com a grade atual, que é também a exportação) e indiretos.importar lê o
+  arquivo e devolve a prévia (erros por linha: linha repetida, mês além do último da grade, número inválido) antes
+  de gravar com confirmar; o padrão substitui a grade inteira, e o custo unitário da planilha só vale para recurso
+  novo (criar_recursos): o recurso que já existe usa o preço do cadastro. O custo vem do cadastro: custo do mês = soma de
   quantidade × preço vigente do recurso, arredondada em centavos; o total do item é a soma dos meses. O total é
   calculado pelo banco (não se informa nem se edita) e é refeito quando a grade muda ou quando o preço de um
   recurso da composição muda. Recurso sem preço conta zero: cadastre o preço em recursos. O serviço do orçamento
   ligado a um item analítico tem como custo o total da composição, sem multiplicar pela quantidade do serviço, e o
   item aceita um serviço só. Vale a trava do orçamento (com linha de base vigente a grade não muda). Mudar o modo
   é recusado se o item tem tarefa no plano em edição, porque o valor do item muda de sentido: por período no valor
-  fechado, total na composição. Por enquanto o item analítico ainda não tem tarefa no cronograma (o banco recusa
-  criá-la): as distribuições contínuo, pontual e parcelado acima valem para o item de valor fechado.
+  fechado, total na composição. No cronograma o item analítico tem a quarta distribuição, *mês a mês*
+  (tarefas.indireta com indireto_config distribuicao "analitico", ou sem distribuicao: o banco escolhe pelo modo
+  do item): uma tarefa só por item, sem periodicidade, folgas nem parcelas (só receita e taxas); as outras três valem
+  só para o valor fechado, e o banco recusa as combinações erradas. Mês 1 = mês do calendário da data de início do
+  plano (mudar o início muda o Mês 1). Custo do mês = round(Σ quantidade × preço, 2): o custo da tarefa é o total
+  do item ao centavo. A barra vai do primeiro ao último mês com quantidade; receita "mesma lógica" = a venda orçada
+  do item na proporção do custo de cada mês; "no ritmo dos serviços" como no contínuo. O cálculo grava o custo e a
+  receita por semana (curva S, valor agregado e medição usam esse perfil; a medição do mês a mês = receita
+  planejada das semanas do período ÷ receita total). cronograma.ler traz o custo e a receita de cada mês e os
+  avisos (meses de serviço sem indireto planejado, insumo sem preço, grade vazia). A linha de base congela a
+  composição e o preço; mudou a grade depois de promover, a linha de base não volta a ser vigente (restaure-a). Obra
+  atrasada (controle): cada mês que o término previsto passa do último mês da grade repete o custo desse mês ("indireto a mais"); grade que já cobre o término previsto não gera indireto a mais.
 - **Rateio**: a receita pode ir para vários serviços; "compõe" diz se a quantidade dela forma a quantidade do serviço.
   Receita agrupada não pode ser excluída sem remover a alocação.
 - **Cronograma (motor do ApeX/DynaRoad)**: duração = quantidade ÷ (produção da composição × coef_producao × nº de

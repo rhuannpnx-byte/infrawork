@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { Calendar, type CalendarSpec } from '@apex/calendar'
-import { calcularIndiretos, projetarIndiretos } from './indiretos'
-import type { IndiretoConfig, PlanoEntrada, TarefaEntrada } from './tipos'
+import { totalDaGrade } from '@/lib/indireto/grade'
+import { especificacaoCalendario } from './calendario'
+import { calcularIndiretos, projetarIndiretos, repartirCentavos } from './indiretos'
+import { mesDaObraDe, rotuloMesDaObra } from './mes-da-obra'
+import type { ComposicaoAnalitica, IndiretoConfig, PlanoEntrada, TarefaEntrada } from './tipos'
 
 const H = 3600
 // segunda a sexta, 07:00–15:00
@@ -154,5 +157,255 @@ describe('obra atrasada: indireto contínuo a mais', () => {
     expect(dia.periodos_extra).toBe(5)
     expect(dia.custo_extra).toBe(500_000)
     expect(dia.fim_previsto).toBe(seg('2027-04-09T15:00:00'))
+  })
+})
+
+describe('indireto mês a mês (analítico)', () => {
+  // Mês 1 = novembro/2026 (o plano começa numa quarta, 18/11); Mês 2 = dez, 3 = jan (vazio), 4 = fev/27
+  const INICIO = '2026-11-18'
+  const grade: ComposicaoAnalitica = {
+    meses: 4,
+    insumos: [
+      {
+        recurso_id: 'eng',
+        codigo: 'AD-01',
+        nome: 'Engenheiro',
+        grupo: 'ADM',
+        unidade: 'mês',
+        preco: 18500.005,
+        qtd: [1, 1, 0, 1]
+      },
+      {
+        recurso_id: 'die',
+        codigo: 'CB-01',
+        nome: 'Diesel',
+        grupo: 'COMBUSTIVEL',
+        unidade: 'L',
+        preco: 6.333,
+        qtd: [100.5, 0, 0, 0]
+      },
+      {
+        recurso_id: 'vig',
+        codigo: 'SP-01',
+        nome: 'Vigia',
+        grupo: 'ADM',
+        unidade: 'mês',
+        preco: null,
+        qtd: [2, 0, 0, 0]
+      }
+    ]
+  }
+  // custo do mês, arredondado por mês: 19.136,47 · 18.500,01 · 0 · 18.500,01
+  const TOTAL = 56136.49
+  const analitica = (
+    cfg: Partial<IndiretoConfig> = {},
+    g: ComposicaoAnalitica | null = grade
+  ): TarefaEntrada => indireta('adm', { distribuicao: 'analitico', analitico: g, ...cfg })
+  const planoA = (tarefas: TarefaEntrada[], o: Partial<PlanoEntrada['plano']> = {}): PlanoEntrada =>
+    ({
+      plano: { inicio: INICIO, is_baseline: false, ...o },
+      tarefas: [{ id: 'd1', tipo_no: 'tarefa', quantidade: 1, venda_unitaria: 1000 }, ...tarefas]
+    }) as PlanoEntrada
+  // diretas: quarta 18/11/2026 07:00 até sexta 30/04/2027 15:00 (Mês 6)
+  const diretasA = new Map([
+    ['d1', { inicio: seg('2026-11-18T07:00:00'), fim: seg('2027-04-30T15:00:00') }]
+  ])
+  const fracBarra =
+    (seg('2027-03-01T00:00:00') - seg('2026-11-18T07:00:00')) /
+    (seg('2027-04-30T15:00:00') - seg('2026-11-18T07:00:00'))
+  const cent = (x: number): number => Math.round(x * 100)
+  const soma = (xs: number[]): number => xs.reduce((a, x) => a + cent(x), 0) / 100
+
+  it('âncora: Mês 1 = mês do calendário do início do plano', () => {
+    expect(rotuloMesDaObra(INICIO, 1)).toBe('Mês 1 · nov/26')
+    expect(rotuloMesDaObra(INICIO, 3)).toBe('Mês 3 · jan/27')
+    expect(mesDaObraDe(INICIO, seg('2027-04-30T15:00:00'))).toBe(6)
+  })
+
+  it('custo do mês arredondado em centavos; o total é o valor_total do orçamento ao centavo', () => {
+    const [r] = calcularIndiretos(planoA([analitica()]), diretasA, cal)
+    expect(r.meses!.map((m) => m.custo)).toEqual([19136.47, 18500.01, 0, 18500.01])
+    expect(r.custo_total).toBe(TOTAL)
+    // a mesma regra do banco (lib/indireto/grade.ts, fn_indireto_recalc)
+    expect(
+      totalDaGrade({
+        meses: 4,
+        insumos: grade.insumos.map((x, i) => ({
+          ...x,
+          insumo_id: String(i),
+          ordem: i,
+          observacao: null,
+          qtd: Object.fromEntries(x.qtd.map((q, j) => [String(j + 1), q]))
+        }))
+      })
+    ).toBe(TOTAL)
+    expect(r.meses!.map((m) => m.mes)).toEqual([
+      '2026-11-01',
+      '2026-12-01',
+      '2027-01-01',
+      '2027-02-01'
+    ])
+  })
+
+  it('início no meio do mês: a barra começa no início do plano e vai até o fim do último mês com quantidade', () => {
+    const [r] = calcularIndiretos(planoA([analitica()]), diretasA, cal)
+    expect(r.inicio).toBe(seg('2026-11-18T00:00:00'))
+    expect(r.fim).toBe(seg('2027-03-01T00:00:00'))
+    expect(r.periodos).toBe(4)
+    // a primeira semana só tem os dias de 18/11 em diante: 3 dos 9 dias úteis de novembro
+    const s16 = r.semanas!.find((s) => s.semana === '2026-11-16')!
+    expect(Math.abs(s16.custo - (19136.47 * 3) / 9)).toBeLessThan(0.01)
+    expect(r.semanas!.some((s) => s.semana < '2026-11-16')).toBe(false)
+  })
+
+  it('mês vazio no meio: conta na barra, sem custo e sem semana própria', () => {
+    const [r] = calcularIndiretos(planoA([analitica()]), diretasA, cal)
+    const janeiro = ['2027-01-04', '2027-01-11', '2027-01-18', '2027-01-25']
+    expect(r.semanas!.filter((s) => janeiro.includes(s.semana))).toEqual([])
+    expect(r.meses![2]).toMatchObject({ k: 3, custo: 0, receita: 0 })
+  })
+
+  it('soma das semanas = total, no custo e na receita (mesma lógica: a venda orçada pelo custo do mês)', () => {
+    const [r] = calcularIndiretos(planoA([analitica()]), diretasA, cal)
+    expect(soma(r.semanas!.map((s) => s.custo))).toBe(TOTAL)
+    expect(r.receita_total).toBe(120_000)
+    expect(soma(r.semanas!.map((s) => s.receita))).toBe(120_000)
+    expect(soma(r.meses!.map((m) => m.receita))).toBe(120_000)
+    // a receita do mês acompanha o custo do mês
+    expect(r.meses![0].receita).toBeCloseTo((120_000 * 19136.47) / TOTAL, 1)
+    expect(r.meses![2].receita).toBe(0)
+    expect(r.semanas!.every((s) => s.custo >= 0 && s.receita >= 0)).toBe(true)
+  })
+
+  it('mês sem expediente: o custo do mês cai para os dias corridos', () => {
+    const calFerias = new Calendar(
+      especificacaoCalendario(
+        {
+          id: 'c',
+          nome: 'Obra',
+          padrao: true,
+          semana: [8, 8, 8, 8, 8, 0, 0].map((h) => ({ inicio: '07:00', horas: h })),
+          definicoes: [
+            {
+              tipo: 'feriado',
+              nome: 'Férias coletivas',
+              data_inicio: '2026-12-01',
+              data_fim: '2026-12-31',
+              todo_ano: false,
+              dia_semana: null,
+              semana: null
+            }
+          ]
+        },
+        []
+      )
+    )
+    const [r] = calcularIndiretos(planoA([analitica()]), diretasA, calFerias)
+    // 07 a 13/12: 7 dos 31 dias de dezembro
+    const s = r.semanas!.find((x) => x.semana === '2026-12-07')!
+    expect(Math.abs(s.custo - (18500.01 * 7) / 31)).toBeLessThan(0.01)
+    expect(soma(r.semanas!.map((x) => x.custo))).toBe(TOTAL)
+  })
+
+  it('insumo sem preço conta zero e vira aviso', () => {
+    const [r] = calcularIndiretos(planoA([analitica()]), diretasA, cal)
+    expect(r.avisos!.some((a) => /sem preço/.test(a) && /SP-01 Vigia/.test(a))).toBe(true)
+  })
+
+  it('grade mais curta que as diretas: aviso dos meses de serviço sem indireto planejado', () => {
+    const [r] = calcularIndiretos(planoA([analitica()]), diretasA, cal)
+    expect(r.avisos!.some((a) => /^2 meses de serviço sem indireto planejado/.test(a))).toBe(true)
+  })
+
+  it('grade mais longa que as diretas: a barra segue a grade, sem aviso de meses', () => {
+    const curtas = new Map([
+      ['d1', { inicio: seg('2026-11-18T07:00:00'), fim: seg('2026-12-18T15:00:00') }]
+    ])
+    const [r] = calcularIndiretos(planoA([analitica()]), curtas, cal)
+    expect(r.fim).toBe(seg('2027-03-01T00:00:00'))
+    expect(r.custo_total).toBe(TOTAL)
+    expect(r.avisos!.some((a) => /sem indireto planejado/.test(a))).toBe(false)
+  })
+
+  it('calcula mesmo sem tarefa direta', () => {
+    const [r] = calcularIndiretos(planoA([analitica()]), new Map(), cal)
+    expect(r.custo_total).toBe(TOTAL)
+    expect(r.periodos).toBe(4)
+  })
+
+  it('receita no ritmo dos serviços: o total como no contínuo, repartido pelo faturamento direto de cada mês', () => {
+    const [r] = calcularIndiretos(
+      planoA([analitica({ receita_modo: 'percentual_dos_servicos' })]),
+      diretasA,
+      cal
+    )
+    // a barra (18/11 a 01/03) cobre parte das diretas (18/11 a 30/04): a fração do tempo delas
+    expect(r.receita_total).toBeCloseTo(120_000 * fracBarra, 1)
+    expect(soma(r.meses!.map((m) => m.receita))).toBe(r.receita_total)
+    // janeiro sem custo também fatura (as diretas trabalham)
+    expect(r.meses![2].receita).toBeGreaterThan(0)
+  })
+
+  it('taxas sobre o faturamento das diretas na barra + a receita', () => {
+    const [r] = calcularIndiretos(
+      planoA([analitica({ aplica_taxas: true, taxa_percentual: 0.1 })]),
+      diretasA,
+      cal
+    )
+    expect(r.custo_taxas).toBeCloseTo((1000 * fracBarra + 120_000) * 0.1, 1)
+  })
+
+  it('grade vazia: sem barra, custo zero e aviso', () => {
+    const [r] = calcularIndiretos(planoA([analitica({}, { meses: 3, insumos: [] })]), diretasA, cal)
+    expect([r.custo_total, r.receita_total, r.periodos, r.fim - r.inicio]).toEqual([0, 0, 0, 0])
+    expect(r.semanas).toEqual([])
+    expect(r.avisos!.some((a) => /vazia/.test(a))).toBe(true)
+  })
+
+  it('linha de base sem a composição congelada: custo zero e aviso', () => {
+    const [r] = calcularIndiretos(
+      planoA([analitica({}, null)], { is_baseline: true }),
+      diretasA,
+      cal
+    )
+    expect(r.custo_total).toBe(0)
+    expect(r.avisos!.some((a) => /linha de base/.test(a))).toBe(true)
+  })
+
+  it('obra atrasada: dois meses de atraso = 2 × o custo do último mês planejado; sem atraso, nada', () => {
+    const e = planoA([analitica()])
+    const planejados = calcularIndiretos(e, diretasA, cal)
+    const fimPlan = seg('2027-04-30T15:00:00')
+    expect(projetarIndiretos(e, planejados, fimPlan, fimPlan, cal)).toEqual([])
+    const [x] = projetarIndiretos(e, planejados, fimPlan, seg('2027-06-30T15:00:00'), cal)
+    expect(x.periodicidade).toBe('mes')
+    expect(x.periodos_extra).toBeCloseTo(2, 6)
+    // o último mês com quantidade é fevereiro (Mês 4): 18.500,01 por mês
+    expect(x.mes_repetido).toBe(4)
+    expect(x.custo_extra).toBe(37000.02)
+    expect(x.fim_previsto).toBe(seg('2027-06-30T15:00:00'))
+  })
+
+  it('obra atrasada com a grade além do término planejado: só conta o que passa do fim da grade', () => {
+    const e = planoA([analitica()])
+    const planejados = calcularIndiretos(e, diretasA, cal)
+    // a grade termina em 01/03; as diretas, planejadas até 01/02, passam a terminar em 31/03
+    const fimPlan = seg('2027-02-01T00:00:00')
+    const fimGrade = planejados[0].fim
+    // previsto ainda dentro da grade: nada a mais
+    expect(projetarIndiretos(e, planejados, fimPlan, seg('2027-02-25T15:00:00'), cal)).toEqual([])
+    // previsto um mês depois do fim da grade: um mês a mais, não os dois meses de atraso das diretas
+    const fimPrev = seg('2027-04-01T00:00:00')
+    const [x] = projetarIndiretos(e, planejados, fimPlan, fimPrev, cal)
+    expect(x.periodos_extra).toBeCloseTo(1, 6)
+    expect(x.custo_extra).toBe(18500.01)
+    expect(x.fim_previsto).toBe(fimPrev)
+    expect(fimGrade).toBe(seg('2027-03-01T00:00:00'))
+  })
+
+  it('reparte centavos pelo acumulado: fecha o total, sem parte negativa', () => {
+    expect(repartirCentavos(100, [1, 1, 1])).toEqual([33, 34, 33])
+    expect(repartirCentavos(5, [0, 0])).toEqual([0, 5])
+    expect(repartirCentavos(1, [1, 1000, 1])).toEqual([0, 1, 0])
   })
 })

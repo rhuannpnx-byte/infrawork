@@ -48,6 +48,23 @@ export interface IndiretoNoPlano {
   custoTotal: number
   receitaTotal: number
   custoTaxas: number
+  /** indireto analítico: o custo de cada mês vem da composição (sem custo por período) */
+  mesAMes?: boolean
+}
+
+/** Indireto analítico no plano: o custo e a receita de cada mês da obra e os insumos da composição. */
+export interface IndiretoMesAMes {
+  nome: string
+  /** todos os meses da grade (1..N): número, primeiro dia do mês ("AAAA-MM-01"), custo e receita */
+  meses: Array<{ k: number; mes: string; custo: number; receita: number }>
+  insumos: Array<{
+    codigo: string | null
+    nome: string
+    unidade: string
+    preco: number | null
+    /** quantidade por mês (índice 0 = Mês 1) */
+    qtd: number[]
+  }>
 }
 
 export interface AgrupadorRelatorio {
@@ -103,6 +120,8 @@ export interface DadosViabilidade {
   taxas: TaxaNoPlano[]
   indiretoCadastro: Indireto[]
   indiretoPlano: IndiretoNoPlano[]
+  /** só os indiretos analíticos do plano (aba "Indireto mês a mês"; sem eles, a aba não entra) */
+  indiretoMeses: IndiretoMesAMes[]
   orcamento: ItemTreeNode[]
   agrupadores: AgrupadorRelatorio[]
   composicoes: ComposicaoRelatorio[]

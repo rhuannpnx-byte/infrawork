@@ -77,6 +77,14 @@ const ROTULO_ESTOQUE_MOVIMENTO: Record<string, string> = {
 }
 export const rotuloEstoqueMovimento = (t: string): string => ROTULO_ESTOQUE_MOVIMENTO[t] ?? t
 
+// ── Indireto ──
+/** Modo do item de custo indireto (`indireto_item.modo`). */
+export const ROTULO_INDIRETO_MODO: Record<string, string> = {
+  valor: 'Valor fechado',
+  analitico: 'Composição mês a mês'
+}
+export const rotuloIndiretoModo = (m: string): string => ROTULO_INDIRETO_MODO[m] ?? m
+
 /** "1 lançamento", "3 lançamentos". */
 export const contar = (n: number, singular: string, plural: string): string =>
   `${n.toLocaleString('pt-BR')} ${n === 1 ? singular : plural}`

@@ -4,7 +4,8 @@
  *    tarefas "do template"); uma tarefa por sequência contígua (padrão do DynaRoad), uma por local, ou uma por janela
  *    de N metros; os locais ficam "do template" e acompanham a planilha.
  *  - **Manual**: serviço, quantidade e local (eixo com estaca inicial/final, área ou sem local), manual ou do template.
- * Custos indiretos viram tarefas de indireto (a janela vem das diretas).
+ * Custos indiretos viram tarefas de indireto (a janela vem das diretas). O indireto analítico do orçamento (composição
+ * mês a mês) entra com a distribuição mês a mês, uma tarefa só por item, e só receita e taxas para escolher.
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -30,6 +31,7 @@ import { useCriarTarefaIndireta } from '@/features/planejamento/hooks/indireto-c
 import { IndiretoCampos } from './IndiretoCampos'
 import {
   configsParaCriar,
+  FORM_INDIRETO_ANALITICO,
   FORM_INDIRETO_PADRAO,
   inputDoConfig,
   rotuloParcela,
@@ -130,11 +132,15 @@ function Conteudo({
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
   const [formInd, setFormInd] = useState<FormIndireto>(FORM_INDIRETO_PADRAO)
+  const [formIndAna, setFormIndAna] = useState<FormIndireto>(FORM_INDIRETO_ANALITICO)
 
   const itens = itensQ.data ?? []
   const diretos = useMemo(() => itens.filter((i) => !i.indireto_id), [itens])
-  const nIndSel = [...sel.keys()].filter((id) => itens.find((x) => x.id === id)?.indireto_id).length
-  // no parcelado cada indireto vira uma tarefa por parcela
+  const modoSel = (id: string): 'valor' | 'analitico' | null =>
+    itens.find((x) => x.id === id)?.indireto_modo ?? null
+  const nIndSel = [...sel.keys()].filter((id) => modoSel(id) === 'valor').length
+  const nAnaSel = [...sel.keys()].filter((id) => modoSel(id) === 'analitico').length
+  // no parcelado cada indireto vira uma tarefa por parcela; o mês a mês é uma tarefa só
   const nCriar =
     sel.size -
     nIndSel +
@@ -336,9 +342,14 @@ function Conteudo({
     let ordem = irmaos.length ? Math.max(...irmaos.map((t) => t.ordem)) + 1 : 0
     const diretas: NovaTarefa[] = []
     const indiretas: string[] = []
+    const analiticas: string[] = []
     for (const [id, l] of sel) {
       const it = itens.find((x) => x.id === id)
       if (!it) continue
+      if (it.indireto_modo === 'analitico') {
+        analiticas.push(id)
+        continue
+      }
       if (it.indireto_id) {
         indiretas.push(id)
         continue
@@ -389,9 +400,12 @@ function Conteudo({
         locais
       })
     }
-    if (!diretas.length && !indiretas.length) return setErro('Escolha ao menos um serviço.')
+    if (!diretas.length && !indiretas.length && !analiticas.length)
+      return setErro('Escolha ao menos um serviço.')
     const cfgsInd = indiretas.length ? configsParaCriar(formInd) : []
     if (typeof cfgsInd === 'string') return setErro(cfgsInd)
+    const cfgsAna = analiticas.length ? configsParaCriar(formIndAna) : []
+    if (typeof cfgsAna === 'string') return setErro(`Indireto mês a mês: ${cfgsAna}`)
     setSalvando(true)
     try {
       if (diretas.length)
@@ -412,6 +426,17 @@ function Conteudo({
           })
         }
       }
+      // mês a mês: uma tarefa por item, com a distribuição mês a mês
+      for (const item of analiticas)
+        for (const cfg of cfgsAna)
+          await criarIndireta.mutateAsync({
+            planejamento_id: planoId,
+            item_orcamentario_id: item,
+            config: inputDoConfig(cfg),
+            parent_id: pai || null,
+            nome_custom: null,
+            ordem: ordem++
+          })
       await invalidarCronograma(qc, planoId)
       void qc.invalidateQueries({ queryKey: ['planejamento', 'itens-sincronizaveis'] })
       onFechar()
@@ -695,6 +720,8 @@ function Conteudo({
                 {itensFiltrados.map((it) => {
                   const l = sel.get(it.id)
                   const escolhido = !!l
+                  // o indireto mês a mês entra uma vez só no plano
+                  const jaNoPlano = it.indireto_modo === 'analitico' && it.count > 0 && !escolhido
                   const tr = l?.trecho ? e.trechos.find((t) => t.id === l.trecho) : undefined
                   const tpl = l ? noTemplate(it.id, l) : null
                   const temTemplate =
@@ -710,6 +737,12 @@ function Conteudo({
                           type="checkbox"
                           className="accent-[var(--accent)]"
                           checked={escolhido}
+                          disabled={jaNoPlano}
+                          title={
+                            jaNoPlano
+                              ? 'Este indireto mês a mês já tem tarefa no plano: a composição entra uma vez só'
+                              : undefined
+                          }
                           onChange={() => alternar(it.id, it.restante)}
                           aria-label={`Criar tarefa de ${it.codigo} ${it.descricao}`}
                         />
@@ -722,10 +755,15 @@ function Conteudo({
                           <span className="min-w-0 truncate text-text">{it.descricao}</span>
                           {it.indireto_id ? (
                             <span className="shrink-0 rounded bg-bg-elevated px-1 text-xs text-text-muted">
-                              indireto
+                              {it.indireto_modo === 'analitico' ? 'indireto mês a mês' : 'indireto'}
                             </span>
                           ) : null}
                         </div>
+                        {jaNoPlano ? (
+                          <div className="text-xs text-text-muted">
+                            Já está no plano: o mês a mês entra uma vez só.
+                          </div>
+                        ) : null}
                       </td>
                       <td className="truncate px-2 py-1 text-right tabular-nums text-text-muted">
                         {fmtNum(it.quantidade_referencia, 'auto')} {it.unidade ?? ''}
@@ -850,6 +888,17 @@ function Conteudo({
               (podem ser mudados depois, na aba Indireto da tarefa).
             </p>
             <IndiretoCampos valor={formInd} onMudar={setFormInd} obraId={obraId} multiplas />
+          </div>
+        ) : null}
+        {aba !== 'quantidades' && nAnaSel > 0 ? (
+          <div className="rounded border border-border bg-bg-panel p-3">
+            <p className="mb-3 text-xs text-text-muted">
+              {nAnaSel === 1
+                ? 'Parâmetros do indireto mês a mês selecionado'
+                : `Parâmetros dos ${nAnaSel} indiretos mês a mês selecionados`}{' '}
+              (podem ser mudados depois, na aba Indireto da tarefa).
+            </p>
+            <IndiretoCampos valor={formIndAna} onMudar={setFormIndAna} obraId={obraId} />
           </div>
         ) : null}
       </DialogBody>

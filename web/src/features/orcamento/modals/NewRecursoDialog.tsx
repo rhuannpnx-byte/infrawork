@@ -21,6 +21,20 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   obraId: string
+  /** Grupo já escolhido ao abrir (padrão: Material). */
+  grupoInicial?: RecursoGrupo
+  /** Chamado com o recurso criado (ex.: para já usá-lo na tela que abriu o diálogo). */
+  aoCriar?: (recurso: RecursoCriado) => void
+}
+
+export interface RecursoCriado {
+  id: string
+  grupo: RecursoGrupo
+  codigo: string | null
+  nome: string
+  unidade: string
+  /** preço inicial (vira o vigente); `null` sem preço */
+  preco: number | null
 }
 
 const GRUPOS: RecursoGrupo[] = ['MO', 'MVE', 'COMBUSTIVEL', 'MATERIAL', 'ADM']
@@ -30,9 +44,15 @@ const NUMERO = /^\d[\d.,]*$/
 
 type CampoComErro = 'nome' | 'unidade' | 'preco'
 
-export function NewRecursoDialog({ open, onOpenChange, obraId }: Props): ReactNode {
+export function NewRecursoDialog({
+  open,
+  onOpenChange,
+  obraId,
+  grupoInicial = 'MATERIAL',
+  aoCriar
+}: Props): ReactNode {
   const create = useCreateRecurso()
-  const [grupo, setGrupo] = useState<RecursoGrupo>('MATERIAL')
+  const [grupo, setGrupo] = useState<RecursoGrupo>(grupoInicial)
   const [nome, setNome] = useState('')
   const [codigo, setCodigo] = useState('')
   const [unidade, setUnidade] = useState('')
@@ -42,7 +62,7 @@ export function NewRecursoDialog({ open, onOpenChange, obraId }: Props): ReactNo
   const [tentou, setTentou] = useState(false)
 
   const reset = (): void => {
-    setGrupo('MATERIAL')
+    setGrupo(grupoInicial)
     setNome('')
     setCodigo('')
     setUnidade('')
@@ -76,7 +96,7 @@ export function NewRecursoDialog({ open, onOpenChange, obraId }: Props): ReactNo
       return
     }
     try {
-      await create.mutateAsync({
+      const { id } = await create.mutateAsync({
         obra_id: obraId,
         grupo,
         nome: nome.trim(),
@@ -86,6 +106,14 @@ export function NewRecursoDialog({ open, onOpenChange, obraId }: Props): ReactNo
         preco_inicial: preco
       })
       toast.success(`Recurso "${nome}" criado.`)
+      aoCriar?.({
+        id,
+        grupo,
+        codigo: codigo.trim() || null,
+        nome: nome.trim(),
+        unidade: unidade.trim(),
+        preco: preco ?? null
+      })
       reset()
       onOpenChange(false)
     } catch (err) {

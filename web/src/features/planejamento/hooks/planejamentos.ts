@@ -117,6 +117,8 @@ export interface PremissaDiffItem {
   venda: [number, number] | null
   custo_unit: [number, number] | null
   producao: [number, number] | null
+  /** indireto mês a mês: a composição (quantidades ou preço) mudou desde a promoção */
+  grade?: true | null
 }
 
 export interface PremissasDiff {
@@ -200,9 +202,20 @@ export function useDeletePlanejamento(): ReturnType<
   })
 }
 
+/** Retorno de planejamento_copiar: indiretos_* contam as tarefas de indireto ajustadas ao modo atual do item. */
+export interface PlanoCopiado {
+  novo_id: string
+  tarefas_copiadas: number
+  tarefas_ajustadas: number
+  /** distribuição trocada (item que virou mês a mês, ou que voltou a valor fechado) */
+  indiretos_ajustados?: number
+  /** tarefas a mais de um item mês a mês, que ficaram fora da cópia (ele entra uma vez só) */
+  indiretos_removidos?: number
+}
+
 export function useCopiarPlanejamento(): ReturnType<
   typeof useMutation<
-    { novo_id: string; tarefas_copiadas: number; tarefas_ajustadas: number },
+    PlanoCopiado,
     Error,
     { origem_id: string; nome_novo: string; ajuste_data_inicio?: string; obra_id: string }
   >
@@ -216,7 +229,7 @@ export function useCopiarPlanejamento(): ReturnType<
         _inicio: ajuste_data_inicio ?? null
       })
       if (error) throw new Error(error.message)
-      return data as { novo_id: string; tarefas_copiadas: number; tarefas_ajustadas: number }
+      return data as PlanoCopiado
     },
     onSuccess: () => invalidarPlanos(qc)
   })

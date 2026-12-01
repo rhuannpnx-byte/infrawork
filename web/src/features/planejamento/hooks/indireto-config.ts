@@ -27,8 +27,11 @@ export interface IndiretoConfigInput {
   receita_extrapola?: boolean
   aplica_taxas?: boolean
   taxa_regime_id?: string | null
-  /** contínuo (padrão) ou uma parcela do valor total do item */
-  distribuicao?: 'continuo' | 'parcela'
+  /**
+   * contínuo (padrão), uma parcela do valor total do item, ou mês a mês (indireto analítico: o custo de cada mês vem
+   * da composição do orçamento; o banco escolhe esta quando o item é analítico e a distribuição não vem)
+   */
+  distribuicao?: 'continuo' | 'parcela' | 'analitico'
   /** fração 0–1 */
   parcela_percentual?: number | null
   parcela_ancora?: 'inicio' | 'fim' | null

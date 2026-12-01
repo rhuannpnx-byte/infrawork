@@ -8,10 +8,12 @@
  * - Equipes: composição (equipe do motor, produtividade da composição) × número de equipes e as equipes nomeadas (recursos
  *   identificados: a mesma equipe não trabalha em duas tarefas ao mesmo tempo).
  * - Dependências: predecessoras e sucessoras (do usuário editáveis; as derivadas dos serviços, só leitura).
- * - Indireto (tarefas de custo indireto): periodicidade do custo, receita, folgas da janela e taxas.
+ * - Indireto (tarefas de custo indireto): periodicidade do custo, receita, folgas da janela e taxas; no mês a mês
+ *   (indireto analítico), o custo e a receita de cada mês, os avisos e o atalho para a composição no orçamento.
  * - Aparência e comentário.
  */
 import { useMemo, useState, type ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
@@ -46,6 +48,8 @@ import {
   type LocalInput
 } from '../hooks/edicao'
 import { isoParaSeg, segParaTimestamp } from '../motor/tempo'
+import { rotuloMesDaObra } from '../motor/mes-da-obra'
+import type { ResultadoIndireto } from '../motor/indiretos'
 import type { TarefaEntrada } from '../motor/tipos'
 import { NOME_TIPO } from '../visoes/dependencias'
 import {
@@ -1202,7 +1206,13 @@ function Conteudo({
                     : '.'}
                 </p>
               ) : null}
-              {resInd ? (
+              {t.indireto?.distribuicao === 'analitico' ? (
+                <ResultadoMesAMes
+                  r={resInd}
+                  inicioPlano={e.plano.inicio}
+                  indiretoId={t.exib?.indireto_id ?? null}
+                />
+              ) : resInd ? (
                 <Secao titulo="Resultado do cálculo">
                   <div className="grid grid-cols-4 gap-3 text-xs">
                     <Resumo
@@ -1311,6 +1321,82 @@ function trocar<T>(l: T[], a: number, b: number): T[] {
   const out = [...l]
   ;[out[a], out[b]] = [out[b]!, out[a]!]
   return out
+}
+
+/** Indireto mês a mês: o custo e a receita de cada mês da obra, os avisos e o atalho para a composição. */
+function ResultadoMesAMes({
+  r,
+  inicioPlano,
+  indiretoId
+}: {
+  r: ResultadoIndireto | undefined
+  inicioPlano: string
+  indiretoId: string | null
+}): ReactNode {
+  const meses = r?.meses ?? []
+  return (
+    <Secao titulo="Mês a mês">
+      {r ? (
+        <div className="grid grid-cols-4 gap-3 text-xs">
+          <Resumo rotulo="Meses" valor={fmtNum(r.periodos, 'auto')} />
+          <Resumo rotulo="Custo" valor={fmtBRL(r.custo_total)} />
+          <Resumo rotulo="Receita" valor={fmtBRL(r.receita_total)} />
+          <Resumo rotulo="Taxas" valor={fmtBRL(r.custo_taxas)} />
+        </div>
+      ) : (
+        <p className="text-sm text-text-muted">O cronograma ainda não foi calculado.</p>
+      )}
+      {r?.avisos?.length ? (
+        <ul className="space-y-1 text-xs text-warn">
+          {r.avisos.map((a) => (
+            <li key={a}>{a}</li>
+          ))}
+        </ul>
+      ) : null}
+      {meses.length ? (
+        <div
+          className="max-h-[36vh] overflow-auto rounded border border-border"
+          tabIndex={0}
+          role="region"
+          aria-label="Custo e receita de cada mês do indireto"
+        >
+          <table className="w-full text-xs tabular">
+            <thead className="sticky top-0 bg-bg-elevated text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim">
+              <tr className="border-b border-border">
+                <th className="px-2 py-1 text-left">Mês</th>
+                <th className="px-2 py-1 text-right">Custo</th>
+                <th className="px-2 py-1 text-right">Receita</th>
+              </tr>
+            </thead>
+            <tbody>
+              {meses.map((m) => (
+                <tr key={m.k} className="border-b border-border">
+                  <td className={cn('px-2 py-1', m.custo ? 'text-text' : 'text-text-muted')}>
+                    {rotuloMesDaObra(inicioPlano, m.k)}
+                  </td>
+                  <td className="px-2 py-1 text-right">{m.custo ? fmtBRL(m.custo) : '—'}</td>
+                  <td className="px-2 py-1 text-right">{m.receita ? fmtBRL(m.receita) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      <p className="text-xs text-text-muted">
+        O Mês 1 é o mês do início do plano. As quantidades e os insumos mudam na composição do item
+        no orçamento; valores do cálculo atual.{' '}
+        {indiretoId ? (
+          <Link
+            to="/orcamento/obra/indireto/$id"
+            params={{ id: indiretoId }}
+            className="text-accent underline-offset-2 hover:underline"
+          >
+            Abrir a composição mês a mês
+          </Link>
+        ) : null}
+      </p>
+    </Secao>
+  )
 }
 
 function Resumo({ rotulo, valor }: { rotulo: string; valor: string }): ReactNode {

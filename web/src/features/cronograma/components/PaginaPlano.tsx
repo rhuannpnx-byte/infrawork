@@ -21,6 +21,7 @@ import { CHAVE_CRONOGRAMA, useCalculoCronograma, type CalculoCronograma } from '
 import { useCronogramaUi } from '../store'
 import { fmtDataLonga } from '../visoes/formato'
 import { isoParaSeg } from '../motor/tempo'
+import { mesDaObraDe } from '../motor/mes-da-obra'
 
 export interface ContextoPlano {
   obraId: string
@@ -173,7 +174,7 @@ export function EstadoCalculo({ calc }: { calc: CalculoCronograma }): ReactNode 
 function RodapePlano({ calc }: { calc: CalculoCronograma }): ReactNode {
   const e = calc.entrada!
   const r = calc.resultado
-  // modo controle: término previsto da obra e o indireto contínuo a mais até lá
+  // modo controle: término previsto da obra e o indireto contínuo e mês a mês a mais até lá
   const obraCtl = r?.controle?.obra ?? null
   const atrasoDias = obraCtl
     ? Math.round((obraCtl.fim_previsto - obraCtl.fim_planejado) / 86400)
@@ -182,6 +183,25 @@ function RodapePlano({ calc }: { calc: CalculoCronograma }): ReactNode {
     (a, x) => a + x.custo_extra,
     0
   )
+  // indireto mês a mês: custo do plano e meses (do primeiro ao último com quantidade, somando os itens)
+  const mesAMes = useMemo(() => {
+    const ids = new Set(
+      e.tarefas.filter((t) => t.indireto?.distribuicao === 'analitico').map((t) => t.id)
+    )
+    const rs = (r?.indiretos ?? []).filter((x) => ids.has(x.tarefa_id))
+    if (!rs.length) return null
+    const comBarra = rs.filter((x) => x.fim > x.inicio)
+    const a = comBarra.length ? Math.min(...comBarra.map((x) => x.inicio)) : null
+    const u = comBarra.length ? Math.max(...comBarra.map((x) => x.fim)) : null
+    return {
+      custo: rs.reduce((s, x) => s + x.custo_total, 0),
+      meses:
+        a !== null && u !== null
+          ? mesDaObraDe(e.plano.inicio, u - 1) - mesDaObraDe(e.plano.inicio, a) + 1
+          : 0,
+      avisos: rs.flatMap((x) => x.avisos ?? [])
+    }
+  }, [e, r])
   const nViol = useMemo(
     () => [...(r?.tarefas.values() ?? [])].reduce((s, t) => s + (t.violacoes.length ? 1 : 0), 0),
     [r]
@@ -215,10 +235,28 @@ function RodapePlano({ calc }: { calc: CalculoCronograma }): ReactNode {
           </span>
         </span>
       ) : null}
+      {mesAMes ? (
+        <span
+          className={cn(mesAMes.avisos.length && 'text-warn')}
+          title={
+            mesAMes.avisos.length
+              ? mesAMes.avisos.join('\n')
+              : 'Indireto mês a mês: o custo de cada mês vem da composição do orçamento (Mês 1 = mês do início do plano)'
+          }
+        >
+          Indireto mês a mês{' '}
+          <span className={cn(!mesAMes.avisos.length && 'text-text-muted')}>
+            {fmtBRL(mesAMes.custo)} · {contar(mesAMes.meses, 'mês', 'meses')}
+          </span>
+          {mesAMes.avisos.length ? (
+            <AlertTriangle size={12} className="ml-1 inline align-[-2px]" aria-hidden />
+          ) : null}
+        </span>
+      ) : null}
       {indiretoExtra > 0 ? (
         <span
           className="text-danger"
-          title="Com a obra terminando no previsto, o indireto contínuo (custo por período) segue correndo; o pontual e o parcelado não mudam. Passe o mouse na parte hachurada da barra de cada item"
+          title="Com a obra terminando no previsto, o indireto contínuo (custo por período) segue correndo e o mês a mês repete o custo do último mês da grade a cada mês que o previsto passa dela; o pontual e o parcelado não mudam. Passe o mouse na parte hachurada da barra de cada item"
         >
           Indireto a mais {fmtBRL(indiretoExtra)}
         </span>

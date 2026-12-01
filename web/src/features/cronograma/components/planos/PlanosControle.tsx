@@ -480,10 +480,13 @@ export function FaixaLinhaBase({
   const criar = async (nome: string): Promise<void> => {
     if (nomeDe === 'editar') {
       const r = await copiar.mutateAsync({ origem_id: plano.id, nome_novo: nome, obra_id: obraId })
+      const ind = (r.indiretos_ajustados ?? 0) + (r.indiretos_removidos ?? 0)
       toast.success(
         r.tarefas_ajustadas > 0
           ? `Plano em edição criado: ${contar(r.tarefas_ajustadas, 'tarefa ajustada', 'tarefas ajustadas')} à quantidade atual do orçamento.`
-          : 'Plano em edição criado.'
+          : ind > 0
+            ? `Plano em edição criado: ${contar(ind, 'tarefa de indireto ajustada', 'tarefas de indireto ajustadas')} ao modo atual do item no orçamento (mês a mês ou valor fechado).`
+            : 'Plano em edição criado.'
       )
       onEscolher(r.novo_id)
     } else {
@@ -726,6 +729,11 @@ function PremissasDialog({
                   <tr key={it.item_orcamentario_id} className="border-b border-border">
                     <td className="px-2 py-1 text-text">
                       {it.codigo} · {it.descricao}
+                      {it.grade ? (
+                        <span className="block text-xs text-warn">
+                          A composição mês a mês do indireto mudou (quantidades ou preço)
+                        </span>
+                      ) : null}
                     </td>
                     <td className="px-2 py-1 text-right">{par(it.quantidade, fmtQtd)}</td>
                     <td className="px-2 py-1 text-right">{par(it.venda, fmtBRL)}</td>

@@ -46,6 +46,11 @@ export interface ItemSincronizavel {
   count: number
   /** Quando NOT NULL, o item é indireto (lógica de cronograma diferente). */
   indireto_id: string | null
+  /**
+   * Modo do indireto no orçamento: 'valor' (valor fechado: contínuo, pontual ou parcelado) ou 'analitico'
+   * (composição mês a mês: uma tarefa só, com a distribuição mês a mês). NULL fora do indireto.
+   */
+  indireto_modo: 'valor' | 'analitico' | null
   /** Serviço do catálogo (chave da taxa por equipe). NULL em indiretos. */
   servico_id: string | null
   /** Produção/dia da composição vigente no item (fallback do motor). */
@@ -83,7 +88,7 @@ export function useItensSincronizaveis(
           supabase
             .from('item_orcamentario')
             .select(
-              'id, codigo, descricao, quantidade_referencia, indireto_id, venda_total_calc, custo_unitario_calc, unidade_referencia, servico_id, servico:servico_id(unidade)'
+              'id, codigo, descricao, quantidade_referencia, indireto_id, venda_total_calc, custo_unitario_calc, unidade_referencia, servico_id, servico:servico_id(unidade), indireto:indireto_id(modo)'
             )
             .eq('obra_id', obra_id!)
             .eq('tipo', 'servico_grupo')
@@ -124,6 +129,10 @@ export function useItensSincronizaveis(
           .unidade_referencia
         const unidade = unidadeServ ?? unidadeRef ?? null
         const indiretoId = (it as unknown as { indireto_id: string | null }).indireto_id
+        const indiretoRaw = (it as unknown as { indireto: unknown }).indireto
+        const indireto = (Array.isArray(indiretoRaw) ? indiretoRaw[0] : indiretoRaw) as {
+          modo?: string
+        } | null
         const vendaTotalRaw = (it as unknown as { venda_total_calc: number | string | null })
           .venda_total_calc
         const vendaTotal = vendaTotalRaw == null ? null : Number(vendaTotalRaw)
@@ -141,6 +150,11 @@ export function useItensSincronizaveis(
           restante: Math.max(0, total - s.alocado),
           count: s.count,
           indireto_id: indiretoId,
+          indireto_modo: indiretoId
+            ? indireto?.modo === 'analitico'
+              ? 'analitico'
+              : 'valor'
+            : null,
           servico_id: (it as unknown as { servico_id: string | null }).servico_id ?? null,
           producao_diaria_cpu: prodCpu,
           venda_total: vendaTotal,

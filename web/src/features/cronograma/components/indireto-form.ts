@@ -9,8 +9,10 @@ import { lerNumero } from './campos-util'
  * pontual: o valor total do item num período só (canteiro);
  * parcelado: o valor total em parcelas, cada uma no seu período (mobilização/desmobilização).
  * Pontual e parcelado gravam uma tarefa por parcela (distribuicao = 'parcela' no banco).
+ * analitico: mês a mês (indireto analítico do orçamento): o custo de cada mês vem da composição; uma tarefa só, sem
+ * periodicidade, folgas nem parcelas (só receita e taxas). É a única distribuição do item analítico.
  */
-export type DistribuicaoIndireto = 'continuo' | 'pontual' | 'parcelado'
+export type DistribuicaoIndireto = 'continuo' | 'pontual' | 'parcelado' | 'analitico'
 
 export interface ParcelaForm {
   /** percentual do valor total do item, como digitado (ex.: "50") */
@@ -52,13 +54,26 @@ export const FORM_INDIRETO_PADRAO: FormIndireto = {
   regimeId: ''
 }
 
+/** Formulário do item analítico: a distribuição é sempre mês a mês. */
+export const FORM_INDIRETO_ANALITICO: FormIndireto = {
+  ...FORM_INDIRETO_PADRAO,
+  distribuicao: 'analitico'
+}
+
 export function formDoConfig(c: IndiretoConfig | null): FormIndireto {
   if (!c) return FORM_INDIRETO_PADRAO
   const parcela = c.distribuicao === 'parcela'
   const pct = Number(c.parcela_percentual ?? 1)
   return {
     // a tarefa guarda só a sua parcela: 100% é pontual; menos, uma parcela de um parcelado
-    distribuicao: !parcela ? 'continuo' : pct >= 0.99995 ? 'pontual' : 'parcelado',
+    distribuicao:
+      c.distribuicao === 'analitico'
+        ? 'analitico'
+        : !parcela
+          ? 'continuo'
+          : pct >= 0.99995
+            ? 'pontual'
+            : 'parcelado',
     parcelas: parcela
       ? [
           {
@@ -134,6 +149,27 @@ function continuo(f: FormIndireto): Record<string, unknown> | string {
   }
 }
 
+/** Mês a mês: só receita e taxas; o banco guarda periodicidade 'mes' e nada de folgas, parcela ou custo próprio. */
+function analitico(f: FormIndireto): Record<string, unknown> | string {
+  const peloRitmo = f.receitaModo === 'percentual_dos_servicos'
+  const c = comum(f)
+  if (typeof c === 'string') return c
+  return {
+    custo_periodicidade: 'mes',
+    receita_modo: f.receitaModo,
+    receita_unitaria: '',
+    receita_percentual: peloRitmo ? '100' : '',
+    offset_dias_antes: 0,
+    offset_dias_depois: 0,
+    receita_extrapola: true,
+    ...c,
+    distribuicao: 'analitico',
+    parcela_percentual: '',
+    parcela_ancora: '',
+    parcela_dias: ''
+  }
+}
+
 function daParcela(
   f: FormIndireto,
   p: { pct: number; ancora: 'inicio' | 'fim'; dias: number }
@@ -160,15 +196,16 @@ function daParcela(
 /** jsonb de UMA tarefa (edição): contínuo ou a parcela desta tarefa. Chave com '' grava nulo. */
 export function configDoForm(f: FormIndireto): Record<string, unknown> | string {
   if (f.distribuicao === 'continuo') return continuo(f)
+  if (f.distribuicao === 'analitico') return analitico(f)
   const ps = parcelasDoForm({ ...f, parcelas: f.parcelas.slice(0, 1) }, false)
   if (typeof ps === 'string') return ps
   return daParcela(f, ps[0])
 }
 
-/** jsonb de cada tarefa a criar: uma para o contínuo, uma por parcela no pontual e no parcelado. */
+/** jsonb de cada tarefa a criar: uma para o contínuo e o mês a mês, uma por parcela no pontual e no parcelado. */
 export function configsParaCriar(f: FormIndireto): Record<string, unknown>[] | string {
-  if (f.distribuicao === 'continuo') {
-    const c = continuo(f)
+  if (f.distribuicao === 'continuo' || f.distribuicao === 'analitico') {
+    const c = f.distribuicao === 'continuo' ? continuo(f) : analitico(f)
     return typeof c === 'string' ? c : [c]
   }
   // o restante pode ficar para outra tarefa do mesmo item; o banco recusa passar de 100%
@@ -205,7 +242,7 @@ export function inputDoConfig(c: Record<string, unknown>): IndiretoConfigInput {
     receita_extrapola: c.receita_extrapola as boolean,
     aplica_taxas: c.aplica_taxas as boolean,
     taxa_regime_id: c.taxa_regime_id === '' ? null : (c.taxa_regime_id as string),
-    distribuicao: c.distribuicao as 'continuo' | 'parcela',
+    distribuicao: c.distribuicao as 'continuo' | 'parcela' | 'analitico',
     parcela_percentual: c.parcela_percentual === '' ? null : Number(c.parcela_percentual),
     parcela_ancora: c.parcela_ancora === '' ? null : (c.parcela_ancora as 'inicio' | 'fim'),
     parcela_dias: c.parcela_dias === '' ? null : (c.parcela_dias as number)

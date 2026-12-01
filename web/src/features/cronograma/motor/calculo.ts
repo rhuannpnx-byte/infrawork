@@ -290,7 +290,7 @@ export function calcularPlano(e: PlanoEntrada, modelo: Uint8Array): PlanoCalcula
 
 /**
  * Término previsto da obra pelo controle (o maior término previsto das diretas; concluída vale o término real) e,
- * se passar do planejado, o indireto contínuo a mais até lá.
+ * se passar do planejado, o indireto contínuo e o mês a mês a mais até lá.
  */
 function projetarAtraso(e: PlanoEntrada, resultado: ResultadoCalculo, cal: Calendar): void {
   const ctl = resultado.controle
@@ -590,6 +590,15 @@ export function payloadGravacao(e: PlanoEntrada, r: ResultadoCalculo): Record<st
       custo_taxas_calc: i.custo_taxas,
       periodos_calc: i.periodos
     })),
+    // indireto mês a mês: custo e receita por semana (a chave sempre vai: o banco só mexe no perfil quando ela vem)
+    indiretos_semana: r.indiretos.flatMap((i) =>
+      (i.semanas ?? []).map((s) => ({
+        tarefa_id: i.tarefa_id,
+        semana_segunda: s.semana,
+        custo: s.custo,
+        receita: s.receita
+      }))
+    ),
     aviso: null,
     data_fim_obra: r.fimProjeto !== null ? segParaData(r.fimProjeto) : null
   }

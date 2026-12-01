@@ -8,8 +8,10 @@ import type { PlanejamentoTarefaCompleta } from '@/types/planejamento'
 //   - Receita: quantidade_planejada × venda_unitaria_item (direta)
 //              ou receita_total_indireto × fração_semana   (indireta)
 //
-// Tarefas indiretas não têm perfil semanal (são distribuídas linearmente entre
-// data_inicio e data_fim por semana ISO, segunda-a-segunda).
+// Indireto mês a mês (analítico): usa o perfil semanal gravado com o cálculo
+// (indireto_semanas). Os outros indiretos são distribuídos linearmente entre
+// data_inicio e data_fim por semana ISO, segunda-a-segunda. As taxas do
+// indireto, sempre por igual entre as semanas da barra (perfilIndireto).
 
 export interface CurvaSBucket {
   periodo: string // 'YYYY-MM-DD' (segunda da semana)
@@ -60,6 +62,40 @@ export function semanasEntre(inicioIso: string, fimIso: string): string[] {
     cur = d.toISOString().slice(0, 10)
   }
   return out
+}
+
+/** Custo e receita de um indireto numa semana (segunda-feira "AAAA-MM-DD"), sem as taxas. */
+export interface SemanaIndiretoPerfil {
+  semana: string
+  custo: number
+  receita: number
+}
+
+/**
+ * Custo e receita do indireto por semana, sem as taxas: o perfil gravado com o cálculo (indireto mês a mês: o custo
+ * de cada mês nos dias de trabalho dele) ou, sem perfil, o total repartido por igual entre as semanas da barra
+ * (contínuo, pontual e parcelado, como sempre).
+ */
+export function perfilIndireto(t: PlanejamentoTarefaCompleta): SemanaIndiretoPerfil[] {
+  const gravado = t.indireto_semanas ?? []
+  if (gravado.length)
+    return gravado.map((s) => ({
+      semana: s.semana_segunda,
+      custo: Number(s.custo ?? 0),
+      receita: Number(s.receita ?? 0)
+    }))
+  if (!t.data_inicio || !t.data_fim) return []
+  const sems = semanasEntre(t.data_inicio, t.data_fim)
+  if (!sems.length) return []
+  const custo = Number(t.custo_total_calc ?? 0) / sems.length
+  const receita = Number(t.receita_total_calc ?? 0) / sems.length
+  return sems.map((semana) => ({ semana, custo, receita }))
+}
+
+/** Semanas da barra do indireto (onde as taxas são repartidas por igual). */
+export function semanasDoIndireto(t: PlanejamentoTarefaCompleta): string[] {
+  if (t.data_inicio && t.data_fim) return semanasEntre(t.data_inicio, t.data_fim)
+  return (t.indireto_semanas ?? []).map((s) => s.semana_segunda)
 }
 
 export interface OpcoesCurvaS {
@@ -117,20 +153,20 @@ export function calcularCurvaSemanal(
 
   for (const t of tarefas) {
     if (t.is_indireto) {
-      // Distribui custo/receita TOTAL linearmente entre as semanas cobertas.
-      if (!t.data_inicio || !t.data_fim) continue
-      const sems = semanasEntre(t.data_inicio, t.data_fim)
-      if (sems.length === 0) continue
-      const custoTotal = Number(t.custo_total_calc ?? 0) + Number(t.custo_taxas_calc ?? 0)
-      const receitaTotal = Number(t.receita_total_calc ?? 0)
-      const fracPorSem = 1 / sems.length
+      // Custo e receita pelo perfil do indireto (mês a mês: o gravado no cálculo; os outros: por igual entre as
+      // semanas da barra). As taxas, por igual entre as semanas da barra.
+      const perfil = perfilIndireto(t)
+      if (perfil.length === 0) continue
       const peloRitmo = receitaPeloFaturamento(t)
-      if (peloRitmo) receitaPeloRitmo += receitaTotal
-      for (const s of sems) {
-        custoPorSem.set(s, (custoPorSem.get(s) ?? 0) + custoTotal * fracPorSem)
-        if (!peloRitmo)
-          receitaPorSem.set(s, (receitaPorSem.get(s) ?? 0) + receitaTotal * fracPorSem)
+      if (peloRitmo) receitaPeloRitmo += Number(t.receita_total_calc ?? 0)
+      for (const s of perfil) {
+        custoPorSem.set(s.semana, (custoPorSem.get(s.semana) ?? 0) + s.custo)
+        if (!peloRitmo) receitaPorSem.set(s.semana, (receitaPorSem.get(s.semana) ?? 0) + s.receita)
       }
+      const taxas = Number(t.custo_taxas_calc ?? 0)
+      const semsTaxas = taxas ? semanasDoIndireto(t) : []
+      for (const s of semsTaxas)
+        custoPorSem.set(s, (custoPorSem.get(s) ?? 0) + taxas / semsTaxas.length)
     } else {
       // Direta: usa perfil_semanas pra distribuir físico × preços unitários.
       const custoUnit = Number(t.custo_unit_snapshot ?? 0)

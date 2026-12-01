@@ -57,6 +57,7 @@ export const LEGIVEIS: string[] = [
   'planejamento_tarefa',
   'planejamento_tarefa_equipe',
   'planejamento_tarefa_indireto',
+  'planejamento_tarefa_indireto_semana',
   'planejamento_tarefa_local',
   'planejamento_tarefa_perfil_dia',
   'planejamento_tarefa_perfil_semana',
@@ -184,6 +185,8 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'interna: refaz o total do indireto analítico (soma da grade) quando a grade ou o preço de um recurso muda',
   fn_indireto_meses_padrao:
     'interna: meses do plano, usados quando o indireto vira composição mês a mês sem o número de meses',
+  fn_indireto_grade_assinatura:
+    'interna: o que da composição mês a mês conta para a linha de base (lb_premissas_diff compara)',
   calendario_fingerprint: INTERNA,
   lb_capturar_premissas: 'chamada por planejamento_promover',
   obra_tem_aditivo: INTERNA,

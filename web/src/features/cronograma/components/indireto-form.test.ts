@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   configDoForm,
   configsParaCriar,
+  FORM_INDIRETO_ANALITICO,
   FORM_INDIRETO_PADRAO,
   formDoConfig,
   PARCELAS_PADRAO,
@@ -84,5 +85,48 @@ describe('indireto: formulário', () => {
     expect(f.parcelas).toEqual([{ pct: '50', ancora: 'fim', dias: '20' }])
     expect(configDoForm(f)).toMatchObject({ parcela_percentual: '0.5', parcela_ancora: 'fim' })
     expect(formDoConfig({ ...cfg, parcela_percentual: 1 }).distribuicao).toBe('pontual')
+  })
+
+  it('mês a mês: uma tarefa, sem periodicidade própria, folgas nem parcelas; só receita e taxas', () => {
+    const f: FormIndireto = {
+      ...FORM_INDIRETO_ANALITICO,
+      antes: '5',
+      depois: '3',
+      receitaModo: 'percentual_dos_servicos'
+    }
+    const r = configsParaCriar(f) as Record<string, unknown>[]
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatchObject({
+      distribuicao: 'analitico',
+      custo_periodicidade: 'mes',
+      receita_modo: 'percentual_dos_servicos',
+      receita_percentual: '100',
+      offset_dias_antes: 0,
+      offset_dias_depois: 0,
+      parcela_percentual: '',
+      parcela_ancora: '',
+      parcela_dias: ''
+    })
+    expect(rotuloParcela(r[0])).toBeNull()
+    expect(configsParaCriar({ ...f, aplicaTaxas: true })).toMatch(/regime/)
+  })
+
+  it('a tarefa mês a mês salva volta ao formulário como mês a mês', () => {
+    const cfg = {
+      custo_periodicidade: 'mes' as const,
+      custo_unitario: null,
+      receita_modo: 'mesma_logica_custo' as const,
+      receita_unitaria: null,
+      receita_percentual: null,
+      offset_dias_antes: 0,
+      offset_dias_depois: 0,
+      receita_extrapola: true,
+      aplica_taxas: false,
+      taxa_percentual: null,
+      distribuicao: 'analitico' as const
+    }
+    const f = formDoConfig(cfg)
+    expect(f.distribuicao).toBe('analitico')
+    expect(configDoForm(f)).toMatchObject({ distribuicao: 'analitico', receita_percentual: '' })
   })
 })

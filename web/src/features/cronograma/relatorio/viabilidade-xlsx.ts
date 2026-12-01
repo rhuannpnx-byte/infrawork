@@ -1,12 +1,20 @@
 /**
  * Relatório de viabilidade do plano, em Excel: Gantt (formas do Excel, aba protegida), premissas, orçamento com
- * rentabilidade, agrupadores, composições e os histogramas de mão de obra, equipamentos, materiais e combustíveis.
+ * rentabilidade, agrupadores, composições, o indireto mês a mês (quando há) e os histogramas de mão de obra,
+ * equipamentos, materiais e combustíveis.
  */
 import ExcelJS from 'exceljs'
 import { XLSX_MIME } from '@/lib/files/download'
 import { injetarDesenhos } from '@/lib/excel/desenho-xlsx'
 import { montarAbaGantt } from './aba-gantt'
-import { abaAgrupadores, abaComposicoes, abaOrcamento, abaPremissas, abasHistogramas } from './abas'
+import {
+  abaAgrupadores,
+  abaComposicoes,
+  abaIndiretoMesAMes,
+  abaOrcamento,
+  abaPremissas,
+  abasHistogramas
+} from './abas'
 import type { DadosViabilidade } from './tipos'
 
 export async function gerarRelatorioViabilidade(d: DadosViabilidade): Promise<Blob> {
@@ -24,6 +32,7 @@ export async function gerarRelatorioViabilidade(d: DadosViabilidade): Promise<Bl
   abaOrcamento(wb, d)
   abaAgrupadores(wb, d)
   abaComposicoes(wb, d)
+  abaIndiretoMesAMes(wb, d)
   abasHistogramas(wb, d)
   const bruto = await wb.xlsx.writeBuffer()
   const final = await injetarDesenhos(bruto as ArrayBuffer, [desenhoGantt])

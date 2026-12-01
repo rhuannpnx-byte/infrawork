@@ -12,6 +12,7 @@ import type { ControleEntrada } from './motor/controle'
 import { fetchTemplateAtual } from '@/features/planejamento/hooks/trechos'
 import type {
   CalendarioEntrada,
+  ComposicaoAnalitica,
   DefinicaoCalendario,
   DependenciaEntrada,
   DependenciaTipo,
@@ -105,6 +106,36 @@ const defn = (d: Record<string, unknown>): DefinicaoCalendario => ({
   dia_semana: d.dia_semana === null || d.dia_semana === undefined ? null : n(d.dia_semana),
   semana: (d.semana as DefinicaoCalendario['semana']) ?? null
 })
+
+/**
+ * Composição mês a mês da view (`indireto_analitico`: a viva no plano em edição, a congelada na linha de base) →
+ * entrada do motor, com a quantidade de cada mês num vetor (índice 0 = Mês 1). Sem composição: null.
+ */
+export function composicaoAnalitica(v: unknown): ComposicaoAnalitica | null {
+  if (!v || typeof v !== 'object') return null
+  const j = v as { meses?: unknown; insumos?: unknown }
+  const meses = Math.max(0, Math.floor(n(j.meses)))
+  const insumos = Array.isArray(j.insumos) ? (j.insumos as Record<string, unknown>[]) : []
+  return {
+    meses,
+    insumos: insumos.map((x) => {
+      const qtd = Array.from({ length: meses }, () => 0)
+      for (const [k, q] of Object.entries((x.qtd as Record<string, unknown> | null) ?? {})) {
+        const i = Number(k) - 1
+        if (Number.isInteger(i) && i >= 0 && i < meses) qtd[i] = n(q)
+      }
+      return {
+        recurso_id: String(x.recurso_id ?? ''),
+        codigo: (x.codigo as string | null) ?? null,
+        nome: String(x.nome ?? ''),
+        grupo: String(x.grupo ?? ''),
+        unidade: String(x.unidade ?? ''),
+        preco: nn(x.preco),
+        qtd
+      }
+    })
+  }
+}
 
 /** Equipe do serviço no formato da RPC servico_equipe_viva. */
 function equipeDaRpc(x: Record<string, unknown>): EquipeServico {
@@ -335,13 +366,18 @@ export async function carregarPlanoEntrada(planejamentoId: string): Promise<Plan
                 ? (taxaPct.get(cfg.taxa_regime_id) ?? null)
                 : null,
             taxa_regime_id: typeof cfg.taxa_regime_id === 'string' ? cfg.taxa_regime_id : null,
-            distribuicao: cfg.distribuicao === 'parcela' ? 'parcela' : 'continuo',
+            distribuicao:
+              cfg.distribuicao === 'parcela' || cfg.distribuicao === 'analitico'
+                ? cfg.distribuicao
+                : 'continuo',
             parcela_percentual: nn(cfg.parcela_percentual),
             parcela_ancora:
               cfg.parcela_ancora === 'inicio' || cfg.parcela_ancora === 'fim'
                 ? cfg.parcela_ancora
                 : null,
-            parcela_dias: nn(cfg.parcela_dias)
+            parcela_dias: nn(cfg.parcela_dias),
+            analitico:
+              cfg.distribuicao === 'analitico' ? composicaoAnalitica(t.indireto_analitico) : null
           }
         : null
       const locais: LocalEntrada[] = ((t.locais as Record<string, unknown>[] | null) ?? []).map(
@@ -393,7 +429,8 @@ export async function carregarPlanoEntrada(planejamentoId: string): Promise<Plan
         exib: {
           codigo: (t.servico_grupo_codigo as string | null) ?? null,
           notas: (t.notas as string | null) ?? null,
-          aparencia: (t.aparencia as { cor?: string; rotulo?: boolean } | null) ?? null
+          aparencia: (t.aparencia as { cor?: string; rotulo?: boolean } | null) ?? null,
+          indireto_id: (t.indireto_id as string | null) ?? null
         }
       }
     })
