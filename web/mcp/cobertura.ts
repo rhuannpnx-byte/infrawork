@@ -27,6 +27,8 @@ export const LEGIVEIS: string[] = [
   'fleet_obra',
   'fleet_sync_execucao',
   'frota_veiculo',
+  'indireto_insumo',
+  'indireto_insumo_mes',
   'indireto_item',
   'integracao_de_para',
   'integracao_documento',
@@ -178,6 +180,10 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fn_item_orc_aloc_sync_modo: INTERNA,
   servico_custo_unit: INTERNA,
   fn_orc_marcar_recalculo: INTERNA,
+  fn_indireto_recalc:
+    'interna: refaz o total do indireto analítico (soma da grade) quando a grade ou o preço de um recurso muda',
+  fn_indireto_meses_padrao:
+    'interna: meses do plano, usados quando o indireto vira composição mês a mês sem o número de meses',
   calendario_fingerprint: INTERNA,
   lb_capturar_premissas: 'chamada por planejamento_promover',
   obra_tem_aditivo: INTERNA,

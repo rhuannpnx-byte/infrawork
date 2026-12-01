@@ -13,18 +13,23 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type KeyboardEvent,
   type ReactNode
 } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
 import { Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/IconButton'
-import { formatNumber, parseNumero } from '@/lib/format'
-import { numeroParaCampo } from '@/lib/mascara/numero'
-import { InputMascara } from '@/components/ui/input-mascara'
+import {
+  CLASSE_CAMPO_GRADE,
+  CLASSE_ROTULO_GRADE,
+  CelulaNumerica,
+  LinhaEspaco,
+  focarCelula,
+  useLinhasVirtuais
+} from '@/components/ui/grade-numerica'
+import { formatNumber } from '@/lib/format'
 import { metrosToMarcador, parseMarcador, type TrechoCtx } from '@/lib/format/posicao'
 import type { SegmentoValores } from '@/lib/quantidades/segmentos'
+import { ehBloco, linhasDoBloco } from '@/lib/tabelas/colar-bloco'
 import { cn } from '@/lib/utils'
 
 export interface ColunaGrade {
@@ -58,13 +63,8 @@ const fmtMarcador = (m: number, ctx: TrechoCtx): string => {
   return String(v).replace('.', ',')
 }
 
-const INPUT =
-  'h-6 w-full bg-transparent px-1 text-xs tabular outline-none rounded-sm focus:bg-accent-glow focus:ring-1 focus:ring-accent disabled:text-text-muted'
-const ROTULO = 'text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
-/** Altura de uma linha (campo de 24 px + recuo + borda); a medida real corrige ao desenhar. */
-const ALTURA_LINHA = 29
-/** Linhas a mais acima e abaixo da tela: cobre o cabeçalho e o rodapé fixos e a navegação por ↑ e ↓. */
-const FOLGA = 14
+const INPUT = CLASSE_CAMPO_GRADE
+const ROTULO = CLASSE_ROTULO_GRADE
 
 export function GradeQuantidades({
   segmentos,
@@ -81,15 +81,7 @@ export function GradeQuantidades({
   const raiz = useRef<HTMLDivElement>(null)
   // coluna de remover faixa e início/fim editáveis: só em eixo com faixas livres
   const colExtra = livre && editavel && tipo !== 'area'
-  const virt = useVirtualizer({
-    count: segmentos.length,
-    getScrollElement: () => raiz.current,
-    estimateSize: () => ALTURA_LINHA,
-    overscan: FOLGA
-  })
-  const visiveis = virt.getVirtualItems()
-  const antes = visiveis.length ? visiveis[0]!.start : 0
-  const depois = visiveis.length ? virt.getTotalSize() - visiveis[visiveis.length - 1]!.end : 0
+  const { virt, visiveis, antes, depois } = useLinhasVirtuais(segmentos.length, raiz)
   // As linhas são memorizadas: rolar a grade só monta as que entram na tela. Para isso as ações não podem mudar a
   // cada desenho; elas leem as faixas e as colunas mais recentes por esta referência.
   const atual = useRef({ segmentos, colunas, ctx, comprimento, onChange, virt })
@@ -98,21 +90,9 @@ export function GradeQuantidades({
     () => ({
       focar(r, c) {
         if (r < 0 || r >= atual.current.segmentos.length) return
-        const campo = (): HTMLInputElement | null =>
-          raiz.current?.querySelector<HTMLInputElement>(`input[data-r="${r}"][data-c="${c}"]`) ??
-          null
-        const ir = (el: HTMLInputElement): void => {
-          el.focus()
-          el.select()
-        }
-        const el = campo()
-        if (el) return ir(el)
-        // a linha ainda não está desenhada: rola até ela e foca no quadro seguinte
-        atual.current.virt.scrollToIndex(r, { align: 'auto' })
-        requestAnimationFrame(() => {
-          const depoisDeRolar = campo()
-          if (depoisDeRolar) ir(depoisDeRolar)
-        })
+        focarCelula(raiz, r, c, (linha) =>
+          atual.current.virt.scrollToIndex(linha, { align: 'auto' })
+        )
       },
       setValor(r, id, v) {
         const { segmentos: segs, onChange: mudar } = atual.current
@@ -128,28 +108,21 @@ export function GradeQuantidades({
       },
       colar(r, c, e) {
         const txt = e.clipboardData.getData('text')
-        if (!/[\n\t]/.test(txt)) return
+        if (!ehBloco(txt)) return
         e.preventDefault()
         const { segmentos: segs, colunas: cols, onChange: mudar } = atual.current
-        const linhas = txt
-          .split(/\r?\n/)
-          .filter((l) => l.trim() !== '')
-          .map((l) => l.split('\t'))
         // só as faixas que recebem valor são copiadas: as outras continuam o mesmo objeto e não redesenham
         const novo = [...segs]
-        linhas.forEach((cels, i) => {
-          const antes = novo[r + i]
-          if (!antes) return
+        for (const linha of linhasDoBloco(txt, r, c, segs.length, cols.length)) {
+          const antes = novo[linha.r]!
           const seg = { ...antes, valores: { ...antes.valores } }
-          cels.forEach((cel, j) => {
-            const col = cols[c + j]
-            if (!col) return
-            const v = parseNumero(cel)
-            if (v && v > 0) seg.valores[col.id] = v
+          for (const cel of linha.celulas) {
+            const col = cols[cel.c]!
+            if (cel.valor && cel.valor > 0) seg.valores[col.id] = cel.valor
             else delete seg.valores[col.id]
-          })
-          novo[r + i] = seg
-        })
+          }
+          novo[linha.r] = seg
+        }
         mudar(novo)
       },
       setFaixa(r, campo, m) {
@@ -232,7 +205,7 @@ export function GradeQuantidades({
           </tr>
         </thead>
         <tbody>
-          {antes > 0 ? <LinhaVazia altura={antes} colunas={nColunas} /> : null}
+          {antes > 0 ? <LinhaEspaco altura={antes} colunas={nColunas} /> : null}
           {visiveis.map(({ index: r }) => {
             const s = segmentos[r]
             if (!s) return null
@@ -252,7 +225,7 @@ export function GradeQuantidades({
               />
             )
           })}
-          {depois > 0 ? <LinhaVazia altura={depois} colunas={nColunas} /> : null}
+          {depois > 0 ? <LinhaEspaco altura={depois} colunas={nColunas} /> : null}
           {segmentos.length === 0 ? (
             <tr>
               <td colSpan={nColunas} className="px-3 py-6 text-center text-sm text-text-muted">
@@ -416,7 +389,7 @@ const LinhaGrade = memo(function LinhaGrade({
       </td>
       {colunas.map((k, c) => (
         <td key={k.id} className="px-1 py-0.5 border-b border-border text-right">
-          <Celula
+          <CelulaNumerica
             r={r}
             c={c}
             rotulo={`Quantidade de ${k.codigo} ${k.descricao}${k.unidade ? `, em ${k.unidade}` : ''}, ${nomeFaixa}`}
@@ -445,15 +418,6 @@ const LinhaGrade = memo(function LinhaGrade({
     </tr>
   )
 })
-
-/** Ocupa o lugar das faixas que estão fora da tela, para a barra de rolagem ter o tamanho da grade inteira. */
-function LinhaVazia({ altura, colunas }: { altura: number; colunas: number }): ReactNode {
-  return (
-    <tr aria-hidden="true">
-      <td colSpan={colunas} style={{ height: altura, padding: 0, border: 0 }} />
-    </tr>
-  )
-}
 
 const rotulo = (ctx: TrechoCtx): string =>
   ctx.unidade_espaco_padrao === 'km'
@@ -510,105 +474,6 @@ function LinhaRodape({
       })}
       {colExtra ? <td className="border-t border-border" /> : null}
     </tr>
-  )
-}
-
-function Celula({
-  r,
-  c,
-  rotulo,
-  valor,
-  editavel,
-  onCommit,
-  onNav,
-  onPaste
-}: {
-  r: number
-  c: number
-  rotulo: string
-  valor: number
-  editavel: boolean
-  onCommit: (v: number | null) => void
-  onNav: (dr: number) => void
-  onPaste: (e: ClipboardEvent<HTMLInputElement>) => void
-}): ReactNode {
-  const texto = (): string => (valor ? numeroParaCampo(valor, 4) : '')
-  const [txt, setTxt] = useState(texto)
-  const [erro, setErro] = useState(false)
-  // digitou e ainda não confirmou: a linha pode sair da tela (rolagem) antes de o campo perder o foco
-  const pendente = useRef(false)
-  const ultimo = useRef({ txt, valor, onCommit })
-  ultimo.current = { txt, valor, onCommit }
-  useEffect(() => {
-    setTxt(texto())
-    setErro(false)
-    pendente.current = false
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valor])
-  useEffect(
-    () => () => {
-      if (!pendente.current) return
-      const u = ultimo.current
-      if (u.txt.trim() === '') {
-        if (u.valor) u.onCommit(null)
-        return
-      }
-      const v = parseNumero(u.txt)
-      if (v !== null && v >= 0 && Math.abs(v - u.valor) > 1e-9) u.onCommit(v)
-    },
-    []
-  )
-  const commit = (): void => {
-    pendente.current = false
-    if (txt.trim() === '') {
-      if (valor) onCommit(null)
-      setErro(false)
-      return
-    }
-    const v = parseNumero(txt)
-    if (v === null || v < 0) {
-      setErro(true)
-      return
-    }
-    setErro(false)
-    if (Math.abs(v - valor) > 1e-9) onCommit(v)
-    else setTxt(texto())
-  }
-  const teclas = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === 'Enter' || e.key === 'ArrowDown') {
-      e.preventDefault()
-      commit()
-      onNav(1)
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      commit()
-      onNav(-1)
-    } else if (e.key === 'Escape') {
-      setTxt(texto())
-      setErro(false)
-      pendente.current = false
-    }
-  }
-  return (
-    <InputMascara
-      mascara="decimal"
-      casas={4}
-      data-r={r}
-      data-c={c}
-      aria-label={rotulo}
-      value={txt}
-      disabled={!editavel}
-      onChange={(e) => {
-        setTxt(e.target.value)
-        pendente.current = true
-      }}
-      onBlur={commit}
-      onKeyDown={teclas}
-      onPaste={onPaste}
-      onFocus={(e) => e.target.select()}
-      className={cn(INPUT, 'text-right', erro && 'ring-1 ring-danger text-danger')}
-      aria-invalid={erro || undefined}
-    />
   )
 }
 

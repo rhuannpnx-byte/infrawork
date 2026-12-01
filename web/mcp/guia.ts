@@ -43,6 +43,20 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
   parcela_percentual 1, nos primeiros ou últimos N dias úteis das diretas. *Parcelado* (mobilização/desmobilização):
   uma tarefa por parcela do mesmo item (ex.: 0,5 nos primeiros 30 dias e 0,5 nos últimos 30); custo e receita da
   parcela = percentual × valor total orçado do item, repartido por igual nos dias úteis; soma ≤ 100%.
+- **Indireto analítico (composição mês a mês)**: no orçamento, o item de indireto tem dois modos. *Valor fechado*
+  (padrão): o valor é informado. *Composição mês a mês* (indiretos.definir_modo com modo "analitico", ou já na
+  criação): o item é uma lista de insumos do cadastro de recursos (qualquer grupo e unidade: engenheiro em mês,
+  caminhonete em mês, diesel em litro), cada um com a quantidade de cada mês da obra. Mês 1 é o mês do início do
+  plano. indiretos.grade lê a composição e indiretos.grade_salvar grava, sempre com a versão lida (rev): se outra
+  pessoa gravou antes, o banco recusa e é preciso ler de novo. O custo vem do cadastro: custo do mês = soma de
+  quantidade × preço vigente do recurso, arredondada em centavos; o total do item é a soma dos meses. O total é
+  calculado pelo banco (não se informa nem se edita) e é refeito quando a grade muda ou quando o preço de um
+  recurso da composição muda. Recurso sem preço conta zero: cadastre o preço em recursos. O serviço do orçamento
+  ligado a um item analítico tem como custo o total da composição, sem multiplicar pela quantidade do serviço, e o
+  item aceita um serviço só. Vale a trava do orçamento (com linha de base vigente a grade não muda). Mudar o modo
+  é recusado se o item tem tarefa no plano em edição, porque o valor do item muda de sentido: por período no valor
+  fechado, total na composição. Por enquanto o item analítico ainda não tem tarefa no cronograma (o banco recusa
+  criá-la): as distribuições contínuo, pontual e parcelado acima valem para o item de valor fechado.
 - **Rateio**: a receita pode ir para vários serviços; "compõe" diz se a quantidade dela forma a quantidade do serviço.
   Receita agrupada não pode ser excluída sem remover a alocação.
 - **Cronograma (motor do ApeX/DynaRoad)**: duração = quantidade ÷ (produção da composição × coef_producao × nº de

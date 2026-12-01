@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type ReactNode } from 'react'
+import { useRef, useState, type ChangeEvent, type ClipboardEvent, type ReactNode } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { EmptyState } from '@/components/layout/EmptyState'
@@ -29,6 +29,10 @@ import {
 import { Sheet, SheetBody, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { CurvaS, reaisCurto } from '@/components/charts/CurvaS'
+import { CLASSE_ROTULO_GRADE, CelulaNumerica, focarCelula } from '@/components/ui/grade-numerica'
+import { ehBloco, linhasDoBloco } from '@/lib/tabelas/colar-bloco'
+import { fmtBRL } from '@/lib/money'
+import { cn } from '@/lib/utils'
 
 const SERVICOS = [
   { valor: 's1', rotulo: 'S01 Desmatamento e destocamento' },
@@ -157,6 +161,129 @@ function ExemploMascaras(): ReactNode {
         <Input mascara="placa" placeholder="ABC1D23" {...campo('placa')} />
         {entrega(v.placa)}
       </Campo>
+    </div>
+  )
+}
+
+const INSUMOS_GRADE = [
+  { id: 'eng', nome: 'Engenheiro residente', unidade: 'mês', preco: 18500 },
+  { id: 'enc', nome: 'Encarregado geral', unidade: 'mês', preco: 9200 },
+  { id: 'cam', nome: 'Caminhonete 4×4', unidade: 'mês', preco: 6400 }
+]
+const MESES_GRADE = 6
+
+/**
+ * Grade numérica com as peças de `ui/grade-numerica`: uma linha por insumo, uma coluna por mês. Setas entre as
+ * células, Ctrl+R preenche à direita e um bloco copiado de planilha entra a partir da célula em foco.
+ */
+function ExemploGradeNumerica(): ReactNode {
+  const raiz = useRef<HTMLDivElement>(null)
+  const [qtd, setQtd] = useState<number[][]>([
+    [1, 1, 1, 1, 1, 0.5],
+    [2, 2, 3, 3, 2, 1],
+    [3, 3, 3, 2, 2, 0]
+  ])
+  /** Grava `v` da coluna `c` até `ate` (inclusive) na linha `r`. */
+  const gravar = (r: number, c: number, ate: number, v: number | null): void =>
+    setQtd((m) =>
+      m.map((linha, i) =>
+        i === r ? linha.map((x, j) => (j >= c && j <= ate ? (v ?? 0) : x)) : linha
+      )
+    )
+  const colar = (r: number, c: number, e: ClipboardEvent<HTMLInputElement>): void => {
+    const txt = e.clipboardData.getData('text')
+    if (!ehBloco(txt)) return
+    e.preventDefault()
+    const bloco = linhasDoBloco(txt, r, c, INSUMOS_GRADE.length, MESES_GRADE, {
+      linhasVazias: 'manter'
+    })
+    setQtd((m) => {
+      const novo = m.map((linha) => [...linha])
+      for (const linha of bloco)
+        for (const cel of linha.celulas) novo[linha.r]![cel.c] = Math.max(0, cel.valor ?? 0)
+      return novo
+    })
+  }
+  const focar = (r: number, c: number): void => {
+    if (r < 0 || r >= INSUMOS_GRADE.length || c < 0 || c >= MESES_GRADE) return
+    focarCelula(raiz, r, c)
+  }
+  const meses = Array.from({ length: MESES_GRADE }, (_, m) => m)
+  const totalMes = (m: number): number =>
+    INSUMOS_GRADE.reduce((a, ins, r) => a + qtd[r]![m]! * ins.preco, 0)
+  const celCab = 'px-2 py-1.5 border-b border-border'
+  return (
+    <div
+      ref={raiz}
+      role="region"
+      aria-label="Grade de exemplo: quantidade de cada insumo por mês"
+      className="overflow-auto rounded border border-border"
+    >
+      <table className="w-full text-xs border-separate border-spacing-0" data-sem-ajuste>
+        <thead className="bg-bg-elevated">
+          <tr className={CLASSE_ROTULO_GRADE}>
+            <th className={cn(celCab, 'text-left min-w-[200px]')}>Insumo</th>
+            <th className={cn(celCab, 'text-left')}>Unidade</th>
+            <th className={cn(celCab, 'text-right')}>Custo</th>
+            {meses.map((m) => (
+              <th key={m} className={cn(celCab, 'text-right w-[88px] min-w-[88px]')}>
+                Mês {m + 1}
+              </th>
+            ))}
+            <th className={cn(celCab, 'text-right')}>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {INSUMOS_GRADE.map((ins, r) => (
+            <tr key={ins.id}>
+              <th
+                scope="row"
+                className="px-2 py-0.5 border-b border-border text-left font-normal text-text"
+              >
+                {ins.nome}
+              </th>
+              <td className="px-2 py-0.5 border-b border-border text-text-muted">{ins.unidade}</td>
+              <td className="px-2 py-0.5 border-b border-border text-right tabular text-text-muted">
+                {fmtBRL(ins.preco)}
+              </td>
+              {meses.map((m) => (
+                <td key={m} className="px-1 py-0.5 border-b border-border">
+                  <CelulaNumerica
+                    r={r}
+                    c={m}
+                    rotulo={`Quantidade de ${ins.nome}, em ${ins.unidade}, no mês ${m + 1}`}
+                    valor={qtd[r]![m]!}
+                    editavel
+                    onCommit={(v) => gravar(r, m, m, v)}
+                    onNav={(dr, dc) => focar(r + dr, m + dc)}
+                    onPaste={(e) => colar(r, m, e)}
+                    setasLaterais
+                    aoPreencherDireita={(v) => gravar(r, m, MESES_GRADE - 1, v)}
+                  />
+                </td>
+              ))}
+              <td className="px-2 py-0.5 border-b border-border text-right tabular">
+                {fmtBRL(qtd[r]!.reduce((a, x) => a + x * ins.preco, 0))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot className="bg-bg-elevated tabular">
+          <tr>
+            <th scope="row" colSpan={3} className={cn('px-2 py-1 text-left', CLASSE_ROTULO_GRADE)}>
+              Total do mês
+            </th>
+            {meses.map((m) => (
+              <td key={m} className="px-2 py-1 text-right font-semibold">
+                {reaisCurto(totalMes(m))}
+              </td>
+            ))}
+            <td className="px-2 py-1 text-right font-semibold">
+              {fmtBRL(meses.reduce((a, m) => a + totalMes(m), 0))}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
     </div>
   )
 }
@@ -290,6 +417,13 @@ export function GaleriaPage(): ReactNode {
           nota="formatam enquanto se digita; o campo entrega o número sem ponto de milhar"
         >
           <ExemploMascaras />
+        </Secao>
+
+        <Secao
+          titulo="Grade numérica"
+          nota="grava ao sair; Enter e setas navegam, Ctrl+R preenche à direita, colar entra em bloco"
+        >
+          <ExemploGradeNumerica />
         </Secao>
 
         <Secao titulo="Escolhas e abas">

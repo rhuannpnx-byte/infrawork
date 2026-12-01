@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { ctxAtual, rpc } from '../contexto'
 import { CONFIRMAR, exigir, ferramenta, pedirConfirmacao } from '../ferramenta'
 import { eq, gravar, ler } from '../lib/banco'
+import { custoDoInsumo, custoPorMes, totalDaGrade, type GradeIndireto } from '@/lib/indireto/grade'
 
 const OBRA = z.string().uuid().describe('id da obra')
 
@@ -12,28 +13,113 @@ function patchDe<T extends Record<string, unknown>>(a: T, campos: (keyof T)[]) {
   return p
 }
 
+interface ItemIndireto {
+  id: string
+  codigo: string
+  descricao: string
+  modo: 'valor' | 'analitico'
+  meses: number | null
+  grade_rev: number
+  valor_total: number
+}
+interface RespostaModo {
+  ok: boolean
+  motivo?: string
+  insumos?: number
+  modo: string
+  meses: number | null
+  rev: number
+  valor_total: number
+}
+interface RespostaGrade {
+  ok: boolean
+  motivo?: string
+  rev: number
+}
+
+async function lerItemIndireto(id: string): Promise<ItemIndireto> {
+  const [item] = await ler<ItemIndireto>('indireto_item', {
+    colunas: 'id, codigo, descricao, modo, meses, grade_rev, valor_total',
+    filtros: [eq('id', id)]
+  })
+  if (!item) throw new Error('Custo indireto não encontrado.')
+  return item
+}
+
 export const indiretos = ferramenta({
   nome: 'indiretos',
   titulo: 'Custos indiretos',
   descricao:
-    'Itens de custo indireto da obra (mobilização, desmobilização, administração local, outros). Regra do ' +
-    'InfraWork: custo = valor unitário × períodos (não há modo verba). acao: listar | salvar (cria sem id, edita ' +
-    'com id) | excluir. Para o indireto entrar no orçamento, crie um agrupador com indireto_id.',
+    'Itens de custo indireto da obra (mobilização, desmobilização, administração local, outros). Cada item tem ' +
+    'um modo. Valor fechado (modo "valor", padrão): valor_total é informado; no cronograma é o valor por período ' +
+    'do indireto contínuo e o total do pontual e do parcelado. Composição mês a mês (modo "analitico"): insumos ' +
+    'do cadastro de recursos, de qualquer grupo e unidade, com a quantidade de cada mês da obra (Mês 1 = mês do ' +
+    'início do plano); o valor_total é calculado pelo banco (soma dos meses, cada mês = quantidade × preço ' +
+    'vigente dos insumos, em centavos) e não se informa. acao: listar | salvar (cria sem id, edita com id; modo ' +
+    '"analitico" na criação já nasce com a grade vazia) | excluir | grade (lê a composição: insumos, preço, ' +
+    'quantidade por mês, custo de cada mês, total e a versão rev) | grade_salvar (envie o rev lido; modo_grade ' +
+    '"mesclar" muda só os insumos e os meses enviados, quantidade 0 apaga a célula e remover tira o insumo; ' +
+    '"substituir" troca a grade inteira e pede confirmar; criar_recursos cria no cadastro o recurso que faltar; ' +
+    'meses muda o tamanho da grade) | definir_modo (modo valor ou analitico: virar analitico zera o total até a ' +
+    'grade ser preenchida; voltar a valor mantém o total como valor fechado, apaga a composição e pede ' +
+    'confirmar; recusado se o item tem tarefa no plano em edição). Para o indireto entrar no orçamento, crie um ' +
+    'agrupador com indireto_id (o item analítico aceita um só, e o custo dele é o total da composição).',
   entrada: {
-    acao: z.enum(['listar', 'salvar', 'excluir']),
+    acao: z.enum(['listar', 'salvar', 'excluir', 'grade', 'grade_salvar', 'definir_modo']),
     obra_id: OBRA.optional(),
-    id: z.string().uuid().optional(),
+    id: z.string().uuid().optional().describe('item de indireto'),
     parent_id: z.string().uuid().nullable().optional(),
     codigo: z.string().optional(),
     descricao: z.string().optional(),
     tipo: z.enum(['mobilizacao', 'desmob', 'admin_local', 'outros']).optional(),
-    valor_total: z.number().optional(),
+    valor_total: z.number().optional().describe('só no modo valor'),
     distribuicao_perc: z.number().optional(),
     ordem: z.number().int().optional(),
+    modo: z
+      .enum(['valor', 'analitico'])
+      .optional()
+      .describe('salvar (só na criação) e definir_modo: valor fechado ou composição mês a mês'),
+    meses: z
+      .number()
+      .int()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe('meses da grade (sem informar, os meses do plano; sem plano, 12)'),
+    rev: z.number().int().optional().describe('grade_salvar: versão devolvida por grade'),
+    modo_grade: z.enum(['mesclar', 'substituir']).optional().describe('padrão: mesclar'),
+    criar_recursos: z.boolean().optional(),
+    insumos: z
+      .array(
+        z.object({
+          recurso_id: z.string().uuid().optional(),
+          recurso: z
+            .object({
+              grupo: z.enum(['MO', 'MVE', 'COMBUSTIVEL', 'MATERIAL', 'ADM']).optional(),
+              codigo: z.string().optional(),
+              nome: z.string().optional(),
+              unidade: z.string().optional(),
+              preco: z.number().optional()
+            })
+            .optional()
+            .describe('sem recurso_id: acha pelo código ou pelo nome; com criar_recursos, cria'),
+          ordem: z.number().int().optional(),
+          observacao: z.string().nullable().optional(),
+          qtd: z
+            .record(z.string(), z.number().nullable())
+            .optional()
+            .describe('quantidade por mês, na unidade do recurso: {"1": 2, "3": 1.5}'),
+          remover: z.boolean().optional()
+        })
+      )
+      .optional(),
     confirmar: CONFIRMAR
   },
   destrutiva: true,
-  cobre: { tabelas: ['indireto_item'] },
+  cobre: {
+    tabelas: ['indireto_item', 'indireto_insumo', 'indireto_insumo_mes'],
+    rpcs: ['indireto_analitico_json', 'indireto_grade_salvar', 'indireto_definir_modo']
+  },
   async executar(a) {
     if (a.acao === 'listar')
       return ler('indireto_item', {
@@ -47,7 +133,87 @@ export const indiretos = ferramenta({
       await gravar('indireto_item', 'delete', null, [eq('id', id)])
       return { excluido: id }
     }
-    if (a.id)
+    if (a.acao === 'grade') {
+      const item = await lerItemIndireto(exigir(a.id, 'id', a.acao))
+      if (item.modo !== 'analitico')
+        return {
+          ...item,
+          aviso:
+            'Item de valor fechado: não tem composição. Para planejar mês a mês, use definir_modo com modo "analitico".'
+        }
+      const grade = await rpc<GradeIndireto | null>('indireto_analitico_json', {
+        _indireto_id: item.id
+      })
+      if (!grade) throw new Error('Composição do indireto não encontrada.')
+      return {
+        id: item.id,
+        codigo: item.codigo,
+        descricao: item.descricao,
+        modo: item.modo,
+        meses: grade.meses,
+        rev: item.grade_rev,
+        valor_total: item.valor_total,
+        insumos: grade.insumos.map((i) => ({ ...i, custo: custoDoInsumo(i, grade.meses) })),
+        custo_por_mes: custoPorMes(grade).map((custo, i) => ({ mes: i + 1, custo })),
+        total: totalDaGrade(grade)
+      }
+    }
+    if (a.acao === 'grade_salvar') {
+      const id = exigir(a.id, 'id', a.acao)
+      const substituir = a.modo_grade === 'substituir'
+      const dados = {
+        rev: exigir(a.rev, 'rev', a.acao),
+        meses: a.meses,
+        modo: a.modo_grade ?? 'mesclar',
+        criar_recursos: a.criar_recursos ?? false,
+        insumos: substituir ? exigir(a.insumos, 'insumos', a.acao) : (a.insumos ?? [])
+      }
+      if (substituir) {
+        const atual = await rpc<GradeIndireto | null>('indireto_analitico_json', {
+          _indireto_id: id
+        })
+        if (atual && atual.insumos.length > 0) {
+          const pedido = pedirConfirmacao(a.confirmar, 'substituir a grade inteira do indireto', {
+            id,
+            insumos_na_grade: atual.insumos.length,
+            insumos_enviados: dados.insumos.length,
+            total_atual: totalDaGrade(atual)
+          })
+          if (pedido) return pedido
+        }
+      }
+      const r = await rpc<RespostaGrade>('indireto_grade_salvar', {
+        _indireto_id: id,
+        _dados: dados
+      })
+      if (!r.ok && r.motivo === 'desatualizado')
+        return {
+          ...r,
+          instrucao:
+            'A grade mudou depois da leitura e nada foi gravado. Leia de novo (acao "grade") e reenvie com o rev atual.'
+        }
+      return r
+    }
+    if (a.acao === 'definir_modo') {
+      const id = exigir(a.id, 'id', a.acao)
+      const modo = exigir(a.modo, 'modo', a.acao)
+      const r = await rpc<RespostaModo>('indireto_definir_modo', {
+        _indireto_id: id,
+        _modo: modo,
+        _meses: a.meses ?? null,
+        _apagar_composicao: modo === 'valor' && a.confirmar === true
+      })
+      if (!r.ok && r.motivo === 'apagar_composicao')
+        return pedirConfirmacao(
+          undefined,
+          'voltar o indireto a valor fechado (apaga a composição mês a mês)',
+          { id, insumos_apagados: r.insumos, valor_que_fica: r.valor_total }
+        )
+      return r
+    }
+    if (a.id) {
+      if (a.modo !== undefined)
+        throw new Error('O modo de um indireto que já existe muda pela ação "definir_modo".')
       return (
         await gravar(
           'indireto_item',
@@ -64,6 +230,8 @@ export const indiretos = ferramenta({
           [eq('id', a.id)]
         )
       )[0]
+    }
+    const analitico = a.modo === 'analitico'
     return (
       await gravar('indireto_item', 'insert', {
         obra_id: exigir(a.obra_id, 'obra_id', a.acao),
@@ -71,9 +239,11 @@ export const indiretos = ferramenta({
         codigo: exigir(a.codigo, 'codigo', a.acao).trim(),
         descricao: exigir(a.descricao, 'descricao', a.acao).trim(),
         tipo: exigir(a.tipo, 'tipo', a.acao),
-        valor_total: exigir(a.valor_total, 'valor_total', a.acao),
+        // no analítico o total é a soma da grade: nasce zero
+        valor_total: analitico ? 0 : exigir(a.valor_total, 'valor_total', a.acao),
         distribuicao_perc: a.distribuicao_perc ?? 1,
-        ordem: a.ordem ?? 0
+        ordem: a.ordem ?? 0,
+        ...(analitico ? { modo: 'analitico', meses: a.meses ?? null } : {})
       })
     )[0]
   }

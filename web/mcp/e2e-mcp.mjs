@@ -306,6 +306,122 @@ try {
     String(sBase2.custo_unitario_calc)
   )
 
+  // ── 3b. Indireto em composição mês a mês (migração 0076) ───────────────────────────────────────
+  const ind = await chamar('indiretos', {
+    acao: 'salvar',
+    obra_id: O,
+    codigo: 'IA-01',
+    descricao: 'Administração local',
+    tipo: 'admin_local',
+    modo: 'analitico',
+    meses: 4
+  })
+  check(
+    'indireto criado em composição mês a mês (total zero, 4 meses)',
+    ind.modo === 'analitico' && ind.meses === 4 && Number(ind.valor_total) === 0,
+    JSON.stringify([ind.modo, ind.meses, ind.valor_total])
+  )
+  const g0 = await chamar('indiretos', { acao: 'grade', id: ind.id })
+  const gs = await chamar('indiretos', {
+    acao: 'grade_salvar',
+    id: ind.id,
+    rev: g0.rev,
+    criar_recursos: true,
+    insumos: [
+      {
+        recurso: {
+          grupo: 'ADM',
+          codigo: 'ADM-01',
+          nome: 'Engenheiro residente',
+          unidade: 'mês',
+          preco: 18500.005
+        },
+        qtd: { 1: 1, 2: 1, 3: 1 }
+      },
+      {
+        recurso: {
+          grupo: 'MVE',
+          codigo: 'VEI-01',
+          nome: 'Caminhonete',
+          unidade: 'mês',
+          preco: 6400.005
+        },
+        qtd: { 1: 1 }
+      }
+    ]
+  })
+  // mês 1 = 24.900,01 · meses 2 e 3 = 18.500,01 (só o total arredondado daria 61.900,02)
+  check(
+    'grade_salvar: total = soma dos meses em centavos (61.900,03), com os 2 recursos criados',
+    gs.ok === true && Number(gs.valor_total) === 61900.03 && gs.recursos_criados === 2,
+    JSON.stringify(gs)
+  )
+  const g1 = await chamar('indiretos', { acao: 'grade', id: ind.id })
+  check(
+    'grade: insumos, custo de cada mês, total e versão',
+    g1.total === 61900.03 &&
+      Number(g1.valor_total) === 61900.03 &&
+      g1.custo_por_mes.map((m) => m.custo).join() === '24900.01,18500.01,18500.01,0' &&
+      g1.rev === gs.rev &&
+      g1.insumos.length === 2 &&
+      g1.insumos[0].codigo === 'ADM-01' &&
+      g1.insumos[0].custo === 55500.02 &&
+      g1.insumos[0].qtd['2'] === 1,
+    JSON.stringify(g1).slice(0, 300)
+  )
+  const gVelho = await chamar('indiretos', {
+    acao: 'grade_salvar',
+    id: ind.id,
+    rev: g0.rev,
+    insumos: [{ recurso: { codigo: 'ADM-01' }, qtd: { 4: 9 } }]
+  })
+  check(
+    'grade_salvar com versão antiga não grava e orienta a ler de novo',
+    gVelho.ok === false && gVelho.motivo === 'desatualizado' && !!gVelho.instrucao,
+    JSON.stringify(gVelho)
+  )
+  const gSubst = await chamar('indiretos', {
+    acao: 'grade_salvar',
+    id: ind.id,
+    rev: g1.rev,
+    modo_grade: 'substituir',
+    insumos: []
+  })
+  check(
+    'substituir a grade inteira pede confirmação',
+    gSubst.precisa_confirmar === true && gSubst.impacto?.insumos_na_grade === 2,
+    JSON.stringify(gSubst.impacto)
+  )
+  const totalDireto = await tentar('indiretos', { acao: 'salvar', id: ind.id, valor_total: 10 })
+  check(
+    'o total do indireto em composição não se edita',
+    totalDireto.erro && /soma da composição/.test(totalDireto.texto),
+    totalDireto.texto.slice(0, 120)
+  )
+  const volta0 = await chamar('indiretos', { acao: 'definir_modo', id: ind.id, modo: 'valor' })
+  check(
+    'voltar a valor fechado pede confirmação e mostra o que apaga',
+    volta0.precisa_confirmar === true && volta0.impacto?.insumos_apagados === 2,
+    JSON.stringify(volta0.impacto)
+  )
+  const volta = await chamar('indiretos', {
+    acao: 'definir_modo',
+    id: ind.id,
+    modo: 'valor',
+    confirmar: true
+  })
+  const semGrade = await chamar('indiretos', { acao: 'grade', id: ind.id })
+  check(
+    'confirmado: valor fechado com o total da composição, sem grade',
+    volta.ok === true &&
+      volta.modo === 'valor' &&
+      Number(volta.valor_total) === 61900.03 &&
+      semGrade.modo === 'valor' &&
+      !!semGrade.aviso,
+    JSON.stringify(volta)
+  )
+  await chamar('indiretos', { acao: 'excluir', id: ind.id, confirmar: true })
+
   // ── 4. Planejamento e cronograma ───────────────────────────────────────────────────────────────
   const cals = await chamar('calendarios', { acao: 'listar', obra_id: O })
   const cal = cals.calendarios.find((x) => x.padrao)

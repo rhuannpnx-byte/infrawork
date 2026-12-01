@@ -77,6 +77,7 @@ Antes de montar um bloco à mão, use o que já existe:
 | Campo de formulário com rótulo, dica e erro   | `ui/campo`: `Campo` (ou `aria-invalid` no `Input`/`Select`)                                                                                                 |
 | Campo de número, telefone, CNPJ, CPF ou placa | `ui/input`: `Input mascara="decimal" casas={n}` (ou `inteiro`, `telefone`, `cnpj`, `cpf`, `placa`); em célula de tabela, `ui/input-mascara`: `InputMascara` |
 | Escolha única entre poucas opções             | `ui/segmentado`: `Segmentado`                                                                                                                               |
+| Grade editável de números (linhas × colunas)  | `ui/grade-numerica`: `CelulaNumerica`, `focarCelula`, `useLinhasVirtuais`, `LinhaEspaco`; colar bloco de planilha: `lib/tabelas/colar-bloco`                |
 | Escolher numa lista longa, com busca          | `ui/lista-pesquisavel`: `ListaPesquisavel` (abre em portal; aceita valor digitado via `livre`)                                                              |
 | Filtros da página                             | `ui/filtros`: `BarraFiltros`, `Filtro`, `FiltroMulti`; `ui/filtro-chips`; `ui/DateRangePopover`                                                             |
 | Curva S (previsto e realizado)                | `charts/CurvaS`                                                                                                                                             |
@@ -104,6 +105,12 @@ Regras que valem para todos:
 - Campo de número nunca é `type="number"` nem texto solto: usa a máscara, que mostra o ponto de milhar e entrega
   "1234,56" (sem milhar). O valor inicial vem de `numeroParaCampo` (`lib/mascara/numero`), nunca de um formatador de
   leitura (`fmtQtd`, `fmtNum`, `formatNumber`): "24.000" relido vira 24. `casas` segue a precisão da coluna no banco.
+- Grade editável de números usa as peças de `ui/grade-numerica` e todas respondem igual ao teclado: a célula grava ao
+  sair; Enter e ↓ gravam e descem, ↑ sobe, Esc desfaz o que foi digitado; um bloco copiado de planilha entra a partir
+  da célula em foco. Opcionais por grade: ← e → mudam de célula quando o cursor está na borda do texto ou o texto está
+  todo selecionado (`setasLaterais`) e Ctrl+R copia o valor para as células seguintes da linha (`aoPreencherDireita`).
+  Cada célula tem nome próprio (`rotulo`: o que é, a unidade e a linha). A referência é a `GradeQuantidades`; o
+  exemplo está na galeria.
 - Aviso (toast) de rotina dura 2,5 s; erro e alerta, 6 s, com botão de fechar; no máximo dois na tela (`lib/avisos`).
   Não passe `duration` maior sem motivo.
 - Toda `<table>` com `<thead>` ganha largura de coluna ajustável sem código na tela (`lib/tabelas/colunas-ajustaveis`,

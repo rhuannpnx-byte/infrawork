@@ -906,6 +906,263 @@ check('foto registrada uma vez, ligada ao lançamento do campo', f1?.duplicada =
 await sbAp.auth.signOut()
 }
 
+// ── 10b. Indireto analítico (migração 0076): composição de insumos mês a mês, em obra própria ──────────────────────
+const obraInd = await fn('create-obra', { empresa_id: empresa.id, nome: `Obra indireto ${STAMP}`, codigo: `IND-${STAMP}` })
+/** Total da grade como o banco calcula: o custo de cada mês arredondado em centavos (meio para cima) e, depois, a soma. */
+const totalGrade = (linhas) => {
+  const porMes = new Map()
+  for (const l of linhas)
+    for (const [mes, qtd] of Object.entries(l.qtd))
+      porMes.set(mes, (porMes.get(mes) ?? 0n) + BigInt(Math.round(qtd * 1e4)) * BigInt(Math.round(l.preco * 1e4)))
+  let centavos = 0n
+  for (const v of porMes.values()) centavos += (v + 500000n) / 1000000n
+  return Number(centavos) / 100
+}
+const indItem = async (id) => (await q('indireto_item', (t) => t.select('id, modo, meses, grade_rev, valor_total, descricao').eq('id', id)))[0]
+const gradeSalvar = (id, dados) => sb.rpc('indireto_grade_salvar', { _indireto_id: id, _dados: dados })
+await rpc('importar_recursos', {
+  _obra_id: obraInd.id,
+  _linhas: [
+    { row: 2, grupo: 'ADM', codigo: 'AD-01', nome: 'Engenheiro residente', unidade: 'mês', preco: 18500.005 },
+    { row: 3, grupo: 'MVE', codigo: 'VE-01', nome: 'Caminhonete 4x4', unidade: 'mês', preco: 6400.005 },
+    { row: 4, grupo: 'COMBUSTIVEL', codigo: 'CB-01', nome: 'Diesel S10', unidade: 'L', preco: 6.333 }
+  ],
+  _opcoes: {}
+})
+const recInd = Object.fromEntries((await q('recurso', (t) => t.select('id, codigo').eq('obra_id', obraInd.id))).map((r) => [r.codigo, r.id]))
+const [indA] = await q('indireto_item', (t) =>
+  t.insert({ obra_id: obraInd.id, codigo: 'IA-01', descricao: 'Administração local', tipo: 'admin_local', valor_total: 999, modo: 'analitico' }).select()
+)
+const [indV] = await q('indireto_item', (t) =>
+  t.insert({ obra_id: obraInd.id, codigo: 'IV-01', descricao: 'Canteiro de obras', tipo: 'outros', valor_total: 5000 }).select()
+)
+check(
+  'indireto nasce analítico com total zero e 12 meses (sem plano); o de valor fechado continua como antes',
+  indA.modo === 'analitico' && Number(indA.valor_total) === 0 && indA.meses === 12 && Number(indA.grade_rev) === 0 &&
+    indV.modo === 'valor' && Number(indV.valor_total) === 5000 && indV.meses === null,
+  JSON.stringify({ a: [indA.modo, indA.valor_total, indA.meses], v: [indV.modo, indV.valor_total, indV.meses] })
+)
+const jsonVazio = await rpc('indireto_analitico_json', { _indireto_id: indA.id })
+const jsonValor = await rpc('indireto_analitico_json', { _indireto_id: indV.id })
+check('leitura da composição: vazia no analítico novo, nula no valor fechado', jsonVazio?.meses === 12 && jsonVazio.insumos.length === 0 && jsonValor === null, JSON.stringify({ jsonVazio, jsonValor }))
+
+// grade inteira: 2 recursos do cadastro (por id e por código) e 1 criado com preço
+const g1 = await gradeSalvar(indA.id, {
+  rev: 0,
+  meses: 6,
+  modo: 'substituir',
+  criar_recursos: true,
+  insumos: [
+    { recurso_id: recInd['AD-01'], qtd: { 1: 1, 2: 1, 3: 1 } },
+    { recurso: { codigo: 'VE-01' }, observacao: 'só na mobilização', qtd: { 1: 1 } },
+    { recurso: { grupo: 'ADM', codigo: 'AD-09', nome: 'Vigia', unidade: 'mês', preco: 2500 }, qtd: { 1: 2, 6: 0.5 } }
+  ]
+})
+// mês 1 = 18.500,005 + 6.400,005 + 5.000 = 29.900,01 · meses 2 e 3 = 18.500,005 → 18.500,01 · mês 6 = 1.250
+// (arredondando só o total daria 68.150,02; célula a célula, 68.150,04)
+const itemG1 = await indItem(indA.id)
+check(
+  'grade gravada: total = soma dos meses, cada mês arredondado em centavos (68.150,03)',
+  !g1.error && g1.data?.ok === true && Number(g1.data.rev) === 1 && g1.data.meses === 6 && g1.data.recursos_criados === 1 &&
+    Number(g1.data.valor_total) === 68150.03 && Number(itemG1.valor_total) === 68150.03 && itemG1.meses === 6 && Number(itemG1.grade_rev) === 1,
+  g1.error?.message ?? JSON.stringify(g1.data)
+)
+const [vigia] = await q('vw_recurso_com_preco', (t) => t.select('*').eq('obra_id', obraInd.id).eq('codigo', 'AD-09'))
+check('recurso que faltava foi criado no cadastro, com o preço vigente', vigia?.nome === 'Vigia' && vigia?.grupo === 'ADM' && vigia?.unidade === 'mês' && Number(vigia?.preco_vigente) === 2500, JSON.stringify(vigia))
+const json1 = await rpc('indireto_analitico_json', { _indireto_id: indA.id })
+const j1 = Object.fromEntries((json1?.insumos ?? []).map((i) => [i.codigo, i]))
+check(
+  'leitura da composição: insumos na ordem, com unidade, preço e quantidade por mês',
+  json1?.meses === 6 && json1.insumos.map((i) => i.codigo).join() === 'AD-01,VE-01,AD-09' &&
+    JSON.stringify(j1['AD-01'].qtd) === '{"1":1,"2":1,"3":1}' && JSON.stringify(j1['AD-09'].qtd) === '{"1":2,"6":0.5}' &&
+    j1['AD-01'].preco === 18500.005 && j1['AD-01'].unidade === 'mês' && j1['AD-01'].grupo === 'ADM' && j1['VE-01'].observacao === 'só na mobilização' &&
+    j1['AD-01'].recurso_id === recInd['AD-01'] && !!j1['AD-01'].insumo_id && j1['AD-09'].ordem === 2,
+  JSON.stringify(json1)?.slice(0, 400)
+)
+
+// versão antiga
+const gVelho = await gradeSalvar(indA.id, { rev: 0, insumos: [{ recurso_id: recInd['AD-01'], qtd: { 4: 9 } }] })
+check('gravar sobre versão antiga é recusado e nada muda', !gVelho.error && gVelho.data?.ok === false && gVelho.data.motivo === 'desatualizado' && Number(gVelho.data.rev) === 1 && Number((await indItem(indA.id)).valor_total) === 68150.03, JSON.stringify(gVelho.data ?? gVelho.error?.message))
+
+// mesclar (padrão): só o que veio muda; zero apaga a célula
+const g2 = await gradeSalvar(indA.id, {
+  rev: 1,
+  insumos: [
+    { recurso_id: recInd['AD-01'], qtd: { 2: 0, 4: 3 } },
+    { recurso_id: recInd['CB-01'], qtd: { 2: 100.5 } }
+  ]
+})
+const gradeAgora = [
+  { preco: 18500.005, qtd: { 1: 1, 3: 1, 4: 3 } },
+  { preco: 6400.005, qtd: { 1: 1 } },
+  { preco: 2500, qtd: { 1: 2, 6: 0.5 } },
+  { preco: 6.333, qtd: { 2: 100.5 } }
+]
+const json2 = await rpc('indireto_analitico_json', { _indireto_id: indA.id })
+const j2 = Object.fromEntries((json2?.insumos ?? []).map((i) => [i.codigo, i]))
+check(
+  'mesclar: muda só os meses enviados, mantém os outros insumos e põe o insumo novo no fim',
+  !g2.error && g2.data?.ok && Number(g2.data.rev) === 2 && Number(g2.data.valor_total) === totalGrade(gradeAgora) &&
+    JSON.stringify(j2['AD-01'].qtd) === '{"1":1,"3":1,"4":3}' && JSON.stringify(j2['AD-09'].qtd) === '{"1":2,"6":0.5}' &&
+    json2.insumos.map((i) => i.codigo).join() === 'AD-01,VE-01,AD-09,CB-01' && j2['VE-01'].observacao === 'só na mobilização',
+  g2.error?.message ?? `${g2.data?.valor_total} × ${totalGrade(gradeAgora)} ${JSON.stringify(json2)?.slice(0, 300)}`
+)
+
+// recusas: nada é gravado pela metade
+const [recOutraObra] = await q('recurso', (t) => t.select('id').eq('obra_id', obraId).limit(1))
+const recusas = [
+  ['mês além do último', { rev: 2, insumos: [{ recurso_id: recInd['AD-01'], qtd: { 7: 1 } }] }],
+  ['quantidade negativa', { rev: 2, insumos: [{ recurso_id: recInd['VE-01'], qtd: { 2: 5 } }, { recurso_id: recInd['AD-01'], qtd: { 1: -1 } }] }],
+  ['recurso de outra obra', { rev: 2, insumos: [{ recurso_id: recOutraObra.id, qtd: { 1: 1 } }] }],
+  ['recurso que não existe, sem criar', { rev: 2, insumos: [{ recurso: { codigo: 'ZZ-99', nome: 'Não cadastrado' }, qtd: { 1: 1 } }] }],
+  ['insumo repetido', { rev: 2, insumos: [{ recurso_id: recInd['AD-01'], qtd: { 1: 1 } }, { recurso: { codigo: 'AD-01' }, qtd: { 2: 1 } }] }],
+  ['substituir sem a lista', { rev: 2, modo: 'substituir' }],
+  ['sem a versão', { insumos: [] }]
+]
+for (const [nome, dados] of recusas) {
+  const r = await gradeSalvar(indA.id, dados)
+  const it = await indItem(indA.id)
+  check(`grade recusa ${nome}, sem gravar nada`, !!r.error && Number(it.grade_rev) === 2 && Number(it.valor_total) === totalGrade(gradeAgora), r.error?.message?.slice(0, 90) ?? JSON.stringify(r.data))
+}
+const semZZ = await q('recurso', (t) => t.select('id').eq('obra_id', obraInd.id).eq('codigo', 'ZZ-99'))
+check('recurso da tentativa recusada não ficou no cadastro', semZZ.length === 0)
+
+// gravação direta: só as funções mexem na composição e no total
+const dirTotal = await sb.from('indireto_item').update({ valor_total: 1 }).eq('id', indA.id).select('id')
+const dirModo = await sb.from('indireto_item').update({ modo: 'valor', meses: null }).eq('id', indA.id).select('id')
+const dirMeses = await sb.from('indireto_item').update({ meses: 3 }).eq('id', indA.id).select('id')
+const dirRev = await sb.from('indireto_item').update({ grade_rev: 0 }).eq('id', indA.id).select('id')
+const dirVirar = await sb.from('indireto_item').update({ modo: 'analitico', meses: 6 }).eq('id', indV.id).select('id')
+check(
+  'update direto do total, do modo, dos meses e da versão do analítico é recusado',
+  !!dirTotal.error && !!dirModo.error && !!dirMeses.error && !!dirRev.error && !!dirVirar.error,
+  [dirTotal, dirModo, dirMeses, dirRev, dirVirar].map((x) => x.error?.message?.slice(0, 40) ?? 'passou').join(' | ')
+)
+const dirNome = await sb.from('indireto_item').update({ descricao: 'Administração local da obra', valor_total: totalGrade(gradeAgora), ordem: 1 }).eq('id', indA.id).select('descricao')
+check('editar o nome do analítico continua direto (o total enviado igual não é mudança)', !dirNome.error && dirNome.data?.[0]?.descricao === 'Administração local da obra', dirNome.error?.message)
+const insumoA = j2['AD-01'].insumo_id
+const dirIns = await sb.from('indireto_insumo').insert({ indireto_id: indA.id, obra_id: obraInd.id, recurso_id: recInd['VE-01'] })
+const dirMes = await sb.from('indireto_insumo_mes').insert({ insumo_id: insumoA, obra_id: obraInd.id, mes: 5, quantidade: 1 })
+const dirUpd = await sb.from('indireto_insumo_mes').update({ quantidade: 99 }).eq('insumo_id', insumoA).select('mes')
+const dirDel = await sb.from('indireto_insumo').delete().eq('id', insumoA).select('id')
+check(
+  'insert, update e delete direto na composição e na grade são recusados',
+  !!dirIns.error && !!dirMes.error && !!dirUpd.error && !!dirDel.error && Number((await indItem(indA.id)).valor_total) === totalGrade(gradeAgora),
+  [dirIns, dirMes, dirUpd, dirDel].map((x) => x.error?.code ?? 'passou').join(' | ')
+)
+const recEmUso = await sb.from('recurso').delete().eq('id', recInd['AD-01'])
+check('recurso usado na composição do indireto não pode ser excluído', !!recEmUso.error, recEmUso.error?.message?.slice(0, 80))
+
+// serviço do orçamento ligado ao item: o custo é o total da composição, sem multiplicar pela quantidade
+const [agrA] = await q('item_orcamentario', (t) =>
+  t.insert({ obra_id: obraInd.id, tipo: 'servico_grupo', descricao: 'Administração local', qtd_ref_modo: 'manual', quantidade_referencia: 6, unidade_referencia: 'mês', indireto_id: indA.id }).select()
+)
+const [agrV] = await q('item_orcamentario', (t) =>
+  t.insert({ obra_id: obraInd.id, tipo: 'servico_grupo', descricao: 'Canteiro de obras', qtd_ref_modo: 'manual', quantidade_referencia: 6, unidade_referencia: 'mês', indireto_id: indV.id }).select()
+)
+const custoAgr = async (id) => (await q('item_orcamentario', (t) => t.select('custo_total_calc, custo_unitario_calc').eq('id', id)))[0]
+const cA = await custoAgr(agrA.id)
+const cV = await custoAgr(agrV.id)
+check(
+  'serviço com quantidade 6 ligado ao analítico: custo = total da composição; no valor fechado continua 6 × valor',
+  Number(cA.custo_total_calc) === totalGrade(gradeAgora) && Math.abs(Number(cA.custo_unitario_calc) - totalGrade(gradeAgora) / 6) < 0.0001 &&
+    Number(cV.custo_total_calc) === 30000 && Number(cV.custo_unitario_calc) === 5000,
+  JSON.stringify({ cA, cV, total: totalGrade(gradeAgora) })
+)
+const agrDuplo = await sb.from('item_orcamentario').insert({ obra_id: obraInd.id, tipo: 'servico_grupo', descricao: 'Administração (2)', qtd_ref_modo: 'manual', quantidade_referencia: 1, unidade_referencia: 'mês', indireto_id: indA.id })
+check('o item analítico aceita um serviço só', !!agrDuplo.error && /outro serviço/.test(agrDuplo.error.message), agrDuplo.error?.message?.slice(0, 90))
+
+// preço novo do recurso recalcula o item e o serviço ligado
+const [precoNovo] = await q('recurso_preco', (t) => t.insert({ recurso_id: recInd['AD-01'], custo_unitario: 20000, vigencia_inicio: '2026-12-01', is_vigente: false }).select())
+const antesDeValer = Number((await indItem(indA.id)).valor_total)
+await rpc('set_recurso_preco_vigente', { _preco_id: precoNovo.id })
+const totalPrecoVelho = totalGrade(gradeAgora)
+gradeAgora[0].preco = 20000
+const itemPreco = await indItem(indA.id)
+const cA2 = await custoAgr(agrA.id)
+const [consInd] = await q('vw_orcamento_consolidado', (t) => t.select('custo_indireto_vinculado').eq('obra_id', obraInd.id))
+check(
+  'preço novo do recurso recalcula o indireto e o serviço ligado (preço ainda não vigente não muda nada)',
+  antesDeValer === totalPrecoVelho && totalGrade(gradeAgora) !== totalPrecoVelho &&
+    Number(itemPreco.valor_total) === totalGrade(gradeAgora) && Number(cA2.custo_total_calc) === totalGrade(gradeAgora) &&
+    Math.abs(Number(consInd.custo_indireto_vinculado) - (totalGrade(gradeAgora) + 30000)) < 0.005 && Number(itemPreco.grade_rev) === 2,
+  JSON.stringify({ antesDeValer, depois: itemPreco.valor_total, esperado: totalGrade(gradeAgora), agr: cA2.custo_total_calc, vinculado: consInd.custo_indireto_vinculado })
+)
+
+// plano em edição: os meses padrão vêm dele; item com tarefa no plano não muda de modo
+const [planInd] = await q('planejamento', (t) => t.insert({ obra_id: obraInd.id, nome: 'Rev 0', data_referencia_inicio: '2026-11-02', prazo: '2027-06-15' }).select())
+const cfgInd = { custo_periodicidade: 'mes', receita_modo: 'mesma_logica_custo' }
+const tarefaV = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: planInd.id, p_item_orcamentario_id: agrV.id, p_indireto_config: cfgInd })
+const tarefaA = await sb.rpc('criar_tarefa_indireta', { p_planejamento_id: planInd.id, p_item_orcamentario_id: agrA.id, p_indireto_config: cfgInd })
+const tarefasA = await q('planejamento_tarefa', (t) => t.select('id').eq('planejamento_id', planInd.id).eq('item_orcamentario_id', agrA.id))
+check(
+  'tarefa de plano para item analítico é recusada (por enquanto); a do valor fechado é criada',
+  !tarefaV.error && !!tarefaV.data && !!tarefaA.error && /mês a mês/.test(tarefaA.error.message) && tarefasA.length === 0,
+  tarefaV.error?.message ?? tarefaA.error?.message?.slice(0, 90)
+)
+const viraComTarefa = await sb.rpc('indireto_definir_modo', { _indireto_id: indV.id, _modo: 'analitico' })
+check('mudar para composição mês a mês é recusado com tarefa do item no plano em edição', !!viraComTarefa.error && /plano em edição/.test(viraComTarefa.error.message) && (await indItem(indV.id)).modo === 'valor', viraComTarefa.error?.message?.slice(0, 90))
+await q('planejamento_tarefa', (t) => t.delete().eq('id', tarefaV.data).select())
+const [agrDois] = await q('item_orcamentario', (t) =>
+  t.insert({ obra_id: obraInd.id, tipo: 'servico_grupo', descricao: 'Canteiro (2)', qtd_ref_modo: 'manual', quantidade_referencia: 1, unidade_referencia: 'vb', indireto_id: indV.id }).select()
+)
+const viraDuplo = await sb.rpc('indireto_definir_modo', { _indireto_id: indV.id, _modo: 'analitico' })
+check('mudar para composição mês a mês é recusado com o item ligado a dois serviços', !!viraDuplo.error && /2 serviços/.test(viraDuplo.error.message), viraDuplo.error?.message?.slice(0, 90))
+await q('item_orcamentario', (t) => t.delete().eq('id', agrDois.id).select())
+const vira = await rpc('indireto_definir_modo', { _indireto_id: indV.id, _modo: 'analitico' })
+const cV2 = await custoAgr(agrV.id)
+check(
+  'valor fechado vira composição: total zero até preencher, meses do plano (nov/26 a jun/27 = 8) e o serviço acompanha',
+  vira.ok && vira.modo === 'analitico' && vira.meses === 8 && Number(vira.valor_total) === 0 && Number(vira.rev) === 1 && Number(cV2.custo_total_calc) === 0,
+  JSON.stringify({ vira, cV2 })
+)
+const repete = await rpc('indireto_definir_modo', { _indireto_id: indV.id, _modo: 'analitico', _meses: 3 })
+check('definir o mesmo modo não muda nada', repete.ok && repete.inalterado === true && repete.meses === 8 && Number(repete.rev) === 1, JSON.stringify(repete))
+const gV = await gradeSalvar(indV.id, { rev: 1, meses: 2, insumos: [{ recurso_id: recInd['VE-01'], qtd: { 1: 1, 2: 0.5 } }] })
+const voltaSem = await rpc('indireto_definir_modo', { _indireto_id: indV.id, _modo: 'valor' })
+const itemAntesVolta = await indItem(indV.id)
+const volta = await rpc('indireto_definir_modo', { _indireto_id: indV.id, _modo: 'valor', _apagar_composicao: true })
+const insumosV = await q('indireto_insumo', (t) => t.select('id').eq('indireto_id', indV.id))
+const cV3 = await custoAgr(agrV.id)
+// 6.400,005 → 6.400,01 no mês 1 e 3.200,0025 → 3.200,00 no mês 2
+check(
+  'voltar a valor fechado pede a confirmação de apagar a composição; confirmada, o total fica como o valor e a composição sai',
+  gV.data?.ok && Number(gV.data.valor_total) === 9600.01 && voltaSem.ok === false && voltaSem.motivo === 'apagar_composicao' && voltaSem.insumos === 1 &&
+    itemAntesVolta.modo === 'analitico' && volta.ok && volta.modo === 'valor' && volta.meses === null && Number(volta.valor_total) === 9600.01 &&
+    insumosV.length === 0 && Number(cV3.custo_total_calc) === 57600.06 && (await rpc('indireto_analitico_json', { _indireto_id: indV.id })) === null,
+  JSON.stringify({ gV: gV.data ?? gV.error?.message, voltaSem, volta, cV3 })
+)
+const gradeNoValor = await gradeSalvar(indV.id, { rev: Number(volta.rev), insumos: [] })
+check('gravar grade em item de valor fechado é recusado', !!gradeNoValor.error && /valor fechado/.test(gradeNoValor.error.message), gradeNoValor.error?.message?.slice(0, 80))
+
+// grade encurtada e substituída: o que passa do último mês e o insumo fora da lista saem
+const g3 = await gradeSalvar(indA.id, { rev: 2, meses: 3, modo: 'substituir', insumos: [{ recurso_id: recInd['AD-01'], ordem: 5, qtd: { 1: 1, 3: 2 } }] })
+const json3 = await rpc('indireto_analitico_json', { _indireto_id: indA.id })
+check(
+  'substituir: a grade fica igual à lista enviada (3 meses, 1 insumo)',
+  g3.data?.ok && Number(g3.data.rev) === 3 && g3.data.meses === 3 && Number(g3.data.valor_total) === 60000 && json3.meses === 3 &&
+    json3.insumos.length === 1 && JSON.stringify(json3.insumos[0].qtd) === '{"1":1,"3":2}' && json3.insumos[0].ordem === 5,
+  g3.error?.message ?? JSON.stringify({ g3: g3.data, json3 })?.slice(0, 300)
+)
+const [planIndDepois] = await q('planejamento', (t) => t.select('recalculo_pendente').eq('id', planInd.id))
+check('grade gravada marca o plano em edição para recalcular', planIndDepois.recalculo_pendente === true)
+
+// trava da cadeia: com linha de base vigente, a grade e o modo não mudam
+const promInd = await rpc('planejamento_promover', { _planejamento_id: planInd.id, _marcar_vigente: true })
+const gTravada = await gradeSalvar(indA.id, { rev: 3, insumos: [{ recurso_id: recInd['AD-01'], qtd: { 2: 1 } }] })
+const modoTravado = await sb.rpc('indireto_definir_modo', { _indireto_id: indA.id, _modo: 'valor', _apagar_composicao: true })
+const itemTravado = await indItem(indA.id)
+check(
+  'com linha de base vigente, gravar a grade e mudar o modo são recusados (orçamento travado)',
+  promInd.vigente === true && !!gTravada.error && /Orçamento travado/.test(gTravada.error.message) && !!modoTravado.error && /Orçamento travado/.test(modoTravado.error.message) &&
+    Number(itemTravado.grade_rev) === 3 && Number(itemTravado.valor_total) === 60000 && itemTravado.modo === 'analitico',
+  `${gTravada.error?.message?.slice(0, 60)} | ${modoTravado.error?.message?.slice(0, 60)}`
+)
+await rpc('desmarcar_vigente', { _obra_id: obraInd.id })
+await rpc('planejamento_copiar', { _origem_id: planInd.id, _nome: 'Rev 1 (edição)', _inicio: null })
+const gLivre = await gradeSalvar(indA.id, { rev: 3, insumos: [{ recurso_id: recInd['AD-01'], qtd: { 2: 1 } }] })
+check('com plano em edição de novo, a grade volta a gravar', gLivre.data?.ok === true && Number(gLivre.data.valor_total) === 80000 && Number(gLivre.data.rev) === 4, gLivre.error?.message ?? JSON.stringify(gLivre.data))
+
 // ── 11. Segurança e papéis (migração 0035): duas empresas, um usuário de cada papel ───────────────────────────
 {
   const { createClient: cc } = await import('@supabase/supabase-js')
@@ -980,6 +1237,39 @@ await sbAp.auth.signOut()
     const b = await u.admB.c.from(v).select('*').eq('obra_id', obraId).limit(5)
     check(`${v}: a empresa dona vê, a outra não`, (a.data ?? []).length > 0 && !b.error && (b.data ?? []).length === 0, `A=${a.data?.length} B=${b.data?.length} ${a.error?.message ?? ''}`)
   }
+
+  // 0076: indireto analítico. Quem não edita o orçamento da obra não grava a grade nem muda o modo; outra empresa,
+  // cliente e apontador (mesmo com a obra liberada) também não leem a composição
+  for (const p of [eng, cli, apt]) await fn('grant-obra-permissao', { obra_id: obraInd.id, user_id: p.id })
+  const revInd = Number((await indItem(indA.id)).grade_rev)
+  for (const [k, quem] of [['admB', 'adm de outra empresa'], ['cli', 'cliente da obra'], ['apt', 'apontador da obra'], ['anon', 'sem login']]) {
+    const c = k === 'anon' ? novoCliente() : u[k].c
+    const g = await c.rpc('indireto_grade_salvar', { _indireto_id: indA.id, _dados: { rev: revInd, insumos: [{ recurso_id: recInd['AD-01'], qtd: { 1: 50 } }] } })
+    const m = await c.rpc('indireto_definir_modo', { _indireto_id: indA.id, _modo: 'valor', _apagar_composicao: true })
+    const t1 = await c.from('indireto_insumo').select('id').eq('obra_id', obraInd.id)
+    const t2 = await c.from('indireto_insumo_mes').select('insumo_id').eq('obra_id', obraInd.id)
+    const j = await c.rpc('indireto_analitico_json', { _indireto_id: indA.id })
+    const gravou = await c.from('indireto_insumo_mes').insert({ insumo_id: insumoA, obra_id: obraInd.id, mes: 3, quantidade: 1 })
+    check(
+      `indireto analítico: ${quem} não grava a grade, não muda o modo e não lê a composição`,
+      !!g.error && !!m.error && (t1.data ?? []).length === 0 && (t2.data ?? []).length === 0 && j.data == null && !!gravou.error,
+      `${g.error?.code ?? 'gravou'} / ${m.error?.code ?? 'mudou'} / ${t1.data?.length ?? t1.error?.code} / ${t2.data?.length ?? t2.error?.code} / ${JSON.stringify(j.data ?? null).slice(0, 30)} / ${gravou.error?.code ?? 'inseriu'}`
+    )
+  }
+  const itemIntacto = await indItem(indA.id)
+  check('indireto analítico: as tentativas recusadas não mudaram a grade', Number(itemIntacto.grade_rev) === revInd && itemIntacto.modo === 'analitico' && Number(itemIntacto.valor_total) === 80000, JSON.stringify(itemIntacto))
+  const engLe = await u.eng.c.from('indireto_insumo_mes').select('insumo_id').eq('obra_id', obraInd.id)
+  const engJson = await u.eng.c.rpc('indireto_analitico_json', { _indireto_id: indA.id })
+  const engDireto = await u.eng.c.from('indireto_insumo_mes').insert({ insumo_id: insumoA, obra_id: obraInd.id, mes: 3, quantidade: 1 })
+  const engInterna = await u.eng.c.rpc('fn_indireto_recalc', { _indireto_id: indA.id })
+  const engMeses = await u.eng.c.rpc('fn_indireto_meses_padrao', { _obra_id: obraInd.id })
+  const engGrava = await u.eng.c.rpc('indireto_grade_salvar', { _indireto_id: indA.id, _dados: { rev: revInd, insumos: [{ recurso_id: recInd['AD-01'], qtd: { 3: 1 } }] } })
+  check(
+    'indireto analítico: o engenheiro da obra lê e grava pela função; direto na tabela e pelas funções internas, não',
+    (engLe.data ?? []).length > 0 && engJson.data?.insumos?.length === 1 && engGrava.data?.ok === true && Number(engGrava.data.valor_total) === 60000 &&
+      !!engDireto.error && !!engInterna.error && !!engMeses.error,
+    `${engLe.data?.length} / ${engGrava.error?.message ?? JSON.stringify(engGrava.data)} / ${engDireto.error?.code ?? 'inseriu'} / ${engInterna.error?.code ?? 'chamou'} / ${engMeses.error?.code ?? 'chamou'}`
+  )
 
   // 0069: estoque. O saldo segue a leitura que ajusta; quem é de outra empresa não lê nem lança; o cliente não vê.
   const matEstoque = (await u.admA.c.from('recurso').select('id').eq('obra_id', obraId).eq('grupo', 'MATERIAL').limit(1)).data?.[0]
@@ -1471,7 +1761,7 @@ await sbAp.auth.signOut()
 // ── 9. Excluir obra inteira: as travas de exclusão (aditivo aplicado, linha de base, cadeia) não impedem ────────
 const recDireto = await sb.from('recurso').delete().eq('obra_id', obraTr.id)
 check('fora da exclusão da obra, recurso usado em composição continua protegido', !!recDireto.error, recDireto.error?.message?.slice(0, 90))
-for (const o of [obraRev, obraTr, obraCampo]) {
+for (const o of [obraRev, obraTr, obraCampo, obraInd]) {
   const del = await fn('delete-obra', { obra_id: o.id })
   const resto = await q('obras', (t) => t.select('id').eq('id', o.id))
   check(`excluir obra ${o.codigo} (composições, orçamento, planos)`, del.ok === true && resto.length === 0, JSON.stringify(del).slice(0, 120))
