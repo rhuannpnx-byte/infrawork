@@ -101,7 +101,7 @@ Quando uma receita é executada por mais de um serviço, use o menu ⋮ › [[Ra
 1. No painel **Serviços**, clique duas vezes no serviço.
 2. Em **Custo vem de**, escolha:
    - **Composição**, e escolha a composição em **Composição de custo**; ou
-   - **Indireto**, e escolha o item do indireto, para serviços cobrados como verba de administração.
+   - **Indireto**, e escolha o item do indireto, para serviços cobrados como verba de administração. Com um item em composição mês a mês, o custo do serviço é o total da composição (seção 7.8).
 3. Confira a **Quantidade de referência**: **Automática** soma as receitas que compõem o serviço; **Manual** usa um valor fixo.
 4. Clique em [[Salvar alterações]].
 
@@ -131,7 +131,7 @@ Em **Orçamento › Recursos** fica o catálogo de insumos da obra, agrupados em
 - **Importar:** [[Importar planilha]] cria e atualiza recursos e preços em lote (capítulo 10).
 
 :::nota
-Mudar o preço de um recurso muda o custo de todas as composições que o usam.
+Mudar o preço de um recurso muda o custo de todas as composições que o usam e o total dos custos indiretos em composição mês a mês que o têm como insumo.
 :::
 
 ## Composições
@@ -175,19 +175,60 @@ Os serviços do catálogo são criados automaticamente ao importar as composiç�
 
 Em **Orçamento › Indireto** ficam os custos indiretos da obra, como mobilização, desmobilização e administração local.
 
-![Custos indiretos de uma obra com plano vigente, em somente leitura](indireto.jpg)
+![Custos indiretos da obra, um em composição mês a mês e um de valor fechado](indireto.jpg)
 
-A figura mostra a página numa obra já em acompanhamento, com a faixa de somente leitura (seção 7.1). Com um plano em edição, aparece o botão de cadastro:
+Com o orçamento somente leitura (seção 7.1), a página só mostra os custos, com a faixa do motivo. Com um plano em edição, ela tem o botão de cadastro:
 
 1. Clique em [[Novo custo indireto]].
-2. Informe **Código**, **Tipo** (Mobilização, Desmobilização, Administração local ou Outros), **Descrição**, **Valor total (R$)** e **Distribuição (%)**.
-3. Clique em [[Criar custo indireto]].
+2. Informe **Código**, **Tipo** (Mobilização, Desmobilização, Administração local ou Outros), **Descrição** e **Distribuição (%)**.
+3. Em **Como o custo é informado**, escolha:
+   - **Valor fechado**, e informe o **Valor total (R$)**; ou
+   - **Composição mês a mês**, para montar o custo com insumos e quantidades por mês. Em **Meses da grade**, informe quantos meses a grade terá; em branco, valem os meses do plano (do mês do início ao mês do término das tarefas ou, sem tarefas, do prazo) e, sem plano com datas, 12 meses.
+4. Clique em [[Criar custo indireto]] ou, na composição mês a mês, em [[Criar e abrir a grade]].
 
-O **Valor efetivo** é o valor total vezes a distribuição, e os custos indiretos entram na lucratividade da obra. Quando um serviço da planilha tem o custo vindo do indireto, o custo é calculado pelo serviço, e o lançamento não é somado de novo.
+A coluna **Modo** da lista mostra **Valor fechado** ou **Composição mês a mês**, com o número de meses. O **Valor efetivo** é o valor total vezes a distribuição, e os custos indiretos entram na lucratividade da obra. Quando um serviço da planilha tem o custo vindo do indireto, o custo é calculado pelo serviço, e o lançamento não é somado de novo.
 
-Para corrigir um custo indireto, clique no lápis da linha: ele abre o mesmo formulário preenchido; altere e clique em [[Salvar alterações]]. A lixeira da linha exclui o custo.
+Para corrigir um custo indireto, clique no lápis da linha: ele abre o mesmo formulário preenchido; altere e clique em [[Salvar alterações]]. A lixeira da linha exclui o custo; na composição mês a mês, sai também a composição, e os recursos continuam no cadastro.
 
-No cronograma, cada custo indireto vira uma tarefa, que distribui o valor no tempo de forma contínua, pontual ou parcelada (seção 8.7).
+No cronograma, cada custo indireto vira uma tarefa, que distribui o valor no tempo de forma contínua, pontual, parcelada ou, na composição, mês a mês (seção 8.7).
+
+### Composição mês a mês
+
+Na **composição mês a mês** (o indireto analítico), o custo é montado com insumos do cadastro de recursos, de qualquer grupo e unidade (engenheiro, encarregado, caminhonete, aluguel, diesel), e com a quantidade de cada insumo em cada mês da obra. O custo de cada mês é a soma de quantidade × preço vigente dos insumos, arredondada em centavos, e o **total do item** é a soma dos meses: ele não é digitado.
+
+Para abrir a grade, clique na descrição do item na lista ou no ícone de tabela da linha.
+
+![Composição mês a mês da administração local](indireto-grade.jpg)
+
+- **Meses:** cada coluna é um mês da obra, com o mês do calendário abaixo, como **Mês 1 · nov/26**. O Mês 1 é o mês da data de início do plano em edição; sem plano em edição, o da linha de base de referência. Sem plano, os meses aparecem sem o mês do calendário.
+- **Insumos:** escolha o recurso no campo **Adicionar insumo…**, que procura no cadastro, com o grupo, a unidade e o preço de cada um. Se o recurso não existe, [[Novo recurso]] cadastra-o e já o põe na composição. As linhas ficam reunidas por grupo, com o administrativo primeiro. A lixeira da linha tira o insumo da composição; o recurso continua no cadastro.
+- **Custo unit. (R$):** o preço vigente do recurso em Orçamento › Recursos. Um preço novo no cadastro recalcula o total do item.
+- **Quantidades:** digite a quantidade do mês na unidade do recurso (mês, hora, litro). Enter e ↓ gravam e descem, ↑ sobe, ← e → mudam de mês, Esc desfaz o que foi digitado e Ctrl+R copia o valor para os meses seguintes da linha. Um bloco copiado de uma planilha entra a partir da célula em foco.
+- **Totais:** cada insumo tem o **Total (qtd)** e o **Total (R$)**, e a última linha traz o **Custo do mês (R$)**. No topo ficam o **Total do item**, os **Meses**, os **Insumos** e o **Maior mês**.
+- **Número de meses:** [[+ Mês]] acrescenta um mês no fim e [[Remover o último mês]] tira o último. [[Ajustar ao plano]] iguala a grade aos meses do plano. Quando a grade e o plano têm números de meses diferentes, a tela avisa. Se os meses que saem têm quantidade, a tela pede confirmação antes de apagá-las. A grade vai até 120 meses.
+- **Gravação:** cada alteração é gravada sozinha, sem botão de salvar; o topo da página mostra o estado da gravação.
+- **Planilha:** [[Importar]] e [[Exportar]] usam o modelo do indireto mês a mês (capítulo 10).
+
+Com o orçamento somente leitura (seção 7.1), a grade também fica só para consulta, com a faixa do motivo.
+
+:::atencao
+Um recurso sem preço vigente aparece com o selo **sem preço** e conta zero no custo, e o indicador **Insumos** diz quantos estão assim. Cadastre o preço em Orçamento › Recursos. No cronograma, a tarefa do indireto avisa o mesmo.
+:::
+
+#### Mudar o modo de um item
+
+O lápis da linha permite trocar o **Como o custo é informado** de um item que já existe:
+
+- **De valor fechado para composição mês a mês:** o valor deixa de ser informado e passa a ser a soma da grade, que começa vazia; o total fica zero até a grade ser preenchida.
+- **De composição mês a mês para valor fechado:** o sistema pede confirmação para apagar os insumos e as quantidades de todos os meses. O total de agora fica como o valor fechado, que pode ser ajustado.
+
+:::nota
+A troca é recusada quando o item tem tarefa no plano em edição, porque o valor muda de sentido: no contínuo ele é por período, e na composição é o total. Exclua a tarefa, troque o modo e crie a tarefa de novo. Um item ligado a mais de um serviço da planilha também não vira composição mês a mês, porque o total entraria uma vez em cada serviço.
+:::
+
+#### Serviço ligado a uma composição mês a mês
+
+Quando o serviço da planilha tem o custo vindo de um indireto em composição mês a mês (seção 7.3, **Custo vem de** › **Indireto**), o custo do serviço é o **total da composição**, sem multiplicar pela quantidade de referência. No valor fechado, o custo é o valor do item vezes a quantidade de referência. A aba **Composição** do serviço mostra os insumos com o custo unitário, a quantidade total e o total, e o botão [[Abrir a composição mês a mês]]. Uma composição mês a mês só pode estar ligada a um serviço.
 
 ## Taxas
 
@@ -241,4 +282,4 @@ O primeiro reajuste exige 12 meses desde a data-base, e os seguintes, 12 meses d
 
 ## Exportar
 
-As telas de Recursos, Composições, Indireto e Taxas têm o botão [[Exportar]], que gera uma planilha .xlsx ou um arquivo CSV. A planilha orçamentária é exportada pelo botão **Baixar planilha atual**, dentro da janela de importação.
+As telas de Recursos, Composições, Indireto e Taxas têm o botão [[Exportar]], que gera uma planilha .xlsx ou um arquivo CSV. A composição mês a mês de um custo indireto tem o próprio [[Exportar]], que gera a grade no modelo de importação (capítulo 10). A planilha orçamentária é exportada pelo botão **Baixar planilha atual**, dentro da janela de importação.

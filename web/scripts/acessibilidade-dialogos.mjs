@@ -5,10 +5,10 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { AxeBuilder } from '@axe-core/playwright'
-import { URL_BASE, abrirSessao } from './sessao-telas.mjs'
+import { ESTADOS, URL_BASE, abrirSessao } from './sessao-telas.mjs'
 
 // rota e nome acessível do botão que abre o diálogo (texto ou aria-label); `menu` = abre antes esse menu e o
-// gatilho é um item dele
+// gatilho é um item dele; `estado` = o diálogo é aberto e levado ao ponto a conferir por ESTADOS (sessao-telas.mjs)
 const CENARIOS = [
   ['/', 'Buscar páginas, obras e ações', { exato: false }],
   ['/', 'App de campo (celular)…', { menu: 'Menu do usuário' }],
@@ -45,6 +45,14 @@ const CENARIOS = [
   ['/planejamento/cronograma', 'Plano'],
   ['/planejamento/cronograma', 'Marcos'],
   ['/planejamento/cronograma', 'Criar tarefas'],
+  // com um indireto mês a mês marcado: obra com item analítico ainda sem tarefa no plano
+  [
+    '/planejamento/cronograma',
+    'Criar tarefas › indireto mês a mês',
+    { estado: 'criar-tarefas-mes-a-mes' }
+  ],
+  // aba Indireto de uma tarefa mês a mês (E2E_TAREFA_INDIRETO = nome da tarefa; padrão "Administração local")
+  ['/planejamento/cronograma', 'Propriedades › Indireto', { estado: 'tarefa-indireto' }],
   ['/planejamento/cronograma', 'Filtro'],
   ['/planejamento/cronograma', 'Exibir'],
   ['/planejamento/equipes', 'Nova equipe'],
@@ -70,18 +78,30 @@ for (const [rota, botao, opcoes] of CENARIOS) {
     await page.waitForTimeout(2200)
     rotaAberta = rota
   }
-  if (opcoes?.menu) {
-    await page.getByRole('button', { name: opcoes.menu, exact: true }).first().click()
-    await page.waitForTimeout(300)
+  if (opcoes?.estado) {
+    if (!(await ESTADOS[opcoes.estado](page).catch(() => false))) {
+      console.log(`? ${rota} › ${botao} — a obra não tem o que o cenário precisa`)
+      await page.keyboard.press('Escape')
+      rotaAberta = null
+      continue
+    }
+  } else {
+    if (opcoes?.menu) {
+      await page.getByRole('button', { name: opcoes.menu, exact: true }).first().click()
+      await page.waitForTimeout(300)
+    }
+    const gatilho = page
+      .getByRole(opcoes?.menu ? 'menuitem' : 'button', {
+        name: botao,
+        exact: opcoes?.exato ?? true
+      })
+      .first()
+    if (!(await gatilho.count()) || !(await gatilho.isEnabled().catch(() => false))) {
+      console.log(`? ${rota} › ${botao} — botão ausente ou desabilitado`)
+      continue
+    }
+    await gatilho.click()
   }
-  const gatilho = page
-    .getByRole(opcoes?.menu ? 'menuitem' : 'button', { name: botao, exact: opcoes?.exato ?? true })
-    .first()
-  if (!(await gatilho.count()) || !(await gatilho.isEnabled().catch(() => false))) {
-    console.log(`? ${rota} › ${botao} — botão ausente ou desabilitado`)
-    continue
-  }
-  await gatilho.click()
   await page.waitForTimeout(500)
   // diálogo, painel lateral ou popover (o último que abriu)
   const camada = page.locator('[role="dialog"], [data-portal-popover]').last()

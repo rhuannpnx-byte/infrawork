@@ -341,6 +341,27 @@ const EDICAO = {
     await ir(p, '/orcamento/obra/indireto')
     await foto(p, 'indireto')
   },
+  // composição mês a mês da "Administração local" (indireto analítico do seed-cronograma.mjs)
+  'indireto-grade': async (p) => {
+    await ir(p, '/orcamento/obra/indireto')
+    await p.getByRole('button', { name: 'Administração local', exact: true }).first().click()
+    await p.getByRole('region', { name: 'Grade da composição mês a mês' }).waitFor({ timeout: 20000 })
+    await assentar(p, 1500)
+    await foto(p, 'indireto-grade')
+  },
+  // aba Indireto das propriedades da tarefa mês a mês
+  'indireto-tarefa': async (p) => {
+    await ir(p, '/planejamento/cronograma')
+    await p.getByText('Cronograma em dia').first().waitFor({ timeout: 120000 })
+    await assentar(p, 1000)
+    await p.getByText('Administração local', { exact: true }).first().click({ button: 'right' })
+    await p.waitForTimeout(500)
+    await p.getByText('Propriedades…').first().click()
+    await p.waitForTimeout(1500)
+    await dialogo(p).getByRole('tab', { name: 'Indireto' }).click()
+    await p.waitForTimeout(900)
+    await foto(p, 'indireto-tarefa', dialogo(p))
+  },
   taxas: async (p) => {
     await ir(p, '/orcamento/taxas')
     if (await p.getByText('Ativa', { exact: true }).count() === 0) {

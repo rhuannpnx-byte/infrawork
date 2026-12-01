@@ -237,6 +237,16 @@ A página **Valor agregado** mostra quanto a obra executou em valor e prepara a 
 
 O avanço de um serviço no período é a produção do período dividida pela quantidade do serviço. Esse percentual é aplicado à quantidade contratual de cada receita ligada ao serviço. O que passa de 100% do serviço não agrega valor até um aditivo, e aparece separado como **Executado além do contrato**.
 
+Os serviços ligados ao indireto são medidos pelo tempo da tarefa de indireto na linha de base, e não por produção. O percentual também é aplicado à quantidade contratual de cada receita do serviço:
+
+| Tarefa de indireto | Avanço no período |
+|---|---|
+| Contínuo com a receita na mesma lógica do custo, pontual e parcelado | As semanas da barra que caem no período, divididas pelo total de semanas da barra. |
+| Mês a mês com a receita na mesma lógica do custo | A receita planejada das semanas do período dividida pela receita total da tarefa (sem receita, pelo custo). Um mês com mais insumos na grade mede mais. |
+| Contínuo ou mês a mês com a receita no ritmo dos serviços diretos | A medição dos serviços diretos no período dividida pela venda total deles no contrato. |
+
+Na curva S do valor agregado, o indireto mês a mês segue o custo e a receita de cada mês da grade, repartidos pelas semanas no cálculo do cronograma (seção 8.10); os outros indiretos são repartidos por igual entre as semanas da barra.
+
 ### Exportar a medição
 
 1. Escolha o **Período** e, se quiser, um serviço.

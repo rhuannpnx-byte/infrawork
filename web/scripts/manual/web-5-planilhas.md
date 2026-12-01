@@ -1,12 +1,13 @@
 # Modelos de planilha (Excel)
 
-O InfraWork importa cinco tipos de planilha. Em todos, o modelo é baixado no próprio sistema, já com o nome da empresa, a obra e a data, e a importação passa por uma **prévia** antes de gravar qualquer coisa.
+O InfraWork importa seis tipos de planilha. Em todos, o modelo é baixado no próprio sistema, já com o nome da empresa, a obra e a data, e a importação passa por uma **prévia** antes de gravar qualquer coisa.
 
 | Planilha | Onde importar | Modelo |
 |---|---|---|
 | Planilha orçamentária | Orçamento › Planilha orçamentária › Importar planilha | Baixar modelo (.xlsx), ou Baixar planilha atual |
 | Composições e insumos | Orçamento › Composições › Importar planilha | Baixar modelo (.xlsx) |
 | Recursos e preços | Orçamento › Recursos › Importar planilha | Baixar modelo (.xlsx) |
+| Indireto mês a mês | Orçamento › Indireto › composição mês a mês do item › Importar | Baixar modelo (.xlsx), ou Exportar a grade atual |
 | Quantidades por local | Planejamento › Locais › Importar quantidades… | Exportar planilha |
 | Produção diária | Acompanhamento › Produção › Importar planilha | Baixar modelo (.xlsx) |
 
@@ -103,6 +104,34 @@ Arquivo **modelo-recursos.xlsx**, aba **Recursos**.
 | Observação | Fonte da cotação, fornecedor. |
 
 Opções: **Atualizar nome, unidade e código dos recursos que já existem** e **O preço informado vira o preço vigente**. O preço anterior fica no histórico do recurso.
+
+## Indireto mês a mês
+
+Arquivo **modelo-indireto-mes-a-mes.xlsx**, aba **Indireto**, uma linha por insumo da composição mês a mês de um custo indireto (seção 7.8). O modelo sai da janela de importação da própria composição, já com uma coluna para cada mês da grade. [[Exportar a grade atual]], na mesma janela, e o botão [[Exportar]] da composição geram o mesmo arquivo já preenchido, para editar e importar de volta.
+
+| Coluna | Como preencher |
+|---|---|
+| Grupo * | Administrativo, Mão de obra, Equipamento, Combustível ou Material. |
+| Código | Código do recurso no cadastro da obra. Com ele, a linha acha o recurso; sem ele, valem o grupo e o nome. |
+| Insumo * | Nome do recurso, como no cadastro (sem diferenciar acentos e maiúsculas). |
+| Unidade * | Unidade do recurso: mês, h, L, un… As quantidades estão nesta unidade. |
+| Custo unitário (R$) | Só vale para o recurso criado pela importação. O recurso que já existe usa o preço vigente do cadastro; se o valor da planilha for outro, a prévia avisa. |
+| Mês 1, Mês 2… | A quantidade do insumo em cada mês da obra. O mês do calendário vem entre parênteses, como Mês 1 (nov/26), só para leitura: o arquivo continua valendo se o plano mudar de data. Em branco ou zero, o mês fica sem quantidade. |
+| Total (qtd) e Total (R$) | Fórmulas de conferência. Não são importadas; o total do item é calculado pelo sistema, mês a mês. |
+
+Regras do arquivo:
+
+- Cada insumo aparece uma vez. A chave da linha é o código e, sem código, o grupo e o nome. Linha repetida, nome que acha mais de um recurso no grupo, grupo fora da lista e número negativo ou inválido são erros.
+- **Mês além da grade é erro:** uma quantidade num mês depois do último mês da grade é recusada. Para mais meses, aumente a grade com [[+ Mês]] antes de importar.
+- Unidade, grupo ou código diferentes do cadastro geram aviso, e vale o cadastro.
+
+Opções da importação:
+
+- **Substituir a grade inteira** (marcada ao abrir): a grade fica igual ao arquivo, e os insumos que não estão nele saem da composição; a janela diz quais. Se o arquivo tem linhas com erro, a substituição é recusada, para um insumo não sair da grade por engano: corrija o arquivo ou desmarque a opção.
+- Com a opção desmarcada, a importação **mescla**: só os insumos do arquivo mudam, cada um com todos os meses da linha (mês em branco fica sem quantidade), e os outros insumos ficam como estão.
+- **Criar os recursos que faltam:** o recurso que não está no cadastro é criado com o grupo, a unidade e o custo unitário da planilha. Sem esta opção, essas linhas aparecem na prévia como **Ignorar**.
+
+O resultado mostra os insumos gravados, os recursos criados, os insumos que saíram e as linhas ignoradas. Se a grade foi alterada por outra pessoa enquanto a importação era preparada, nada é gravado: feche a janela, confira a grade e importe de novo.
 
 ## Quantidades por local
 
@@ -208,6 +237,10 @@ A composição do serviço não tem produção por dia, ou o serviço não está
 
 Essas colunas aparecem só no plano travado, que fica no modo Controle. Abra a linha de base no seletor do plano, no topo do cronograma. No plano em edição, o modo é Programação (seção 8.8).
 
+### A tarefa do indireto mês a mês avisa meses de serviço sem indireto planejado.
+
+A composição mês a mês termina antes do último serviço direto do plano. Abra a composição no orçamento, use **Ajustar ao plano** ou **+ Mês**, preencha os meses novos e abra o cronograma para recalcular.
+
 ### Um serviço aparece com saldo "Sem local" em Planejamento › Locais.
 
 Parte da quantidade orçada do serviço ainda não foi informada em nenhum local. Abra a grade do local e complete, ou confira se a coluna do serviço veio preenchida na planilha importada. Um serviço que não acontece num lugar específico, como um projeto, pode ficar sem local.
@@ -259,10 +292,12 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Faixa da obra | Representação do eixo que mostra onde cada serviço já foi executado. |
 | Índice | Item-título da planilha orçamentária, sem valor próprio. |
 | Indireto | Custos da obra que não pertencem a um serviço: mobilização, administração local. |
+| Indireto analítico | Custo indireto em composição mês a mês: insumos do cadastro de recursos com a quantidade de cada mês da obra. O total é a soma dos meses, ao preço vigente. |
 | Lançamento | Registro da produção de um serviço num dia. |
 | Linha de base | Plano travado e aprovado, referência do previsto. |
 | Linha de base vigente | A linha de base em uso pelo acompanhamento. |
 | Medição | Apuração do valor executado num período, por item da planilha de venda. |
+| Mês da obra | Contagem dos meses do indireto mês a mês: o Mês 1 é o mês do calendário da data de início do plano, e os seguintes vêm em ordem (Mês 1 · nov/26, Mês 2 · dez/26…). |
 | Parametrização | Configuração de como cada serviço é lançado em campo. |
 | Plano em edição | Versão do cronograma ainda aberta a alterações. |
 | Produção por dia | Quanto uma equipe executa por dia, segundo a composição. |

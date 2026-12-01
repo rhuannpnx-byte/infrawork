@@ -439,7 +439,7 @@ function Conteudo({
             : ''}
         </DialogDescription>
         <div
-          className="mt-2 flex gap-4 border-b border-transparent"
+          className="mt-2 flex flex-wrap gap-x-4 border-b border-transparent"
           role="tablist"
           aria-label="Seções da tarefa"
         >

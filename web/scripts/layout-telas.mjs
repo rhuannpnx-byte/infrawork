@@ -3,8 +3,10 @@
 // (undefined, NaN, código do banco), letra menor que 11 px e alvo de clique menor que 24 px.
 //   E2E_EMAIL=… E2E_PASSWORD=… E2E_EMPRESA_ID=… E2E_OBRA_ID=… [E2E_URL=…] [E2E_TEMA=light|dark]
 //   [E2E_LARGURAS=1440,1024,390] [E2E_DENSIDADE=compact] node scripts/layout-telas.mjs [rota …]
+// Uma rota pode vir com um estado de tela depois de "#" (um diálogo aberto, de ESTADOS em sessao-telas.mjs), ex.:
+// /planejamento/cronograma#tarefa-indireto
 import { ROTAS } from './rotas-telas.mjs'
-import { URL_BASE, abrirSessao } from './sessao-telas.mjs'
+import { ESTADOS, URL_BASE, abrirSessao } from './sessao-telas.mjs'
 
 const LARGURAS = (process.env.E2E_LARGURAS ?? '1440,1024,390').split(',').map(Number)
 const rotas = process.argv.slice(2).length ? process.argv.slice(2) : ROTAS
@@ -122,8 +124,16 @@ for (const largura of LARGURAS) {
     `\n== ${largura} px (${TEMA}${process.env.E2E_DENSIDADE ? `, ${process.env.E2E_DENSIDADE}` : ''}) ==`
   )
   for (const rota of rotas) {
-    await page.goto(`${URL_BASE}${rota}`)
+    const [caminho, estado] = rota.split('#')
+    await page.goto(`${URL_BASE}${caminho}`)
     await page.waitForTimeout(1800)
+    if (estado) {
+      if (!ESTADOS[estado]) throw new Error(`estado de tela desconhecido: ${estado}`)
+      if (!(await ESTADOS[estado](page))) {
+        console.log(`? ${rota} — a obra não tem o que o estado precisa`)
+        continue
+      }
+    }
     const m = await page.evaluate(medir)
     const linhas = []
     if (m.rolagem) linhas.push(`rolagem horizontal da página: ${m.rolagem} px`)

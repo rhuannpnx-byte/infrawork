@@ -4,6 +4,9 @@
 // para reimportar em Planejamento › Locais), calendário com feriados e fatores de chuva, equipes nomeadas e um plano
 // em edição com tarefas-resumo, tarefas por local (manuais, "do template" e criadas das quantidades), dependências
 // entre serviços, dependências do usuário e um marco. Idempotente por nome da empresa: roda de novo e cria outra obra.
+// O indireto "Administração local" é uma composição mês a mês de 12 meses (insumos administrativos, de mão de obra,
+// de equipamento e o diesel, com preço), ligado ao serviço da receita 04.01 e com a tarefa "mês a mês" no plano: o
+// cálculo (que grava o perfil semanal da curva S) é feito ao abrir o cronograma.
 //
 //   SUPABASE_URL=http://127.0.0.1:55321 SUPABASE_ANON_KEY=<anon> \
 //   E2E_EMAIL=god@infrawork.local E2E_PASSWORD=... node scripts/seed-cronograma.mjs
@@ -235,9 +238,13 @@ const receitas = [
   ['02.04', 'Concreto betuminoso usinado a quente — faixa C', 't', 13000, 520, '02.04'],
   ['03', 'DRENAGEM'],
   ['03.01', 'Sarjeta triangular de concreto STC 02', 'm', 18000, 62, '03.01'],
-  ['03.02', 'Sarjeta triangular de concreto STC 03', 'm', 10000, 68, '03.01']
+  ['03.02', 'Sarjeta triangular de concreto STC 03', 'm', 10000, 68, '03.01'],
+  ['04', 'ADMINISTRAÇÃO'],
+  // o serviço desta receita tem o custo vindo do indireto mês a mês (abaixo), não de composição
+  ['04.01', 'Administração local da obra', 'mês', 12, 118000, 'Administração local']
 ]
 const nomeComp = new Map(comps.map((c) => [c.codigo, c.nome]))
+const nomeServico = (c) => nomeComp.get(c) ?? c
 await fn('import-orcamento', {
   obra_id: obraId,
   itens: receitas.map(([codigo, descricao, unidade, quantidade, venda_unitaria], i) => ({
@@ -256,7 +263,7 @@ await fn('import-orcamento', {
             codigo,
             criterio: 'percentual',
             compoe: true,
-            destinos: [{ servico: nomeComp.get(c), valor: 100 }]
+            destinos: [{ servico: nomeServico(c), valor: 100 }]
           }
         : null
     )
@@ -279,6 +286,86 @@ for (const [codigo, nome] of nomeComp) {
   itemDaComp.set(codigo, it.id)
 }
 console.log('serviços vinculados', itemDaComp.size)
+
+// ── indireto: administração local em composição mês a mês (12 meses; Mês 1 = mês do início do plano) ──
+// mobilização no Mês 1, regime do Mês 2 ao 10, desmobilização no 11 e no 12. Os recursos que faltam são criados
+// pela própria gravação da grade (criar_recursos), com o preço; o diesel é o do cadastro.
+const [admLocal] = await q('indireto_item', (t) =>
+  t
+    .insert({
+      obra_id: obraId,
+      codigo: 'IND-01',
+      descricao: 'Administração local',
+      tipo: 'admin_local',
+      valor_total: 0,
+      modo: 'analitico',
+      meses: 12
+    })
+    .select('id')
+)
+const porMes = (xs) =>
+  Object.fromEntries(xs.map((v, i) => [String(i + 1), v]).filter(([, v]) => v > 0))
+const doze = (v) => Array(12).fill(v)
+const novo = (grupo, codigo, nome, unidade, preco) => ({ grupo, codigo, nome, unidade, preco })
+const grade = await rpc('indireto_grade_salvar', {
+  _indireto_id: admLocal.id,
+  _dados: {
+    rev: 0,
+    modo: 'substituir',
+    criar_recursos: true,
+    insumos: [
+      {
+        recurso: novo('ADM', 'AD-01', 'Engenheiro residente', 'mês', 26500),
+        qtd: porMes(doze(1))
+      },
+      {
+        recurso: novo('ADM', 'AD-02', 'Técnico de segurança do trabalho', 'mês', 7800),
+        qtd: porMes(doze(1))
+      },
+      {
+        recurso: novo('ADM', 'AD-03', 'Aluguel do escritório de campo', 'mês', 4500),
+        qtd: porMes(doze(1))
+      },
+      {
+        recurso: novo('MO', 'AD-04', 'Encarregado geral', 'mês', 9800),
+        qtd: porMes([1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1])
+      },
+      { recurso: novo('MO', 'AD-05', 'Vigia', 'mês', 3600), qtd: porMes(doze(2)) },
+      {
+        recurso: novo('MVE', 'AD-06', 'Caminhonete 4x4', 'mês', 7200),
+        qtd: porMes([1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 1])
+      },
+      {
+        recurso: novo('MVE', 'AD-07', 'Ônibus de transporte de pessoal', 'mês', 18500),
+        qtd: porMes([0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0])
+      },
+      {
+        recurso: { codigo: 'CB-01' },
+        qtd: porMes([400, 1300, 1300, 1300, 1300, 1300, 1300, 1300, 1300, 1300, 900, 400])
+      }
+    ]
+  }
+})
+if (!grade.ok) throw new Error('grade do indireto: ' + JSON.stringify(grade))
+// o serviço da receita 04.01 tem o custo vindo do indireto: custo do serviço = total da composição
+const servAdm = itens.find((i) => i.descricao === 'Administração local')
+if (!servAdm) throw new Error('serviço "Administração local" não foi criado pela planilha')
+await q('item_orcamentario', (t) =>
+  t.update({ indireto_id: admLocal.id }).eq('id', servAdm.id).select('id')
+)
+console.log('indireto mês a mês', grade.valor_total)
+// e um de valor fechado, para a lista mostrar os dois modos
+await q('indireto_item', (t) =>
+  t
+    .insert({
+      obra_id: obraId,
+      codigo: 'IND-02',
+      descricao: 'Mobilização e desmobilização',
+      tipo: 'mobilizacao',
+      valor_total: 185000
+    })
+    .select('id')
+)
 
 // ── trechos e template de quantidades do Trecho 1 ─────────────────────────
 const [tr1] = await q('obra_trecho', (t) =>
@@ -702,6 +789,13 @@ await q('planejamento_marco', (t) =>
     })
     .select('id')
 )
+// a tarefa do indireto mês a mês (sem "distribuicao", vale a do modo do item); receita no ritmo do custo
+await rpc('criar_tarefa_indireta', {
+  p_planejamento_id: plan.id,
+  p_item_orcamentario_id: servAdm.id,
+  p_indireto_config: { receita_modo: 'mesma_logica_custo' },
+  p_ordem: 3
+})
 const [p] = await q('planejamento', (t) => t.select('dados_rev, calculo_rev').eq('id', plan.id))
 console.log('plano', plan.id, 'dados_rev', p.dados_rev)
 console.log('✓ dados de demonstração criados')

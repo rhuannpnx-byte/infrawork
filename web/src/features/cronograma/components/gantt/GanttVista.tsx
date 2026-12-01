@@ -905,7 +905,7 @@ export function GanttVista({
           ])
           avisos.push(
             mesAMes && ex.mes_repetido
-              ? `A obra deve terminar ${dias} dias depois do planejado e passa do último mês da grade: cada mês a mais repete o custo de ${rotuloMesDaObra(inicioPlano, ex.mes_repetido)} e o indireto custa ${fmtBRL(ex.custo_extra)} a mais (parte hachurada da barra).`
+              ? `A obra deve terminar ${dias} dias depois do planejado e passa do último mês da grade: cada mês a mais repete o custo do ${rotuloMesDaObra(inicioPlano, ex.mes_repetido)} e o indireto custa ${fmtBRL(ex.custo_extra)} a mais (parte hachurada da barra).`
               : `A obra deve terminar ${dias} dias depois do planejado: este indireto segue correndo e custa ${fmtBRL(ex.custo_extra)} a mais (parte hachurada da barra).`
           )
         }

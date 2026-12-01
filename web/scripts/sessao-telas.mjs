@@ -30,3 +30,53 @@ export async function abrirSessao({ largura = 1440, altura = 900, tema = 'light'
   }
   return { browser, page }
 }
+
+/**
+ * Estados de tela que não são uma rota: o diálogo aberto até o ponto a conferir. O layout-telas.mjs os pede como
+ * "rota#estado" e o acessibilidade-dialogos.mjs como cenário. Cada um parte da rota já aberta e devolve `false`
+ * quando a obra não tem o que ele precisa.
+ */
+export const ESTADOS = {
+  // Criar tarefas › Manual com um indireto mês a mês marcado (obra com item analítico ainda sem tarefa no plano)
+  'criar-tarefas-mes-a-mes': async (page) => {
+    const botao = page
+      .getByRole('button', { name: 'Criar tarefas', exact: true })
+      .filter({ visible: true })
+      .first()
+    await botao.waitFor({ timeout: 120000 })
+    await botao.click()
+    const dialogo = page.getByRole('dialog').last()
+    await dialogo.getByRole('tab', { name: 'Manual' }).click()
+    const caixa = dialogo
+      .getByRole('row')
+      .filter({ hasText: 'indireto mês a mês' })
+      .getByRole('checkbox')
+      .first()
+    await caixa.waitFor({ timeout: 15000 }).catch(() => {})
+    if (!(await caixa.count()) || !(await caixa.isEnabled())) return false
+    await caixa.check()
+    await dialogo
+      .getByText(/indiretos? mês a mês selecionados?/)
+      .first()
+      .waitFor({ timeout: 5000 })
+    return true
+  },
+  // aba Indireto das propriedades da tarefa mês a mês (E2E_TAREFA_INDIRETO = nome da tarefa no cronograma)
+  'tarefa-indireto': async (page) => {
+    // as páginas de outros módulos ficam vivas (escondidas): só o que está à vista
+    const emDia = page.getByText('Cronograma em dia').filter({ visible: true }).first()
+    await emDia.waitFor({ timeout: 120000 })
+    const tarefa = page
+      .getByText(process.env.E2E_TAREFA_INDIRETO ?? 'Administração local', { exact: true })
+      .filter({ visible: true })
+      .first()
+    if (!(await tarefa.count())) return false
+    await tarefa.click({ button: 'right' })
+    await page.getByText('Propriedades…').filter({ visible: true }).first().click()
+    const aba = page.getByRole('dialog').last().getByRole('tab', { name: 'Indireto' })
+    await aba.waitFor({ timeout: 10000 })
+    await aba.click()
+    await page.waitForTimeout(600)
+    return true
+  }
+}

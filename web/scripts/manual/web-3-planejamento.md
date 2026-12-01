@@ -230,6 +230,22 @@ No contínuo, a **Receita** segue a mesma lógica do custo ou o ritmo do faturam
 
 Depois de criada, a tarefa de indireto tem a aba **Indireto** nas propriedades, com os mesmos campos.
 
+#### Indireto mês a mês
+
+O custo indireto em **composição mês a mês** no orçamento (seção 7.8) aparece na lista com o selo **indireto mês a mês** e tem uma quarta distribuição, **Mês a mês**, a única que ele aceita. Não há periodicidade, folgas nem parcelas: o custo de cada mês vem da grade do orçamento.
+
+- O **Mês 1** é o mês da data de início do plano. Num plano que começa em 3 de novembro, o Mês 1 é novembro, e os custos dele começam no dia 3.
+- A barra vai do primeiro ao último mês com quantidade na grade. A tarefa é calculada mesmo sem tarefas diretas, porque a grade já diz quando é cada custo.
+- O custo do mês é a soma de quantidade × preço dos insumos, arredondada em centavos, e o custo da tarefa é o total do item no orçamento, ao centavo.
+- Na **Receita**, **Mesma lógica do custo** reparte a venda orçada do item na proporção do custo de cada mês; **No ritmo dos serviços diretos** segue o faturamento dos serviços diretos de cada mês. As taxas funcionam como nas outras distribuições.
+- A composição entra uma vez só no plano: o item que já tem tarefa não pode ser marcado e mostra o aviso **Já está no plano**.
+
+Na aba **Indireto** das propriedades, a tarefa mês a mês mostra os **Meses**, o **Custo**, a **Receita** e as **Taxas** do cálculo, a tabela com o custo e a receita de cada mês e o link **Abrir a composição mês a mês**. As quantidades e os insumos mudam só na composição, no orçamento.
+
+![Aba Indireto de uma tarefa mês a mês](indireto-tarefa.jpg)
+
+A mesma aba e o rodapé do cronograma avisam o que merece atenção: meses com serviço direto depois do último mês com quantidade na grade (o indireto termina antes da obra), insumo sem preço no cadastro de recursos e composição vazia, que fica sem barra e com custo zero. No rodapé, **Indireto mês a mês** soma o custo e os meses das tarefas mês a mês, com o sinal de alerta quando há aviso; a dica da barra mostra a distribuição, o período e os meses.
+
 ### Conferir o escopo
 
 O botão [[Escopo]] abre uma gaveta ao lado do Gantt que mostra quanto do orçamento já virou tarefa:
@@ -250,6 +266,7 @@ Clique duas vezes numa barra para abrir as propriedades. As abas são:
 - **Locais:** o sentido de execução e os trechos da tarefa, com as estacas e as quantidades.
 - **Equipes:** a produção por dia da composição, o número de **Equipes**, a produção efetiva, os recursos e as equipes nomeadas.
 - **Dependências:** as predecessoras e as sucessoras.
+- **Indireto:** só nas tarefas de custo indireto, com a distribuição, a receita e as taxas.
 - **Aparência** e **Comentário.**
 
 ![Propriedades de uma tarefa](tarefa.jpg)
@@ -276,7 +293,7 @@ Marque **Valer para todas as tarefas** para transformar a dependência numa **re
 
 ### Relatório de viabilidade
 
-Com o cronograma calculado, **Mais › Relatório de viabilidade (Excel)** gera uma planilha que reúne o plano e o orçamento num arquivo só. Ela tem nove abas:
+Com o cronograma calculado, **Mais › Relatório de viabilidade (Excel)** gera uma planilha que reúne o plano e o orçamento num arquivo só. Ela tem nove abas, e uma décima quando o plano tem indireto mês a mês:
 
 | Aba | Conteúdo |
 |---|---|
@@ -285,6 +302,7 @@ Com o cronograma calculado, **Mais › Relatório de viabilidade (Excel)** gera 
 | Orçamento | O resultado da obra (venda, custo direto, indireto, impostos, lucro e margem) e a planilha orçamentária com o resultado e a margem de cada item. |
 | Agrupadores | Os serviços do orçamento, com as receitas que cada um reúne, o rateio e a composição que o executa. |
 | Composições | Cada composição com a produção diária, o custo unitário e os recursos, com preço e custo por dia. |
+| Indireto mês a mês | Só quando o plano tem indireto mês a mês: o custo e a receita de cada mês da obra por item (Mês 1, Mês 2… com o mês do calendário) e, abaixo, os insumos de cada item com o preço e a quantidade de cada mês. |
 | Mão de obra, Equipamentos, Materiais e Combustíveis | Uma tabela por tipo de recurso, com a necessidade de cada recurso semana a semana. |
 
 O relatório usa o plano inteiro, mesmo com filtro aplicado na tela. Quando o plano tem tarefas-resumo, o Gantt segue a estrutura delas; sem tarefas-resumo, segue o agrupamento por local e serviço escolhido na tela.
@@ -307,6 +325,8 @@ Nas abas de materiais, as linhas não são somadas, porque cada material tem a s
 
 O plano deixa de ser editável e passa a ser a referência do acompanhamento. O seletor do plano, no topo do cronograma, alterna entre o plano em edição e as linhas de base.
 
+A linha de base guarda também a composição de cada indireto mês a mês: os insumos, o preço vigente e a quantidade de cada mês no momento de travar. Depois disso, mudar a grade ou o preço de um insumo no orçamento não muda o custo nem as curvas da linha de base. No plano em edição, cada gravação da grade marca o cronograma para recalcular: abra o cronograma e aguarde o cálculo antes de travar, senão o sistema recusa a linha de base.
+
 ### Acompanhar o plano travado (controle)
 
 Uma linha de base aberta no cronograma fica sozinha no modo **Controle**, que mostra o realizado e a previsão a partir da produção lançada:
@@ -320,6 +340,12 @@ Uma linha de base aberta no cronograma fica sozinha no modo **Controle**, que mo
 No gráfico, a parte executada aparece destacada dentro de cada barra, a linha tracejada com o losango leva ao término previsto, e a linha vermelha liga, de barra em barra, até onde cada tarefa chegou na data de controle.
 
 Quando a previsão passa do término planejado, o indireto **contínuo** continua correndo até o término previsto: a barra dele ganha um complemento hachurado em vermelho, a dica mostra os períodos e o custo a mais, e o rodapé soma o **Indireto a mais**. O pontual e o parcelado têm valor fechado e não mudam.
+
+No indireto **mês a mês**, cada mês que o término previsto passa do último mês com quantidade na grade repete o custo desse mês. Por exemplo, numa grade que termina no Mês 12, uma previsão que vai até o meio do Mês 14 soma um mês e meio do custo do Mês 12. Se a grade já cobre o término previsto, não há indireto a mais; se ela terminava antes do término planejado das diretas, essa falta já aparece como aviso no plano e só o atraso além dele entra na conta. A dica da barra diz qual mês se repete.
+
+:::nota
+Quando o último mês da grade é de desmobilização, com equipe reduzida, o indireto a mais sai menor do que o de um mês cheio. É a regra do sistema: o atraso repete o último mês planejado.
+:::
 
 :::nota
 No plano em edição (modo **Programação**), as colunas de execução e o término previsto não aparecem.
@@ -342,7 +368,9 @@ Quando o plano precisa mudar, por exemplo depois de um aditivo:
 2. Clique em [[Editar a partir desta]]. Um novo plano em edição é criado com as tarefas dela, ajustadas às quantidades atuais do orçamento.
 3. Faça os ajustes, aguarde o cálculo e trave de novo como linha de base vigente.
 
-Quando o orçamento ou o calendário mudam depois de uma linha de base ser travada, ela mostra o aviso **Premissas mudaram**, com a lista do que mudou. O botão **Restaurar com premissas atuais** cria uma linha de base nova, recalculada, sem alterar a original.
+Quando o orçamento ou o calendário mudam depois de uma linha de base ser travada, ela mostra o aviso **Premissas mudaram**, com a lista do que mudou. Isso vale também para a composição de um indireto mês a mês: quantidades ou preço diferentes dos guardados aparecem como **A composição mês a mês do indireto mudou (quantidades ou preço)**, mesmo que o total seja igual. Uma linha de base com premissas mudadas não pode voltar a ser vigente: o botão **Restaurar com premissas atuais** cria uma linha de base nova, recalculada, sem alterar a original.
+
+Ao criar um plano em edição a partir de uma linha de base, a tarefa de cada indireto segue o modo atual do item no orçamento: se o item virou composição mês a mês, a primeira tarefa dele passa a ser mês a mês e as outras (como as parcelas) ficam fora do plano novo; se voltou a valor fechado, a tarefa mês a mês vira uma parcela de 100% da obra inteira. A mensagem de criação diz quantas tarefas de indireto foram ajustadas.
 
 :::nota
 Cada linha de base travada é uma revisão do planejamento e fica guardada para consulta e comparação. Use a página **Comparar planos** para ver o que mudou entre duas revisões.
@@ -361,6 +389,8 @@ O diagrama tem os mesmos filtros e as mesmas janelas do cronograma. Arraste o co
 A página **Curva S** mostra o custo e a receita acumulados do plano escolhido, comparados com a linha de base, além da margem, do início e do término. A tabela **Distribuição semanal** detalha os valores semana a semana.
 
 ![Curva S do plano comparada com a linha de base](curva-s.jpg)
+
+O indireto mês a mês entra na curva pelo custo de cada mês da grade: o cálculo do cronograma reparte o custo e a receita do mês pelas semanas, na proporção das horas de trabalho de cada dia no calendário padrão do plano (um mês sem expediente é repartido pelos dias corridos), e a curva muda de inclinação de um mês para o outro. As taxas do indireto e os indiretos contínuos, pontuais e parcelados são repartidos por igual entre as semanas da barra.
 
 ## Histograma de recursos
 

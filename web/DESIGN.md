@@ -123,6 +123,11 @@ Regras que valem para todos:
 
 - Um nome por conceito: **linha de base** (não baseline nem LB), **plano** (versão do cronograma), **lançamento** e
   **lançar** (não apontamento), **previsto** e **realizado** (ou **executado**, em valor), **composição** (não CPU).
+- **Indireto analítico** (modo `analitico` no banco) aparece na tela como **composição mês a mês** e, no
+  cronograma, **indireto mês a mês**: insumos do cadastro de recursos com a quantidade de cada mês; o total é a soma
+  dos meses, ao preço vigente. O outro modo é **valor fechado** (`ROTULO_INDIRETO_MODO`).
+- **Mês da obra**: o Mês 1 é o mês do calendário da data de início do plano. Escreva "Mês 1 · nov/26" na tela e
+  "Mês 1 (nov/26)" no cabeçalho da planilha, sempre por `lib/indireto/meses` (`rotuloMes`, `rotuloMesPlanilha`).
 - Código do banco não vai para a tela: papéis, situações e tipos passam por `src/lib/rotulos.ts`.
 - Plural certo com `contar(n, 'lançamento', 'lançamentos')`; nada de "item(ns)".
 - Subtítulo de página curto e sem o nome da obra (ela já está na barra superior). Sem travessão como separador.
