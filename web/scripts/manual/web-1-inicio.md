@@ -17,8 +17,10 @@ O trabalho segue a ordem natural de uma obra, e cada módulo usa o que o anterio
 
 O módulo **Gerencial** fica à parte: nele o administrador cadastra os usuários, as obras e a frota.
 
+Empresas com a conserva habilitada têm ainda a **obra de conserva**, um contrato recorrente de manutenção de rodovias, sem cronograma: a produção é lançada por frente de serviço, com o km e o lado da pista, e a quantidade é calculada pelas medidas informadas no campo.
+
 :::nota
-Este manual segue a mesma ordem: depois dos capítulos de acesso e navegação, vêm o Gerencial, o Orçamento, o Planejamento e o Acompanhamento. O capítulo 3 traz o roteiro completo para colocar uma obra em andamento.
+Este manual segue a mesma ordem: depois dos capítulos de acesso e navegação, vêm o Gerencial, o Orçamento, o Planejamento e o Acompanhamento, e em seguida a obra de conserva (capítulo 10). O capítulo 3 traz o roteiro completo para colocar uma obra em andamento.
 :::
 
 ## Papéis de usuário
@@ -144,6 +146,10 @@ Este capítulo resume, na ordem certa, tudo o que é preciso para levar uma obra
 A **Visão geral** do Orçamento e a do Planejamento trazem o quadro **Prontidão da obra**, que lista as etapas que ainda faltam e leva direto à tela de cada uma pelo botão [[Resolver]].
 :::
 
+:::nota
+A obra de conserva tem um roteiro próprio, sem composições, plano nem linha de base: veja a seção 10.1.
+:::
+
 <!-- quebra -->
 
 # Navegação
@@ -208,7 +214,7 @@ Os atalhos com G não funcionam enquanto o cursor está num campo de texto, e a 
 O tema claro ou escuro troca pelo botão do sol e da lua, ao lado do avatar. O avatar, no canto superior direito, abre o menu com o seu nome, o e-mail e a empresa. Nele ficam:
 
 - **App de campo (celular)**, que abre uma janela com o QR code do endereço do aplicativo de campo. Aponte a câmera do celular para o código, entre com o seu e-mail e a sua senha e instale o aplicativo (manual do aplicativo de campo).
-- **Conectar IA, tokens e status**, para ligar um assistente de inteligência artificial ao InfraWork (capítulo 11).
+- **Conectar IA, tokens e status**, para ligar um assistente de inteligência artificial ao InfraWork (capítulo 12).
 - **Sair.**
 
 As **Configurações**, no rodapé da barra de módulos, têm três abas:
@@ -251,7 +257,7 @@ A página **Início** é a entrada do sistema: reúne as obras da empresa e most
 - **Pendências:** o que precisa de ação em todas as obras: alertas críticos abertos, serviços atrasados, obra em andamento sem linha de base vigente e obra em andamento sem lançamento há 7 dias ou mais. Cada item escolhe a obra e abre a tela onde se resolve.
 - **Atividade recente:** os últimos lançamentos de produção das obras, com quantidade, encarregado e data.
 
-Clique no cartão para escolher a obra e abrir o **Dashboard** dela (seção 9.6). O botão [[Lançar]] do cartão escolhe a obra e vai direto ao lançamento de produção.
+Clique no cartão para escolher a obra e abrir o **Dashboard** dela (seção 9.7). O botão [[Lançar]] do cartão escolhe a obra e vai direto ao lançamento de produção.
 
 :::nota
 O administrador geral escolhe antes a empresa, numa lista com o número de obras de cada uma.
@@ -375,7 +381,7 @@ A obra já aparece no seletor. Rodovia, trecho, extensão e datas são preenchid
 
 No topo ficam os botões [[Voltar]], [[Desabilitar]], [[Editar dados]] e [[Conceder acesso]]. Abaixo, o resumo da obra e a lista **Usuários com acesso**, com quem concedeu e quando.
 
-**Editar dados.** Altere código, nome, rodovia, trecho, extensão em km, situação, data-base, início e término e clique em [[Salvar]]. Se a empresa usa a FleetHub, marque aqui as **Obras na FleetHub** correspondentes: as viagens desta obra passam a oferecer os veículos dessas obras, além dos cadastrados à mão no InfraWork. Enquanto a obra não estiver ligada a nenhuma obra da FleetHub, ela oferece só os veículos cadastrados à mão.
+**Editar dados.** Altere código, nome, rodovia, trecho, extensão em km, situação, data-base, início e término e clique em [[Salvar]]. Em empresa com a conserva habilitada, o campo **Modalidade** escolhe entre **Obra**, a obra com orçamento, plano e linha de base, e **Conserva**, o contrato recorrente de manutenção (capítulo 10). Se a empresa usa a FleetHub, marque aqui as **Obras na FleetHub** correspondentes: as viagens desta obra passam a oferecer os veículos dessas obras, além dos cadastrados à mão no InfraWork. Enquanto a obra não estiver ligada a nenhuma obra da FleetHub, ela oferece só os veículos cadastrados à mão.
 
 **Conceder acesso.**
 
@@ -403,7 +409,7 @@ Em **Gerencial › Frota** ficam os caminhões e as máquinas de carga usados no
 
 ![Cadastro da frota](frota.jpg)
 
-A tabela mostra código, placa, tipo (basculante, carreta, betoneira, pipa, caminhão, escavadeira, retroescavadeira, carregadeira ou outro), modelo, obra na FleetHub, propriedade (próprio ou terceiro), fornecedor, **Capacidade (m³)** e se o veículo está ativo. Os filtros no topo buscam por código, placa ou modelo, separam por obra e por tipo e mostram os veículos sem capacidade ou inativos.
+A tabela mostra código, placa, tipo (basculante, carreta, betoneira, pipa, caminhão, escavadeira, retroescavadeira, carregadeira, trator ou outro), modelo, obra na FleetHub, propriedade (próprio ou terceiro), fornecedor, **Capacidade (m³)** e se o veículo está ativo. Os filtros no topo buscam por código, placa ou modelo, separam por obra e por tipo e mostram os veículos sem capacidade ou inativos.
 
 ### Integração com a FleetHub
 

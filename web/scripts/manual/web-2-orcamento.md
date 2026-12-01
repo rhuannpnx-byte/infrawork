@@ -52,7 +52,7 @@ As colunas mostram item, unidade, quantidade, venda unitária, venda total, cust
 O caminho mais rápido para montar a planilha é importar o arquivo do contrato no modelo do InfraWork:
 
 1. Clique em [[Importar planilha]].
-2. Clique em [[Baixar modelo (.xlsx)]] e preencha a aba **Orçamento** com a planilha do contrato. As colunas estão descritas no capítulo 10.
+2. Clique em [[Baixar modelo (.xlsx)]] e preencha a aba **Orçamento** com a planilha do contrato. As colunas estão descritas no capítulo 11.
 3. Volte à janela, clique em [[Escolher arquivo]] e escolha o arquivo preenchido.
 4. Confira a **prévia**. Nada é gravado antes de você confirmar. Cada linha aparece com a ação prevista (**Criar**, **Atualizar**, **Ignorar** ou **Erro**) e as mensagens dela; a caixa **Só linhas com erro ou aviso** filtra o que pede atenção.
 5. Em **Códigos que já existem na planilha**, escolha entre ignorar ou atualizar os itens que já estão no sistema.
@@ -128,7 +128,7 @@ Em **Orçamento › Recursos** fica o catálogo de insumos da obra, agrupados em
 - **Novo recurso:** clique em [[Novo recurso]] e informe nome, grupo, unidade, código e preço inicial. Mão de obra e equipamento têm preço por hora.
 - **Mudar o preço:** clique no ícone de relógio (**Histórico de preços**), em [[Novo preço]], informe o custo unitário e a data a partir da qual ele vale e marque-o como vigente. O histórico fica guardado.
 - **Desativar:** recursos fora de uso podem ser desativados sem perder o histórico.
-- **Importar:** [[Importar planilha]] cria e atualiza recursos e preços em lote (capítulo 10).
+- **Importar:** [[Importar planilha]] cria e atualiza recursos e preços em lote (capítulo 11).
 
 :::nota
 Mudar o preço de um recurso muda o custo de todas as composições que o usam e o total dos custos indiretos em composição mês a mês que o têm como insumo.
@@ -157,7 +157,7 @@ Para mudar uma composição já usada sem perder o histórico, use [[Salvar como
 O **Índice** produtivo reduz só o consumo de combustível do equipamento; o custo horário do equipamento não muda. A unidade **DIA** não é aceita na composição, e a produção por dia precisa ser maior que zero.
 :::
 
-As composições também podem ser importadas em lote por planilha, com os insumos de cada uma, pelo botão [[Importar planilha]] (capítulo 10).
+As composições também podem ser importadas em lote por planilha, com os insumos de cada uma, pelo botão [[Importar planilha]] (capítulo 11).
 
 ## Serviços (catálogo)
 
@@ -207,7 +207,7 @@ Para abrir a grade, clique na descrição do item na lista ou no ícone de tabel
 - **Totais:** cada insumo tem o **Total (qtd)** e o **Total (R$)**, e a última linha traz o **Custo do mês (R$)**. No topo ficam o **Total do item**, os **Meses**, os **Insumos** e o **Maior mês**.
 - **Número de meses:** [[+ Mês]] acrescenta um mês no fim e [[Remover o último mês]] tira o último. [[Ajustar ao plano]] iguala a grade aos meses do plano. Quando a grade e o plano têm números de meses diferentes, a tela avisa. Se os meses que saem têm quantidade, a tela pede confirmação antes de apagá-las. A grade vai até 120 meses.
 - **Gravação:** cada alteração é gravada sozinha, sem botão de salvar; o topo da página mostra o estado da gravação.
-- **Planilha:** [[Importar]] e [[Exportar]] usam o modelo do indireto mês a mês (capítulo 10).
+- **Planilha:** [[Importar]] e [[Exportar]] usam o modelo do indireto mês a mês (capítulo 11).
 
 Com o orçamento somente leitura (seção 7.1), a grade também fica só para consulta, com a faixa do motivo.
 
@@ -282,4 +282,4 @@ O primeiro reajuste exige 12 meses desde a data-base, e os seguintes, 12 meses d
 
 ## Exportar
 
-As telas de Recursos, Composições, Indireto e Taxas têm o botão [[Exportar]], que gera uma planilha .xlsx ou um arquivo CSV. A composição mês a mês de um custo indireto tem o próprio [[Exportar]], que gera a grade no modelo de importação (capítulo 10). A planilha orçamentária é exportada pelo botão **Baixar planilha atual**, dentro da janela de importação.
+As telas de Recursos, Composições, Indireto e Taxas têm o botão [[Exportar]], que gera uma planilha .xlsx ou um arquivo CSV. A composição mês a mês de um custo indireto tem o próprio [[Exportar]], que gera a grade no modelo de importação (capítulo 11). A planilha orçamentária é exportada pelo botão **Baixar planilha atual**, dentro da janela de importação.

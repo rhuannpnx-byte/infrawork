@@ -224,6 +224,83 @@ Quando o servidor não aceita um lançamento, por exemplo porque a estaca está 
 
 O ícone de câmera no cartão de cada lançamento abre a câmera já com o serviço, o encarregado e a equipe preenchidos. A foto fica ligada ao lançamento e é enviada depois dele.
 
+## Obra de conserva
+
+A obra de conserva é um contrato recorrente de manutenção de rodovias, como roçada, limpeza de drenagem e remendos. Nela a sessão de produção é aberta por **frente de serviço**, e cada serviço é lançado com o km, o lado da pista e as medidas. A quantidade não é digitada: o aplicativo a calcula pelas medidas, do mesmo jeito que o sistema web.
+
+### 1. Abrir a sessão pela frente
+
+![Nova sessão na obra de conserva: frente, equipamento e a equipe que vem dele](conserva-sessao.jpg){celular}
+
+1. Toque em [[Nova sessão]] e escolha [[Hoje]] ou [[Ontem]].
+2. Em **Frente de serviço**, escolha a frente. A lista mostra o contrato, se a frente lança por equipamento ou por equipe e quantos serviços ela tem.
+3. Na frente que lança por equipamento, escolha o **Equipamento** pelo apelido, como TP 03. A equipe vem do equipamento e aparece como **Equipe (do equipamento)**; se o equipamento não tem equipe no sistema web, escolha a equipe.
+4. Na frente que lança por equipe, escolha a **Equipe** e, se a obra pede, o **Encarregado**.
+5. Toque em [[Continuar]].
+
+O título da sessão passa a ser o nome da frente, e [[Adicionar serviço]] lista só os serviços dela.
+
+### 2. O km pela posição do celular
+
+![O km inicial e o final preenchidos pela posição do celular](conserva-km-posicao.jpg){celular}
+
+Cada campo de km tem o botão [[Usar minha posição]]:
+
+1. Na pista, no ponto onde o serviço começou, toque em **Usar minha posição** do **Km inicial**.
+2. O aplicativo espera uma leitura do GPS com precisão de até 50 m (depois de 10 segundos, aceita até 150 m), acha o ponto no traçado da rodovia, calcula o km pelos marcos de km e preenche o campo.
+3. Abaixo do botão aparecem o km, a precisão e a distância até o eixo, como "km 296,400 · precisão ±5 m · a 6 m do eixo".
+4. No ponto onde o serviço terminou, faça o mesmo no **Km final**.
+
+Sem local escolhido, a posição escolhe sozinha a rodovia mais perto. O km também pode ser digitado, no formato da obra, como 296+400.
+
+| Mensagem | O que fazer |
+|---|---|
+| Longe da rodovia: a N m do eixo | O celular está a mais de 300 m do eixo. Vá até a pista ou digite o km. |
+| GPS impreciso (±N m) | Vá para uma área aberta e tente de novo, ou digite o km. |
+| O GPS está bloqueado para o app | Permita a localização ao navegador ou ao aplicativo, ou digite o km. |
+| O local não tem o traçado do eixo | A rodovia não tem mapa no sistema web: digite o km e avise o engenheiro. |
+| O eixo dos locais ainda não está no aparelho | Abra o aplicativo com internet para baixar o traçado das rodovias. |
+
+:::nota
+O lançamento sem a posição do celular, ou com o km digitado a mais de 300 m do km pela posição, é aceito, mas chega ao escritório marcado para conferir.
+:::
+
+### 3. Lado, medidas e chuva
+
+![Lado, largura e chuva, com a quantidade calculada no pé da folha](conserva-largura.jpg){celular}
+
+Depois do km, a folha pede o que a forma de medir do serviço precisa:
+
+- **Lado:** toque no lado da pista, com o nome que a rodovia usa, como Sul, Canteiro central e Norte;
+- **Largura (m):** nos serviços medidos por área, como a roçada;
+- **Faixa:** 1ª, 2ª ou 3ª faixa, quando o serviço pede;
+- **Comprimento**, **Largura** e **Espessura**, em metros (5 cm = 0,05), nos serviços medidos por dimensões, como os remendos. Esses pedem um km só;
+- **Quantidade:** só nos serviços de contagem, os únicos em que ela é digitada;
+- **Choveu durante o serviço:** quando o serviço pede, ligue a chave se choveu.
+
+A **Quantidade calculada** fica no pé da folha e muda enquanto você digita, com a conta que deu o resultado, como "2.503 m × 4 m = 10.012 m²" para 1,0012 ha. Ela não pode ser editada: é a mesma que o sistema grava.
+
+![Remendo: faixa e comprimento × largura × espessura, com a quantidade em toneladas](conserva-remendo.jpg){celular}
+
+### Roçada nos três lados
+
+Na frente em que a roçada é feita nos três lados na mesma passada, a folha pede a **Largura roçada em cada lado**, um campo por lado. Preencha só os lados que foram roçados. Cada lado preenchido vira um lançamento, com a sua área: três lados, três lançamentos na sessão. Reaberto, cada lançamento é de um lado só.
+
+![Largura de cada lado](conserva-tres-lados.jpg){celular dupla}
+![Um lançamento por lado na sessão](conserva-tres-lancamentos.jpg){celular dupla}
+
+### A foto com o km
+
+O ícone de câmera no cartão do lançamento abre a câmera como nos outros lançamentos. Na obra de conserva, a marca d'água ganha uma linha com a rodovia, o km e o lado, como "BR-060 km 297,251 Norte". O km é o do ponto onde a foto foi tirada, pela posição do celular; longe da rodovia ou sem GPS, vale o km do lançamento.
+
+![Foto do lançamento com a linha do km na marca d'água](conserva-foto-km.jpg){celular}
+
+Na lista de sessões, o cartão mostra a frente (com o equipamento), a equipe e, de cada lançamento, a quantidade, a rodovia, o km e o lado.
+
+### Sem internet
+
+Junto com os dados da obra, o aplicativo guarda no celular o traçado de cada rodovia e os marcos de km. Por isso o **Usar minha posição** funciona sem sinal, e os lançamentos vão para a fila de envio como os demais. Na obra de conserva, a tela inicial só mostra **Funciona sem sinal** depois que o traçado das rodovias foi baixado; tocando nessa linha, a folha **Dados no aparelho** mostra a linha **Km pela posição**, com quantos eixos estão guardados.
+
 # Viagens
 
 O módulo **Viagens** registra o transporte de material: cada caminhão tem uma **ficha** por dia, com as viagens feitas. A produção do dia dos serviços medidos por viagens, como escavação e transporte, é a soma das viagens.
@@ -502,7 +579,7 @@ O botão à esquerda do disparo abre a galeria do celular. A foto da galeria usa
 
 ## A marca d'água
 
-No canto inferior direito da foto ficam a data e a hora, o serviço, o encarregado e a equipe e as coordenadas com a precisão. A localização e a data também vão gravadas nos dados internos da imagem. A foto é reduzida para no máximo 1920 pixels, para economizar dados.
+No canto inferior direito da foto ficam a data e a hora, o serviço, o encarregado e a equipe e as coordenadas com a precisão. Na foto de um lançamento da obra de conserva entra também a linha com a rodovia, o km e o lado. A localização e a data também vão gravadas nos dados internos da imagem. A foto é reduzida para no máximo 1920 pixels, para economizar dados.
 
 ## Fotos a enviar
 
@@ -559,7 +636,7 @@ A tela **Equipes e encarregados** mostra quem lançou hoje (ponto verde), quem t
 
 ## O que fica guardado no celular
 
-Ao abrir o aplicativo com internet, ele baixa os dados de cada obra liberada: serviços e as suas configurações, equipes, encarregados, locais, frota, origens e destinos e as distâncias de transporte. Esses dados são renovados ao abrir o aplicativo, quando a rede volta e, durante o uso, a cada 10 minutos, se mudaram. A linha **Funciona sem sinal · dados de** mostra quando foi a última atualização.
+Ao abrir o aplicativo com internet, ele baixa os dados de cada obra liberada: serviços e as suas configurações, equipes, encarregados, locais, frota, origens e destinos e as distâncias de transporte. Na obra de conserva, baixa também as frentes de serviço, os equipamentos e o traçado e os marcos de km de cada rodovia, usados no **Usar minha posição**. Esses dados são renovados ao abrir o aplicativo, quando a rede volta e, durante o uso, a cada 10 minutos, se mudaram. A linha **Funciona sem sinal · dados de** mostra quando foi a última atualização.
 
 ## Quando os lançamentos são enviados
 

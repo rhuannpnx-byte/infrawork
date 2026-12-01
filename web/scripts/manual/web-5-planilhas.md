@@ -1,6 +1,6 @@
 # Modelos de planilha (Excel)
 
-O InfraWork importa seis tipos de planilha. Em todos, o modelo é baixado no próprio sistema, já com o nome da empresa, a obra e a data, e a importação passa por uma **prévia** antes de gravar qualquer coisa.
+O InfraWork importa sete tipos de planilha. Em todos, o modelo é baixado no próprio sistema, já com o nome da empresa, a obra e a data, e a importação passa por uma **prévia** antes de gravar qualquer coisa.
 
 | Planilha | Onde importar | Modelo |
 |---|---|---|
@@ -10,6 +10,7 @@ O InfraWork importa seis tipos de planilha. Em todos, o modelo é baixado no pr�
 | Indireto mês a mês | Orçamento › Indireto › composição mês a mês do item › Importar | Baixar modelo (.xlsx), ou Exportar a grade atual |
 | Quantidades por local | Planejamento › Locais › Importar quantidades… | Exportar planilha |
 | Produção diária | Acompanhamento › Produção › Importar planilha | Baixar modelo (.xlsx) |
+| Produção da conserva | Acompanhamento › Conserva › Lançamentos › Importar | Exportar (a planilha do próprio contrato) |
 
 ## Regras comuns
 
@@ -176,6 +177,25 @@ Serviços lançados por viagens não entram por esta planilha: as viagens são l
 
 Os lançamentos importados ficam com a origem **Importação** e formam um lote, que pode ser desfeito por inteiro logo após a importação.
 
+## Produção da conserva
+
+Na obra de conserva (capítulo 10), o modelo é a própria planilha do contrato, gerada em **Acompanhamento › Conserva › Lançamentos › Exportar**:
+
+- **Uma aba por frente de serviço** do contrato, com o nome da frente e as colunas do layout dela (seção 10.4).
+- As colunas de lado levam os nomes dos lados das rodovias, como Sul e Norte.
+- As linhas acima do cabeçalho ou entre ele e os dados trazem as larguras dos lados ou os totais. Elas não são lançamento: a prévia avisa e as deixa de fora.
+
+| Coluna | Como preencher |
+|---|---|
+| Data | dd/mm/aaaa ou célula de data do Excel. Em branco, vale a data da linha de cima, com aviso. |
+| Descrição ou Equipe | O serviço da frente e a equipe ou o equipamento (pelo apelido). Nomes com outra grafia são reconhecidos, com aviso. |
+| BR | O número da rodovia, ligado a um local da obra na prévia. |
+| Km inicial e Km final | O km, como número (250,4). Km em texto é lido como número, com aviso. |
+| Sentido | O lado da pista, pelo nome que a rodovia usa. |
+| Medidas | Largura de cada lado, comprimento, largura e espessura ou quantidade, conforme o layout. |
+
+As quantidades da planilha servem só de conferência: o sistema recalcula cada lançamento pelas medidas, e a prévia compara os totais de cada aba. A linha com a largura de mais de um lado vira um lançamento por lado.
+
 <!-- quebra -->
 
 # Integração com assistentes de IA
@@ -265,6 +285,14 @@ Libere a obra para ele em Gerencial › Usuários, no ícone de prédio da linha
 
 Use **Esqueci minha senha** na tela de acesso ou peça ao administrador para redefinir em Gerencial › Usuários.
 
+### Um lançamento da conserva aparece com o selo Conferir.
+
+O lançamento veio do aplicativo sem a posição do celular, ou o km lançado está a mais de 300 m do km calculado pela posição. Passe o mouse sobre o selo para ver o motivo, confira o km e corrija o lançamento se preciso (seção 10.5).
+
+### O menu Conserva não aparece no Acompanhamento.
+
+A obra não está na modalidade conserva, ou a conserva não está habilitada para a empresa. O administrador muda a modalidade em Gerencial › Obras › Editar dados (seção 10.2).
+
 ### Importei uma planilha de produção errada.
 
 Logo depois da importação, use **Desfazer importação** na página Produção para remover o lote inteiro.
@@ -279,6 +307,7 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Agrupar | Ligar receitas da planilha orçamentária a um serviço. |
 | Área | Local da obra sem estaqueamento, como uma obra de arte ou um pátio. |
 | Composição | Receita de custo de um serviço: recursos, consumos e produção da equipe por dia. |
+| Conserva | Obra de contrato recorrente de manutenção de rodovias, sem cronograma: a produção é lançada por frente de serviço, com o km e o lado. |
 | Controle | Modo do plano travado: mostra o executado e o término previsto a partir da produção lançada. |
 | Curva S | Gráfico do avanço acumulado no tempo, previsto e realizado. |
 | Dependência | Ligação entre tarefas que define a ordem de execução. |
@@ -290,12 +319,16 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Escopo | Quanto da quantidade orçada de cada serviço já está em tarefas do plano. |
 | Estaca | Posição ao longo do eixo. |
 | Faixa da obra | Representação do eixo que mostra onde cada serviço já foi executado. |
+| Forma de medir | Como sai a quantidade de um lançamento: digitada (quantidade e contagem) ou calculada pelas medidas (extensão, extensão × largura e dimensões), vezes o fator. |
+| Frente de serviço | Na conserva, o grupo de serviços lançados juntos por uma equipe ou por um equipamento; é uma aba da planilha de produção do contrato. |
 | Índice | Item-título da planilha orçamentária, sem valor próprio. |
 | Indireto | Custos da obra que não pertencem a um serviço: mobilização, administração local. |
 | Indireto analítico | Custo indireto em composição mês a mês: insumos do cadastro de recursos com a quantidade de cada mês da obra. O total é a soma dos meses, ao preço vigente. |
+| Lado | O lado da pista: lado direito (LD), canteiro central (CC) ou lado esquerdo (LE), com o nome que a rodovia usa, como Sul e Norte. |
 | Lançamento | Registro da produção de um serviço num dia. |
 | Linha de base | Plano travado e aprovado, referência do previsto. |
 | Linha de base vigente | A linha de base em uso pelo acompanhamento. |
+| Marco de km | Ponto do traçado de uma rodovia com o km dele. Com os marcos, o aplicativo de campo calcula o km pela posição do celular. |
 | Medição | Apuração do valor executado num período, por item da planilha de venda. |
 | Mês da obra | Contagem dos meses do indireto mês a mês: o Mês 1 é o mês do calendário da data de início do plano, e os seguintes vêm em ordem (Mês 1 · nov/26, Mês 2 · dez/26…). |
 | Parametrização | Configuração de como cada serviço é lançado em campo. |

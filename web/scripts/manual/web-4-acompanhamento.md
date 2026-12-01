@@ -4,11 +4,12 @@ O módulo **Acompanhamento** recebe a produção da obra e a compara com o plane
 
 ## Como a produção é registrada
 
-Cada **lançamento** registra a data, o serviço, a equipe, o encarregado, a quantidade executada e, quando o serviço pede, o material aplicado, o local e as estacas. Só recebem produção os serviços que têm composição vinculada no orçamento.
+Cada **lançamento** registra a data, o serviço, a equipe, o encarregado, a quantidade executada e, quando o serviço pede, o material aplicado, o local e as estacas. Só recebem produção os serviços que têm composição vinculada no orçamento; na obra de conserva, os serviços do cadastro da conserva (seção 10.4).
 
 O comportamento de cada serviço segue a **Parametrização** (seção 8.3):
 
 - **Por quantidade:** a produção do dia é informada diretamente.
+- **Forma de medir:** nas formas por medida (extensão, extensão × largura e dimensões), o lançamento informa as medidas e o sistema calcula a quantidade.
 - **Por viagens:** a produção do dia é a soma das viagens dos caminhões. O serviço não aparece no formulário de lançamento nem na importação; ele é lançado em **Viagens**, no web ou no aplicativo.
 - **Local obrigatório:** o lançamento sem local e sem estacas é recusado.
 - **Material controlado:** o lançamento pede a quantidade do material, e a tela mostra o consumo previsto por unidade produzida.
@@ -43,6 +44,20 @@ O lançamento aparece na lista **Lançamentos do dia**, ao lado do formulário, 
 Se já existe um lançamento do mesmo serviço, para a mesma equipe, no mesmo dia, o sistema avisa antes de gravar: salvar cria um registro adicional. Confira para não duplicar a produção.
 :::
 
+### Serviço com forma de medir
+
+Quando o serviço tem forma de medir (seção 8.3), o campo **Quantidade** sai do formulário e aparece o bloco **Medida do serviço**:
+
+- **Frente de serviço** e **Equipamento**, na obra de conserva. A frente vem sozinha quando o serviço está numa frente só; na frente que lança por equipamento, o equipamento é obrigatório;
+- **Lado**, com os nomes dos lados do local escolhido, e **Faixa**, quando o serviço pede;
+- as medidas em metros: a **Largura** (extensão × largura) ou o **Comprimento**, a **Largura** e a **Espessura** (dimensões);
+- **Choveu no serviço**, quando o serviço pede;
+- **Quantidade calculada**, com a conta que deu o resultado.
+
+Na extensão e na extensão × largura, a extensão é a distância entre a estaca inicial e a final. Nas dimensões e na contagem, o lançamento pede uma estaca só, **Estaca (km)**.
+
+![Lançamento de um serviço medido por extensão × largura](conserva-lancar.jpg)
+
 ### Vários lançamentos de uma vez
 
 A aba **Em lote** lança a produção de vários serviços do mesmo dia numa tabela:
@@ -69,7 +84,7 @@ O botão [[Modo campo]] abre uma versão do lançamento feita para o celular, se
 Para trazer a produção de controles em Excel, use a importação:
 
 1. Na página **Produção**, clique em [[Importar planilha]].
-2. Clique em [[Baixar modelo (.xlsx)]] e preencha a aba **Produção**, uma linha por lançamento. As colunas estão no capítulo 10.
+2. Clique em [[Baixar modelo (.xlsx)]] e preencha a aba **Produção**, uma linha por lançamento. As colunas estão no capítulo 11.
 3. Clique em [[Escolher arquivo]] e escolha o arquivo.
 4. Confira a **prévia**: cada linha aparece como **Criar** ou **Erro**, com as mensagens. Nada é gravado antes de você confirmar.
 5. Deixe marcada a opção **Criar os encarregados que ainda não existem**, se quiser que os nomes novos virem encarregados da obra.
@@ -118,7 +133,7 @@ O botão [[Exportar]] leva as viagens filtradas para uma planilha. No Excel, a a
 2. Se não, e se a origem e o destino estão no mesmo eixo, a DMT é o acesso da origem, mais a distância entre as estacas ao longo do eixo, mais o acesso do destino. A pista entra com a estaca da própria viagem e acesso zero.
 3. Se nenhum dos dois casos se aplica, a viagem fica **sem DMT**.
 
-O lápis **Ajustar a DMT** permite digitar outra distância numa viagem; a calculada continua guardada ao lado, e a viagem aparece como **ajustada**. Os cadastros que alimentam a DMT ficam em **Origens e destinos** (seção 9.13).
+O lápis **Ajustar a DMT** permite digitar outra distância numa viagem; a calculada continua guardada ao lado, e a viagem aparece como **ajustada**. Os cadastros que alimentam a DMT ficam em **Origens e destinos** (seção 9.14).
 
 ## Estoque
 

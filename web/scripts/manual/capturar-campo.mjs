@@ -1,8 +1,10 @@
 // Capturas do manual do aplicativo de campo, num celular simulado (390 × 844), seguindo os fluxos de verdade.
 //   CAMPO_EMAIL=… CAMPO_SENHA=… [CAMPO_ENG_EMAIL=… CAMPO_ENG_SENHA=…] [CAMPO_URL=http://localhost:5175]
 //   [CAMPO_VIDEO=quadro.y4m] node scripts/manual/capturar-campo.mjs [etapas]
-import { mkdirSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+// A etapa "conserva" (fora do padrão) pede o apontador da obra montada por demo-conserva.mjs: o celular "anda" pela
+// BR-060 e pela BR-452 (os pontos saem dos marcos de km do arquivo de teste do app) para o "Usar minha posição".
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
@@ -11,6 +13,18 @@ const SAIDA = join(AQUI, 'imagens/campo')
 mkdirSync(SAIDA, { recursive: true })
 const URL = process.env.CAMPO_URL ?? 'http://localhost:5175'
 const etapas = (process.argv[2] ?? 'acesso,producao,viagens,fotos,painel').split(',')
+
+/** Um ponto na rodovia pelo km, entre as duas placas vizinhas (as do arquivo de teste dos eixos do app). */
+function pontoNoKm(br, km) {
+  const eixos = JSON.parse(
+    readFileSync(resolve(AQUI, '../../../campo/src/lib/__fixtures__/eixos-br060-br452.json'), 'utf8')
+  )
+  const p = eixos.find((e) => e.nome === br).placas
+  const i = Math.max(0, p.findIndex((x) => x[0] > km) - 1)
+  const [a, b] = [p[i], p[i + 1]]
+  const t = (km - a[0]) / (b[0] - a[0])
+  return { latitude: a[1] + (b[1] - a[1]) * t, longitude: a[2] + (b[2] - a[2]) * t, accuracy: 5 }
+}
 
 const args = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']
 if (process.env.CAMPO_VIDEO) args.push(`--use-file-for-fake-video-capture=${process.env.CAMPO_VIDEO}`)
@@ -174,6 +188,106 @@ try {
     await page.waitForFunction(() => !document.body.innerText.includes('Atualizando…'), null, { timeout: 30000 })
     await espera(page, 1500)
     await foto(page, 'fotos-conferir')
+  }
+
+  if (etapas.includes('conserva')) {
+    const ctx = page.context()
+    const folha = () => page.getByRole('dialog').last()
+    const escolher = async (campo, item) => {
+      await page.getByRole('button', { name: campo }).first().click()
+      await folha().waitFor()
+      await espera(page, 400)
+      await folha().getByRole('button', { name: item }).first().click()
+      await espera(page, 500)
+    }
+    /** "Usar minha posição" com o celular no km da rodovia; espera a leitura aparecer embaixo do botão. */
+    const usarPosicao = async (br, km, botao) => {
+      await ctx.setGeolocation(pontoNoKm(br, km))
+      const b = page.getByRole('button', { name: botao })
+      await b.click()
+      const status = b.locator('xpath=..').locator('[role=status]')
+      for (let i = 0; i < 100; i++) {
+        if (/do eixo|Longe|Digite/.test(await status.innerText())) break
+        await espera(page, 100)
+      }
+      await espera(page, 300)
+    }
+    const novaSessao = async (frente, executor) => {
+      await page.goto(`${URL}/producao`)
+      await espera(page, 1500)
+      await toque(page, /Nova sessão/, { espera: 1500 })
+      await escolher(/Frente de serviço/, new RegExp(`^${frente}`))
+      await escolher(executor[0], executor[1])
+    }
+
+    // 1. roçada mecanizada pelo trator: a frente, o equipamento e a equipe que vem dele
+    await novaSessao('Roçada mecanizada', [/^Equipamento/, /^TP 03/])
+    await foto(page, 'conserva-sessao')
+    await toque(page, 'Continuar', { exact: true, espera: 1500 })
+    await toque(page, /Adicionar serviço/, { espera: 1000 })
+    await folha().getByRole('button', { name: /Roçada mecanizada/ }).first().click()
+    await espera(page, 1200)
+    await usarPosicao('BR-060', 296.4, 'Usar minha posição no km inicial')
+    await usarPosicao('BR-060', 298.9, 'Usar minha posição no km final')
+    await foto(page, 'conserva-km-posicao')
+    await folha().getByRole('radio', { name: 'Norte' }).click()
+    await page.getByLabel('Largura (m) *').fill('4')
+    await folha().getByRole('switch', { name: /Choveu/ }).click()
+    await page.getByTestId('quantidade-calculada').scrollIntoViewIfNeeded()
+    await espera(page, 600)
+    await foto(page, 'conserva-largura')
+    await folha().getByRole('button', { name: 'Adicionar lançamento' }).click()
+    await espera(page, 1200)
+    // a foto do lançamento: a marca d'água ganha a linha do km
+    await page.getByRole('button', { name: /Foto do lançamento de Roçada mecanizada/ }).click()
+    await ctx.setGeolocation(pontoNoKm('BR-060', 297.25))
+    await espera(page, 4000)
+    await page.getByRole('button', { name: 'Tirar foto', exact: true }).click()
+    await page.getByAltText("Foto com marca d'água").waitFor({ timeout: 30000 })
+    await espera(page, 1500)
+    await foto(page, 'conserva-foto-km')
+    await toque(page, 'Salvar foto', { espera: 2000 })
+    await toque(page, /Finalizar sessão/, { espera: 3000 })
+
+    // 2. roçada manual: os três lados na mesma passada (a rodovia vem da posição)
+    await novaSessao('Roçada manual', [/^Equipe/, /^EQ\.03/])
+    await toque(page, 'Continuar', { exact: true, espera: 1500 })
+    await toque(page, /Adicionar serviço/, { espera: 1000 })
+    await folha().getByRole('button', { name: /Roçada manual/ }).first().click()
+    await espera(page, 1200)
+    await usarPosicao('BR-452', 114.2, 'Usar minha posição no km inicial')
+    await usarPosicao('BR-452', 114.9, 'Usar minha posição no km final')
+    await page.getByLabel('Leste (m)').fill('2,5')
+    await page.getByLabel('Canteiro central (m)').fill('3')
+    await page.getByLabel('Oeste (m)').fill('2,5')
+    await page.getByLabel('Oeste (m)').blur()
+    await page.getByLabel('Oeste (m)').scrollIntoViewIfNeeded()
+    await espera(page, 600)
+    await foto(page, 'conserva-tres-lados')
+    await folha().getByRole('button', { name: 'Adicionar lançamento' }).click()
+    await espera(page, 1500)
+    await foto(page, 'conserva-tres-lancamentos')
+    await toque(page, /Finalizar sessão/, { espera: 3000 })
+
+    // 3. remendo: o km, o lado, a faixa e comprimento × largura × espessura
+    await novaSessao('Remendos', [/^Equipe/, /^EQ\.05/])
+    await toque(page, 'Continuar', { exact: true, espera: 1500 })
+    await toque(page, /Adicionar serviço/, { espera: 1000 })
+    await folha().getByRole('button', { name: /Remendo profundo/ }).first().click()
+    await espera(page, 1200)
+    await usarPosicao('BR-060', 262.35, 'Usar minha posição no km')
+    await folha().getByRole('radio', { name: 'Sul' }).click()
+    await folha().getByRole('radio', { name: '2ª faixa' }).click()
+    await page.getByLabel('Comprimento (m) *').fill('3')
+    await page.getByLabel('Largura (m) *').fill('1,2')
+    await page.getByLabel('Espessura (m) *').fill('0,05')
+    await page.getByLabel('Espessura (m) *').blur()
+    await page.getByLabel('Espessura (m) *').scrollIntoViewIfNeeded()
+    await espera(page, 600)
+    await foto(page, 'conserva-remendo')
+    await folha().getByRole('button', { name: 'Adicionar lançamento' }).click()
+    await espera(page, 1200)
+    await toque(page, /Finalizar sessão/, { espera: 3000 })
   }
 
   if (etapas.includes('painel') && process.env.CAMPO_ENG_EMAIL) {

@@ -1,7 +1,8 @@
 // Capturas de tela do manual do sistema web. Cada captura é uma rota e, se preciso, os passos até o estado da tela.
 //   MANUAL_EMAIL=… MANUAL_SENHA=… MANUAL_EMPRESA=… MANUAL_OBRA=… node scripts/manual/capturar-web.mjs [fase] [nomes]
 // A fase "base" pede a obra com linha de base vigente; a fase "edicao", um plano em edição sem vigente (é quando o
-// orçamento e o cronograma aceitam alterações). Sem nomes, tira todas as capturas da fase.
+// orçamento e o cronograma aceitam alterações); a fase "conserva", a obra de conserva montada por demo-conserva.mjs.
+// Sem nomes, tira todas as capturas da fase.
 import { mkdirSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -420,7 +421,137 @@ const EDICAO = {
   }
 }
 
-const capturas = fase === 'edicao' ? EDICAO : BASE
+// Obra de conserva (demo-conserva.mjs): MANUAL_OBRA é a obra "Conserva de exemplo", com os lançamentos de novembro
+// de 2026. A planilha da importação é a exportada pela própria tela, com três linhas mexidas para a prévia mostrar
+// um aviso, um nome fora do padrão e um erro.
+const MES_CONSERVA = '2026-11'
+async function mesConserva(p) {
+  await ir(p, '/acompanhamento/conserva')
+  await p.locator('input[type="month"]').fill(MES_CONSERVA)
+  await assentar(p, 1500)
+}
+const CONSERVA = {
+  'conserva-modalidade': async (p) => {
+    await ir(p, `/gerencial/obras/${process.env.MANUAL_OBRA}`)
+    await clicar(p, 'Editar dados', { espera: 1500 })
+    await foto(p, 'conserva-modalidade', dialogo(p))
+  },
+  'conserva-cadastro': async (p) => {
+    await ir(p, '/acompanhamento/conserva/cadastro')
+    await assentar(p, 1500)
+    await foto(p, 'conserva-cadastro')
+  },
+  'conserva-frente': async (p) => {
+    await ir(p, '/acompanhamento/conserva/cadastro')
+    await p.getByRole('button', { name: 'Editar a frente Remendos' }).click()
+    await p.waitForTimeout(1200)
+    await foto(p, 'conserva-frente', dialogo(p))
+  },
+  'conserva-servico': async (p) => {
+    await ir(p, '/acompanhamento/conserva/cadastro')
+    await p.getByRole('button', { name: 'Editar o serviço Roçada mecanizada' }).click()
+    await p.waitForTimeout(1200)
+    await foto(p, 'conserva-servico', dialogo(p))
+  },
+  'conserva-lados-marcos': async (p) => {
+    await ir(p, '/planejamento/trechos')
+    await p.getByRole('button', { name: 'Lados e marcos de km de BR-060' }).click()
+    await p.getByText(/marcos gravados/).first().waitFor({ timeout: 20000 })
+    await assentar(p, 3500)
+    await foto(p, 'conserva-lados-marcos', dialogo(p))
+  },
+  // as colunas da forma de medir, na parametrização da obra de conserva (recorte até a coluna "Pede")
+  'parametrizacao-medida': async (p) => {
+    await p.setViewportSize({ width: 2200, height: 900 })
+    await ir(p, '/planejamento/parametrizacao')
+    await assentar(p, 1500)
+    const tabela = p.locator('main table').first()
+    const caixa = await tabela.boundingBox()
+    const fim = await tabela.locator('th', { hasText: /^Pede$/ }).boundingBox()
+    const linhas = await tabela.locator('tbody tr').count()
+    const ultima = await tabela.locator('tbody tr').nth(linhas - 1).boundingBox()
+    await p.screenshot({
+      path: join(SAIDA, 'parametrizacao-medida.jpg'),
+      type: 'jpeg',
+      quality: 90,
+      clip: { x: caixa.x, y: caixa.y, width: fim.x + fim.width - caixa.x + 8, height: ultima.y + ultima.height - caixa.y }
+    })
+    await p.setViewportSize({ width: 1440, height: 900 })
+  },
+  // a grade da roçada mecanizada é larga: a tela um pouco maior mostra até a coluna Situação (selo "Conferir")
+  'conserva-lancamentos': async (p) => {
+    await p.setViewportSize({ width: 1720, height: 900 })
+    await mesConserva(p)
+    await p.locator('main h1').first().click()
+    await foto(p, 'conserva-lancamentos')
+    await p.setViewportSize({ width: 1440, height: 900 })
+  },
+  'conserva-lancar': async (p) => {
+    await ir(p, '/acompanhamento/conserva')
+    await p.getByRole('button', { name: 'Lançar produção', exact: true }).click()
+    await p.waitForTimeout(1500)
+    await p.locator('button[aria-labelledby^="lc-servico-rotulo"]').click()
+    await p.keyboard.type('Roçada mecanizada')
+    await p.waitForTimeout(500)
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(600)
+    const br060 = await p.locator('#lc-local option').filter({ hasText: 'BR-060' }).first().getAttribute('value')
+    await p.locator('#lc-local').selectOption(br060)
+    await p.locator('#lc-est-i').fill('296+400')
+    await p.locator('#lc-est-f').fill('298+900')
+    await p.locator('#lc-lado').selectOption('LE')
+    await p.locator('#lc-equipamento').selectOption({ label: 'TP 03' })
+    await p.locator('#lc-largura').fill('4')
+    await p.locator('#lc-largura').blur()
+    await p.getByText('Quantidade calculada').scrollIntoViewIfNeeded()
+    await p.waitForTimeout(800)
+    await foto(p, 'conserva-lancar', dialogo(p))
+    await p.keyboard.press('Escape')
+  },
+  'conserva-importar': async (p) => {
+    // a planilha do mês, exportada pela tela
+    await mesConserva(p)
+    await p.getByRole('button', { name: /Exportar/ }).click()
+    const baixar = p.waitForEvent('download')
+    await p.getByText('Só o mês escolhido').click()
+    const arquivo = join(ARQUIVOS, 'conserva-exemplo.xlsx')
+    await (await baixar).saveAs(arquivo)
+    // três linhas mexidas: data em branco (vale a de cima), equipe com outra grafia e km fora da rodovia
+    const { default: ExcelJS } = await import('exceljs')
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.readFile(arquivo)
+    const manual = wb.getWorksheet('Roçada manual')
+    const dren = wb.getWorksheet('Limpeza de drenagem')
+    const acharColuna = (ws, linha, titulo) => {
+      let col = null
+      ws.getRow(linha).eachCell((c, n) => {
+        if (String(c.value ?? '').trim().toUpperCase() === titulo) col = n
+      })
+      return col
+    }
+    manual.getRow(4).getCell(acharColuna(manual, 1, 'DATA') ?? 1).value = null
+    const eqDren = acharColuna(dren, 2, 'EQUIPE')
+    if (eqDren) dren.getRow(4).getCell(eqDren).value = 'Eq 04'
+    const kmDren = acharColuna(dren, 2, 'KM INICIAL')
+    if (kmDren) dren.getRow(6).getCell(kmDren).value = 250.4
+    await wb.xlsx.writeFile(arquivo)
+    await p.getByRole('button', { name: 'Importar' }).click()
+    await p.waitForTimeout(800)
+    await p.locator('input[type="file"][aria-label^="Planilha de produção"]').setInputFiles(arquivo)
+    await p.getByText('Abas e frentes').first().waitFor({ timeout: 60000 })
+    await assentar(p, 1200)
+    await foto(p, 'conserva-importar')
+    // as linhas com erro ou aviso, no fim da prévia
+    await p.getByLabel('Só com erro ou aviso').check()
+    const linhas = p.getByRole('region', { name: 'Lançamentos da prévia' })
+    await linhas.scrollIntoViewIfNeeded()
+    await p.waitForTimeout(900)
+    await foto(p, 'conserva-importar-linhas', p.locator('section[aria-label="Lançamentos da prévia"]'))
+    await p.keyboard.press('Escape')
+  }
+}
+
+const capturas = fase === 'edicao' ? EDICAO : fase === 'conserva' ? CONSERVA : BASE
 const { browser, page } = await abrir({ escala: 1.5 })
 let falhas = 0
 for (const [nome, fazer] of Object.entries(capturas)) {

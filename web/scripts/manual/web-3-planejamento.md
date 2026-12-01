@@ -62,6 +62,9 @@ Para cada serviço com composição, a tabela tem:
 |---|---|
 | Lançamento | **Quantidade:** o apontador informa a produção do dia. **Viagens:** a produção do dia é a soma das viagens dos caminhões. |
 | Medição da viagem | **Volume** ou **Peso**. Por peso, o ticket da balança passa a ser obrigatório em cada viagem. |
+| Forma de medir | **Quantidade** (o padrão): a quantidade é digitada. **Extensão**, **Extensão × largura** e **Dimensões**: o lançamento informa as medidas e o sistema calcula a quantidade. **Contagem**: a quantidade é digitada, com o km e o lado. |
+| Fator | Nas formas por medida, leva a medida em metros, m² ou m³ à unidade do serviço. |
+| Pede | **Lado**, **Faixa**, **Chuva** e **GPS**: o que o lançamento pede além das medidas. |
 | Controla material | Pede, em cada lançamento, a quantidade de um material, para comparar o consumo com o previsto. |
 | Material controlado e unidade | O material acompanhado. O sugerido é o da composição do serviço. |
 | Material obrigatório | Torna obrigatório informar a quantidade de material. |
@@ -76,6 +79,31 @@ Marque **Local obrigatório** nos serviços lineares (terraplenagem, pavimentaç
 :::
 
 O material só pode ser controlado se estiver cadastrado nos recursos da obra, no grupo Material. Nos serviços por viagens, o local vem da própria viagem (a estaca de carga ou de descarga na pista).
+
+### Forma de medir
+
+A forma de medir diz como sai a quantidade de cada lançamento do serviço. No padrão, **Quantidade**, o apontador digita o número. Nas formas por medida, ele informa as medidas, e o sistema calcula a quantidade, sempre da mesma forma no aplicativo de campo, no web e na importação:
+
+| Forma de medir | O que o lançamento informa | Quantidade |
+|---|---|---|
+| Quantidade | A quantidade | Digitada |
+| Extensão | Estaca (ou km) inicial e final | Extensão em metros × fator |
+| Extensão × largura | Estaca inicial e final e a largura | Área em m² × fator |
+| Dimensões | Estaca, comprimento, largura e espessura | Volume em m³ × fator |
+| Contagem | Estaca e a quantidade | Digitada |
+
+O **Fator** converte a medida para a unidade do serviço: 0,0001 para hectares, 0,001 para km, 2,4 para toneladas de massa asfáltica e 1 quando a unidade já é m, m² ou m³. Nas formas por medida, o serviço é medido no eixo: o lançamento exige um local com estacas.
+
+Na coluna **Pede**:
+
+- **Lado:** o lançamento exige o lado da pista, entre os lados com nome do local (seção 10.3);
+- **Faixa:** o lançamento exige a faixa da pista;
+- **Chuva:** o lançamento ganha a opção de marcar que choveu durante o serviço;
+- **GPS:** o aplicativo de campo guarda o traçado dos eixos e oferece **Usar minha posição** para preencher o km.
+
+![Forma de medir, fator e o que o lançamento pede, na Parametrização](parametrizacao-medida.jpg)
+
+O serviço lançado por viagens não tem forma de medir: a quantidade é a das viagens. Na obra de conserva, os mesmos campos estão no cadastro do serviço (seção 10.4).
 
 ## Calendário
 
@@ -138,6 +166,10 @@ O botão **Vincular mapa** liga o eixo ao traçado num arquivo .kml ou .kmz, par
 
 A área também pode ter mapa. Na tabela de áreas, **Vincular mapa** abre a janela **Mapa da área**, que lê o contorno de um arquivo .kmz ou .kml (um polígono desenhado no Google Earth; se o arquivo tiver mais de um, vale o primeiro). Confira o contorno e salve. Depois de vinculado, o botão passa a mostrar **Contorno**, e na mesma janela dá para trocar o arquivo ou remover o contorno. O contorno aparece no mapa de fotos, preenchido na cor do local.
 
+### Lados e marcos de km
+
+Na tabela de eixos, a coluna **Lados e marcos** dá a cada eixo o nome dos lados da pista (lado direito, canteiro central e lado esquerdo, como Sul e Norte) e os marcos de km, importados dos pontos de um arquivo .kmz. Os lados são pedidos no lançamento dos serviços que medem por lado; os marcos permitem ao aplicativo de campo calcular o km pela posição do celular. Os dois são usados sobretudo na obra de conserva e estão descritos na seção 10.3.
+
 ### Informar as quantidades
 
 1. Na coluna **Quantidades** do local, clique no botão do local.
@@ -177,7 +209,7 @@ A exclusão não tem volta: saem as quantidades e todas as versões guardadas. A
 
 Para obras grandes, as quantidades vêm de uma planilha, como a nota de serviço ou a planilha de volumes do projeto:
 
-1. Clique em [[Exportar planilha]] para baixar o modelo já com os locais e os serviços da obra, e preencha-o. As regras do arquivo estão no capítulo 10.
+1. Clique em [[Exportar planilha]] para baixar o modelo já com os locais e os serviços da obra, e preencha-o. As regras do arquivo estão no capítulo 11.
 2. Clique em [[Importar quantidades…]] e em [[Escolher planilha]].
 3. No passo **Locais e serviços**, confira para qual local vai cada aba da planilha (um local existente, um eixo novo ou não importar) e para qual serviço vai cada coluna. O sistema sugere pelo nome e lembra as escolhas para a próxima vez.
 4. No passo **Prévia**, confira, por local e serviço, o importado, o atual, os outros locais e o orçado.
