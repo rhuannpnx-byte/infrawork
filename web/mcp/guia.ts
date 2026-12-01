@@ -27,6 +27,10 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
     DMT), **viagens** (fichas), **fotos**. Análises: **analises** (previsto × realizado, curva S, valor agregado,
     medição em xlsx).
 
+Obra de conserva (contrato recorrente) segue outra ordem: obras.criar → obras.definir_modalidade → trechos (as
+rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.equipamento_salvar → conserva
+(contratos, serviços com a forma de medir, frentes e os serviços de cada uma) → producao.
+
 ## Regras do domínio
 - **Cadeia viva**: o custo de cada serviço do orçamento vem ao vivo da composição; mudar preço de recurso ou
   composição recalcula o orçamento no banco.
@@ -83,6 +87,32 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
 - **Produção**: sem data futura; serviço lançado por viagens não aceita produção manual (a produção vem das fichas,
   uma por dia/serviço/local/equipe/encarregado — equipe e encarregado vêm da ficha); serviço com exige_local pede
   trecho e faixa.
+- **Forma de medir** (parametros_servico.modo_medicao; vale para qualquer obra): *quantidade* (padrão) = a
+  quantidade é digitada, como sempre. Nas demais o banco calcula a quantidade pelas medidas e ignora a que for
+  enviada, então app, web e MCP dão o mesmo número: *extensao* = |posição final − posição inicial| × fator;
+  *extensao_largura* = extensão × largura × fator; *dimensoes* = comprimento × largura × espessura × fator (pede
+  também a posição inicial; sem a final, ela é a inicial + o comprimento); *contagem* = quantidade digitada, com
+  posição e lado. As medidas são em metros (comprimento e largura com 3 casas, espessura com 4) e a quantidade sai
+  com 4 casas. medida_fator leva metros, m² ou m³ à unidade do serviço: hectare 0,0001; km 0,001; tonelada de massa
+  asfáltica 2,4 (pergunte a densidade ao usuário, não presuma). Extensão e dimensões só em local do tipo eixo.
+  pede_lado e pede_faixa são cobrados pelo banco; pede_chuva e pede_gps dizem o que o formulário do app pede.
+- **Lados do local**: trechos.editar com lado_rotulos dá nome aos lados do eixo (LD direito, CC canteiro central,
+  LE esquerdo: {"LD":"Sul","LE":"Norte"}). O lançamento leva um lado só (LD, CC ou LE) e o local tem de ter esse
+  lado: serviço feito nos dois lados são dois lançamentos, e larguras diferentes no mesmo lado também são
+  lançamentos separados. listar devolve lado e lado_rotulo.
+- **Obra de conserva** (contrato recorrente de manutenção de rodovia): obras.definir_modalidade "conserva" (só god
+  e adm; a empresa precisa da capacidade conserva em empresa_capacidade). Não tem planilha de venda com
+  composição, cronograma nem linha de base; obras.prontidao responde com as etapas dela. Cadastro pela ferramenta
+  **conserva**: contratos (a obra pode ter mais de um), frentes de serviço (cada uma com o layout da aba da
+  planilha do cliente e o executor: equipe ou equipamento), os serviços de cada frente, o serviço lançável
+  (servico_salvar cria o serviço do orçamento sem composição já com a forma de medir; preço de venda não entra) e
+  os equipamentos da obra (veículo da frota com o apelido do campo, ex. "TP 01", e a equipe dele). No lançamento
+  (producao): frente_id é exigida quando o serviço está em mais de uma frente ativa (numa só, o banco preenche);
+  frente com executor equipamento exige equipamento_id; sem equipe informada vale a do equipamento. O app de campo
+  calcula o km pela posição do celular com o traçado do eixo (trechos.geometria) e os marcos de km
+  (trechos.marcos_salvar, [{km, lat, lng}]); o lançamento guarda a posição do celular e gps_desvio_m é a maior
+  diferença, em metros, entre o km lançado e o km pelo celular (null = lançado sem GPS): mais de 300 m merece
+  conferência.
 - **Estoque** (ferramenta estoque): tanques de material betuminoso e depósitos da obra, cada um num ponto do mapa.
   O saldo do tanque é em litros; o do depósito, na unidade do material. A leitura que ajusta é o ponto de partida:
   saldo = quantidade dessa leitura + entradas − saídas depois dela. A diferença de cada leitura (medido − o que os

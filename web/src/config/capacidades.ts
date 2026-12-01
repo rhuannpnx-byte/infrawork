@@ -19,6 +19,12 @@ export const CAPACIDADES = {
     descricao:
       'A produção e as fotos da empresa vêm do SIGA e o que é lançado no InfraWork é gravado lá.',
     padrao: false
+  },
+  conserva: {
+    rotulo: 'Conserva rodoviária',
+    descricao:
+      'A empresa pode ter obras de conserva (contrato recorrente): frentes de serviço, lançamento por medida e por lado da rodovia, equipamentos com apelido.',
+    padrao: false
   }
 } as const satisfies Record<string, DefinicaoCapacidade>
 

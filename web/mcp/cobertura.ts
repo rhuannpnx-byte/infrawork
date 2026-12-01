@@ -38,10 +38,15 @@ export const LEGIVEIS: string[] = [
   'item_orc_alocacao',
   'item_orcamentario',
   'memoria_calculo_item',
+  'obra_contrato',
+  'obra_equipamento',
   'obra_fleet_obra',
+  'obra_frente',
+  'obra_frente_servico',
   'obra_permissoes',
   'obra_produtividade_mes',
   'obra_trecho',
+  'obra_trecho_marco',
   'obras',
   'orcamento_aditivo',
   'orcamento_aditivo_item',
@@ -213,6 +218,17 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   campo_catalogo: CAMPO,
   campo_sync_producao: CAMPO,
   campo_registrar_foto: CAMPO,
+  campo_eixos:
+    'API do app de campo: o traçado reamostrado e os marcos de cada eixo, para o app dar o km pela posição do celular; a IA lê os marcos por trechos.marcos e o traçado em obra_trecho',
+  fn_eixo_reamostrar:
+    'interna: reamostra o traçado do local a cada 50 m para o app de campo (gatilho de obra_trecho)',
+  fn_eixo_projecoes:
+    'interna: projeta pontos no eixo do local (distância no traçado e afastamento); usada ao gravar os marcos',
+  fn_eixo_projetar: 'interna: a distância no traçado do ponto do eixo mais perto de uma coordenada',
+  fn_eixo_versao:
+    'interna: a versão do eixo (traçado + marcos) que o catálogo do app e campo_eixos devolvem',
+  fn_trecho_marcos_projetar:
+    'interna: refaz a posição e a distância de todos os marcos do local quando o traçado ou a numeração muda',
   registrar_acesso: 'presença no web (contagem de acessos)',
   registrar_presenca: 'presença no web (último visto)',
   diagnostico_cron: 'diagnóstico de administração do banco',

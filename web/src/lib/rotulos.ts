@@ -85,6 +85,66 @@ export const ROTULO_INDIRETO_MODO: Record<string, string> = {
 }
 export const rotuloIndiretoModo = (m: string): string => ROTULO_INDIRETO_MODO[m] ?? m
 
+// ── Conserva e forma de medir ──
+/** Modalidade da obra (`obras.modalidade`). */
+export const ROTULO_OBRA_MODALIDADE: Record<string, string> = {
+  obra: 'Obra',
+  conserva: 'Conserva'
+}
+export const rotuloObraModalidade = (m: string | null | undefined): string =>
+  m ? (ROTULO_OBRA_MODALIDADE[m] ?? m) : ROTULO_OBRA_MODALIDADE.obra!
+
+/** Forma de medir do serviço (`servico_parametro.modo_medicao`). */
+export const ROTULO_MODO_MEDICAO: Record<string, string> = {
+  quantidade: 'Quantidade',
+  extensao_largura: 'Extensão × largura',
+  extensao: 'Extensão',
+  dimensoes: 'Dimensões',
+  contagem: 'Contagem'
+}
+export const rotuloModoMedicao = (m: string | null | undefined): string =>
+  m ? (ROTULO_MODO_MEDICAO[m] ?? m) : ROTULO_MODO_MEDICAO.quantidade!
+
+/** O que o apontador informa em cada forma de medir. */
+export const DESCRICAO_MODO_MEDICAO: Record<string, string> = {
+  quantidade: 'A quantidade é digitada.',
+  extensao_largura: 'Posição inicial e final e a largura: a quantidade é a área.',
+  extensao: 'Posição inicial e final: a quantidade é a extensão.',
+  dimensoes: 'Comprimento, largura e espessura: a quantidade é o volume (ou o peso, pelo fator).',
+  contagem: 'A quantidade é digitada, com a posição e o lado.'
+}
+
+/** Layout da aba da planilha da frente (`obra_frente.layout`). */
+export const ROTULO_FRENTE_LAYOUT: Record<string, string> = {
+  area_lado: 'Área por lado',
+  area_tres_lados: 'Área nos três lados',
+  extensao: 'Extensão',
+  extensao_lados: 'Extensão por lado',
+  dimensoes: 'Dimensões (C × L × E)',
+  ponto: 'Ponto',
+  contagem: 'Contagem'
+}
+export const rotuloFrenteLayout = (l: string): string => ROTULO_FRENTE_LAYOUT[l] ?? l
+
+/** Quem o lançamento da frente escolhe (`obra_frente.executor`). */
+export const ROTULO_FRENTE_EXECUTOR: Record<string, string> = {
+  equipe: 'Equipe',
+  equipamento: 'Equipamento'
+}
+export const rotuloFrenteExecutor = (e: string): string => ROTULO_FRENTE_EXECUTOR[e] ?? e
+
+/** Lado do local quando ele não tem nome próprio (`obra_trecho.lado_rotulos`). */
+export const ROTULO_LADO: Record<string, string> = {
+  LD: 'Lado direito',
+  CC: 'Canteiro central',
+  LE: 'Lado esquerdo'
+}
+/** O nome que a rodovia dá ao lado ("Sul", "Norte"); sem ele, o genérico. */
+export const rotuloLado = (
+  lado: string | null | undefined,
+  rotulos?: Record<string, string> | null
+): string => (lado ? (rotulos?.[lado] ?? ROTULO_LADO[lado] ?? lado) : '—')
+
 /** "1 lançamento", "3 lançamentos". */
 export const contar = (n: number, singular: string, plural: string): string =>
   `${n.toLocaleString('pt-BR')} ${n === 1 ? singular : plural}`

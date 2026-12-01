@@ -3,6 +3,7 @@
  * fotos enviadas pelo app e views que comparam plano × real pelo item do
  * orçamento (servico_grupo).
  */
+import type { GpsLancamento, Lado } from './conserva'
 
 /** app = lançado no web; campo = app de campo; viagens = soma das viagens do dia; importacao = planilha */
 export type ProducaoOrigem = 'app' | 'importacao' | 'campo' | 'viagens' | 'siga'
@@ -35,6 +36,19 @@ export interface LancamentoInput {
   posicao_inicio_m?: number | null
   posicao_fim_m?: number | null
   obs?: string | null
+  /**
+   * Medida (migração 0079). Em serviço com forma de medir, o banco calcula a quantidade pelas medidas e ignora a
+   * `quantidade` daqui. Na edição, a chave que não vai fica como está; `null` limpa.
+   */
+  frente_id?: string | null
+  equipamento_id?: string | null
+  lado?: Lado | null
+  faixa?: string | null
+  comprimento_m?: number | null
+  largura_m?: number | null
+  espessura_m?: number | null
+  chuva?: boolean
+  gps?: GpsLancamento | null
   /** recurso_id: o material controlado pela parametrização do serviço (nome/unidade viram retrato) */
   materiais?: Array<{
     nome: string
@@ -135,6 +149,28 @@ export interface ProducaoEnriquecida {
   trecho_tipo: 'eixo' | 'area' | null
   /** material aplicado: "qtd un nome; …" (view) */
   material_resumo?: string | null
+  // ── medida (migração 0079): vêm quando a consulta pede estas colunas da view ──
+  /** frente de serviço (`obra_frente`); `frente` acima é o texto livre de antes */
+  frente_id?: string | null
+  frente_nome?: string | null
+  frente_layout?: string | null
+  contrato_id?: string | null
+  contrato_numero?: string | null
+  contrato_nome?: string | null
+  equipamento_id?: string | null
+  equipamento_apelido?: string | null
+  equipamento_prefixo?: string | null
+  lado?: Lado | null
+  /** o nome do lado no local ("Sul", "Norte") */
+  lado_rotulo?: string | null
+  faixa?: string | null
+  comprimento_m?: number | null
+  largura_m?: number | null
+  espessura_m?: number | null
+  chuva?: boolean
+  /** maior diferença, em metros, entre a posição lançada e a do celular; null = sem posição do celular */
+  gps_desvio_m?: number | null
+  tem_gps?: boolean
 }
 
 export interface FotoEnriquecida {

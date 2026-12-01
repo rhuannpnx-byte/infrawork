@@ -16,6 +16,7 @@ export type TipoVeiculo =
   | 'escavadeira'
   | 'retroescavadeira'
   | 'carregadeira'
+  | 'trator'
   | 'outro'
 export const TIPO_VEICULO_LABEL: Record<TipoVeiculo, string> = {
   basculante: 'Basculante',
@@ -26,6 +27,7 @@ export const TIPO_VEICULO_LABEL: Record<TipoVeiculo, string> = {
   escavadeira: 'Escavadeira',
   retroescavadeira: 'Retroescavadeira',
   carregadeira: 'Carregadeira',
+  trator: 'Trator',
   outro: 'Outro'
 }
 /** Máquinas que carregam ("Carregado por" na viagem); as demais transportam. */

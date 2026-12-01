@@ -1,4 +1,5 @@
 import type { Role } from './auth'
+import type { EixoCampo, LadoRotulos, ObraModalidade } from './conserva'
 
 export interface Empresa {
   id: string
@@ -62,6 +63,8 @@ export interface Obra {
   data_base_orcamento?: string | null
   data_inicio_planejada?: string | null
   data_fim_planejada?: string | null
+  /** obra = com orçamento, plano e linha de base; conserva = contrato recorrente (exige a capacidade `conserva`). */
+  modalidade?: ObraModalidade
 }
 
 export interface ObraComEmpresa extends Obra {
@@ -112,6 +115,10 @@ export interface ObraTrecho {
   geometry_comprimento_m: number | null
   geometry_sentido: 'natural' | 'invertido'
   geometry_importado_em: string | null
+  /** Lados do local com o nome que a rodovia usa (`{ LD: 'Sul', LE: 'Norte' }`); null = sem lados. */
+  lado_rotulos?: LadoRotulos | null
+  /** Eixo: o traçado reamostrado para o app de campo. Mantido pelo banco a partir de `geometry_geojson`. */
+  geometry_campo?: EixoCampo | null
   created_at: string
   updated_at: string
 }

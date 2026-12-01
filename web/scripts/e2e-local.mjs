@@ -1330,6 +1330,432 @@ check(
 const rCopia = await calcular(copiaInd.novo_id)
 check('a cópia ajustada calcula (o mês a mês do item que virou analítico com a grade nova)', rCopia.indiretos.some((x) => x.custo_total === 6400.01), JSON.stringify(rCopia.indiretos.map((x) => x.custo_total)))
 
+// ── 14. Conserva (migrações 0078, 0079 e 0081): modalidade, cadastro, forma de medir, app de campo e prontidão ─
+// Fica antes da seção 11 porque ela confere o acesso às funções e tabelas daqui.
+const obraCons = await fn('create-obra', { empresa_id: empresa.id, nome: `Obra conserva ${STAMP}`, codigo: `CONS-${STAMP}` })
+const consv = {}
+{
+  const OC = obraCons.id
+  // modalidade: exige a capacidade da empresa, pela função e pela tabela
+  const semCap = await sb.rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'conserva' })
+  const diretoSemCap = await sb.from('obras').update({ modalidade: 'conserva' }).eq('id', OC).select('modalidade')
+  check('conserva: sem a capacidade da empresa a modalidade é recusada (pela função e direto na tabela)', !!semCap.error && /habilitada/.test(semCap.error.message) && !!diretoSemCap.error, `${semCap.error?.message} / ${diretoSemCap.error?.message}`)
+  const svForaDaConserva = await sb.rpc('conserva_servico_salvar', { _obra_id: OC, _servico: { descricao: 'Roçada', unidade: 'ha' } })
+  check('conserva: serviço sem composição só é cadastrado em obra de conserva', !!svForaDaConserva.error && /conserva/.test(svForaDaConserva.error.message), svForaDaConserva.error?.message)
+  await q('empresa_capacidade', (t) => t.upsert({ empresa_id: empresa.id, chave: 'conserva', valor: true }).select())
+  const comCap = await rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'conserva' })
+  const modInvalida = await sb.rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'duplicacao' })
+  const [obraLida] = await q('obras', (t) => t.select('modalidade').eq('id', OC))
+  check('conserva: com a capacidade a obra vira conserva; modalidade que não existe é recusada', comCap === 'conserva' && obraLida.modalidade === 'conserva' && !!modInvalida.error, `${comCap} / ${modInvalida.error?.message}`)
+
+  // local: eixo com lados, traçado pequeno (três pontos para oeste, ≈ 2.130 m) e marcos de km
+  const [br] = await q('obra_trecho', (t) => t.insert({ obra_id: OC, nome: 'BR-060', unidade_espaco_padrao: 'km', comprimento_m: 2000, marcador_valor_inicial: 190, lado_rotulos: { LD: 'Sul', LE: 'Norte' } }).select())
+  const [patioC] = await q('obra_trecho', (t) => t.insert({ obra_id: OC, nome: 'Pátio', tipo: 'area' }).select())
+  consv.trecho = br.id
+  const ladoRuim = await sb.from('obra_trecho').update({ lado_rotulos: { XX: 'Sul' } }).eq('id', br.id).select('id')
+  const ladoVazio = await sb.from('obra_trecho').update({ lado_rotulos: { LD: '' } }).eq('id', br.id).select('id')
+  check('lados do local: só LD, CC e LE, com nome', !!ladoRuim.error && /LD, CC ou LE/.test(ladoRuim.error.message) && !!ladoVazio.error, `${ladoRuim.error?.message} / ${ladoVazio.error?.message}`)
+  await q('obra_trecho', (t) => t.update({ geometry_geojson: { type: 'LineString', coordinates: [[-49.3, -16.7], [-49.31, -16.7], [-49.32, -16.7]] }, geometry_comprimento_m: 2130.1 }).eq('id', br.id).select('id'))
+  await sb.from('obra_trecho').update({ geometry_campo: { versao: 'forjada', passo_m: 1, pontos: [] } }).eq('id', br.id)
+  const [brLido] = await q('obra_trecho', (t) => t.select('comprimento_m, geometry_campo').eq('id', br.id))
+  const pts = brLido.geometry_campo?.pontos ?? []
+  check(
+    'eixo do app: o banco reamostra o traçado a cada 50 m com a distância acumulada, guarda o fim e ignora o que a tela mandar',
+    Number(brLido.comprimento_m) === 2130.1 && brLido.geometry_campo?.passo_m === 50 && /^[0-9a-f]{12}$/.test(brLido.geometry_campo?.versao ?? '') &&
+      pts.length === 44 && pts[0][2] === 0 && pts[1][2] === 50 && pts[42][2] === 2100 && Math.abs(pts[43][2] - 2130.1) < 0.5 &&
+      pts[0][0] === -16.7 && pts[0][1] === -49.3 && Math.abs(pts[1][1] - -49.300469) < 0.000002,
+    JSON.stringify({ n: pts.length, p1: pts[1], fim: pts[pts.length - 1], versao: brLido.geometry_campo?.versao })
+  )
+  const marcos = [{ km: 190, lat: -16.7, lng: -49.3 }, { km: 191, lat: -16.7001, lng: -49.309389 }, { km: 192, lat: -16.7, lng: -49.318777 }]
+  const nMarcos = await rpc('trecho_marcos_salvar', { _trecho_id: br.id, _marcos: marcos })
+  const lerMarcos = () => q('obra_trecho_marco', (t) => t.select('km, posicao_m, dist_m, obra_id').eq('trecho_id', br.id).order('km'))
+  let mk = await lerMarcos()
+  check(
+    'marcos de km: o banco calcula a posição pela numeração e a distância no traçado',
+    nMarcos === 3 && mk.length === 3 && mk.every((m) => m.obra_id === OC) && Number(mk[0].posicao_m) === 0 && Number(mk[0].dist_m) === 0 &&
+      Number(mk[1].posicao_m) === 1000 && Math.abs(Number(mk[1].dist_m) - 1000) < 2 && Number(mk[2].posicao_m) === 2000 && Math.abs(Number(mk[2].dist_m) - 2000) < 2,
+    JSON.stringify(mk.map((m) => [m.km, m.posicao_m, m.dist_m]))
+  )
+  const marcoFora = await sb.rpc('trecho_marcos_salvar', { _trecho_id: br.id, _marcos: [...marcos, { km: 195, lat: -16.7, lng: -49.3195 }] })
+  const marcoContra = await sb.rpc('trecho_marcos_salvar', { _trecho_id: br.id, _marcos: [{ km: 190, lat: -16.7, lng: -49.318777 }, { km: 191, lat: -16.7, lng: -49.309389 }, { km: 192, lat: -16.7, lng: -49.3 }] })
+  const marcoLonge = await sb.rpc('trecho_marcos_salvar', { _trecho_id: br.id, _marcos: [{ km: 190, lat: -16.7, lng: -49.3 }, { km: 191, lat: -16.76, lng: -49.309389 }] })
+  const marcoRepetido = await sb.rpc('trecho_marcos_salvar', { _trecho_id: br.id, _marcos: [marcos[0], marcos[0]] })
+  const marcoEmArea = await sb.rpc('trecho_marcos_salvar', { _trecho_id: patioC.id, _marcos: marcos })
+  mk = await lerMarcos()
+  check(
+    'marcos de km: fora do local, contra o traçado, longe do eixo, repetido e em área são recusados, e os marcos gravados ficam',
+    /fora do local/.test(marcoFora.error?.message ?? '') && /não acompanham o traçado/.test(marcoContra.error?.message ?? '') && /m do traçado/.test(marcoLonge.error?.message ?? '') &&
+      /repetidos/.test(marcoRepetido.error?.message ?? '') && /só em eixo/.test(marcoEmArea.error?.message ?? '') && mk.length === 3,
+    [marcoFora, marcoContra, marcoLonge, marcoRepetido, marcoEmArea].map((r) => r.error?.message?.slice(0, 40) ?? 'passou').join(' | ')
+  )
+  await q('obra_trecho', (t) => t.update({ marcador_valor_inicial: 189.5 }).eq('id', br.id).select('id'))
+  const mkDeslocado = await lerMarcos()
+  await q('obra_trecho', (t) => t.update({ marcador_valor_inicial: 190 }).eq('id', br.id).select('id'))
+  mk = await lerMarcos()
+  check('marcos de km: mudar a numeração do local refaz a posição dos marcos', Number(mkDeslocado[0].posicao_m) === 500 && Number(mkDeslocado[2].posicao_m) === 2500 && Number(mk[0].posicao_m) === 0, JSON.stringify(mkDeslocado.map((m) => m.posicao_m)))
+
+  // equipe, equipamentos com apelido e contrato
+  const [encC] = await q('encarregado', (t) => t.insert({ obra_id: OC, nome: 'Encarregado da roçada' }).select())
+  const [eqC] = await q('equipe', (t) => t.insert({ obra_id: OC, nome: 'Roçada 1', tipo: 'Conserva', encarregado_id: encC.id }).select())
+  const [eqC2] = await q('equipe', (t) => t.insert({ obra_id: OC, nome: 'Remendo 1', tipo: 'Conserva' }).select())
+  const [trator, trator2, trator3] = await q('frota_veiculo', (t) => t.insert([
+    { empresa_id: empresa.id, prefixo: `TR1-${STAMP}`, tipo: 'trator', modelo: 'Trator com roçadeira' },
+    { empresa_id: empresa.id, prefixo: `TR2-${STAMP}`, tipo: 'trator' },
+    { empresa_id: empresa.id, prefixo: `TR3-${STAMP}`, tipo: 'trator' }
+  ]).select().order('prefixo'))
+  consv.veiculos = [trator.id, trator2.id, trator3.id]
+  const [tp01] = await q('obra_equipamento', (t) => t.insert({ obra_id: OC, veiculo_id: trator.id, apelido: ' TP 01 ', equipe_id: eqC.id }).select())
+  const [tpInativo] = await q('obra_equipamento', (t) => t.insert({ obra_id: OC, veiculo_id: trator3.id, apelido: 'TP 09', ativo: false }).select())
+  const apelidoRepetido = await sb.from('obra_equipamento').insert({ obra_id: OC, veiculo_id: trator2.id, apelido: 'TP 01' })
+  const [eqCampo] = await q('equipe', (t) => t.insert({ obra_id: obraCampo.id, nome: 'Equipe de outra obra', tipo: 'Geral' }).select())
+  const equipeDeOutraObra = await sb.from('obra_equipamento').insert({ obra_id: OC, veiculo_id: trator2.id, apelido: 'TP 02', equipe_id: eqCampo.id })
+  const [tpOutraObra] = await q('obra_equipamento', (t) => t.insert({ obra_id: obraCampo.id, veiculo_id: trator2.id, apelido: 'TP 02' }).select())
+  const veiculoEmUso = await sb.from('frota_veiculo').delete().eq('id', trator.id).select('id')
+  check(
+    'equipamento da obra: apelido único (sem espaços nas pontas), equipe da mesma obra, tipo trator na frota e veículo em uso não é excluído',
+    tp01.apelido === 'TP 01' && trator.tipo === 'trator' && !!apelidoRepetido.error && /Equipe de outra obra/.test(equipeDeOutraObra.error?.message ?? '') && !!tpOutraObra.id && !!veiculoEmUso.error,
+    `${tp01.apelido} / ${apelidoRepetido.error?.code} / ${equipeDeOutraObra.error?.message} / ${veiculoEmUso.error?.code}`
+  )
+  const [contrato] = await q('obra_contrato', (t) => t.insert({ obra_id: OC, numero: '10', nome: 'Conserva BR-060', vigencia_inicio: '2026-05-01', vigencia_fim: '2027-04-30' }).select())
+  const contratoRepetido = await sb.from('obra_contrato').insert({ obra_id: OC, numero: '10' })
+  const [contratoCampo] = await q('obra_contrato', (t) => t.insert({ obra_id: obraCampo.id, numero: '99' }).select())
+
+  // serviços lançáveis sem orçamento: item do orçamento + serviço de custo sem composição + forma de medir
+  const sv = (s) => rpc('conserva_servico_salvar', { _obra_id: OC, _servico: s })
+  const rocada = await sv({ descricao: 'Roçada mecanizada', unidade: 'ha', modo_medicao: 'extensao_largura', medida_fator: 0.0001, pede_lado: true, pede_chuva: true, pede_gps: true })
+  const remendo = await sv({ descricao: 'Remendo profundo', unidade: 't', modo_medicao: 'dimensoes', medida_fator: 2.4, pede_lado: true, pede_faixa: true })
+  const drenagem = await sv({ descricao: 'Limpeza de drenagem', unidade: 'm', modo_medicao: 'extensao', pede_lado: true, quantidade: 5000 })
+  const poda = await sv({ descricao: 'Poda', unidade: 'un', modo_medicao: 'contagem', exige_local: true, medida_fator: 7 })
+  const comum = await sv({ descricao: 'Serviço por quantidade', unidade: 'm³', pede_lado: true, codigo: 'QTD-01' })
+  consv.servico = rocada
+  const svComPreco = await sb.rpc('conserva_servico_salvar', { _obra_id: OC, _servico: { descricao: 'Com preço', unidade: 'm', preco_venda: 10 } })
+  const svSemUnidade = await sb.rpc('conserva_servico_salvar', { _obra_id: OC, _servico: { descricao: 'Sem unidade' } })
+  const svCodigoRepetido = await sb.rpc('conserva_servico_salvar', { _obra_id: OC, _servico: { descricao: 'Outro', unidade: 'm', codigo: 'QTD-01' } })
+  const svViagens = await sb.from('servico_parametro').update({ modo_lancamento: 'viagens' }).eq('item_orcamentario_id', rocada).select('modo_lancamento')
+  const lerServicos = async () => {
+    const itens = await q('item_orcamentario', (t) => t.select('id, codigo, descricao, tipo, unidade_referencia, qtd_ref_modo, quantidade_referencia, servico:servico_id(codigo, nome, unidade)').eq('obra_id', OC).order('codigo'))
+    const pars = await q('servico_parametro', (t) => t.select('item_orcamentario_id, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps, exige_local, modo_lancamento').eq('obra_id', OC))
+    return new Map(itens.map((i) => [i.id, { ...i, par: pars.find((p) => p.item_orcamentario_id === i.id) }]))
+  }
+  let svs = await lerServicos()
+  check(
+    'conserva_servico_salvar: cria o serviço do orçamento com quantidade manual, o serviço de custo sem composição e a forma de medir',
+    svs.size === 5 && [...svs.values()].every((s) => s.tipo === 'servico_grupo' && /^S\d+$/.test(s.codigo) && s.qtd_ref_modo === 'manual' && !!s.servico && !!s.par) &&
+      svs.get(rocada).servico.codigo === 'CS001' && svs.get(rocada).servico.unidade === 'ha' && svs.get(rocada).unidade_referencia === 'ha' && svs.get(comum).servico.codigo === 'QTD-01' &&
+      Number(svs.get(drenagem).quantidade_referencia) === 5000 && Number(svs.get(rocada).quantidade_referencia) === 0,
+    JSON.stringify([...svs.values()].map((s) => [s.codigo, s.servico?.codigo, s.par?.modo_medicao]))
+  )
+  check(
+    'forma de medir: extensão e dimensões ligam o local obrigatório; contagem e quantidade não usam fator; quantidade não pede lado',
+    svs.get(rocada).par.modo_medicao === 'extensao_largura' && Number(svs.get(rocada).par.medida_fator) === 0.0001 && svs.get(rocada).par.exige_local === true && svs.get(rocada).par.pede_lado === true && svs.get(rocada).par.pede_gps === true &&
+      svs.get(remendo).par.exige_local === true && Number(svs.get(remendo).par.medida_fator) === 2.4 && svs.get(remendo).par.pede_faixa === true && svs.get(drenagem).par.exige_local === true &&
+      svs.get(poda).par.modo_medicao === 'contagem' && Number(svs.get(poda).par.medida_fator) === 1 &&
+      svs.get(comum).par.modo_medicao === 'quantidade' && svs.get(comum).par.pede_lado === false && svs.get(comum).par.exige_local === false,
+    JSON.stringify([...svs.values()].map((s) => s.par))
+  )
+  check(
+    'conserva_servico_salvar: preço de venda, serviço sem unidade e código repetido são recusados; viagens não combinam com forma de medir',
+    /preço de venda/.test(svComPreco.error?.message ?? '') && /unidade/.test(svSemUnidade.error?.message ?? '') && /Já existe um serviço/.test(svCodigoRepetido.error?.message ?? '') && /viagens/.test(svViagens.error?.message ?? ''),
+    [svComPreco, svSemUnidade, svCodigoRepetido, svViagens].map((r) => r.error?.message?.slice(0, 40) ?? 'passou').join(' | ')
+  )
+  const podaDeNovo = await sv({ id: poda, descricao: 'Poda de árvore', pede_lado: true })
+  svs = await lerServicos()
+  check(
+    'conserva_servico_salvar: na alteração só muda o que veio (descrição e lado; unidade, forma e local ficam)',
+    podaDeNovo === poda && svs.size === 5 && svs.get(poda).descricao === 'Poda de árvore' && svs.get(poda).servico.nome === 'Poda de árvore' && svs.get(poda).unidade_referencia === 'un' &&
+      svs.get(poda).par.modo_medicao === 'contagem' && svs.get(poda).par.exige_local === true && svs.get(poda).par.pede_lado === true,
+    JSON.stringify(svs.get(poda))
+  )
+  await sv({ id: poda, pede_lado: false })
+
+  // frentes de serviço e os serviços de cada uma
+  const [fRocada, fRemendo, fDrenagem] = await q('obra_frente', (t) => t.insert([
+    { obra_id: OC, contrato_id: contrato.id, nome: 'Roçada mecanizada', layout: 'area_lado', executor: 'equipamento', ordem: 1 },
+    { obra_id: OC, contrato_id: contrato.id, nome: 'Remendos', layout: 'dimensoes', ordem: 2 },
+    { obra_id: OC, nome: 'Drenagem', layout: 'extensao_lados', ordem: 3 }
+  ], { defaultToNull: false }).select().order('ordem'))
+  consv.frente = fRocada.id
+  const frenteLayoutRuim = await sb.from('obra_frente').insert({ obra_id: OC, nome: 'Layout que não existe', layout: 'tabela' })
+  const frenteContratoAlheio = await sb.from('obra_frente').insert({ obra_id: OC, nome: 'Contrato de outra obra', layout: 'contagem', contrato_id: contratoCampo.id })
+  const frenteRepetida = await sb.from('obra_frente').insert({ obra_id: OC, nome: 'Remendos', layout: 'contagem' })
+  const fs = (frente, servicos) => rpc('conserva_frente_servicos_salvar', { _frente_id: frente, _servicos: servicos })
+  await fs(fRocada.id, [remendo, rocada])
+  const nRocada = await fs(fRocada.id, [rocada])
+  await fs(fRemendo.id, [{ item_orcamentario_id: remendo, rotulo: 'Remendo' }])
+  await fs(fDrenagem.id, [drenagem, poda])
+  const [itemDeOutraObra] = await q('item_orcamentario', (t) => t.select('id').eq('obra_id', obraId).eq('tipo', 'servico_grupo').limit(1))
+  const servicoAlheio = await sb.rpc('conserva_frente_servicos_salvar', { _frente_id: fDrenagem.id, _servicos: [drenagem, itemDeOutraObra.id] })
+  const daFrente = await q('obra_frente_servico', (t) => t.select('frente_id, item_orcamentario_id, rotulo, ordem, obra_id').eq('obra_id', OC).order('ordem'))
+  check(
+    'contratos e frentes: número e nome únicos na obra, layout e contrato conferidos; a lista de serviços é trocada inteira e serviço de outra obra desfaz a troca',
+    !!contratoRepetido.error && !!frenteLayoutRuim.error && /Contrato de outra obra/.test(frenteContratoAlheio.error?.message ?? '') && !!frenteRepetida.error && nRocada === 1 && /outra obra/.test(servicoAlheio.error?.message ?? '') &&
+      daFrente.length === 4 && daFrente.filter((x) => x.frente_id === fRocada.id).length === 1 && daFrente.find((x) => x.frente_id === fRemendo.id)?.rotulo === 'Remendo' &&
+      daFrente.filter((x) => x.frente_id === fDrenagem.id).map((x) => x.item_orcamentario_id).join() === [drenagem, poda].join(),
+    `${frenteLayoutRuim.error?.code} / ${frenteContratoAlheio.error?.message} / ${servicoAlheio.error?.message} / ${daFrente.length}`
+  )
+
+  // lançamentos (web e MCP gravam por producao_salvar)
+  const reg = (r) => ({ obra_id: OC, data: iso(ontem), trecho_id: br.id, ...r })
+  const salvar = async (r, origem = 'app') => (await rpc('producao_salvar', { _registros: [reg(r)], _origem: origem, _importacao_id: null })).ids[0]
+  const tentar = (r, origem = 'app') => sb.rpc('producao_salvar', { _registros: [reg(r)], _origem: origem, _importacao_id: null })
+  const lerProd = async (id) => (await q('acompanhamento_producao', (t) => t.select('*').eq('id', id)))[0]
+  const motivo = (r) => r.error?.message ?? 'passou'
+
+  const idRocada = await salvar({
+    item_orcamentario_id: rocada, quantidade: 999, posicao_inicio_m: 500, posicao_fim_m: 1200, lado: 'LD', largura_m: 4, equipamento_id: tp01.id, chuva: true,
+    gps: { inicio: { lat: -16.7, lng: -49.3047, precisao_m: 6, posicao_m: 520 }, fim: { lat: -16.7, lng: -49.3113, posicao_m: 1190 } }
+  })
+  const pRocada = await lerProd(idRocada)
+  check(
+    'extensão × largura: a área em hectares é calculada pelo banco mesmo com a quantidade errada (700 m × 4 m = 0,28 ha)',
+    Number(pRocada.quantidade) === 0.28 && Number(pRocada.comprimento_m) === 700 && Number(pRocada.largura_m) === 4 && pRocada.unidade === 'ha' && pRocada.lado === 'LD' && pRocada.chuva === true,
+    JSON.stringify([pRocada.quantidade, pRocada.comprimento_m, pRocada.unidade])
+  )
+  check(
+    'lançamento por equipamento: a frente única do serviço é preenchida e a equipe e o encarregado vêm do equipamento',
+    pRocada.frente_id === fRocada.id && pRocada.equipamento_id === tp01.id && pRocada.equipe_id === eqC.id && pRocada.encarregado_id === encC.id,
+    JSON.stringify([pRocada.frente_id === fRocada.id, pRocada.equipe_id === eqC.id, pRocada.encarregado_id === encC.id])
+  )
+  check('gps_desvio_m: a maior diferença entre o km lançado e o km pelo celular (20 m)', Number(pRocada.gps_desvio_m) === 20 && pRocada.gps?.inicio?.precisao_m === 6, String(pRocada.gps_desvio_m))
+  const idRocInv = await salvar({ item_orcamentario_id: rocada, posicao_inicio_m: 1200, posicao_fim_m: 500, lado: 'LE', largura_m: 3.5, equipamento_id: tp01.id, equipe_id: eqC2.id, gps: { inicio: { lat: -16.7, lng: -49.31, posicao_m: 1210 }, fim: { lat: -16.7, lng: -49.3, posicao_m: 470 } } })
+  const pRocInv = await lerProd(idRocInv)
+  const idRocSemGps = await salvar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, lado: 'LD', largura_m: 4, equipamento_id: tp01.id, gps: { inicio: { lat: -16.7, lng: -49.3 } } })
+  const pRocSemGps = await lerProd(idRocSemGps)
+  check(
+    'lançamento no sentido contrário: a faixa é gravada em ordem crescente, a equipe informada vale e o desvio usa o melhor pareamento; sem posição do celular, desvio nulo',
+    Number(pRocInv.posicao_inicio_m) === 500 && Number(pRocInv.posicao_fim_m) === 1200 && Number(pRocInv.quantidade) === 0.245 && pRocInv.equipe_id === eqC2.id && Number(pRocInv.gps_desvio_m) === 30 &&
+      pRocSemGps.gps_desvio_m === null && !!pRocSemGps.gps,
+    JSON.stringify([pRocInv.posicao_inicio_m, pRocInv.quantidade, pRocInv.gps_desvio_m, pRocSemGps.gps_desvio_m])
+  )
+
+  const idRemendo = await salvar({ item_orcamentario_id: remendo, quantidade: 0, posicao_inicio_m: 1500, lado: 'LE', faixa: ' F2 ', comprimento_m: 3, largura_m: 1.2, espessura_m: 0.05, equipe_id: eqC2.id })
+  const pRemendo = await lerProd(idRemendo)
+  const idRemendoFim = await salvar({ item_orcamentario_id: remendo, posicao_inicio_m: 2129, lado: 'LE', faixa: 'F1', comprimento_m: 10, largura_m: 1, espessura_m: 0.04 })
+  const pRemendoFim = await lerProd(idRemendoFim)
+  check(
+    'dimensões: toneladas com fator 2,4 (3 × 1,2 × 0,05 × 2,4 = 0,432 t); a posição final é a inicial mais o comprimento, sem passar do fim do local',
+    Number(pRemendo.quantidade) === 0.432 && Number(pRemendo.posicao_fim_m) === 1503 && pRemendo.faixa === 'F2' && pRemendo.frente_id === fRemendo.id && pRemendo.unidade === 't' &&
+      Number(pRemendoFim.quantidade) === 0.96 && Number(pRemendoFim.posicao_fim_m) === 2130.1,
+    JSON.stringify([pRemendo.quantidade, pRemendo.posicao_fim_m, pRemendoFim.quantidade, pRemendoFim.posicao_fim_m])
+  )
+  const idDren = await salvar({ item_orcamentario_id: drenagem, quantidade: 1, posicao_inicio_m: 1350.5, posicao_fim_m: 1000, lado: 'LD' })
+  const pDren = await lerProd(idDren)
+  const idPoda = await salvar({ item_orcamentario_id: poda, quantidade: 7, posicao_inicio_m: 1800 })
+  const pPoda = await lerProd(idPoda)
+  check(
+    'extensão: metros pela diferença das posições (350,5 m); contagem: a quantidade digitada num ponto do eixo',
+    Number(pDren.quantidade) === 350.5 && Number(pDren.comprimento_m) === 350.5 && pDren.frente_id === fDrenagem.id &&
+      Number(pPoda.quantidade) === 7 && Number(pPoda.posicao_inicio_m) === 1800 && Number(pPoda.posicao_fim_m) === 1800 && pPoda.comprimento_m === null,
+    JSON.stringify([pDren.quantidade, pPoda.quantidade, pPoda.posicao_fim_m])
+  )
+  const idComum = await salvar({ item_orcamentario_id: comum, quantidade: 12.5, trecho_id: null, largura_m: 9, comprimento_m: 9 })
+  const pComum = await lerProd(idComum)
+  check(
+    'forma "quantidade": continua a digitada, sem frente, sem lado e sem conta (as medidas enviadas não mudam o número)',
+    Number(pComum.quantidade) === 12.5 && pComum.frente_id === null && pComum.lado === null && pComum.chuva === false && pComum.gps_desvio_m === null && pComum.trecho_id === null,
+    JSON.stringify([pComum.quantidade, pComum.frente_id])
+  )
+
+  const semLado = await tentar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, largura_m: 4, equipamento_id: tp01.id })
+  const ladoQueNaoTem = await tentar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, largura_m: 4, lado: 'CC', equipamento_id: tp01.id })
+  const ladoInvalido = await tentar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, largura_m: 4, lado: 'Sul', equipamento_id: tp01.id })
+  check('lado: obrigatório quando o serviço pede; lado que o local não tem e lado fora de LD, CC e LE são recusados', /Informe o lado/.test(motivo(semLado)) && /não tem o lado CC/.test(motivo(ladoQueNaoTem)) && !!ladoInvalido.error, `${motivo(semLado)} / ${motivo(ladoQueNaoTem)} / ${ladoInvalido.error?.code}`)
+  const semLargura = await tentar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, lado: 'LD', equipamento_id: tp01.id })
+  const semPosFinal = await tentar({ item_orcamentario_id: drenagem, posicao_inicio_m: 100, lado: 'LD' })
+  const mesmaPosicao = await tentar({ item_orcamentario_id: drenagem, posicao_inicio_m: 100, posicao_fim_m: 100, lado: 'LD' })
+  const emArea = await tentar({ item_orcamentario_id: drenagem, trecho_id: patioC.id, lado: 'LD' })
+  const semDimensao = await tentar({ item_orcamentario_id: remendo, posicao_inicio_m: 100, lado: 'LE', faixa: 'F1', comprimento_m: 3, largura_m: 1 })
+  const semFaixa = await tentar({ item_orcamentario_id: remendo, posicao_inicio_m: 100, lado: 'LE', comprimento_m: 3, largura_m: 1, espessura_m: 0.05 })
+  const medidaZero = await tentar({ item_orcamentario_id: remendo, posicao_inicio_m: 100, lado: 'LE', faixa: 'F1', comprimento_m: 3, largura_m: 0, espessura_m: 0.05 })
+  const foraDoLocal = await tentar({ item_orcamentario_id: drenagem, posicao_inicio_m: 2000, posicao_fim_m: 2500, lado: 'LD' })
+  const contagemSemQtd = await tentar({ item_orcamentario_id: poda, posicao_inicio_m: 100 })
+  check(
+    'medida incompleta é recusada: sem largura, sem posição final, posições iguais, local em área, sem espessura, sem faixa, medida zero, fora do local e contagem sem quantidade',
+    /largura/.test(motivo(semLargura)) && !!semPosFinal.error && /diferente da inicial/.test(motivo(mesmaPosicao)) && !!emArea.error && /espessura/.test(motivo(semDimensao)) && /faixa/.test(motivo(semFaixa)) &&
+      !!medidaZero.error && /fora do trecho/i.test(motivo(foraDoLocal)) && /quantidade/.test(motivo(contagemSemQtd)),
+    [semLargura, semPosFinal, mesmaPosicao, emArea, semDimensao, semFaixa, medidaZero, foraDoLocal, contagemSemQtd].map((r) => motivo(r).slice(0, 34)).join(' | ')
+  )
+  const semEquipamento = await tentar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, largura_m: 4, lado: 'LD' })
+  const equipamentoAlheio = await tentar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, largura_m: 4, lado: 'LD', equipamento_id: tpOutraObra.id })
+  const equipamentoInativo = await tentar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, largura_m: 4, lado: 'LD', equipamento_id: tpInativo.id })
+  check(
+    'equipamento: frente que lança por equipamento exige um; o de outra obra e o inativo são recusados',
+    /lança por equipamento/.test(motivo(semEquipamento)) && /Equipamento de outra obra/.test(motivo(equipamentoAlheio)) && /inativo/.test(motivo(equipamentoInativo)),
+    `${motivo(semEquipamento)} / ${motivo(equipamentoAlheio)} / ${motivo(equipamentoInativo)}`
+  )
+  // o mesmo serviço em duas frentes: o lançamento diz a frente
+  await q('obra_frente_servico', (t) => t.insert({ frente_id: fRemendo.id, item_orcamentario_id: poda, obra_id: OC }).select())
+  const semFrente = await tentar({ item_orcamentario_id: poda, quantidade: 3, posicao_inicio_m: 200 })
+  const frenteErrada = await tentar({ item_orcamentario_id: poda, quantidade: 3, posicao_inicio_m: 200, frente_id: fRocada.id })
+  const idPodaFrente = await salvar({ item_orcamentario_id: poda, quantidade: 3, posicao_inicio_m: 200, frente_id: fRemendo.id })
+  const [frenteCampo] = await q('obra_frente', (t) => t.insert({ obra_id: obraCampo.id, nome: 'Frente de outra obra', layout: 'contagem' }).select())
+  const frenteAlheia = await tentar({ item_orcamentario_id: poda, quantidade: 3, posicao_inicio_m: 200, frente_id: frenteCampo.id })
+  check(
+    'frente: obrigatória quando o serviço está em mais de uma; a que não tem o serviço e a de outra obra são recusadas',
+    /mais de uma frente/.test(motivo(semFrente)) && /não está na frente/.test(motivo(frenteErrada)) && /Frente de outra obra/.test(motivo(frenteAlheia)) && (await lerProd(idPodaFrente)).frente_id === fRemendo.id,
+    `${motivo(semFrente)} / ${motivo(frenteErrada)} / ${motivo(frenteAlheia)}`
+  )
+  await q('obra_frente_servico', (t) => t.delete().eq('frente_id', fRemendo.id).eq('item_orcamentario_id', poda).select())
+  const impSemLado = await tentar({ item_orcamentario_id: drenagem, posicao_inicio_m: 0, posicao_fim_m: 100 }, 'importacao')
+  const idImp = await salvar({ item_orcamentario_id: drenagem, quantidade: 77, posicao_inicio_m: 0, posicao_fim_m: 120, lado: 'LE' }, 'importacao')
+  const pImp = await lerProd(idImp)
+  check('importação segue as mesmas regras da medida (sem lado recusa; com as medidas, a quantidade é a calculada)', /Informe o lado/.test(motivo(impSemLado)) && pImp.origem === 'importacao' && Number(pImp.quantidade) === 120, `${motivo(impSemLado)} / ${pImp.quantidade}`)
+
+  // edição: a chave que não vem fica; a que vem nula limpa; a quantidade continua a da medida
+  const editar = (id, r) => sb.rpc('producao_salvar', { _registros: [{ ...reg(r), id }], _origem: 'app', _importacao_id: null })
+  const edSemChaves = await editar(idRocada, { item_orcamentario_id: rocada, quantidade: 5, posicao_inicio_m: 500, posicao_fim_m: 1200, obs: 'conferido' })
+  const pEd1 = await lerProd(idRocada)
+  const edLargura = await editar(idRocada, { item_orcamentario_id: rocada, quantidade: 5, posicao_inicio_m: 500, posicao_fim_m: 1300, largura_m: 5, chuva: false })
+  const pEd2 = await lerProd(idRocada)
+  const edSemLado = await editar(idRocada, { item_orcamentario_id: rocada, posicao_inicio_m: 500, posicao_fim_m: 1300, lado: null })
+  const edQtdDireta = await sb.from('acompanhamento_producao').update({ quantidade: 99 }).eq('id', idRocada).select('quantidade')
+  const edGps = await editar(idRocada, { item_orcamentario_id: rocada, posicao_inicio_m: 500, posicao_fim_m: 1300, gps: null })
+  const pEd3 = await lerProd(idRocada)
+  check(
+    'edição sem as chaves novas não apaga a medida (tela antiga) e a quantidade continua a calculada',
+    !edSemChaves.error && Number(pEd1.quantidade) === 0.28 && pEd1.lado === 'LD' && Number(pEd1.largura_m) === 4 && pEd1.equipamento_id === tp01.id && pEd1.equipe_id === eqC.id && pEd1.chuva === true &&
+      !!pEd1.gps && pEd1.frente_id === fRocada.id && pEd1.obs === 'conferido',
+    `${edSemChaves.error?.message ?? ''} ${JSON.stringify([pEd1.quantidade, pEd1.lado, pEd1.largura_m, pEd1.chuva])}`
+  )
+  check(
+    'edição com a medida: a quantidade é refeita (800 m × 5 m = 0,4 ha); lado nulo é recusado; quantidade direta na tabela volta à calculada; gps nulo limpa o desvio',
+    !edLargura.error && Number(pEd2.quantidade) === 0.4 && pEd2.chuva === false && Number(pEd2.gps_desvio_m) === 110 && /Informe o lado/.test(motivo(edSemLado)) &&
+      Number(edQtdDireta.data?.[0]?.quantidade) === 0.4 && !edGps.error && pEd3.gps === null && pEd3.gps_desvio_m === null && pEd3.lado === 'LD',
+    `${motivo(edLargura)} / ${pEd2.quantidade} / ${pEd2.gps_desvio_m} / ${motivo(edSemLado)} / ${edQtdDireta.data?.[0]?.quantidade} / ${motivo(edGps)}`
+  )
+
+  // a view que as telas leem: colunas novas no fim, sem o gps
+  const [vRocada] = await q('vw_acompanhamento_producao_enriquecida', (t) => t.select('*').eq('id', idRocInv))
+  const [vRemendo] = await q('vw_acompanhamento_producao_enriquecida', (t) => t.select('*').eq('id', idRemendo))
+  const colunasView = Object.keys(vRocada)
+  check(
+    'view da produção: frente, contrato, equipamento, lado com o nome da rodovia, faixa, medidas, chuva e desvio do GPS no fim; o gps não sai',
+    vRocada.frente_nome === 'Roçada mecanizada' && vRocada.frente_layout === 'area_lado' && vRocada.contrato_numero === '10' && vRocada.equipamento_apelido === 'TP 01' && vRocada.equipamento_prefixo === `TR1-${STAMP}` &&
+      vRocada.lado === 'LE' && vRocada.lado_rotulo === 'Norte' && Number(vRocada.largura_m) === 3.5 && vRocada.chuva === false && Number(vRocada.gps_desvio_m) === 30 && vRocada.tem_gps === true &&
+      vRemendo.faixa === 'F2' && Number(vRemendo.espessura_m) === 0.05 && vRemendo.tem_gps === false && vRemendo.frente === '(sem frente)' &&
+      !colunasView.includes('gps') && colunasView.indexOf('externo_id') < colunasView.indexOf('frente_id') && colunasView[colunasView.length - 1] === 'tem_gps',
+    JSON.stringify([vRocada.frente_nome, vRocada.contrato_numero, vRocada.equipamento_apelido, vRocada.lado_rotulo, colunasView.slice(-3)])
+  )
+
+  // app de campo: catálogo, eixos e envio com e sem `medida`
+  const cat = await rpc('campo_catalogo', { _obra_id: OC })
+  const catRocada = cat.servicos_medida.find((s) => s.id === rocada)
+  const catFrente = cat.frentes.find((f) => f.id === fRocada.id)
+  const catLocal = cat.locais.find((l) => l.id === br.id)
+  check(
+    'catálogo do app: o serviço com medida sai da lista antiga e vai para servicos_medida, com a forma, o fator e o que o formulário pede',
+    cat.obra.modalidade === 'conserva' && cat.servicos.length === 1 && cat.servicos[0].id === comum && !('modo_medicao' in cat.servicos[0]) && cat.servicos_medida.length === 4 &&
+      catRocada?.modo_medicao === 'extensao_largura' && catRocada?.medida_fator === 0.0001 && catRocada?.pede_lado === true && catRocada?.pede_chuva === true && catRocada?.pede_gps === true && catRocada?.pede_faixa === false &&
+      catRocada?.unidade === 'ha' && catRocada?.exige_local === true && catRocada?.modo_lancamento === 'quantidade',
+    JSON.stringify({ servicos: cat.servicos.length, medida: cat.servicos_medida.map((s) => s.modo_medicao) })
+  )
+  check(
+    'catálogo do app: frentes ativas com contrato, layout, executor e serviços; equipamentos ativos com apelido; lados e versão do eixo no local',
+    cat.frentes.length === 3 && catFrente?.contrato?.numero === '10' && catFrente?.layout === 'area_lado' && catFrente?.executor === 'equipamento' && catFrente?.servicos.join() === rocada &&
+      cat.frentes.find((f) => f.id === fRemendo.id)?.rotulos?.[remendo] === 'Remendo' && cat.frentes.find((f) => f.id === fDrenagem.id)?.contrato === null &&
+      cat.equipamentos.length === 1 && cat.equipamentos[0].apelido === 'TP 01' && cat.equipamentos[0].prefixo === `TR1-${STAMP}` && cat.equipamentos[0].tipo === 'trator' && cat.equipamentos[0].equipe_id === eqC.id &&
+      catLocal?.lado_rotulos?.LD === 'Sul' && /^[0-9a-f]{12}$/.test(catLocal?.eixo_versao ?? '') && cat.locais.find((l) => l.id === patioC.id)?.eixo_versao === null && !('pontos' in catLocal),
+    JSON.stringify({ frentes: cat.frentes.length, equipamentos: cat.equipamentos, local: [catLocal?.lado_rotulos, catLocal?.eixo_versao] })
+  )
+  const eixos = await rpc('campo_eixos', { _obra_id: OC })
+  check(
+    'campo_eixos: o traçado reamostrado e os marcos de cada eixo, com a mesma versão do catálogo',
+    eixos.length === 1 && eixos[0].trecho_id === br.id && eixos[0].versao === catLocal.eixo_versao && eixos[0].passo_m === 50 && eixos[0].pontos.length === 44 && eixos[0].comprimento_m === 2130.1 &&
+      eixos[0].geometry_sentido === 'natural' && eixos[0].marcos.length === 3 && eixos[0].marcos[1].km === 191 && eixos[0].marcos[1].posicao_m === 1000 && Math.abs(eixos[0].marcos[1].dist_m - 1000) < 2,
+    JSON.stringify({ n: eixos.length, versao: eixos[0]?.versao, marcos: eixos[0]?.marcos })
+  )
+  await rpc('trecho_marcos_salvar', { _trecho_id: br.id, _marcos: marcos.slice(0, 2) })
+  const catDepois = await rpc('campo_catalogo', { _obra_id: OC })
+  await rpc('trecho_marcos_salvar', { _trecho_id: br.id, _marcos: marcos })
+  check('a versão do eixo muda quando os marcos mudam (o app busca o eixo de novo)', catDepois.locais.find((l) => l.id === br.id).eixo_versao !== catLocal.eixo_versao && catDepois.versao !== cat.versao)
+
+  const uuid = () => crypto.randomUUID()
+  const [u1, u2, u3, u4] = [uuid(), uuid(), uuid(), uuid()]
+  const envio = (u, r) => ({ app_uuid: u, obra_id: OC, data: iso(ontem), trecho_id: br.id, ...r })
+  const sync = (regs) => rpc('campo_sync_producao', { _registros: regs })
+  const lerApp = async (u) => (await q('acompanhamento_producao', (t) => t.select('*').eq('app_uuid', u)))[0]
+  const s1 = await sync([
+    envio(u1, { item_orcamentario_id: rocada, quantidade: 1, posicao_inicio_m: 0, posicao_fim_m: 250, medida: { lado: 'LE', largura_m: 3.5, equipamento_id: tp01.id, chuva: true, gps: { inicio: { lat: -16.7, lng: -49.3, posicao_m: 10 } } } }),
+    envio(u2, { item_orcamentario_id: rocada, quantidade: 1, posicao_inicio_m: 0, posicao_fim_m: 250 }),
+    envio(u3, { item_orcamentario_id: comum, quantidade: 8, trecho_id: null }),
+    envio(u4, { item_orcamentario_id: remendo, posicao_inicio_m: 300, medida: { lado: 'LD', faixa: 'F1', comprimento_m: 2, largura_m: 1, espessura_m: 0.05 } })
+  ])
+  const a1 = await lerApp(u1)
+  const a3 = await lerApp(u3)
+  const a4 = await lerApp(u4)
+  check(
+    'envio do app com `medida`: quantidade calculada, frente, equipamento, lado, chuva e GPS gravados; sem `medida` num serviço com medida é recusado com o motivo',
+    s1.aceitos.length === 3 && s1.rejeitados.length === 1 && s1.rejeitados[0].app_uuid === u2 && /Informe (a largura|o lado)/.test(s1.rejeitados[0].motivo) &&
+      a1.origem === 'campo' && Number(a1.quantidade) === 0.0875 && a1.lado === 'LE' && Number(a1.largura_m) === 3.5 && a1.frente_id === fRocada.id && a1.equipamento_id === tp01.id && a1.equipe_id === eqC.id &&
+      a1.chuva === true && Number(a1.gps_desvio_m) === 10 && Number(a4.quantidade) === 0.24 && Number(a4.posicao_fim_m) === 302 && a4.frente_id === fRemendo.id,
+    JSON.stringify({ s1, a1: [a1?.quantidade, a1?.lado, a1?.gps_desvio_m], a4: [a4?.quantidade, a4?.posicao_fim_m] })
+  )
+  check('envio do app sem `medida` num serviço de quantidade continua igual', a3.origem === 'campo' && Number(a3.quantidade) === 8 && a3.frente_id === null && a3.lado === null && a3.chuva === false && a3.gps === null, JSON.stringify([a3?.quantidade, a3?.frente_id]))
+  const s2 = await sync([
+    envio(u1, { item_orcamentario_id: rocada, quantidade: 5, posicao_inicio_m: 0, posicao_fim_m: 250, obs: 'reenviado pelo app antigo' }),
+    envio(u3, { item_orcamentario_id: comum, quantidade: 9, trecho_id: null })
+  ])
+  const b1 = await lerApp(u1)
+  const b3 = await lerApp(u3)
+  check(
+    'reenvio do app sem `medida` não apaga as colunas novas (app antigo) e, no serviço de quantidade, muda a quantidade como sempre',
+    s2.aceitos.length === 2 && Number(b1.quantidade) === 0.0875 && b1.lado === 'LE' && Number(b1.largura_m) === 3.5 && b1.equipamento_id === tp01.id && b1.equipe_id === eqC.id && b1.chuva === true && !!b1.gps &&
+      b1.obs === 'reenviado pelo app antigo' && b1.id === a1.id && Number(b3.quantidade) === 9,
+    JSON.stringify({ s2, b1: [b1?.quantidade, b1?.lado, b1?.largura_m, b1?.chuva], b3: b3?.quantidade })
+  )
+  const s3 = await sync([envio(u1, { item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 400, medida: { lado: 'LD', largura_m: 2, equipamento_id: tp01.id } })])
+  const c1 = await lerApp(u1)
+  check(
+    'reenvio do app com `medida`: as colunas novas são as que vieram (a chuva e o gps que não vieram saem) e a quantidade é refeita',
+    s3.aceitos.length === 1 && Number(c1.quantidade) === 0.08 && c1.lado === 'LD' && Number(c1.largura_m) === 2 && c1.chuva === false && c1.gps === null && c1.gps_desvio_m === null,
+    JSON.stringify([c1?.quantidade, c1?.lado, c1?.chuva, c1?.gps])
+  )
+
+  // cascatas: excluir a frente ou o equipamento só zera a coluna do lançamento
+  const [fTemp] = await q('obra_frente', (t) => t.insert({ obra_id: OC, nome: 'Frente temporária', layout: 'contagem' }).select())
+  await fs(fTemp.id, [poda])
+  const idTemp = await salvar({ item_orcamentario_id: poda, quantidade: 2, posicao_inicio_m: 50, frente_id: fTemp.id })
+  await q('obra_frente', (t) => t.delete().eq('id', fTemp.id).select('id'))
+  const pTemp = await lerProd(idTemp)
+  const [tpTemp] = await q('obra_equipamento', (t) => t.insert({ obra_id: OC, veiculo_id: trator2.id, apelido: 'TP 02', equipe_id: eqC2.id }).select())
+  const idTemp2 = await salvar({ item_orcamentario_id: rocada, posicao_inicio_m: 1900, posicao_fim_m: 2000, lado: 'LD', largura_m: 4, equipamento_id: tpTemp.id })
+  await q('obra_equipamento', (t) => t.delete().eq('id', tpTemp.id).select('id'))
+  const pTemp2 = await lerProd(idTemp2)
+  check(
+    'excluir a frente ou o equipamento não derruba o lançamento: a coluna fica vazia e a quantidade continua',
+    pTemp.frente_id === null && Number(pTemp.quantidade) === 2 && pTemp2.equipamento_id === null && pTemp2.frente_id === fRocada.id && pTemp2.equipe_id === eqC2.id && Number(pTemp2.quantidade) === 0.04,
+    JSON.stringify([pTemp.frente_id, pTemp2.equipamento_id, pTemp2.quantidade])
+  )
+  await q('acompanhamento_producao', (t) => t.delete().in('id', [idTemp, idTemp2]).select('id'))
+
+  // prontidão da obra de conserva
+  const pr = await rpc('obra_prontidao', { _obra_id: OC })
+  const et = (k) => pr.etapas.find((e) => e.chave === k)
+  check(
+    'prontidão da conserva: etapas próprias (frentes, forma de medir, equipes, locais, equipamentos), sem planilha de venda, composição, plano nem linha de base',
+    pr.etapas.map((e) => e.chave).join() === 'frentes,medicao,equipes,locais,equipamentos,campo,producao' &&
+      et('frentes').situacao === 'ok' && et('medicao').situacao === 'aviso' && et('medicao').itens.length === 1 && et('medicao').itens[0].id === comum &&
+      et('equipes').situacao === 'aviso' && et('locais').situacao === 'ok' && et('equipamentos').situacao === 'ok' && et('producao').situacao === 'ok' && et('producao').rota === '/acompanhamento/conserva',
+    JSON.stringify(pr.etapas.map((e) => [e.chave, e.situacao, e.resumo]))
+  )
+  await q('obra_trecho', (t) => t.update({ lado_rotulos: null }).eq('id', br.id).select('id'))
+  const prSemLados = await rpc('obra_prontidao', { _obra_id: OC })
+  await q('obra_trecho', (t) => t.update({ lado_rotulos: { LD: 'Sul', LE: 'Norte' } }).eq('id', br.id).select('id'))
+  await q('obra_equipamento', (t) => t.update({ ativo: false }).eq('id', tp01.id).select('id'))
+  const prSemEquip = await rpc('obra_prontidao', { _obra_id: OC })
+  await q('obra_equipamento', (t) => t.update({ ativo: true }).eq('id', tp01.id).select('id'))
+  const etDe = (p, k) => p.etapas.find((e) => e.chave === k)
+  check(
+    'prontidão da conserva: eixo sem lados com serviço que pede o lado e frente por equipamento sem equipamento ativo são pendências',
+    etDe(prSemLados, 'locais').situacao === 'pendente' && /lado/.test(etDe(prSemLados, 'locais').resumo) && etDe(prSemEquip, 'equipamentos').situacao === 'pendente',
+    `${etDe(prSemLados, 'locais').resumo} / ${etDe(prSemEquip, 'equipamentos').resumo}`
+  )
+  const prObra = await rpc('obra_prontidao', { _obra_id: obraId })
+  check('prontidão da obra comum não muda (planilha de venda, composições, plano, linha de base)', ['orcamento', 'composicoes', 'plano', 'linha_base'].every((k) => prObra.etapas.some((e) => e.chave === k)) && !prObra.etapas.some((e) => ['frentes', 'medicao', 'equipamentos'].includes(e.chave)), prObra.etapas.map((e) => e.chave).join())
+
+  Object.assign(consv, { equipamento: tp01.id, ids: { rocada, remendo, comum, idRocada, br: br.id, fRemendo: fRemendo.id, eqC: eqC.id } })
+}
+
 // ── 11. Segurança e papéis (migração 0035): duas empresas, um usuário de cada papel ───────────────────────────
 {
   const { createClient: cc } = await import('@supabase/supabase-js')
@@ -1451,6 +1877,118 @@ check('a cópia ajustada calcula (o mês a mês do item que virou analítico com
         !!assinatura.error,
       `B=${semB.data?.length ?? semB.error?.code} cli=${semC.data?.length ?? semC.error?.code} anon=${semAnon.data?.length ?? semAnon.error?.code} eng=${semE.data?.length ?? semE.error?.code} grava=${semGrava.error?.code ?? 'gravou'} interna=${assinatura.error?.code ?? 'chamou'}`
     )
+  }
+
+  // 0078 e 0079: conserva. As funções novas recusam quem não entrou, a outra empresa e quem não planeja a obra;
+  // as tabelas novas só são lidas pela equipe da obra; o apontador lança pelo app e lê pelo catálogo.
+  {
+    const OC = obraCons.id
+    for (const p of [eng, cli, apt]) await fn('grant-obra-permissao', { obra_id: OC, user_id: p.id })
+    const novas = [
+      ['obra_definir_modalidade', { _obra_id: OC, _modalidade: 'obra' }],
+      ['conserva_servico_salvar', { _obra_id: OC, _servico: { descricao: 'Serviço indevido', unidade: 'm' } }],
+      ['conserva_frente_servicos_salvar', { _frente_id: consv.frente, _servicos: [] }],
+      ['trecho_marcos_salvar', { _trecho_id: consv.trecho, _marcos: [] }],
+      ['campo_eixos', { _obra_id: OC }]
+    ]
+    for (const [f, a] of novas) {
+      const an = await novoCliente().rpc(f, a)
+      const ou = await u.admB.c.rpc(f, a)
+      const cl = await u.cli.c.rpc(f, a)
+      check(`${f}: recusa quem não entrou, o adm de outra empresa e o cliente da obra`, !!an.error && !!ou.error && !!cl.error, `${an.error?.code ?? 'passou'} / ${ou.error?.code ?? 'passou'} / ${cl.error?.code ?? 'passou'}`)
+    }
+    const aptRecusas = []
+    for (const [f, a] of novas.slice(0, 4)) aptRecusas.push((await u.apt.c.rpc(f, a)).error?.code ?? 'passou')
+    const engModalidade = await u.eng.c.rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'obra' })
+    const engDireto = await u.eng.c.from('obras').update({ modalidade: 'obra' }).eq('id', OC).select('modalidade')
+    const admVolta = await u.admA.c.rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'obra' })
+    const admConserva = await u.admA.c.rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'conserva' })
+    check(
+      'conserva: o apontador da obra não cadastra nem muda marcos; a modalidade só muda pelo administrador (o engenheiro da obra não)',
+      aptRecusas.every((c) => c !== 'passou') && !!engModalidade.error && (engDireto.data ?? []).length === 0 && admVolta.data === 'obra' && admConserva.data === 'conserva',
+      `${aptRecusas.join(',')} / ${engModalidade.error?.code ?? 'passou'} / ${engDireto.data?.length ?? engDireto.error?.code} / ${admVolta.data} / ${admConserva.data ?? admConserva.error?.message}`
+    )
+    const internas = [
+      ['fn_eixo_projetar', { _trecho_id: consv.trecho, _lat: -16.7, _lng: -49.3 }],
+      ['fn_eixo_projecoes', { _trecho_id: consv.trecho, _pontos: [[-16.7, -49.3]] }],
+      ['fn_eixo_versao', { _trecho_id: consv.trecho }],
+      ['fn_eixo_reamostrar', { _geo: { type: 'LineString', coordinates: [[-49.3, -16.7], [-49.31, -16.7]] }, _passo: 50 }],
+      ['fn_trecho_marcos_projetar', { _trecho_id: consv.trecho }]
+    ]
+    const internasEng = []
+    for (const [f, a] of internas) internasEng.push((await u.eng.c.rpc(f, a)).error?.code ?? 'passou')
+    check('conserva: as funções internas do eixo não são chamadas nem pelo engenheiro da obra', internasEng.every((c) => c !== 'passou'), internasEng.join(','))
+
+    // o engenheiro da obra cadastra; tabelas novas: quem lê e quem grava
+    const engServico = await u.eng.c.rpc('conserva_servico_salvar', { _obra_id: OC, _servico: { descricao: 'Capina manual', unidade: 'm²', modo_medicao: 'extensao_largura', pede_lado: true } })
+    const engFrente = await u.eng.c.from('obra_frente').insert({ obra_id: OC, nome: 'Capina', layout: 'area_lado' }).select('id').single()
+    const engFs = await u.eng.c.rpc('conserva_frente_servicos_salvar', { _frente_id: engFrente.data?.id, _servicos: [engServico.data] })
+    const engMarcos = await u.eng.c.rpc('trecho_marcos_salvar', { _trecho_id: consv.trecho, _marcos: [{ km: 190, lat: -16.7, lng: -49.3 }, { km: 191, lat: -16.7, lng: -49.309389 }] })
+    check('conserva: o engenheiro da obra cadastra serviço, frente, serviços da frente e marcos', !engServico.error && !engFrente.error && engFs.data === 1 && engMarcos.data === 2, `${engServico.error?.message ?? 'ok'} / ${engFrente.error?.message ?? 'ok'} / ${engFs.error?.message ?? engFs.data} / ${engMarcos.error?.message ?? engMarcos.data}`)
+    const tabelas = ['obra_contrato', 'obra_frente', 'obra_frente_servico', 'obra_equipamento', 'obra_trecho_marco']
+    const leitura = {}
+    for (const t of tabelas) {
+      const le = async (c) => {
+        const r = await c.from(t).select('obra_id').eq('obra_id', OC)
+        return r.error ? `erro ${r.error.code}` : r.data.length
+      }
+      leitura[t] = { eng: await le(u.eng.c), admA: await le(u.admA.c), admB: await le(u.admB.c), cli: await le(u.cli.c), apt: await le(u.apt.c), anon: await le(novoCliente()) }
+    }
+    check(
+      'conserva: contratos, frentes, serviços das frentes, equipamentos e marcos são lidos pela equipe da obra; outra empresa, cliente, apontador e quem não entrou não leem',
+      tabelas.every((t) => leitura[t].eng > 0 && leitura[t].admA > 0 && leitura[t].admB === 0 && leitura[t].cli === 0 && leitura[t].apt === 0 && String(leitura[t].anon).startsWith('erro')),
+      JSON.stringify(leitura)
+    )
+    const gravaApt = await u.apt.c.from('obra_frente').insert({ obra_id: OC, nome: 'Frente do apontador', layout: 'contagem' })
+    const gravaCli = await u.cli.c.from('obra_contrato').insert({ obra_id: OC, numero: '77' })
+    const gravaB = await u.admB.c.from('obra_equipamento').update({ apelido: 'Invadido' }).eq('obra_id', OC).select('id')
+    const apagaB = await u.admB.c.from('obra_frente').delete().eq('obra_id', OC).select('id')
+    const veiculoB = await q('frota_veiculo', (t) => t.insert({ empresa_id: empB.id, prefixo: `TRB-${STAMP}`, tipo: 'trator' }).select())
+    const equipAlheio = await sb.from('obra_equipamento').insert({ obra_id: OC, veiculo_id: veiculoB[0].id, apelido: 'TP da outra empresa' })
+    await q('frota_veiculo', (t) => t.delete().eq('id', veiculoB[0].id).select('id'))
+    check(
+      'conserva: apontador e cliente não gravam o cadastro, a outra empresa não altera nem apaga, e veículo de outra empresa não vira equipamento da obra',
+      !!gravaApt.error && !!gravaCli.error && (gravaB.data ?? []).length === 0 && (apagaB.data ?? []).length === 0 && /Veículo de outra empresa/.test(equipAlheio.error?.message ?? ''),
+      `${gravaApt.error?.code ?? 'gravou'} / ${gravaCli.error?.code ?? 'gravou'} / ${gravaB.data?.length} / ${apagaB.data?.length} / ${equipAlheio.error?.message}`
+    )
+
+    // app de campo: o apontador da obra lê o catálogo e os eixos e lança com medida; o que não é da obra, não
+    const aptCat = await u.apt.c.rpc('campo_catalogo', { _obra_id: OC })
+    const aptEixos = await u.apt.c.rpc('campo_eixos', { _obra_id: OC })
+    const aptUuid = crypto.randomUUID()
+    const aptSync = await u.apt.c.rpc('campo_sync_producao', { _registros: [{
+      app_uuid: aptUuid, obra_id: OC, data: iso(ontem), item_orcamentario_id: consv.ids.rocada, trecho_id: consv.ids.br, posicao_inicio_m: 100, posicao_fim_m: 300,
+      medida: { lado: 'LD', largura_m: 4, equipamento_id: consv.equipamento, gps: { inicio: { lat: -16.7, lng: -49.301, posicao_m: 100 }, fim: { lat: -16.7, lng: -49.3028, posicao_m: 650 } } }
+    }] })
+    const [aptRow] = await q('acompanhamento_producao', (t) => t.select('quantidade, criado_por, origem, gps_desvio_m, equipe_id').eq('app_uuid', aptUuid))
+    await fn('revoke-obra-permissao', { obra_id: OC, user_id: apt.id })
+    const aptSemObra = await u.apt.c.rpc('campo_eixos', { _obra_id: OC })
+    const aptSemObraSync = await u.apt.c.rpc('campo_sync_producao', { _registros: [{ app_uuid: crypto.randomUUID(), obra_id: OC, data: iso(ontem), item_orcamentario_id: consv.ids.comum, quantidade: 1 }] })
+    check(
+      'app de campo na conserva: o apontador da obra recebe catálogo e eixos e lança com medida (desvio de 350 m marcado); sem a obra liberada, nada',
+      aptCat.data?.servicos_medida?.length >= 4 && aptCat.data?.frentes?.length >= 3 && aptEixos.data?.length === 1 && aptEixos.data[0].marcos.length === 2 &&
+        aptSync.data?.aceitos?.length === 1 && Number(aptRow?.quantidade) === 0.08 && aptRow?.criado_por === apt.id && aptRow?.origem === 'campo' && Number(aptRow?.gps_desvio_m) === 350 && aptRow?.equipe_id === consv.ids.eqC &&
+        !!aptSemObra.error && aptSemObraSync.data?.rejeitados?.length === 1,
+      JSON.stringify({ sync: aptSync.data ?? aptSync.error?.message, row: aptRow, semObra: aptSemObra.error?.code, semObraSync: aptSemObraSync.data?.rejeitados?.[0]?.motivo })
+    )
+
+    // o cliente lê a produção pela função dele: recebe as colunas novas e não recebe o gps
+    const cliProd = await u.cli.c.rpc('cliente_producao', { _obra_id: OC })
+    const cliDireto = await u.cli.c.from('acompanhamento_producao').select('id, gps').eq('obra_id', OC)
+    const cliLinha = (cliProd.data ?? []).find((l) => l.app_uuid === aptUuid)
+    check(
+      'cliente_producao: o cliente da obra vê frente, lado, medidas e o desvio, e não recebe a posição do celular',
+      !cliProd.error && (cliProd.data ?? []).length > 5 && cliLinha?.frente_nome === 'Roçada mecanizada' && cliLinha?.lado_rotulo === 'Sul' && Number(cliLinha?.largura_m) === 4 && cliLinha?.tem_gps === true &&
+        Number(cliLinha?.gps_desvio_m) === 350 && !('gps' in (cliLinha ?? { gps: 1 })) && (cliDireto.data ?? []).length === 0,
+      `${cliProd.error?.message ?? cliProd.data?.length} / ${JSON.stringify(cliLinha ? [cliLinha.frente_nome, cliLinha.lado_rotulo, cliLinha.tem_gps, Object.keys(cliLinha).includes('gps')] : null)} / ${cliDireto.data?.length ?? cliDireto.error?.code}`
+    )
+
+    // a capacidade sai da empresa (os testes de capacidade abaixo contam as linhas dela): a obra continua de conserva,
+    // mas a modalidade não é dada de novo
+    await sb.from('empresa_capacidade').delete().eq('empresa_id', empresa.id).eq('chave', 'conserva')
+    const semCapDeNovo = await u.admA.c.rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'conserva' })
+    const [obraAinda] = await q('obras', (t) => t.select('modalidade').eq('id', OC))
+    check('conserva: sem a capacidade a modalidade não é dada de novo, e a obra que já é de conserva continua', !!semCapDeNovo.error && obraAinda.modalidade === 'conserva', `${semCapDeNovo.error?.message} / ${obraAinda.modalidade}`)
   }
 
   // 0069: estoque. O saldo segue a leitura que ajusta; quem é de outra empresa não lê nem lança; o cliente não vê.
@@ -1943,11 +2481,15 @@ check('a cópia ajustada calcula (o mês a mês do item que virou analítico com
 // ── 9. Excluir obra inteira: as travas de exclusão (aditivo aplicado, linha de base, cadeia) não impedem ────────
 const recDireto = await sb.from('recurso').delete().eq('obra_id', obraTr.id)
 check('fora da exclusão da obra, recurso usado em composição continua protegido', !!recDireto.error, recDireto.error?.message?.slice(0, 90))
-for (const o of [obraRev, obraTr, obraCampo, obraInd]) {
+for (const o of [obraRev, obraTr, obraCampo, obraInd, obraCons]) {
   const del = await fn('delete-obra', { obra_id: o.id })
   const resto = await q('obras', (t) => t.select('id').eq('id', o.id))
   check(`excluir obra ${o.codigo} (composições, orçamento, planos)`, del.ok === true && resto.length === 0, JSON.stringify(del).slice(0, 120))
 }
+
+// os tratores da conserva só saem da frota depois das obras em que tinham apelido
+const tratores = await sb.from('frota_veiculo').delete().in('id', consv.veiculos ?? []).select('id')
+check('veículo que foi equipamento de obra sai da frota depois que a obra é excluída', (tratores.data ?? []).length === 3, tratores.error?.message ?? String(tratores.data?.length))
 
 console.log(`\n${falhas === 0 ? 'TUDO OK' : `${falhas} falha(s)`} — obra ${obra.codigo} (${obraId}) mantida no stack local para inspeção.`)
 process.exit(falhas === 0 ? 0 : 1)

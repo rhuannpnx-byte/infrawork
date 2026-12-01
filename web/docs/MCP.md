@@ -43,7 +43,7 @@ pode ser revogado). O banco guarda só o hash.
 
 ## Ferramentas
 
-33 ferramentas, agrupadas por área com o campo `acao` (cabe no limite de 40 de clientes como o Cursor):
+35 ferramentas, agrupadas por área com o campo `acao` (cabe no limite de 40 de clientes como o Cursor):
 
 - **Contexto:** `quem_sou`, `consultar` (leitura genérica de tabelas/views permitidas, paginando).
 - **Gerencial:** `obras`, `usuarios`, `trechos`.
@@ -52,8 +52,10 @@ pode ser revogado). O banco guarda só o hash.
 - **Composições:** `recursos`, `composicoes`, `servicos_catalogo`.
 - **Planejamento:** `planos`, `tarefas`, `dependencias_marcos`, `cronograma`, `quantidades_locais`, `calendarios`,
   `equipes`.
-- **Acompanhamento:** `producao`, `parametros_servico`, `transporte`, `viagens`, `estoque`, `frota`, `alertas`, `fotos`,
-  `analises`.
+- **Acompanhamento:** `producao`, `parametros_servico`, `conserva` (obra de conserva: contratos, frentes de serviço,
+  serviços com a forma de medir e equipamentos com apelido), `transporte`, `viagens`, `estoque`, `frota`, `alertas`,
+  `fotos`, `analises`.
+- **Integrações:** `integracoes` (SIGA: vínculo da obra, de-para, gravação, fila e documentos).
 
 Além das ferramentas: o recurso `infrawork://guia` (ordem das operações e regras do domínio, para a IA ler antes) e os
 prompts `montar_obra`, `importar_orcamento`, `planejar_quantidades`, `lancar_viagens`, `situacao_obra`.

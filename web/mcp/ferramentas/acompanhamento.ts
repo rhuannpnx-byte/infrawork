@@ -17,10 +17,26 @@ const MATERIAL = z.object({
   recurso_id: z.string().uuid().nullable().optional()
 })
 
+const GPS_PONTO = z
+  .object({
+    lat: z.number(),
+    lng: z.number(),
+    precisao_m: z.number().nullable().optional(),
+    posicao_m: z.number().nullable().optional().describe('posição no eixo pela posição do celular'),
+    em: z.string().nullable().optional()
+  })
+  .optional()
+
 const LANCAMENTO = z.object({
   data: DATA,
   item_orcamentario_id: z.string().uuid().describe('serviço (agrupador) lançado'),
-  quantidade: z.number(),
+  quantidade: z
+    .number()
+    .optional()
+    .describe(
+      'obrigatória na forma quantidade e na contagem; em serviço medido por extensão, área ou dimensões o banco ' +
+        'calcula pelas medidas e ignora este valor'
+    ),
   equipe_id: z.string().uuid().nullable().optional(),
   encarregado_id: z.string().uuid().nullable().optional(),
   frente: z.string().nullable().optional(),
@@ -30,9 +46,45 @@ const LANCAMENTO = z.object({
   posicao_inicio_m: z.number().nullable().optional(),
   posicao_fim_m: z.number().nullable().optional(),
   obs: z.string().nullable().optional(),
+  frente_id: z
+    .string()
+    .uuid()
+    .nullable()
+    .optional()
+    .describe('frente de serviço (conserva); sem ela vale a única frente ativa do serviço'),
+  equipamento_id: z
+    .string()
+    .uuid()
+    .nullable()
+    .optional()
+    .describe('equipamento da obra (conserva.equipamentos); sem equipe, vale a dele'),
+  lado: z.enum(['LD', 'CC', 'LE']).nullable().optional().describe('lado do local'),
+  faixa: z.string().max(20).nullable().optional(),
+  comprimento_m: z
+    .number()
+    .positive()
+    .nullable()
+    .optional()
+    .describe('dimensoes: comprimento em metros'),
+  largura_m: z.number().positive().nullable().optional().describe('metros'),
+  espessura_m: z.number().positive().nullable().optional().describe('metros (5 cm = 0.05)'),
+  chuva: z.boolean().optional(),
+  gps: z.object({ inicio: GPS_PONTO, fim: GPS_PONTO }).nullable().optional(),
   materiais: z.array(MATERIAL).optional()
 })
 type Lancamento = z.infer<typeof LANCAMENTO>
+
+const CHAVES_MEDIDA = [
+  'frente_id',
+  'equipamento_id',
+  'lado',
+  'faixa',
+  'comprimento_m',
+  'largura_m',
+  'espessura_m',
+  'chuva',
+  'gps'
+] as const
 
 function linha(obra: string, l: Lancamento) {
   return {
@@ -41,14 +93,16 @@ function linha(obra: string, l: Lancamento) {
     item_orcamentario_id: l.item_orcamentario_id,
     equipe_id: l.equipe_id ?? null,
     encarregado_id: l.encarregado_id ?? null,
-    quantidade: l.quantidade,
+    quantidade: l.quantidade ?? null,
     frente: l.frente?.trim() || null,
     estaca_inicial: l.estaca_inicial?.trim() || null,
     estaca_final: l.estaca_final?.trim() || null,
     trecho_id: l.trecho_id ?? null,
     posicao_inicio_m: l.trecho_id ? (l.posicao_inicio_m ?? null) : null,
     posicao_fim_m: l.trecho_id ? (l.posicao_fim_m ?? null) : null,
-    obs: l.obs?.trim() || null
+    obs: l.obs?.trim() || null,
+    // medida: só o que veio (na edição, a chave que não vai fica como está no banco)
+    ...Object.fromEntries(CHAVES_MEDIDA.filter((k) => l[k] !== undefined).map((k) => [k, l[k]]))
   }
 }
 
@@ -87,7 +141,14 @@ export const producao = ferramenta({
     'editar | excluir | lote (várias linhas; origem importacao com importacao_id para desfazer) | importar ' +
     '(planilha do modelo; prévia sem confirmar) | desfazer_importacao. Regras do banco: sem data futura; ' +
     'serviço sem composição não recebe produção; serviço lançado por viagens recusa produção manual (use ' +
-    'viagens); serviço com exige_local pede trecho e faixa em metros; material controlado pela parametrização.',
+    'viagens); serviço com exige_local pede trecho e faixa em metros; material controlado pela parametrização. ' +
+    'Serviço com forma de medir (parametros_servico.modo_medicao): o banco calcula a quantidade e ignora a ' +
+    'enviada — extensao: posicao_inicio_m e posicao_fim_m; extensao_largura: + largura_m; dimensoes: ' +
+    'comprimento_m, largura_m, espessura_m e posicao_inicio_m; contagem: quantidade e posição. Serviço que pede ' +
+    'lado (LD, CC, LE) só lança em local com esse lado: um lançamento por lado. frente_id é exigida quando o ' +
+    'serviço está em mais de uma frente; frente por equipamento exige equipamento_id. listar devolve também ' +
+    'frente_nome, contrato_numero, equipamento_apelido, lado, lado_rotulo, faixa, medidas, chuva e gps_desvio_m ' +
+    '(diferença entre o km lançado e o km pelo celular).',
   entrada: {
     acao: z.enum([
       'listar',
@@ -257,12 +318,26 @@ export const parametrosServico = ferramenta({
     'vem das fichas de viagem), controle de material (recurso, unidade, obrigatório), observação e se exige ' +
     'local (trecho + estacas). Nas viagens: medicao_viagem volume | peso (peso exige o ticket da balança); a ' +
     'quantidade da viagem é lançada na unidade do serviço (empolamento e densidade ficam com quem lança). ' +
+    'Forma de medir (modo_medicao): quantidade (digitada, o padrão) | extensao (posição final − inicial) | ' +
+    'extensao_largura (× largura) | dimensoes (comprimento × largura × espessura) | contagem (digitada, com ' +
+    'posição e lado); medida_fator multiplica metros, m² ou m³ para dar a unidade do serviço (ha 0.0001, km ' +
+    '0.001, t 2.4). Com medida o banco calcula a quantidade. pede_lado, pede_faixa, pede_chuva e pede_gps dizem o ' +
+    'que o formulário pede (só em serviço com forma de medir; lado e faixa são cobrados pelo banco). Extensão e ' +
+    'dimensões ligam exige_local sozinhas; viagens não combinam com forma de medir. ' +
     'acao: listar | salvar (um serviço por vez).',
   entrada: {
     acao: z.enum(['listar', 'salvar']),
     obra_id: OBRA,
     item_orcamentario_id: z.string().uuid().optional(),
     modo_lancamento: z.enum(['quantidade', 'viagens']).optional(),
+    modo_medicao: z
+      .enum(['quantidade', 'extensao', 'extensao_largura', 'dimensoes', 'contagem'])
+      .optional(),
+    medida_fator: z.number().positive().optional(),
+    pede_lado: z.boolean().optional(),
+    pede_faixa: z.boolean().optional(),
+    pede_chuva: z.boolean().optional(),
+    pede_gps: z.boolean().optional(),
     controla_material: z.boolean().optional(),
     material_recurso_id: z.string().uuid().nullable().optional(),
     material_unidade: z.string().nullable().optional(),
@@ -288,6 +363,12 @@ export const parametrosServico = ferramenta({
       habilita_obs: true,
       exige_local: false,
       medicao_viagem: 'volume',
+      modo_medicao: 'quantidade',
+      medida_fator: 1,
+      pede_lado: false,
+      pede_faixa: false,
+      pede_chuva: false,
+      pede_gps: false,
       ...(atual ?? {}),
       item_orcamentario_id: id,
       obra_id: a.obra_id
@@ -300,7 +381,13 @@ export const parametrosServico = ferramenta({
       'material_obrigatorio',
       'habilita_obs',
       'exige_local',
-      'medicao_viagem'
+      'medicao_viagem',
+      'modo_medicao',
+      'medida_fator',
+      'pede_lado',
+      'pede_faixa',
+      'pede_chuva',
+      'pede_gps'
     ] as const)
       if (a[k] !== undefined) p[k] = a[k]
     if (!p.controla_material) {
@@ -554,7 +641,9 @@ export const frota = ferramenta({
   nome: 'frota',
   titulo: 'Frota (veículos) e FleetHub',
   descricao:
-    'Veículos da empresa (caminhões etc.) com capacidade em m³/t; os sincronizados da FleetHub têm os dados de ' +
+    'Veículos da empresa (caminhões, máquinas e tratores; tipo basculante, carreta, betoneira, pipa, caminhao, ' +
+    'escavadeira, retroescavadeira, carregadeira, trator ou outro) com capacidade em m³/t; os sincronizados da ' +
+    'FleetHub têm os dados de ' +
     'lá só leitura. acao: listar | salvar (manual: cria/edita) | excluir | capacidade_modelo (aplica a capacidade ' +
     'a todos do mesmo modelo, menos os que a FleetHub informa) | obras_fleethub (obras da FleetHub e vínculos da ' +
     'obra) | vincular / desvincular (obra InfraWork ↔ obra FleetHub) | sincronizar (roda a sincronização) | ' +

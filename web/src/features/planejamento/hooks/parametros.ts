@@ -3,8 +3,10 @@
  * por quantidade ou por viagens, com ou sem controle de material, observação e local obrigatório. Sem linha = padrão.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ModoMedicao } from '@/lib/medida/calculo'
 import { supabase } from '@/lib/supabase/client'
 
+export type { ModoMedicao }
 export type ModoLancamento = 'quantidade' | 'viagens'
 /** Viagem medida por volume ou por peso (peso exige o ticket da balança); a quantidade é lançada na unidade do serviço. */
 export type MedicaoViagem = 'volume' | 'peso'
@@ -19,6 +21,14 @@ export interface ServicoParametro {
   habilita_obs: boolean
   exige_local: boolean
   medicao_viagem: MedicaoViagem
+  /** forma de medir (migração 0079): com medida, o banco calcula a quantidade */
+  modo_medicao: ModoMedicao
+  /** multiplica metros, m² ou m³ para dar a unidade do serviço (ha = 0,0001; km = 0,001; t = 2,4) */
+  medida_fator: number
+  pede_lado: boolean
+  pede_faixa: boolean
+  pede_chuva: boolean
+  pede_gps: boolean
 }
 
 export const PARAMETRO_PADRAO: Omit<ServicoParametro, 'item_orcamentario_id'> = {
@@ -29,7 +39,13 @@ export const PARAMETRO_PADRAO: Omit<ServicoParametro, 'item_orcamentario_id'> = 
   material_obrigatorio: true,
   habilita_obs: true,
   exige_local: false,
-  medicao_viagem: 'volume'
+  medicao_viagem: 'volume',
+  modo_medicao: 'quantidade',
+  medida_fator: 1,
+  pede_lado: false,
+  pede_faixa: false,
+  pede_chuva: false,
+  pede_gps: false
 }
 
 export interface ServicoParametrizavel {
@@ -105,11 +121,16 @@ export function useParametrosServicos(
       const { data, error } = await supabase
         .from('servico_parametro')
         .select(
-          'item_orcamentario_id, modo_lancamento, controla_material, material_recurso_id, material_unidade, material_obrigatorio, habilita_obs, exige_local, medicao_viagem'
+          'item_orcamentario_id, modo_lancamento, controla_material, material_recurso_id, material_unidade, material_obrigatorio, habilita_obs, exige_local, medicao_viagem, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps'
         )
         .eq('obra_id', obraId!)
       if (error) throw error
-      return new Map(((data ?? []) as ServicoParametro[]).map((p) => [p.item_orcamentario_id, p]))
+      return new Map(
+        ((data ?? []) as ServicoParametro[]).map((p) => [
+          p.item_orcamentario_id,
+          { ...p, medida_fator: Number(p.medida_fator) }
+        ])
+      )
     }
   })
 }

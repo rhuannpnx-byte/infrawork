@@ -192,6 +192,25 @@ export function useLancamentosDia(
   })
 }
 
+const CHAVES_MEDIDA = [
+  'frente_id',
+  'equipamento_id',
+  'lado',
+  'faixa',
+  'comprimento_m',
+  'largura_m',
+  'espessura_m',
+  'chuva',
+  'gps'
+] as const
+
+/** As chaves de medida que o lançamento trouxe (a que não vem não vai: na edição o banco a deixa como está). */
+function medidaDe(input: LancamentoInput): Record<string, unknown> {
+  const m: Record<string, unknown> = {}
+  for (const k of CHAVES_MEDIDA) if (input[k] !== undefined) m[k] = input[k]
+  return m
+}
+
 /** Registro para a producao_salvar: produção + materiais numa transação (materiais ausentes = não mexe). */
 function rowDe(input: LancamentoInput): Record<string, unknown> {
   return {
@@ -208,6 +227,7 @@ function rowDe(input: LancamentoInput): Record<string, unknown> {
     posicao_inicio_m: input.trecho_id ? (input.posicao_inicio_m ?? null) : null,
     posicao_fim_m: input.trecho_id ? (input.posicao_fim_m ?? null) : null,
     obs: input.obs?.trim() || null,
+    ...medidaDe(input),
     ...(input.materiais
       ? {
           materiais: input.materiais

@@ -16,7 +16,9 @@ export const obras = ferramenta({
     'itens pendentes) | criar (nome, codigo; cria o calendário padrão — os locais vêm em trechos.criar) | editar ' +
     '(nome, código, status, rodovia, trecho, extensão, data-base do orçamento, datas planejadas) | ativar ' +
     '(ativa true/false: some da seleção, nada é apagado) | excluir (apaga a obra e tudo dela) | criar_empresa ' +
-    '(só god). Criar/excluir obra: god ou adm da empresa.',
+    '(só god) | definir_modalidade (modalidade obra | conserva: a conserva é o contrato recorrente, com frentes de ' +
+    'serviço e lançamento por medida, sem cronograma; exige a capacidade conserva da empresa; só god e adm). ' +
+    'Criar/excluir obra: god ou adm da empresa.',
   entrada: {
     acao: z.enum([
       'listar',
@@ -26,10 +28,12 @@ export const obras = ferramenta({
       'editar',
       'ativar',
       'excluir',
-      'criar_empresa'
+      'criar_empresa',
+      'definir_modalidade'
     ]),
     obra_id: OBRA.optional(),
     empresa_id: z.string().uuid().optional(),
+    modalidade: z.enum(['obra', 'conserva']).optional(),
     nome: z.string().optional(),
     codigo: z.string().optional(),
     status: z.string().optional(),
@@ -47,7 +51,7 @@ export const obras = ferramenta({
   cobre: {
     tabelas: ['obras', 'empresas'],
     funcoes: ['create-obra', 'set-obra-ativa', 'delete-obra', 'create-empresa'],
-    rpcs: ['excluir_obra', 'obra_prontidao']
+    rpcs: ['excluir_obra', 'obra_prontidao', 'obra_definir_modalidade']
   },
   async executar(a) {
     const obra = () => exigir(a.obra_id, 'obra_id', a.acao)
@@ -61,7 +65,7 @@ export const obras = ferramenta({
         const [trechos, planos, resumo] = await Promise.all([
           ler('obra_trecho', {
             colunas:
-              'id, nome, tipo, comprimento_m, unidade_espaco_padrao, marcador_valor_inicial, geometry_sentido',
+              'id, nome, tipo, comprimento_m, unidade_espaco_padrao, marcador_valor_inicial, geometry_sentido, lado_rotulos',
             filtros: [eq('obra_id', obra())],
             ordem: [{ coluna: 'ordem' }]
           }),
@@ -118,6 +122,13 @@ export const obras = ferramenta({
       }
       case 'criar_empresa':
         return fn('create-empresa', { nome: exigir(a.nome, 'nome', a.acao), cnpj: a.cnpj })
+      case 'definir_modalidade': {
+        const modalidade = await rpc<string>('obra_definir_modalidade', {
+          _obra_id: obra(),
+          _modalidade: exigir(a.modalidade, 'modalidade', a.acao)
+        })
+        return { obra_id: obra(), modalidade }
+      }
     }
   }
 })
@@ -230,9 +241,22 @@ export const trechos = ferramenta({
     'natural|invertido (numeração contra o desenho). acao: listar | criar | editar | excluir | geometria (KML/KMZ ' +
     'em base64 ou coordenadas [[lng,lat],…]; eixo: a polilinha, calcula comprimento e limites; área: o contorno ' +
     '(polígono), que aparece no mapa das fotos) | sincronizar_tarefas (reaplica os ' +
-    'locais nas tarefas depois de mudar comprimento/estaqueamento).',
+    'locais nas tarefas depois de mudar comprimento/estaqueamento) | marcos (lista os marcos de km do eixo) | ' +
+    'marcos_salvar (marcos [{km, lat, lng}]: troca todos os marcos do eixo; o banco calcula a posição pela ' +
+    'numeração e a distância no traçado, e o app de campo usa os marcos para dar o km pela posição do celular; ' +
+    'exige o traçado). lado_rotulos: os lados do local com o nome da rodovia, ex. {"LD":"Sul","LE":"Norte"} (só ' +
+    'LD, CC, LE; null tira os lados); serviço que pede lado só lança em local com o lado.',
   entrada: {
-    acao: z.enum(['listar', 'criar', 'editar', 'excluir', 'geometria', 'sincronizar_tarefas']),
+    acao: z.enum([
+      'listar',
+      'criar',
+      'editar',
+      'excluir',
+      'geometria',
+      'sincronizar_tarefas',
+      'marcos',
+      'marcos_salvar'
+    ]),
     obra_id: OBRA,
     id: z.string().uuid().optional(),
     nome: z.string().optional(),
@@ -252,12 +276,25 @@ export const trechos = ferramenta({
       .describe('valor do marcador no início (ex.: km 12 → 12)'),
     geometry_sentido: z.enum(['natural', 'invertido']).optional(),
     cor: z.string().optional(),
+    lado_rotulos: z
+      .object({ LD: z.string().optional(), CC: z.string().optional(), LE: z.string().optional() })
+      .strict()
+      .nullable()
+      .optional()
+      .describe('nome de cada lado do local (direito, canteiro central, esquerdo)'),
+    marcos: z
+      .array(z.object({ km: z.number(), lat: z.number(), lng: z.number() }))
+      .optional()
+      .describe('marcos_salvar: km é o valor do marcador na unidade do local'),
     kml_base64: z.string().optional(),
     coordenadas: z.array(z.array(z.number())).optional(),
     confirmar: CONFIRMAR
   },
   destrutiva: true,
-  cobre: { tabelas: ['obra_trecho'], rpcs: ['trecho_sync_tarefas'] },
+  cobre: {
+    tabelas: ['obra_trecho', 'obra_trecho_marco'],
+    rpcs: ['trecho_sync_tarefas', 'trecho_marcos_salvar']
+  },
   async executar(a) {
     const id = () => exigir(a.id, 'id', a.acao)
     const campos = () => {
@@ -272,7 +309,8 @@ export const trechos = ferramenta({
         'comprimento_m',
         'marcador_valor_inicial',
         'geometry_sentido',
-        'cor'
+        'cor',
+        'lado_rotulos'
       ] as const)
         if (a[k] !== undefined) p[k] = a[k]
       return p
@@ -282,7 +320,8 @@ export const trechos = ferramenta({
         return ler('obra_trecho', {
           colunas:
             'id, nome, tipo, ordem, cor, unidade_espaco_padrao, unidade_custom_label, unidade_custom_divisor_m, ' +
-            'marcador_valor_inicial, comprimento_m, geometry_comprimento_m, geometry_sentido, geometry_bounds',
+            'marcador_valor_inicial, comprimento_m, geometry_comprimento_m, geometry_sentido, geometry_bounds, ' +
+            'lado_rotulos, eixo_versao:geometry_campo->>versao',
           filtros: [eq('obra_id', a.obra_id)],
           ordem: [{ coluna: 'ordem' }]
         })
@@ -345,6 +384,26 @@ export const trechos = ferramenta({
           resultado: await rpc('trecho_sync_tarefas', { _obra_id: a.obra_id }),
           calculo: await recalcularEmEdicao(a.obra_id)
         }
+      case 'marcos':
+        return ler('obra_trecho_marco', {
+          colunas: 'id, km, posicao_m, lat, lng, dist_m',
+          filtros: [eq('trecho_id', id())],
+          ordem: [{ coluna: 'km' }]
+        })
+      case 'marcos_salvar': {
+        const marcos = exigir(a.marcos, 'marcos', a.acao)
+        const pedido = pedirConfirmacao(a.confirmar, 'trocar os marcos de km do local', {
+          id: id(),
+          marcos_atuais: await contar('obra_trecho_marco', [eq('trecho_id', id())]),
+          marcos_novos: marcos.length
+        })
+        if (pedido) return pedido
+        const gravados = await rpc<number>('trecho_marcos_salvar', {
+          _trecho_id: id(),
+          _marcos: marcos
+        })
+        return { trecho_id: id(), marcos: gravados }
+      }
     }
   }
 })
