@@ -2,10 +2,18 @@
 // (web/docs/siga/MAPEAMENTO.md) e grava. O encarregado, a prioridade e o material saem do cadastro do SIGA, como
 // o SIGA web os grava (siga-producao-regras.ts). Em simulação monta e guarda o que gravaria, sem tocar no SIGA.
 // Nada é apagado lá: excluir é marcar deletado = 'S'.
+// Serviço com forma de medir (siga-obs-medida.ts): o número é o da medida escolhida no de-para, a chuva é a do
+// lançamento, a observação começa pelo resumo do que o SIGA não tem e a posição única vai só como estaca inicial.
 
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { consultar, executar, motivoDoErroSiga, type ConexaoSiga } from './siga.ts'
-import { faixaDaEstaca, metrosParaTextoDoMarcador, type EixoDoLocal } from './siga-estaca.ts'
+import { estacaDoLancamento, faixaDaEstaca, type EixoDoLocal } from './siga-estaca.ts'
+import {
+  comporObs,
+  faltaParaMedida,
+  quantidadeParaSiga,
+  type MedidaDoSiga
+} from './siga-obs-medida.ts'
 import { perfilNoSiga, temProjeto, type PerfilSiga } from './siga-perfil.ts'
 import {
   colunasQueMudam,
@@ -38,9 +46,26 @@ interface ItemDaFila {
     externo_estaca: string | null
     posicao_inicio_m: number | null
     posicao_fim_m: number | null
+    /** a do lançamento daqui; a do que nasceu no SIGA é a de lá */
     chuva: boolean
+    lado?: string | null
+    lado_rotulo?: string | null
+    faixa?: string | null
+    comprimento_m?: number | null
+    largura_m?: number | null
+    espessura_m?: number | null
+    equipamento?: { apelido: string | null; prefixo: string | null } | null
+    frente?: string | null
+    contrato?: string | null
   } | null
-  servico: { externo_id: number; fator: number | null } | null
+  servico: {
+    externo_id: number
+    fator: number | null
+    /** o número que vai ao SIGA (de-para); sem ele, a quantidade */
+    medida?: MedidaDoSiga | null
+    /** a forma de medir do serviço daqui */
+    modo_medicao?: string | null
+  } | null
   equipe: { externo_id: number; nome: string } | null
   encarregado: { externo_id: number; nome: string } | null
   local: { externo_id: number; nome: string; eixo: EixoDoLocal | null } | null
@@ -61,7 +86,6 @@ const corte = (v: unknown, n: number): string | null => {
   const s = v == null ? '' : String(v).trim()
   return s === '' ? null : s.slice(0, n)
 }
-const arred2 = (n: number): number => Math.round(n * 100) / 100
 const cod = (v: unknown): number | null => {
   const n = Number(v)
   return Number.isFinite(n) && n > 0 ? n : null
@@ -186,28 +210,32 @@ async function montarLinha(item: ItemDaFila, cat: Catalogo): Promise<LinhaMontad
   if (!servico || servico.unidade_id == null || !servico.unidade)
     throw new Recusa(`O serviço ${item.servico.externo_id} não foi encontrado no SIGA ou está sem unidade.`)
 
-  const fator = Number(item.servico.fator) > 0 ? Number(item.servico.fator) : 1
-  const quantidade = arred2((Number(p.quantidade) * (Number(p.fator_conversao) || 1)) / fator)
+  // o número: a quantidade daqui ÷ o fator do de-para ou, em serviço com forma de medir, a medida escolhida
+  const medida = item.servico.medida ?? 'quantidade'
+  const comMedida = !!item.servico.modo_medicao && item.servico.modo_medicao !== 'quantidade'
+  const quantidade = quantidadeParaSiga(medida, p, item.servico.fator)
+  if (quantidade == null)
+    throw new Recusa(
+      `Falta ${faltaParaMedida(medida, p)} no lançamento para calcular ${
+        medida === 'comprimento' ? 'o comprimento' : medida === 'area' ? 'a área' : 'o volume'
+      } que vai ao SIGA (medida escolhida no vínculo do serviço).`
+    )
 
   // a estaca vai como o SIGA a escreve; sem posição no eixo, vai o texto digitado
   let inicial = corte(p.estaca_inicial, 255)
   let final = corte(p.estaca_final, 255)
+  let estaca = inicial && final ? `${inicial} - ${final}` : (inicial ?? final)
   const eixo = item.local?.eixo
   let estacaMudou = false
-  if (eixo && p.posicao_inicio_m != null && p.posicao_fim_m != null) {
-    const a = metrosParaTextoDoMarcador(Number(p.posicao_inicio_m), eixo)
-    const b = metrosParaTextoDoMarcador(Number(p.posicao_fim_m), eixo)
-    if (a && b) {
-      const doTexto = faixaDaEstaca({ estaca: p.externo_estaca, inicial, final }, eixo)
-      estacaMudou =
-        !doTexto ||
-        Math.abs(doTexto.inicio_m - Number(p.posicao_inicio_m)) >= 1 ||
-        Math.abs(doTexto.fim_m - Number(p.posicao_fim_m)) >= 1
-      // do menor para o maior marcador, como se lê na pista
-      ;[inicial, final] = eixo.sentido === 'invertido' ? [b, a] : [a, b]
-    }
+  const pelaPosicao = eixo ? estacaDoLancamento(p.posicao_inicio_m, p.posicao_fim_m, eixo, comMedida) : null
+  if (eixo && pelaPosicao) {
+    const doTexto = faixaDaEstaca({ estaca: p.externo_estaca, inicial, final }, eixo)
+    estacaMudou =
+      !doTexto ||
+      Math.abs(doTexto.inicio_m - Number(p.posicao_inicio_m)) >= 1 ||
+      Math.abs(doTexto.fim_m - Number(p.posicao_fim_m)) >= 1
+    ;({ estaca, inicial, final } = pelaPosicao)
   }
-  const estaca = inicial && final ? `${inicial} - ${final}` : (inicial ?? final)
 
   // o encarregado é o da equipe naquele projeto; o do lançamento só vai quando o SIGA não tem esse vínculo
   const daEquipe = item.equipe ? await cat.encarregadoDaEquipe(Number(item.projeto_id), item.equipe.externo_id) : null
@@ -239,7 +267,8 @@ async function montarLinha(item: ItemDaFila, cat: Catalogo): Promise<LinhaMontad
     estaca_inicial: inicial,
     estaca_final: final,
     chuva: p.chuva ? 'S' : 'N',
-    obs: corte(p.obs, 60000)
+    // o lançamento que nasceu aqui leva, no começo, o resumo do que o SIGA não tem (lado, largura, equipamento…)
+    obs: comporObs(p, !item.nasceu_no_siga)
   }
   return { linha, estacaMudou, encarregadoDaEquipe: encarregado.daEquipe, temMaterial: item.material != null }
 }

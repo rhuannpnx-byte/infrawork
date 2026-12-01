@@ -16,6 +16,9 @@ import { Select } from '@/components/ui/select'
 import { supabase } from '@/lib/supabase/client'
 import { parseNumero } from '@/lib/format'
 import type { ObraComEmpresa } from '@/types/gerencial'
+import type { ObraModalidade } from '@/types/conserva'
+import { useCapacidades } from '@/features/integracoes/hooks'
+import { ROTULO_OBRA_MODALIDADE } from '@/lib/rotulos'
 import { VinculoFleetHub } from '../components/VinculoFleetHub'
 import { STATUS_OBRA } from '../lib/status-obra'
 import { falhaDoServidor } from '../lib/falha-servidor'
@@ -31,6 +34,10 @@ interface Props {
 /** Dados cadastrais da obra (adm/god; o RLS de `obras` já restringe à empresa do adm). */
 export function EditObraDialog({ open, onOpenChange, obra }: Props): ReactNode {
   const qc = useQueryClient()
+  // a modalidade só aparece para empresa com a conserva habilitada (capacidade `conserva`)
+  const { data: capacidades } = useCapacidades(obra.empresa_id)
+  const comConserva = !!capacidades?.conserva || obra.modalidade === 'conserva'
+  const [modalidade, setModalidade] = useState<ObraModalidade>(obra.modalidade ?? 'obra')
   const [f, setF] = useState({
     nome: obra.nome,
     codigo: obra.codigo,
@@ -88,10 +95,20 @@ export function EditObraDialog({ open, onOpenChange, obra }: Props): ReactNode {
             ? 'Já existe uma obra com esse código. Use outro código.'
             : `Não foi possível salvar os dados da obra. ${falhaDoServidor(new Error(error.message))}`
         )
+      if (modalidade !== (obra.modalidade ?? 'obra')) {
+        const r = await supabase.rpc('obra_definir_modalidade', {
+          _obra_id: obra.id,
+          _modalidade: modalidade
+        })
+        if (r.error)
+          throw new Error(`Os dados foram salvos, mas a modalidade não. ${r.error.message}`)
+      }
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['gerencial'] })
       void qc.invalidateQueries({ queryKey: ['scope'] })
+      void qc.invalidateQueries({ queryKey: ['conserva'] })
+      void qc.invalidateQueries({ queryKey: ['prontidao'] })
       toast.success('Dados da obra salvos.')
       onOpenChange(false)
     },
@@ -162,6 +179,27 @@ export function EditObraDialog({ open, onOpenChange, obra }: Props): ReactNode {
             {campo('data_inicio_planejada', 'Início', { type: 'date' })}
             {campo('data_fim_planejada', 'Término', { type: 'date' })}
           </div>
+          {comConserva ? (
+            <Campo
+              rotulo="Modalidade"
+              dica={
+                modalidade === 'conserva'
+                  ? 'Contrato recorrente: frentes de serviço, lançamento por medida e por lado, sem cronograma.'
+                  : 'Obra com orçamento, plano e linha de base.'
+              }
+            >
+              <Select
+                value={modalidade}
+                onChange={(e) => setModalidade(e.target.value as ObraModalidade)}
+              >
+                {(['obra', 'conserva'] as ObraModalidade[]).map((m) => (
+                  <option key={m} value={m}>
+                    {ROTULO_OBRA_MODALIDADE[m]}
+                  </option>
+                ))}
+              </Select>
+            </Campo>
+          ) : null}
           {obra.empresa_id ? (
             <VinculoFleetHub obraId={obra.id} empresaId={obra.empresa_id} />
           ) : null}

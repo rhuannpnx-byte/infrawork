@@ -191,3 +191,48 @@ describe('situação das listas de um módulo', () => {
     expect(situacaoDoEstado(rede, false, '2026-11-30')).toMatchObject({ recusa: null, semRede: true })
   })
 })
+
+describe('obra de conserva: o eixo de cada local entra no "funciona sem sinal"', () => {
+  const conserva = (fetchedAt = 1_000) =>
+    ({
+      ...catalogo({ producao_externa: null, modalidade: 'conserva' }, fetchedAt),
+      locais: [
+        { id: 'br060', tipo: 'eixo', eixo_versao: 'v1' },
+        { id: 'br452', tipo: 'eixo', eixo_versao: 'v2' },
+        { id: 'patio', tipo: 'area', eixo_versao: null },
+        { id: 'sem-tracado', tipo: 'eixo', eixo_versao: null },
+      ],
+    }) as unknown as CatCatalogo
+  const eixo = (trechoId: string, fetchedAt: number, obraId = 'obra-1') => ({ obraId, trechoId, fetchedAt })
+
+  it('com os eixos dos dois locais com traçado guardados: pronto, com a data do mais antigo', () => {
+    const r = prontidaoDaObra({
+      catalogo: conserva(5_000),
+      estados: [],
+      baixandoCatalogo: false,
+      baixando: ninguem,
+      eixos: [eixo('br060', 3_000), eixo('br452', 4_000)],
+    })
+    expect(r.situacao).toBe('pronto')
+    expect(r.pecas.map((p) => p.chave)).toEqual(['catalogo', 'eixos'])
+    expect(r.desde).toBe(3_000)
+  })
+
+  it('falta o eixo de um local (ou é de outra obra): não está pronto, e diz o que falta', () => {
+    for (const eixos of [[eixo('br060', 3_000)], [eixo('br060', 3_000), eixo('br452', 4_000, 'obra-2')]]) {
+      const r = prontidaoDaObra({ catalogo: conserva(), estados: [], baixandoCatalogo: false, baixando: ninguem, eixos })
+      expect(r.situacao).toBe('faltando')
+      expect(r.pecas.filter((p) => p.guardadoEm == null).map((p) => p.nome)).toEqual(['os eixos das rodovias'])
+    }
+    const baixando = prontidaoDaObra({ catalogo: conserva(), estados: [], baixandoCatalogo: true, baixando: ninguem, eixos: [] })
+    expect(baixando.situacao).toBe('baixando')
+  })
+
+  it('obra comum sem frentes nem serviço que pede o GPS: os eixos não contam', () => {
+    const comum = { ...conserva(), obra: { ...conserva().obra, modalidade: 'obra' }, frentes: [] } as unknown as CatCatalogo
+    const r = prontidaoDaObra({ catalogo: comum, estados: [], baixandoCatalogo: false, baixando: ninguem, eixos: [] })
+    expect(r.pecas.map((p) => p.chave)).toEqual(['catalogo'])
+    expect(r.situacao).toBe('pronto')
+  })
+})
+

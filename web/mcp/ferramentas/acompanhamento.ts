@@ -146,7 +146,8 @@ export const producao = ferramenta({
     'enviada — extensao: posicao_inicio_m e posicao_fim_m; extensao_largura: + largura_m; dimensoes: ' +
     'comprimento_m, largura_m, espessura_m e posicao_inicio_m; contagem: quantidade e posição. Serviço que pede ' +
     'lado (LD, CC, LE) só lança em local com esse lado: um lançamento por lado. frente_id é exigida quando o ' +
-    'serviço está em mais de uma frente; frente por equipamento exige equipamento_id. listar devolve também ' +
+    'serviço está em mais de uma frente; frente por equipamento exige equipamento_id (no lote com origem ' +
+    'importacao, a equipe vale no lugar). listar devolve também ' +
     'frente_nome, contrato_numero, equipamento_apelido, lado, lado_rotulo, faixa, medidas, chuva e gps_desvio_m ' +
     '(diferença entre o km lançado e o km pelo celular).',
   entrada: {

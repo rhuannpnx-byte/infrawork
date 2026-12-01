@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable, type Table } from 'dexie'
 import type {
   CatCatalogo,
+  CatEixo,
   CatObra,
   CatPainel,
   DraftCarreteiroSiga,
@@ -36,6 +37,7 @@ class CampoDatabase extends Dexie {
   out_parte_diaria_siga!: EntityTable<OutParteDiariaSiga, 'id'>
   pacote_siga!: Table<PacoteSigaParte, [string, string, string]>
   pacote_estado!: Table<PacoteEstado, [string, string]>
+  cat_eixo!: Table<CatEixo, [string, string]>
 
   constructor() {
     super('infrawork_campo')
@@ -70,6 +72,11 @@ class CampoDatabase extends Dexie {
       pacote_siga: '&[obraId+modulo+parte], [obraId+modulo]',
       pacote_estado: '&[obraId+modulo], obraId',
       cache_siga: null,
+    })
+    // v6: o eixo de cada local com traçado (pontos a cada 50 m e marcos de km), para o km pela posição do celular
+    // sem internet (`campo_eixos`, migração 0078). Só acrescenta a tabela; filas e rascunhos ficam como estão.
+    this.version(6).stores({
+      cat_eixo: '&[obraId+trechoId], obraId',
     })
   }
 }

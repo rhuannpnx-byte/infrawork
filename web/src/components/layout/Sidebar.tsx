@@ -7,6 +7,7 @@ import { useUIStore } from '@/stores/ui-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
+import { useModalidadeDoEscopo } from '@/features/conserva/modalidade'
 import { moduleKeyForLocation, useActiveLocation } from '@/stores/tabs-store'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { visibleFor } from '@/types/module'
@@ -35,6 +36,7 @@ export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }): ReactNode {
   const role = useAuthStore((s) => s.profile?.role ?? null)
   const { obraId } = useCurrentScope()
   const capacidades = useCapacidadesDoEscopo()
+  const modalidade = useModalidadeDoEscopo()
   const ativo = moduleKeyForLocation(pathname)
   const [grupos, setGrupos] = useState<Record<string, boolean>>(lerGrupos)
   const ir = (rota: string): void => {
@@ -109,7 +111,7 @@ export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }): ReactNode {
                           {frase(section.title)}
                         </div>
                       ) : null}
-                      {visibleFor(section.items, role, capacidades).map((item) => (
+                      {visibleFor(section.items, role, capacidades, modalidade).map((item) => (
                         <ItemMenu
                           key={item.route}
                           rotulo={item.label}

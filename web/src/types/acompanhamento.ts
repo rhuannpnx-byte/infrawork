@@ -171,6 +171,17 @@ export interface ProducaoEnriquecida {
   /** maior diferença, em metros, entre a posição lançada e a do celular; null = sem posição do celular */
   gps_desvio_m?: number | null
   tem_gps?: boolean
+  /**
+   * migração 0080: lançamento daqui (serviço com forma de medir) que alguém alterou no SIGA web — selo "alterado no
+   * SIGA". `qtd` é o número lá; `enviado`, o que foi daqui; a quantidade e as medidas daqui não mudam.
+   */
+  divergente_siga?: {
+    em: string | null
+    qtd: number | null
+    enviado: number | null
+    servico?: string | null
+    trecho?: string | null
+  } | null
 }
 
 export interface FotoEnriquecida {

@@ -1,4 +1,12 @@
-import type { CatalogoDto, ObraDto, PainelDto } from '@/types/dtos'
+import type {
+  CatalogoDto,
+  EixoDto,
+  GpsPontoDto,
+  LadoChave,
+  ModoMedicao,
+  ObraDto,
+  PainelDto,
+} from '@/types/dtos'
 import type {
   EnvioCarreteiroResposta,
   FichaCarreteiroSigaDto,
@@ -26,6 +34,8 @@ import type {
  *  - pacote_estado          de quando é cada pacote e como terminou a última tentativa de baixá-lo
  *  - draft_parte_diaria_siga  partes diárias do SIGA em andamento (o dia de uma máquina ou o período de um EPP)
  *  - out_parte_diaria_siga    partes diárias do SIGA na fila de envio (um envio = um dia ou um período)
+ *  - cat_eixo       o eixo de cada local com traçado (`campo_eixos`): pontos a cada 50 m e marcos de km, para dar o km
+ *                   pela posição do celular sem internet. Sem prazo: trocado quando a versão muda no catálogo
  */
 
 export type SyncStatus = 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
@@ -41,6 +51,16 @@ export interface CatCatalogo extends CatalogoDto {
   obraId: string
   fetchedAt: number
 }
+
+/** O eixo de um local guardado no aparelho (chave: obra + local). */
+export interface CatEixo extends EixoDto {
+  obraId: string
+  trechoId: string
+  fetchedAt: number
+}
+
+/** Posição do celular no lançamento (início e fim da faixa, ou o ponto). */
+export type GpsLancamento = { inicio?: GpsPontoDto; fim?: GpsPontoDto }
 
 export interface OutProducao {
   id: string // uuid (vira app_uuid)
@@ -67,6 +87,24 @@ export interface OutProducao {
   materialUnidade: string | null
   materialQtd: number | null
   obs: string | null
+  // ── medida, frente e equipamento (0079). Ausentes nas linhas gravadas antes: valem como "quantidade" sem frente ──
+  /** forma de medir do serviço no momento do lançamento */
+  modoMedicao?: ModoMedicao | null
+  /** fator da medida no momento do lançamento (para remontar o serviço se ele sair do catálogo) */
+  medidaFator?: number | null
+  frenteId?: string | null
+  frenteNome?: string | null
+  equipamentoId?: string | null
+  equipamentoApelido?: string | null
+  lado?: LadoChave | null
+  /** o nome do lado no local ("Sul") */
+  ladoNome?: string | null
+  faixa?: string | null
+  comprimentoM?: number | null
+  larguraM?: number | null
+  espessuraM?: number | null
+  chuva?: boolean
+  gps?: GpsLancamento | null
   capturedAt: string
   cadastradorNome: string
   /** exclusão pedida pelo operador (vai como `excluir` no próximo envio) */

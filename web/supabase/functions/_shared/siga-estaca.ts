@@ -77,3 +77,24 @@ export function metrosParaTextoDoMarcador(metros: number, eixo: EixoDoLocal): st
   const resto = (centesimos - inteiro * METROS_POR_ESTACA * 100) / 100
   return `${inteiro}+${resto.toFixed(2).replace('.', ',')}`
 }
+
+/**
+ * A estaca da linha do SIGA pela posição do lançamento no eixo, como o app antigo da Tecpav gravava: a faixa
+ * "190+500 - 191+200" e as pontas ("190+500" e "191+200"), do menor para o maior marcador, como se lê na pista.
+ * `umaPosicao` (serviço com forma de medir): quando as duas pontas dão o mesmo marcador (contagem num ponto), vai só a
+ * inicial. Null quando o eixo não escreve a posição (fica o texto digitado).
+ */
+export function estacaDoLancamento(
+  inicio_m: number | null | undefined,
+  fim_m: number | null | undefined,
+  eixo: EixoDoLocal,
+  umaPosicao = false
+): { estaca: string; inicial: string; final: string | null } | null {
+  if (inicio_m == null || fim_m == null) return null
+  const a = metrosParaTextoDoMarcador(Number(inicio_m), eixo)
+  const b = metrosParaTextoDoMarcador(Number(fim_m), eixo)
+  if (!a || !b) return null
+  if (umaPosicao && a === b) return { estaca: a, inicial: a, final: null }
+  const [inicial, final] = eixo.sentido === 'invertido' ? [b, a] : [a, b]
+  return { estaca: `${inicial} - ${final}`, inicial, final }
+}

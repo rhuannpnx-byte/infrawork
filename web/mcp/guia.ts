@@ -108,11 +108,18 @@ rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.e
   (servico_salvar cria o serviço do orçamento sem composição já com a forma de medir; preço de venda não entra) e
   os equipamentos da obra (veículo da frota com o apelido do campo, ex. "TP 01", e a equipe dele). No lançamento
   (producao): frente_id é exigida quando o serviço está em mais de uma frente ativa (numa só, o banco preenche);
-  frente com executor equipamento exige equipamento_id; sem equipe informada vale a do equipamento. O app de campo
+  frente com executor equipamento exige equipamento_id (na importação, origem importacao, a equipe vale no lugar:
+  o histórico anterior foi lançado por equipe); sem equipe informada vale a do equipamento. O app de campo
   calcula o km pela posição do celular com o traçado do eixo (trechos.geometria) e os marcos de km
   (trechos.marcos_salvar, [{km, lat, lng}]); o lançamento guarda a posição do celular e gps_desvio_m é a maior
   diferença, em metros, entre o km lançado e o km pelo celular (null = lançado sem GPS): mais de 300 m merece
-  conferência.
+  conferência. Planilha de produção do cliente ("PROD. DIARIA <obra> <contrato>"), uma aba por frente:
+  conserva.planilha_exportar gera o arquivo do contrato com as colunas, fórmulas e totais da original;
+  conserva.planilha_importar lê o arquivo do cliente (prévia sem confirmar: associações sugeridas, totais da
+  planilha × recalculados e os problemas de cada linha, como km em texto, data só na primeira linha do dia, ano
+  errado, equipe sem padrão e fórmula errada da planilha). Um lançamento por lado: "NORTE/SUL" vira dois. O
+  InfraWork recalcula as quantidades pelas medidas e não copia o total da planilha; mostre ao usuário as
+  diferenças antes de confirmar. Desfaz com producao.desfazer_importacao.
 - **Estoque** (ferramenta estoque): tanques de material betuminoso e depósitos da obra, cada um num ponto do mapa.
   O saldo do tanque é em litros; o do depósito, na unidade do material. A leitura que ajusta é o ponto de partida:
   saldo = quantidade dessa leitura + entradas − saídas depois dela. A diferença de cada leitura (medido − o que os
@@ -162,6 +169,20 @@ rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.e
   ou zero; serviço sem material no SIGA vai sem material). Como o SIGA é a verdade, depois da leitura seguinte
   o lançamento daqui mostra o encarregado e o material que ficaram lá. A produção não pede permissão de tela
   do SIGA; o envio de quem perdeu o perfil fica na fila com o motivo.
+  Serviço com forma de medir (conserva) no SIGA: a produção de lá não tem lado, largura, km nem equipamento. O
+  de-para do serviço diz o número que vai (integracoes.salvar_de_para, medida): quantidade (a daqui ÷ fator, como
+  nos demais) ou a medida do lançamento sem fator — comprimento (m), área (m², precisa de largura) ou volume (m³,
+  só dimensões) —, para quando a unidade de lá não acompanha a daqui (reparo superficial: m² lá, t aqui). A medida
+  que a forma de medir não dá é recusada; unidade de lá diferente de m, m² ou m³ só gera aviso (o nome lá é livre).
+  A linha leva a chuva do lançamento, a estaca como o app antigo ("190+500 - 191+200"; contagem num ponto, só a
+  inicial) e, no começo da observação, o resumo do que o SIGA não tem: "[Sul · 4,00 m · TP 03 · ctr 10] texto"
+  (lado, faixa, largura ou C × L × E, apelido do equipamento, contrato). A leitura tira o resumo (não duplica) e,
+  nesses lançamentos feitos aqui, não reescreve a quantidade, as medidas, o serviço nem o local: se o número lá
+  não é o que foi enviado, o lançamento ganha divergente_siga ({ em, qtd lá, enviado }, em producao.listar) — o
+  selo "alterado no SIGA". Altere o lançamento aqui (ele é reenviado) ou corrija lá; a marca sai quando batem.
+  Data de corte do vínculo: a leitura não traz o que é anterior a ela, e o lançamento feito aqui com data anterior
+  (o histórico, que nunca foi ao SIGA) fica só no InfraWork, em qualquer modo de gravação: não vai para a fila nem
+  pede usuário ou de-para do SIGA.
   O Carreteiro (ficha do caminhão e viagens, para pagar o carreteiro) e a Parte Diária (boletim do equipamento)
   dessas obras são lançados no app de campo e gravados direto no SIGA, com as regras de lá; cada módulo tem o seu
   modo (integracoes.gravacao com modulo: desligada recusa o envio, simulacao confere e calcula contra o SIGA sem

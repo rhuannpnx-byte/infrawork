@@ -187,7 +187,7 @@ export function useObras(): ReturnType<typeof useQuery<ObraComEmpresa[]>> {
       const { data, error } = await supabase
         .from('obras')
         .select(
-          'id, empresa_id, nome, codigo, status, ativa, created_at, empresa:empresa_id(id, nome)'
+          'id, empresa_id, nome, codigo, status, ativa, created_at, modalidade, empresa:empresa_id(id, nome)'
         )
         .order('created_at', { ascending: false })
       if (error) throw error
@@ -204,7 +204,7 @@ export function useObra(id: string | undefined): ReturnType<typeof useQuery<Obra
       const { data, error } = await supabase
         .from('obras')
         .select(
-          'id, empresa_id, nome, codigo, status, ativa, created_at, rodovia, trecho, extensao_km, ' +
+          'id, empresa_id, nome, codigo, status, ativa, created_at, rodovia, trecho, extensao_km, modalidade, ' +
             'data_base_orcamento, data_inicio_planejada, data_fim_planejada, empresa:empresa_id(id, nome)'
         )
         .eq('id', id!)

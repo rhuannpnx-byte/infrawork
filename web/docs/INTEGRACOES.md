@@ -141,6 +141,26 @@ adm):
 - **Lançamento que nasceu no SIGA**: alterado pelo número dele, e só nas colunas que mudaram (a fila guarda o
   antes e o depois). Trocar a equipe leva o encarregado dela no projeto; trocar o serviço leva a unidade e a
   prioridade dele. Texto da estaca, material e quem cadastrou não são reescritos.
+- **Serviço com forma de medir** (conserva, migração 0080; `_shared/siga-obs-medida.ts`): a produção do SIGA não
+  tem lado, largura, km nem equipamento.
+  - O número que vai é o da **medida do de-para** (`integracao_de_para.medida`): `quantidade` (a daqui ÷ fator, como
+    nos demais) ou a medida do lançamento sem fator — `comprimento` (m), `area` (m², precisa de largura) ou `volume`
+    (m³, só dimensões). `siga_de_para_salvar` recusa a medida que a forma de medir do serviço não dá e só avisa
+    (`avisos`) quando a unidade do serviço lá não é m, m² ou m³: o nome da unidade no SIGA é texto livre.
+  - Vai a **chuva** do lançamento; a estaca como o app antigo (`"190+500 - 191+200"` e as pontas; na contagem num
+    ponto, só a inicial); e, no começo da observação, o **resumo** do que o SIGA não tem:
+    `[Sul · 4,00 m · TP 03 · ctr 10] texto` (lado pelo nome no local, faixa, largura ou C × L × E, apelido do
+    equipamento, contrato da frente). O texto do usuário é cortado para caber na coluna (`text`, 65.535 bytes); o
+    resumo, nunca. O lançamento que nasceu no SIGA vai sem resumo.
+  - Na **leitura**, o lançamento feito aqui volta sem o resumo (a observação não duplica) e com a chuva de lá. Nos de
+    serviço com forma de medir, a leitura não reescreve a quantidade, as medidas, o serviço nem o local: se o número
+    lá não é o enviado (`externo.enviado_qtd`), ou o serviço ou o trecho mudaram lá, o lançamento ganha
+    `externo.divergente_siga` `{ em, qtd, enviado, servico?, trecho? }`, que a view mostra como `divergente_siga` (o
+    selo "alterado no SIGA"). Alterar o lançamento aqui reenvia; a marca sai quando os dois batem.
+- **Data de corte**: a leitura não traz o que é anterior a ela, e o lançamento feito aqui com data anterior, que
+  nunca foi ao SIGA, fica só no InfraWork em qualquer modo de gravação (entra, muda e sai sem fila e sem exigir
+  usuário ou de-para do SIGA). É o histórico carregado na obra antes do vínculo. Mover a data de corte para trás
+  depois disso faz a leitura trazer o período de lá também: o histórico daqui e o de lá se somariam.
 - **Exclusão**: `deletado = 'S'` com quem excluiu. Nada é apagado.
 - **Quem pode**: o usuário precisa estar ligado a um usuário ativo do SIGA com perfil para lançar e com o projeto
   da obra (ver "Usuários"), e o serviço, a equipe, o encarregado e o local do lançamento precisam ter de-para. A

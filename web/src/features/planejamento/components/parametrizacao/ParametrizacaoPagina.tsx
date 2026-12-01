@@ -1,7 +1,8 @@
 /**
  * Parametrização dos serviços — antes do cronograma: como cada serviço do orçamento é lançado no campo (app de campo e
  * Lançar produção). Por serviço: modo (quantidade ou viagens; a viagem medida por volume ou por peso, que exige o
- * ticket), material controlado (qual material e unidade; o sistema
+ * ticket), forma de medir (quantidade digitada ou pelas medidas, com o fator e o que o lançamento pede: lado, faixa,
+ * chuva e posição do celular), material controlado (qual material e unidade; o sistema
  * grava o material aplicado e calcula a média por unidade produzida), observação e local obrigatório.
  */
 import { useMemo, useState, type ReactNode } from 'react'
@@ -15,7 +16,10 @@ import { Secao } from '@/components/ui/secao'
 import { Select } from '@/components/ui/select'
 import { useAuthStore } from '@/stores/auth-store'
 import { formatNumber } from '@/lib/format/number'
-import { contar } from '@/lib/rotulos'
+import { DESCRICAO_MODO_MEDICAO, contar, rotuloModoMedicao } from '@/lib/rotulos'
+import { MODOS_MEDICAO, quantidadeDigitada, type ModoMedicao } from '@/lib/medida/calculo'
+import { numeroParaCampo } from '@/lib/mascara/numero'
+import { parseNumero } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useComposicoesServicos } from '@/features/cronograma/hooks/composicoes'
 import {
@@ -169,6 +173,13 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
               quantidade da viagem é lançada na unidade do serviço; empolamento e densidade ficam
               com quem lança.
             </dd>
+            <dt className={cn(ROTULO, 'pt-0.5')}>Forma de medir</dt>
+            <dd>
+              Por quantidade (padrão), o apontador digita o número. Por extensão, extensão × largura
+              ou dimensões, ele informa as medidas e o sistema calcula a quantidade; o fator leva
+              metros, m² ou m³ à unidade do serviço (ha = 0,0001; km = 0,001; t de massa asfáltica =
+              2,4). Contagem pede a quantidade com a posição e o lado.
+            </dd>
             <dt className={cn(ROTULO, 'pt-0.5')}>Material</dt>
             <dd>
               O lançamento passa a pedir a quantidade do material escolhido. A média lançada por
@@ -210,7 +221,7 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
             }
           >
             <div className="min-h-0 flex-1 overflow-auto border-t border-border">
-              <table className="w-full min-w-[1360px] border-collapse text-sm">
+              <table className="w-full min-w-[1820px] border-collapse text-sm">
                 <thead className="sticky top-0 z-10 bg-bg-elevated shadow-[inset_0_-1px_0_var(--border-strong)]">
                   <tr className={cn('text-left', ROTULO)}>
                     <th className="px-3 py-2 font-semibold">Serviço</th>
@@ -221,6 +232,24 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
                       title="Volume ou peso (peso exige o ticket da balança)"
                     >
                       Medição da viagem
+                    </th>
+                    <th
+                      className="px-2 py-2 font-semibold"
+                      title="Como a quantidade sai: digitada ou pelas medidas"
+                    >
+                      Forma de medir
+                    </th>
+                    <th
+                      className="px-2 py-2 text-right font-semibold"
+                      title="Multiplica a medida em metros, m² ou m³ para dar a unidade do serviço"
+                    >
+                      Fator
+                    </th>
+                    <th
+                      className="px-2 py-2 font-semibold"
+                      title="O que o lançamento pede além das medidas"
+                    >
+                      Pede
                     </th>
                     <th className="px-2 py-2 text-center font-semibold">Controla material</th>
                     <th className="px-2 py-2 font-semibold">Material controlado</th>
@@ -255,7 +284,7 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
                   ))}
                   {!lista.length ? (
                     <tr>
-                      <td colSpan={11} className="px-3 py-4 text-sm text-text-muted">
+                      <td colSpan={14} className="px-3 py-4 text-sm text-text-muted">
                         {total
                           ? 'Nenhum serviço neste filtro. Apague o texto do filtro para ver todos.'
                           : 'O orçamento ainda não tem serviço com composição. Vincule as composições aos serviços no orçamento para definir como cada um é lançado.'}
@@ -367,6 +396,73 @@ function Linha({
           </div>
         ) : (
           <span className="text-text-dim">—</span>
+        )}
+      </td>
+      <td className="px-2 py-1.5">
+        <Select
+          value={p.modo_medicao}
+          disabled={ro || p.modo_lancamento === 'viagens'}
+          title={
+            p.modo_lancamento === 'viagens'
+              ? 'Serviço lançado por viagens é medido pela quantidade das viagens'
+              : DESCRICAO_MODO_MEDICAO[p.modo_medicao]
+          }
+          aria-label={`Forma de medir do serviço ${s.codigo}`}
+          onChange={(e) => set({ modo_medicao: e.target.value as ModoMedicao })}
+          className="h-7 w-44"
+        >
+          {MODOS_MEDICAO.map((m) => (
+            <option key={m} value={m}>
+              {rotuloModoMedicao(m)}
+            </option>
+          ))}
+        </Select>
+      </td>
+      <td className="px-2 py-1.5 text-right">
+        {quantidadeDigitada(p.modo_medicao) ? (
+          <span className="text-text-dim">—</span>
+        ) : (
+          <Input
+            key={`fator-${p.medida_fator}`}
+            mascara="decimal"
+            casas={6}
+            defaultValue={numeroParaCampo(p.medida_fator)}
+            disabled={ro}
+            aria-label={`Fator da medida do serviço ${s.codigo}`}
+            title="ha = 0,0001; km = 0,001; t de massa asfáltica = 2,4"
+            onBlur={(e) => {
+              const v = parseNumero(e.target.value)
+              if (v != null && v > 0 && v !== p.medida_fator) set({ medida_fator: v })
+              else e.currentTarget.value = numeroParaCampo(p.medida_fator)
+            }}
+            className="h-7 w-24 text-right tabular"
+          />
+        )}
+      </td>
+      <td className="whitespace-nowrap px-2 py-1.5">
+        {p.modo_medicao === 'quantidade' ? (
+          <span className="text-text-dim">—</span>
+        ) : (
+          <span className="inline-flex items-center gap-3">
+            {(
+              [
+                ['pede_lado', 'Lado'],
+                ['pede_faixa', 'Faixa'],
+                ['pede_chuva', 'Chuva'],
+                ['pede_gps', 'GPS']
+              ] as const
+            ).map(([k, rot]) => (
+              <label key={k} className="inline-flex items-center gap-1 text-sm text-text-muted">
+                <Marca
+                  rotulo={`${rot} no lançamento do serviço ${s.codigo}`}
+                  checked={p[k]}
+                  disabled={ro}
+                  onChange={(v) => set({ [k]: v })}
+                />
+                {rot}
+              </label>
+            ))}
+          </span>
         )}
       </td>
       <td className="px-2 py-1.5 text-center">

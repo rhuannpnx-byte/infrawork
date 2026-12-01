@@ -17,7 +17,14 @@ import { DadosNoAparelhoSheet } from '@/features/common/DadosNoAparelhoSheet'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
 import { AndroidInstallButton } from '@/features/install/AndroidInstallButton'
-import { servicosPorModo, useCatalogo, useObra, useObras, useOutboxCounts } from '@/core/db/daos'
+import {
+  servicosPorModo,
+  useCatalogo,
+  useEixosGuardados,
+  useObra,
+  useObras,
+  useOutboxCounts,
+} from '@/core/db/daos'
 import { quandoGuardado } from '@/core/offline/pacotes'
 import { sincronizarPacotes, usePacotesAndamento } from '@/core/offline/pacotesSync'
 import { prontidaoDaObra, type ProntidaoDaObra } from '@/core/offline/prontidao'
@@ -37,8 +44,9 @@ import { PARTE_DIARIA_NAO_LIGADA } from '@/features/parteDiariaSiga/avisos'
  *  1. Barra: logo + operador + sync + sair
  *  2. Obra atual (abre a escolha da obra)
  *  3. Pendências de envio e situação dos dados offline da obra: "Funciona sem sinal" só com tudo que os cartões
- *     da obra precisam guardado no aparelho (o catálogo e, na obra do SIGA, as listas do Carreteiro e da Parte
- *     Diária); baixando, mostra o andamento; faltando, diz o que falta. Tocar abre "Dados no aparelho"
+ *     da obra precisam guardado no aparelho (o catálogo, na conserva o eixo de cada rodovia e, na obra do SIGA, as
+ *     listas do Carreteiro e da Parte Diária); baixando, mostra o andamento; faltando, diz o que falta. Tocar abre
+ *     "Dados no aparelho"
  *  4. Módulos: Visão estratégica (só engenheiro, adm e god), Produção, Viagens, Fotos. Na obra ligada ao SIGA, no
  *     lugar de Viagens entra o Carreteiro (as viagens do caminhão, de terceiro ou próprio, vão para o SIGA) e aparece a Parte
  *     Diária (máquinas, veículos e equipamentos de pequeno porte, também gravada no SIGA)
@@ -55,6 +63,7 @@ export function HomeRoute() {
   const outbox = useOutboxCounts()
   const sync = useSyncStatus()
   const estados = useEstadosDosPacotes()
+  const eixos = useEixosGuardados()
   const andamento = usePacotesAndamento()
   const [showPicker, setShowPicker] = useState(false)
   const [showDados, setShowDados] = useState(false)
@@ -135,6 +144,7 @@ export function HomeRoute() {
     baixando: (modulo) =>
       andamento.rodando &&
       andamento.fila.some((a) => a.obraId === session?.obraAtualId && a.modulo === modulo),
+    eixos: eixos ?? [],
   })
 
   return (
@@ -220,7 +230,7 @@ export function HomeRoute() {
           </div>
         )}
 
-        {temObra && catalogo !== undefined && estados !== undefined && (
+        {temObra && catalogo !== undefined && estados !== undefined && eixos !== undefined && (
           <SituacaoSemSinal
             prontidao={prontidao}
             online={sync.online}

@@ -20,7 +20,16 @@ import length from '@turf/length'
 import bbox from '@turf/bbox'
 import { lineString as turfLineString } from '@turf/helpers'
 
+/** Um ponto (Placemark Point) do arquivo, com o nome: os marcos de km ("KM=164+000", "km 164"). */
+export interface PontoKml {
+  nome: string
+  lat: number
+  lng: number
+}
+
 export interface ParsedKmlResult {
+  /** Pontos com nome do arquivo (os marcos de km entram por aqui). */
+  pontos?: PontoKml[]
   /** Primeira LineString do arquivo. Sentido conforme arquivo original (KML order). */
   geometry: GeoJSON.LineString
   /** Total de LineStrings encontradas. UI usa pra exibir warning se > 1. */
@@ -78,11 +87,49 @@ export async function parseKmzOrKml(file: File): Promise<ParsedKmlResult> {
   const [west, south, east, north] = bbox(line)
 
   return {
+    pontos: pontosDaColecao(fc),
     geometry,
     totalLineStrings: lineStrings.length,
     comprimentoM,
     bounds: { south, west, north, east }
   }
+}
+
+/** Os pontos com nome (Point e MultiPoint) de um arquivo KML/KMZ: os marcos de km do eixo. */
+export async function parsePontosKmzOrKml(file: File): Promise<PontoKml[]> {
+  if (file.size > MAX_FILE_SIZE_BYTES * 5) {
+    throw new Error(
+      `Arquivo muito grande (${(file.size / 1024 / 1024).toFixed(1)} MB). Limite: 50 MB.`
+    )
+  }
+  const doc = new DOMParser().parseFromString(await readAsKmlText(file), 'application/xml')
+  if (doc.getElementsByTagName('parsererror').length > 0) {
+    throw new Error('Arquivo invalido: XML malformado.')
+  }
+  const pontos = pontosDaColecao(kmlToGeoJSON(doc) as GeoJSON.FeatureCollection)
+  if (pontos.length === 0) throw new Error('Nenhum ponto encontrado no arquivo.')
+  return pontos
+}
+
+/** Separado da leitura do arquivo para testar sem DOM. */
+export function pontosDaColecao(fc: GeoJSON.FeatureCollection): PontoKml[] {
+  const out: PontoKml[] = []
+  const nomeDe = (f: GeoJSON.Feature): string => {
+    const p = (f.properties ?? {}) as Record<string, unknown>
+    return String(p.name ?? p.Name ?? p.nome ?? '').trim()
+  }
+  const juntar = (g: GeoJSON.Geometry | null | undefined, nome: string): void => {
+    if (!g) return
+    if (g.type === 'Point') {
+      const [lng, lat] = g.coordinates
+      if (Number.isFinite(lat) && Number.isFinite(lng)) out.push({ nome, lat: lat!, lng: lng! })
+    } else if (g.type === 'MultiPoint') {
+      for (const [lng, lat] of g.coordinates)
+        if (Number.isFinite(lat) && Number.isFinite(lng)) out.push({ nome, lat: lat!, lng: lng! })
+    } else if (g.type === 'GeometryCollection') g.geometries.forEach((x) => juntar(x, nome))
+  }
+  for (const f of fc.features ?? []) juntar(f.geometry, nomeDe(f))
+  return out
 }
 
 export interface ParsedKmlArea {

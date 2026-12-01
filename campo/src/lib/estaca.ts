@@ -5,6 +5,7 @@
  */
 import {
   divisorMetrosPorUnidade,
+  formatMarcador,
   formatMarcadorCompacto,
   marcadorToMetros,
   metrosToMarcador,
@@ -97,6 +98,23 @@ export function avancarPosicao(t: LocalDto, texto: string, passos: number): stri
   const metros = marcadorToMetros(marcador, ctx)
   const fim = comprimentoEfetivo(t)
   if (marcador < 0 || metros < -0.005 || (fim > 0 && metros > fim + 0.005)) return null
+  return textoDoMarcador(t, marcador)
+}
+
+/**
+ * A posição (metros internos do eixo) como texto que o campo de km/estaca aceita ("388+031", "125+10", "1500").
+ * `null` quando sai do eixo. Usado pelo "Usar minha posição".
+ */
+export function textoDaPosicao(t: LocalDto, metros: number): string | null {
+  if (!Number.isFinite(metros)) return null
+  const ctx = ctxLocal(t)
+  const marcador = Math.round(metrosToMarcador(metros, ctx) * 1e6) / 1e6
+  if (marcador < 0) return null
+  return textoDoMarcador(t, marcador)
+}
+
+/** O valor do marcador como o campo aceita; o texto volta válido pelo mesmo caminho do campo (senão, null). */
+function textoDoMarcador(t: LocalDto, marcador: number): string | null {
   let saida: string
   if (t.unidade_espaco_padrao === 'estaca' || t.unidade_espaco_padrao === 'km') {
     const porUnidade = t.unidade_espaco_padrao === 'km' ? 1000 : 20
@@ -115,6 +133,28 @@ export function avancarPosicao(t: LocalDto, texto: string, passos: number): stri
   } else saida = numeroBR(marcador, t.unidade_espaco_padrao === 'm' ? 2 : 3)
   // o texto precisa voltar válido pelo mesmo caminho do campo
   return estacaParaMetros(t, saida) === null ? null : saida
+}
+
+/**
+ * O km do lançamento para ler ("km 388,200", "EST 125+10,00"): no km, com os metros em 3 casas, como a placa e a
+ * câmera do campo escrevem; nas demais unidades, o marcador do local.
+ */
+export function kmParaLer(t: LocalDto, metros: number | null | undefined): string {
+  if (metros == null || !Number.isFinite(metros)) return ''
+  const ctx = ctxLocal(t)
+  if (t.unidade_espaco_padrao === 'km') {
+    const km = metrosToMarcador(metros, ctx)
+    if (!Number.isFinite(km) || km < 0) return ''
+    return `km ${km.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`
+  }
+  return formatMarcador(metros, ctx)
+}
+
+/** A linha da marca d'água da foto: "BR-060 km 388,200 Sul". */
+export function linhaDoKm(t: LocalDto, metros: number | null | undefined, lado?: string | null): string | null {
+  const km = kmParaLer(t, metros)
+  if (!km) return null
+  return [t.nome, km, lado?.trim() || null].filter(Boolean).join(' ')
 }
 
 export type LocalResolvido =

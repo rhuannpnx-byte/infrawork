@@ -49,6 +49,11 @@ import {
 import { parseQtd } from '../../lib/parse-qtd'
 import { EncarregadoDialog } from './EncarregadoDialog'
 import { ItemCombobox } from './ItemCombobox'
+import { MedidaCampos, type ErrosMedida, type ValoresMedida } from './MedidaCampos'
+import { calcularMedida, CAMPOS_DA_MEDIDA, quantidadeDigitada } from '@/lib/medida/calculo'
+import { numeroParaCampo } from '@/lib/mascara/numero'
+import { useEquipamentosObra, useFrentes, useModalidadeObra } from '@/features/conserva/hooks'
+import type { Lado } from '@/types/conserva'
 
 interface Props {
   obraId: string
@@ -179,6 +184,21 @@ function FormInner({
         unidade: m.unidade ?? ''
       }))
   )
+  // medida (serviço com forma de medir): frente de serviço, equipamento, lado, faixa, medidas e chuva
+  const [medida, setMedida] = useState<ValoresMedida>(() => ({
+    frenteId: editar?.frente_id ?? '',
+    equipamentoId: editar?.equipamento_id ?? '',
+    lado: editar?.lado ?? '',
+    faixa: editar?.faixa ?? '',
+    largura: numeroParaCampo(editar?.largura_m ?? null),
+    comprimento: numeroParaCampo(editar?.comprimento_m ?? null),
+    espessura: numeroParaCampo(editar?.espessura_m ?? null),
+    chuva: !!editar?.chuva
+  }))
+  const { data: frentesConserva = [] } = useFrentes(obraId)
+  // obra de conserva não tem cronograma: o aviso sobre a tarefa do local não vale
+  const conserva = useModalidadeObra(obraId).data === 'conserva'
+  const { data: equipamentosObra = [] } = useEquipamentosObra(obraId)
   const [fotos, setFotos] = useState<File[]>([])
   const [maisAberto, setMaisAberto] = useState(
     !!editar && !!(editar.obs || materiaisEdit.length > 0)
@@ -269,17 +289,72 @@ function FormInner({
     setFotos([])
     setProgresso(null)
     setTentou(false)
+    // as medidas mudam a cada lançamento; a frente, o equipamento e o lado ficam
+    setMedida((m) => ({
+      ...m,
+      faixa: '',
+      largura: '',
+      comprimento: '',
+      espessura: '',
+      chuva: false
+    }))
   }
 
+  // forma de medir: com ela, a quantidade sai das medidas (o banco recalcula) e o lançamento pede lado, faixa…
+  const modo = itemId ? par.modo_medicao : 'quantidade'
+  const comMedida = modo !== 'quantidade'
+  const qtdDigitada = quantidadeDigitada(modo)
+  // medida num ponto (dimensões, contagem): só a estaca inicial
+  const soPonto = comMedida && CAMPOS_DA_MEDIDA[modo].ponto
   // eixo: as estacas digitadas (no padrão do eixo) viram a faixa em metros internos; área: sem faixa
-  const loc = resolverLocalProducao(trecho, estacaIni, estacaFim)
+  const loc = resolverLocalProducao(trecho, estacaIni, soPonto ? estacaFim || estacaIni : estacaFim)
+  const frentesDoItem = frentesConserva.filter(
+    (f) => f.ativa && f.servicos.some((x) => x.item_orcamentario_id === itemId)
+  )
+  const frenteMedida =
+    frentesDoItem.find((f) => f.id === medida.frenteId) ??
+    (frentesDoItem.length === 1 ? frentesDoItem[0]! : null)
+  const numMedida = (v: string): number | null => (v.trim() ? parseQtd(v) : null)
+  const resultadoMedida = calcularMedida({
+    modo,
+    fator: par.medida_fator,
+    posicao_inicio_m: loc.ok ? loc.posicao_inicio_m : null,
+    posicao_fim_m: loc.ok ? loc.posicao_fim_m : null,
+    comprimento_m: numMedida(medida.comprimento),
+    largura_m: numMedida(medida.largura),
+    espessura_m: numMedida(medida.espessura),
+    quantidade: qtdNum
+  })
+  const errosMedida: ErrosMedida = {}
+  if (comMedida) {
+    const cm = CAMPOS_DA_MEDIDA[modo]
+    if (frentesDoItem.length > 1 && !frenteMedida)
+      errosMedida.frente = 'Escolha a frente de serviço.'
+    if (frenteMedida?.executor === 'equipamento' && !medida.equipamentoId)
+      errosMedida.equipamento = `A frente ${frenteMedida.nome} lança por equipamento: escolha o equipamento.`
+    if (par.pede_lado && !medida.lado) errosMedida.lado = 'Escolha o lado.'
+    if (par.pede_faixa && !medida.faixa.trim()) errosMedida.faixa = 'Informe a faixa.'
+    if (cm.largura && !((numMedida(medida.largura) ?? 0) > 0))
+      errosMedida.largura = 'Informe a largura em metros.'
+    if (cm.comprimento && !((numMedida(medida.comprimento) ?? 0) > 0))
+      errosMedida.comprimento = 'Informe o comprimento em metros.'
+    if (cm.espessura && !((numMedida(medida.espessura) ?? 0) > 0))
+      errosMedida.espessura = 'Informe a espessura em metros.'
+  }
   const erros: Partial<Record<CampoComErro, string>> = {}
   if (!itemId) erros.servico = 'Escolha o serviço.'
   else if (porViagens)
     erros.servico = 'Este serviço é lançado por viagens: registre as viagens do dia.'
-  if (qtdNum == null)
-    erros.quantidade = quantidade ? 'Digite um número, como 1.250,5.' : 'Informe a quantidade.'
-  else if (qtdNum < 0) erros.quantidade = 'A quantidade não pode ser negativa.'
+  if (qtdDigitada) {
+    if (qtdNum == null)
+      erros.quantidade = quantidade ? 'Digite um número, como 1.250,5.' : 'Informe a quantidade.'
+    else if (qtdNum < 0) erros.quantidade = 'A quantidade não pode ser negativa.'
+  }
+  if (comMedida && CAMPOS_DA_MEDIDA[modo].faixa && trecho?.tipo !== 'eixo')
+    erros.local = 'Este serviço é medido no eixo: escolha um local com estacas.'
+  if (comMedida && soPonto && trecho?.tipo === 'eixo' && !estacaIni.trim())
+    erros.estacas = 'Informe a estaca (o km) do serviço.'
+  if (comMedida && Object.keys(errosMedida).length) erros.medida = Object.values(errosMedida)[0]
   if (data > hojeLocalISO()) erros.data = 'A data não pode ser no futuro.'
   if (par.exige_local && !trecho) erros.local = 'Este serviço exige o local do lançamento.'
   else if (!loc.ok) erros.estacas = loc.erro
@@ -290,26 +365,42 @@ function FormInner({
   const onSubmit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
     const primeiro = ORDEM_ERROS.find((c) => erros[c])
-    if (primeiro || !loc.ok || qtdNum == null) {
+    if (primeiro || !loc.ok || (qtdDigitada && qtdNum == null)) {
       setTentou(true)
       const alvo = formRef.current?.querySelector<HTMLElement>(`[data-campo="${primeiro}"]`)
       alvo?.scrollIntoView({ block: 'center', behavior: 'smooth' })
       alvo?.querySelector<HTMLElement>('input, select, button')?.focus({ preventScroll: true })
       return
     }
+    const qtdFinal = qtdDigitada ? (qtdNum ?? 0) : (resultadoMedida.quantidade ?? 0)
     const input: LancamentoInput = {
       obra_id: obraId,
       data,
       item_orcamentario_id: itemId,
       equipe_id: equipeId || null,
       encarregado_id: encarregadoId || null,
-      quantidade: qtdNum,
-      frente: frente || null,
+      quantidade: qtdFinal,
+      frente: comMedida ? null : frente || null,
       estaca_inicial: estacaIni || null,
       estaca_final: estacaFim || null,
       trecho_id: loc.trecho_id,
       posicao_inicio_m: loc.posicao_inicio_m,
-      posicao_fim_m: loc.posicao_fim_m,
+      // dimensões: o banco põe o fim (início + comprimento); contagem sem fim: o próprio ponto
+      posicao_fim_m: soPonto && !estacaFim.trim() ? null : loc.posicao_fim_m,
+      ...(comMedida
+        ? {
+            frente_id: frenteMedida?.id ?? null,
+            equipamento_id: medida.equipamentoId || null,
+            lado: (medida.lado || null) as Lado | null,
+            faixa: medida.faixa.trim() || null,
+            comprimento_m: CAMPOS_DA_MEDIDA[modo].comprimento
+              ? numMedida(medida.comprimento)
+              : null,
+            largura_m: CAMPOS_DA_MEDIDA[modo].largura ? numMedida(medida.largura) : null,
+            espessura_m: CAMPOS_DA_MEDIDA[modo].espessura ? numMedida(medida.espessura) : null,
+            chuva: par.pede_chuva ? medida.chuva : false
+          }
+        : {}),
       obs: par.habilita_obs ? obs || null : null,
       materiais: par.controla_material
         ? matQtdNum != null && par.material_recurso_id
@@ -357,7 +448,7 @@ function FormInner({
       toast.success(
         editar
           ? 'Lançamento atualizado.'
-          : `Lançado: ${formatNumber(qtdNum, 2)} ${unidade ?? ''} de ${item?.descricao ?? 'serviço'}.`
+          : `Lançado: ${formatNumber(qtdFinal, 2)} ${unidade ?? ''} de ${item?.descricao ?? 'serviço'}.`
       )
       onSticky({ equipeId, encarregadoId, frente, trechoId })
       limparPorLancamento()
@@ -456,7 +547,7 @@ function FormInner({
         </div>
 
         <div className={cn('grid gap-3', compacto ? 'grid-cols-1' : 'grid-cols-2')}>
-          <div data-campo="quantidade">
+          <div data-campo="quantidade" className={qtdDigitada ? undefined : 'hidden'}>
             <Label htmlFor="lc-qtd">Quantidade{unidade ? ` (${unidade})` : ''}</Label>
             <div className="relative">
               <InputMascara
@@ -609,7 +700,7 @@ function FormInner({
             ) : null}
           </Select>
           <ErroCampo texto={erro('local')} />
-          {erro('local') ? null : trechos.length === 0 ? (
+          {erro('local') || conserva ? null : trechos.length === 0 ? (
             <p className="text-xs text-warn mt-1">
               A obra não tem locais cadastrados (Planejamento › Locais): o realizado vai para as
               tarefas do serviço pela ordem de início, sem posição.
@@ -634,7 +725,7 @@ function FormInner({
           className={cn('grid grid-cols-2 gap-x-3', trecho?.tipo === 'area' ? 'hidden' : '')}
         >
           <div>
-            <Label htmlFor="lc-est-i">Estaca inicial</Label>
+            <Label htmlFor="lc-est-i">{soPonto ? 'Estaca (km)' : 'Estaca inicial'}</Label>
             <Input
               id="lc-est-i"
               value={estacaIni}
@@ -645,7 +736,7 @@ function FormInner({
               aria-invalid={erro('estacas') ? true : undefined}
             />
           </div>
-          <div>
+          <div className={soPonto ? 'hidden' : undefined}>
             <Label htmlFor="lc-est-f">Estaca final</Label>
             <Input
               id="lc-est-f"
@@ -661,7 +752,24 @@ function FormInner({
             <ErroCampo texto={erro('estacas')} />
           </div>
         </div>
-        <div>
+        {comMedida ? (
+          <MedidaCampos
+            modo={modo}
+            fator={par.medida_fator}
+            unidade={unidade}
+            pede={{ lado: par.pede_lado, faixa: par.pede_faixa, chuva: par.pede_chuva }}
+            valores={medida}
+            aoMudar={(v) => setMedida((m) => ({ ...m, ...v }))}
+            frentes={frentesDoItem}
+            equipamentos={equipamentosObra.filter((e) => e.ativo || e.id === medida.equipamentoId)}
+            lados={trecho?.lado_rotulos ?? null}
+            resultado={resultadoMedida}
+            erros={tentou ? errosMedida : {}}
+            compacto={compacto}
+            campo={campo}
+          />
+        ) : null}
+        <div className={comMedida ? 'hidden' : undefined}>
           <Label htmlFor="lc-frente">Frente</Label>
           <Input
             id="lc-frente"
@@ -907,14 +1015,15 @@ function FormInner({
   )
 }
 
-type CampoComErro = 'data' | 'servico' | 'quantidade' | 'material' | 'local' | 'estacas'
+type CampoComErro = 'data' | 'servico' | 'quantidade' | 'material' | 'local' | 'estacas' | 'medida'
 const ORDEM_ERROS: CampoComErro[] = [
   'data',
   'servico',
   'quantidade',
   'material',
   'local',
-  'estacas'
+  'estacas',
+  'medida'
 ]
 
 function ErroCampo({ texto, id }: { texto?: string; id?: string }): ReactNode {

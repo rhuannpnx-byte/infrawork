@@ -2,7 +2,8 @@ import { useEffect, useId, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Loader2, X } from 'lucide-react'
 import { useSession } from '@/core/auth/SessionStore'
-import { useObras } from '@/core/db/daos'
+import { useEixosGuardados, useObras } from '@/core/db/daos'
+import { locaisComEixo, precisaDosEixos } from '@/lib/frentes'
 import { db } from '@/core/db/dexie'
 import type { CatCatalogo } from '@/core/db/entities'
 import {
@@ -37,6 +38,7 @@ export function DadosNoAparelhoSheet({ onDismiss }: { onDismiss: () => void }) {
   const session = useSession()
   const obras = useObras()
   const catalogos = useLiveQuery(() => db.cat_catalogo.toArray(), [])
+  const eixos = useEixosGuardados()
   const estados = useEstadosDosPacotes()
   const andamento = usePacotesAndamento()
   const { online } = useSyncStatus()
@@ -121,6 +123,7 @@ export function DadosNoAparelhoSheet({ onDismiss }: { onDismiss: () => void }) {
               atual={obra.id === session?.obraAtualId}
               catalogo={(catalogos ?? []).find((c) => c.obraId === obra.id) ?? null}
               estados={(estados ?? []).filter((e) => e.obraId === obra.id)}
+              eixos={(eixos ?? []).filter((e) => e.obraId === obra.id)}
               baixando={(modulo) =>
                 andamento.rodando &&
                 andamento.fila.some((a) => a.obraId === obra.id && a.modulo === modulo)
@@ -191,6 +194,7 @@ function ObraGuardada({
   atual,
   catalogo,
   estados,
+  eixos,
   baixando,
 }: {
   codigo: string
@@ -198,9 +202,16 @@ function ObraGuardada({
   atual: boolean
   catalogo: CatCatalogo | null
   estados: PacoteEstado[]
+  eixos: { trechoId: string; fetchedAt: number }[]
   baixando: (modulo: PacoteEstado['modulo']) => boolean
 }) {
   const modulos = MODULOS_DE_PACOTE.filter((m) => moduloLigado(catalogo, m))
+  // o eixo de cada rodovia (o km pela posição do celular), na obra que usa
+  const comEixo = catalogo && precisaDosEixos(catalogo) ? locaisComEixo(catalogo) : []
+  const guardados = comEixo.filter((l) => eixos.some((e) => e.trechoId === l.id))
+  const eixosDesde = guardados.length
+    ? Math.min(...eixos.filter((e) => comEixo.some((l) => l.id === e.trechoId)).map((e) => e.fetchedAt))
+    : null
   return (
     <section data-testid="obra-guardada">
       <h3 className="rotulo text-accent">
@@ -214,6 +225,18 @@ function ObraGuardada({
           valor={catalogo ? quandoGuardado(catalogo.fetchedAt) : 'Ainda não baixado'}
           falta={!catalogo}
         />
+        {comEixo.length > 0 && (
+          <Linha
+            rotulo="Km pela posição"
+            valor={
+              guardados.length === comEixo.length && eixosDesde != null
+                ? quandoGuardado(eixosDesde)
+                : 'Ainda não baixado'
+            }
+            apoio={`${guardados.length} de ${comEixo.length} ${comEixo.length === 1 ? 'eixo' : 'eixos'}: ${comEixo.map((l) => l.nome).join(', ')}`}
+            falta={guardados.length < comEixo.length}
+          />
+        )}
         {modulos.map((modulo) => {
           const e = estados.find((x) => x.modulo === modulo) ?? null
           const itens =

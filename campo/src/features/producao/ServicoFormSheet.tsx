@@ -1,10 +1,11 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { X } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { LabeledInput, NumericField, PickerField, ReadOnlyRow } from '@/features/common/fields'
 import { focarPrimeiroInvalido, useFolha } from '@/features/common/useFolha'
+import type { CatEixo } from '@/core/db/entities'
 import { parseNum } from '@/lib/numero'
 import {
   estacaFinalTexto,
@@ -14,14 +15,22 @@ import {
   rotuloLocal,
   tecladoPosicao,
 } from '@/lib/estaca'
-import type { LocalDto, ServicoDto } from '@/types/dtos'
+import { nomeNaFrente, temFormaDeMedir } from '@/lib/frentes'
+import type { FrenteDto, LocalDto, ModoMedicao, ServicoDto } from '@/types/dtos'
 import { novoApontamento, type ApontamentoDraft } from './producaoStore'
+import { MedidaFields, QuantidadeCalculada } from './MedidaFields'
+import { useFormularioMedida } from './useFormularioMedida'
 
 interface Props {
   servico: ServicoDto
   locais: LocalDto[]
   initial: ApontamentoDraft | null
-  onSave: (draft: ApontamentoDraft) => void
+  /** frente da sessão (obra com frentes): o nome do serviço nela e o desenho do formulário */
+  frente?: FrenteDto | null
+  /** os eixos guardados da obra ("Usar minha posição") */
+  eixos?: CatEixo[]
+  /** um lançamento, ou um por lado (roçada manual em três lados) */
+  onSave: (drafts: ApontamentoDraft[]) => void
   onDismiss: () => void
 }
 
@@ -29,12 +38,137 @@ type Erros = Partial<Record<'qtd' | 'material' | 'local' | 'estIni' | 'estFim', 
 
 const maiuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
+const NOME_DA_FORMA: Record<ModoMedicao, string> = {
+  quantidade: 'quantidade do dia',
+  extensao: 'medido pela extensão (km inicial e final)',
+  extensao_largura: 'medido pela área (extensão × largura)',
+  dimensoes: 'medido pelas dimensões (comprimento × largura × espessura)',
+  contagem: 'contagem num km',
+}
+
 /**
  * Lançamento de um serviço. Os campos seguem a parametrização do serviço (Planejamento › Parametrização do
- * InfraWork Web): quantidade sempre; material (fixo, só a quantidade) quando o serviço controla material; local e
- * estacas (obrigatórios quando o serviço exige); observação quando habilitada.
+ * InfraWork Web). Serviço de quantidade: quantidade sempre; material (fixo, só a quantidade) quando o serviço controla
+ * material; local e estacas (obrigatórios quando o serviço exige); observação quando habilitada. Serviço com forma de
+ * medir (migração 0079): os campos da medida (`MedidaFields`), com a quantidade calculada e sem edição.
  */
-export function ServicoFormSheet({ servico, locais, initial, onSave, onDismiss }: Props) {
+export function ServicoFormSheet(props: Props) {
+  return temFormaDeMedir(props.servico) ? <FormularioMedida {...props} /> : <FormularioQuantidade {...props} />
+}
+
+/** A folha do formulário: cabeçalho com o serviço, corpo que rola e rodapé com o botão de gravar. */
+function Folha({
+  servico,
+  frente,
+  descricao,
+  editando,
+  onDismiss,
+  onSubmit,
+  rodape,
+  children,
+  folhaRef,
+}: {
+  servico: ServicoDto
+  frente?: FrenteDto | null
+  descricao: string
+  editando: boolean
+  onDismiss: () => void
+  onSubmit: () => void
+  rodape?: ReactNode
+  children: ReactNode
+  folhaRef: React.RefObject<HTMLFormElement>
+}) {
+  const tituloId = useId()
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end bg-veu sm:items-center sm:justify-center"
+      onClick={onDismiss}
+    >
+      {/* formulário: o Enter (ou o "Ir" do teclado do celular) num campo grava */}
+      <form
+        ref={folhaRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={tituloId}
+        tabIndex={-1}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          onSubmit()
+        }}
+        className="folha-flutuante flex max-h-[90dvh] w-full flex-col rounded-t-2xl focus-visible:ring-0 sm:max-w-md sm:rounded-lg"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-center pb-1 pt-3 sm:hidden">
+          <div className="h-1 w-12 rounded-full bg-border-strong" />
+        </div>
+        <div className="flex items-start justify-between border-b border-border px-4 pb-3 pt-4">
+          <div className="min-w-0 flex-1 pr-2">
+            <p className="rotulo">
+              Serviço · {servico.codigo}
+              {/* a frente, quando o nome dela não é o do serviço */}
+              {frente && frente.nome !== nomeNaFrente(servico, frente) ? ` · ${frente.nome}` : ''}
+            </p>
+            <h2 id={tituloId} className="mt-1 text-lg font-semibold text-on-surface">
+              {nomeNaFrente(servico, frente)}
+            </h2>
+            <p className="mt-0.5 text-xs text-on-surface-dim">{maiuscula(descricao)}</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon" onClick={onDismiss} aria-label="Fechar">
+            <X className="h-5 w-5" />
+          </Button>
+        </div>
+
+        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">{children}</div>
+
+        <div className="border-t border-border p-4 pb-safe-plus-4">
+          {rodape}
+          <Button type="submit" variant="primary" size="lg" className="w-full">
+            {editando ? 'Atualizar lançamento' : 'Adicionar lançamento'}
+          </Button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function FormularioMedida({ servico, locais, initial, frente, eixos, onSave, onDismiss }: Props) {
+  const [base] = useState(() => initial ?? novoApontamento(servico))
+  const f = useFormularioMedida({ servico, locais, frente: frente ?? null, initial, base })
+  const folhaRef = useFolha<HTMLFormElement>(true, onDismiss)
+
+  function salvar() {
+    let drafts: ApontamentoDraft[] | null = null
+    flushSync(() => {
+      drafts = f.validar()
+    })
+    if (!drafts) return focarPrimeiroInvalido(folhaRef.current)
+    onSave(drafts)
+  }
+
+  return (
+    <Folha
+      servico={servico}
+      frente={frente}
+      descricao={[
+        NOME_DA_FORMA[f.modo],
+        servico.unidade ? `em ${servico.unidade}` : null,
+        f.tresLados ? 'um lançamento por lado' : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+      editando={!!initial}
+      onDismiss={onDismiss}
+      onSubmit={salvar}
+      folhaRef={folhaRef}
+      rodape={<QuantidadeCalculada f={f} servico={servico} />}
+    >
+      <MedidaFields f={f} servico={servico} eixos={eixos ?? []} />
+    </Folha>
+  )
+}
+
+function FormularioQuantidade({ servico, locais, initial, frente, onSave, onDismiss }: Props) {
   const base = initial ?? novoApontamento(servico)
   const [qtd, setQtd] = useState(base.qtd != null ? String(base.qtd) : '')
   const [materialQtd, setMaterialQtd] = useState(
@@ -50,7 +184,6 @@ export function ServicoFormSheet({ servico, locais, initial, onSave, onDismiss }
   const limpar = (campo: keyof Erros) =>
     setErros((e) => (e[campo] ? { ...e, [campo]: undefined } : e))
   const folhaRef = useFolha<HTMLFormElement>(true, onDismiss)
-  const tituloId = useId()
   const local = locais.find((l) => l.id === localId) ?? null
   const mat = servico.controla_material ? servico.material : null
 
@@ -70,147 +203,114 @@ export function ServicoFormSheet({ servico, locais, initial, onSave, onDismiss }
     flushSync(() => setErros(novos))
     if (q == null || q < 0 || novos.material || novos.local || !r.ok)
       return focarPrimeiroInvalido(folhaRef.current)
-    onSave({
-      ...base,
-      servico,
-      qtd: q,
-      materialQtd: mat ? m : null,
-      localId: local?.id ?? null,
-      localNome: local ? rotuloLocal(local) : null,
-      estacaInicial: local?.tipo === 'eixo' ? estIni.trim() : '',
-      estacaFinal: local?.tipo === 'eixo' ? estFim.trim() : '',
-      posicaoInicioM: r.inicioM,
-      posicaoFimM: r.fimM,
-      obs: servico.habilita_obs ? obs.trim() || null : null,
-    })
+    onSave([
+      {
+        ...base,
+        servico,
+        qtd: q,
+        materialQtd: mat ? m : null,
+        localId: local?.id ?? null,
+        localNome: local ? rotuloLocal(local) : null,
+        estacaInicial: local?.tipo === 'eixo' ? estIni.trim() : '',
+        estacaFinal: local?.tipo === 'eixo' ? estFim.trim() : '',
+        posicaoInicioM: r.inicioM,
+        posicaoFimM: r.fimM,
+        obs: servico.habilita_obs ? obs.trim() || null : null,
+      },
+    ])
   }
 
   const itensPicker: (LocalDto | null)[] = servico.exige_local ? locais : [null, ...locais]
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end bg-veu sm:items-center sm:justify-center"
-      onClick={onDismiss}
-    >
-      {/* formulário: o Enter (ou o "Ir" do teclado do celular) num campo grava */}
-      <form
-        ref={folhaRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={tituloId}
-        tabIndex={-1}
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault()
-          salvar()
-        }}
-        className="folha-flutuante flex max-h-[90dvh] w-full flex-col rounded-t-2xl focus-visible:ring-0 sm:max-w-md sm:rounded-lg"
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <Folha
+        servico={servico}
+        frente={frente}
+        descricao={
+          [
+            mat ? `material: ${mat.nome}` : null,
+            servico.exige_local ? 'local obrigatório' : null,
+            servico.habilita_obs ? null : 'sem observação',
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'quantidade do dia'
+        }
+        editando={!!initial}
+        onDismiss={onDismiss}
+        onSubmit={salvar}
+        folhaRef={folhaRef}
       >
-        <div className="flex items-center justify-center pb-1 pt-3 sm:hidden">
-          <div className="h-1 w-12 rounded-full bg-border-strong" />
-        </div>
-        <div className="flex items-start justify-between border-b border-border px-4 pb-3 pt-4">
-          <div className="min-w-0 flex-1 pr-2">
-            <p className="rotulo">Serviço · {servico.codigo}</p>
-            <h2 id={tituloId} className="mt-1 text-lg font-semibold text-on-surface">
-              {servico.descricao}
-            </h2>
-            <p className="mt-0.5 text-xs text-on-surface-dim">
-              {maiuscula(
-                [
-                  mat ? `material: ${mat.nome}` : null,
-                  servico.exige_local ? 'local obrigatório' : null,
-                  servico.habilita_obs ? null : 'sem observação',
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || 'quantidade do dia',
-              )}
-            </p>
+        <NumericField
+          label={`Quantidade executada (${servico.unidade ?? '—'}) *`}
+          value={qtd}
+          onChange={(v) => {
+            setQtd(v)
+            limpar('qtd')
+          }}
+          erro={erros.qtd}
+        />
+        {mat && (
+          <>
+            <ReadOnlyRow
+              label="Material"
+              value={`${mat.nome}${mat.unidade ? ` (${mat.unidade})` : ''}`}
+            />
+            <NumericField
+              label={`Quantidade de material${mat.unidade ? ` (${mat.unidade})` : ''}${servico.material_obrigatorio ? ' *' : ''}`}
+              value={materialQtd}
+              onChange={(v) => {
+                setMaterialQtd(v)
+                limpar('material')
+              }}
+              erro={erros.material}
+            />
+          </>
+        )}
+        <PickerField
+          label={`Local${servico.exige_local ? ' *' : ''}`}
+          value={local ? rotuloLocal(local) : servico.exige_local ? 'Selecionar…' : 'Sem local'}
+          onClick={() => setPicker(true)}
+          empty={servico.exige_local && !local}
+          erro={erros.local}
+          hint={
+            locais.length === 0
+              ? 'A obra não tem locais cadastrados'
+              : !local
+                ? 'Com o local, a produção cai na tarefa certa do cronograma'
+                : undefined
+          }
+        />
+        {local?.tipo === 'eixo' && (
+          <div className="grid grid-cols-2 gap-3">
+            <LabeledInput
+              label={`${nomePosicao(local)} inicial *`}
+              value={estIni}
+              onChange={(v) => {
+                setEstIni(v)
+                limpar('estIni')
+              }}
+              placeholder={estacaInicialTexto(local)}
+              inputMode={tecladoPosicao(local)}
+              erro={erros.estIni}
+            />
+            <LabeledInput
+              label={`${nomePosicao(local)} final *`}
+              value={estFim}
+              onChange={(v) => {
+                setEstFim(v)
+                limpar('estFim')
+              }}
+              placeholder={estacaFinalTexto(local)}
+              inputMode={tecladoPosicao(local)}
+              erro={erros.estFim}
+            />
           </div>
-          <Button type="button" variant="ghost" size="icon" onClick={onDismiss} aria-label="Fechar">
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
-
-        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-          <NumericField
-            label={`Quantidade executada (${servico.unidade ?? '—'}) *`}
-            value={qtd}
-            onChange={(v) => {
-              setQtd(v)
-              limpar('qtd')
-            }}
-            erro={erros.qtd}
-          />
-          {mat && (
-            <>
-              <ReadOnlyRow
-                label="Material"
-                value={`${mat.nome}${mat.unidade ? ` (${mat.unidade})` : ''}`}
-              />
-              <NumericField
-                label={`Quantidade de material${mat.unidade ? ` (${mat.unidade})` : ''}${servico.material_obrigatorio ? ' *' : ''}`}
-                value={materialQtd}
-                onChange={(v) => {
-                  setMaterialQtd(v)
-                  limpar('material')
-                }}
-                erro={erros.material}
-              />
-            </>
-          )}
-          <PickerField
-            label={`Local${servico.exige_local ? ' *' : ''}`}
-            value={local ? rotuloLocal(local) : servico.exige_local ? 'Selecionar…' : 'Sem local'}
-            onClick={() => setPicker(true)}
-            empty={servico.exige_local && !local}
-            erro={erros.local}
-            hint={
-              locais.length === 0
-                ? 'A obra não tem locais cadastrados'
-                : !local
-                  ? 'Com o local, a produção cai na tarefa certa do cronograma'
-                  : undefined
-            }
-          />
-          {local?.tipo === 'eixo' && (
-            <div className="grid grid-cols-2 gap-3">
-              <LabeledInput
-                label={`${nomePosicao(local)} inicial *`}
-                value={estIni}
-                onChange={(v) => {
-                  setEstIni(v)
-                  limpar('estIni')
-                }}
-                placeholder={estacaInicialTexto(local)}
-                inputMode={tecladoPosicao(local)}
-                erro={erros.estIni}
-              />
-              <LabeledInput
-                label={`${nomePosicao(local)} final *`}
-                value={estFim}
-                onChange={(v) => {
-                  setEstFim(v)
-                  limpar('estFim')
-                }}
-                placeholder={estacaFinalTexto(local)}
-                inputMode={tecladoPosicao(local)}
-                erro={erros.estFim}
-              />
-            </div>
-          )}
-          {servico.habilita_obs && (
-            <LabeledInput label="Observação" value={obs} onChange={setObs} placeholder="Opcional" />
-          )}
-        </div>
-
-        <div className="border-t border-border p-4 pb-safe-plus-4">
-          <Button type="submit" variant="primary" size="lg" className="w-full">
-            {initial ? 'Atualizar lançamento' : 'Adicionar lançamento'}
-          </Button>
-        </div>
-      </form>
+        )}
+        {servico.habilita_obs && (
+          <LabeledInput label="Observação" value={obs} onChange={setObs} placeholder="Opcional" />
+        )}
+      </Folha>
 
       {picker && (
         <PickerSheet
@@ -232,6 +332,6 @@ export function ServicoFormSheet({ servico, locais, initial, onSave, onDismiss }
           emptyMessage="A obra não tem locais cadastrados."
         />
       )}
-    </div>
+    </>
   )
 }

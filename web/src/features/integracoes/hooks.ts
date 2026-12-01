@@ -237,6 +237,53 @@ export function useVinculoSiga(
 
 export type TipoDePara = 'servico' | 'equipe' | 'encarregado' | 'local'
 
+/**
+ * O número que vai ao SIGA de um serviço: a quantidade daqui ÷ fator (como sempre) ou, em serviço com forma de
+ * medir, o comprimento (m), a área (m²) ou o volume (m³) do lançamento.
+ */
+export type MedidaSiga = 'quantidade' | 'comprimento' | 'area' | 'volume'
+
+export const MEDIDAS_SIGA: Array<{ valor: MedidaSiga; rotulo: string; unidade: string | null }> = [
+  { valor: 'quantidade', rotulo: 'Quantidade', unidade: null },
+  { valor: 'comprimento', rotulo: 'Extensão (m)', unidade: 'm' },
+  { valor: 'area', rotulo: 'Área (m²)', unidade: 'm²' },
+  { valor: 'volume', rotulo: 'Volume (m³)', unidade: 'm³' }
+]
+
+/** As medidas que a forma de medir do serviço daqui dá (área precisa da largura; volume, das dimensões). */
+export function medidasDaForma(modo: string | null | undefined): MedidaSiga[] {
+  if (modo === 'dimensoes') return ['quantidade', 'comprimento', 'area', 'volume']
+  if (modo === 'extensao_largura') return ['quantidade', 'comprimento', 'area']
+  if (modo === 'extensao') return ['quantidade', 'comprimento']
+  return ['quantidade']
+}
+
+/**
+ * A unidade do serviço no SIGA não é a da medida escolhida (o nome lá é texto livre: "m2", "M²", "m²"…)? Devolve
+ * o aviso, ou null. A mesma conta do banco (siga_de_para_salvar), que só avisa e não recusa.
+ */
+export function avisoDeUnidade(
+  medida: MedidaSiga,
+  unidade: string | null | undefined
+): string | null {
+  if (medida === 'quantidade') return null
+  const u = (unidade ?? '')
+    .replace(/²/g, '2')
+    .replace(/³/g, '3')
+    .replace(/[\s.]/g, '')
+    .toLowerCase()
+  const esperadas: Record<Exclude<MedidaSiga, 'quantidade'>, string[]> = {
+    comprimento: ['m', 'ml', 'metro', 'metros', 'metrolinear'],
+    area: ['m2', 'mq', 'metroquadrado', 'metrosquadrados'],
+    volume: ['m3', 'metrocubico', 'metroscubicos']
+  }
+  if (esperadas[medida].includes(u)) return null
+  const vai = MEDIDAS_SIGA.find((m) => m.valor === medida)!.unidade
+  return unidade
+    ? `No SIGA o serviço está em "${unidade}", e vai receber ${vai}: confira a unidade de lá.`
+    : `A unidade do serviço no SIGA não veio, e ele vai receber ${vai}: confira a unidade de lá.`
+}
+
 export interface DeParaSiga {
   tipo: TipoDePara
   externo_id: number
@@ -244,6 +291,8 @@ export interface DeParaSiga {
   externo_unidade: string | null
   interno_id: string | null
   fator_conversao: number
+  /** serviço: o número que vai ao SIGA */
+  medida: MedidaSiga
   principal: boolean
   ignorado: boolean
 }
@@ -258,7 +307,7 @@ export function useDeParaSiga(
       const { data, error } = await supabase
         .from('integracao_de_para')
         .select(
-          'tipo, externo_id, externo_nome, externo_unidade, interno_id, fator_conversao, principal, ignorado'
+          'tipo, externo_id, externo_nome, externo_unidade, interno_id, fator_conversao, medida, principal, ignorado'
         )
         .eq('obra_id', obraId!)
         .order('externo_nome')
@@ -267,7 +316,8 @@ export function useDeParaSiga(
       return (data ?? []).map((d) => ({
         ...d,
         externo_id: Number(d.externo_id),
-        fator_conversao: Number(d.fator_conversao)
+        fator_conversao: Number(d.fator_conversao),
+        medida: (d.medida ?? 'quantidade') as MedidaSiga
       })) as DeParaSiga[]
     }
   })
@@ -330,6 +380,8 @@ export interface OpcaoInterna {
   nome: string
   /** Serviço do orçamento parametrizado como "lançado por viagens" (recebe as viagens do carreteiro como produção). */
   porViagens?: boolean
+  /** Serviço: a forma de medir (quantidade, extensao, extensao_largura, dimensoes, contagem). */
+  modoMedicao?: string
 }
 
 /** Os cadastros do InfraWork que recebem o vínculo: serviços do orçamento com composição, equipes, encarregados e locais. */
@@ -353,18 +405,23 @@ export function useInternosDaObra(
         supabase.from('obra_trecho').select('id, nome').eq('obra_id', obraId!).order('ordem')
       ])
       for (const r of [servicos, equipes, encarregados, locais]) if (r.error) throw r.error
-      const viagens = await supabase
+      const parametros = await supabase
         .from('servico_parametro')
-        .select('item_orcamentario_id')
+        .select('item_orcamentario_id, modo_lancamento, modo_medicao')
         .eq('obra_id', obraId!)
-        .eq('modo_lancamento', 'viagens')
-      if (viagens.error) throw viagens.error
-      const porViagens = new Set((viagens.data ?? []).map((v) => v.item_orcamentario_id as string))
+      if (parametros.error) throw parametros.error
+      const parametro = new Map(
+        (parametros.data ?? []).map((p) => [
+          p.item_orcamentario_id as string,
+          p as { modo_lancamento: string; modo_medicao: string | null }
+        ])
+      )
       return {
         servico: (servicos.data ?? []).map((s) => ({
           id: s.id as string,
           nome: `${s.descricao}${s.unidade_referencia ? ` (${s.unidade_referencia})` : ''}`,
-          porViagens: porViagens.has(s.id as string)
+          porViagens: parametro.get(s.id as string)?.modo_lancamento === 'viagens',
+          modoMedicao: parametro.get(s.id as string)?.modo_medicao ?? 'quantidade'
         })),
         equipe: (equipes.data ?? []) as OpcaoInterna[],
         encarregado: (encarregados.data ?? []) as OpcaoInterna[],
@@ -390,6 +447,8 @@ export interface RetornoVinculoSiga {
   resumo?: ResumoSyncSiga
   criados?: number
   gravados?: number
+  /** de-para: o que vale conferir (a unidade do serviço no SIGA que não é a da medida escolhida) */
+  avisos?: string[]
 }
 
 /** As gravações do vínculo. Tudo que muda aqui muda a produção da obra: as telas de produção são relidas. */
@@ -504,6 +563,8 @@ export type ModuloSiga = 'producao' | 'carreteiro' | 'parte_diaria'
 
 export interface EnvioSiga {
   id: number
+  /** o lançamento do InfraWork */
+  registro_id: string
   operacao: 'gravar' | 'excluir'
   estado: 'pendente' | 'enviado' | 'simulado' | 'erro' | 'descartado'
   simulacao: boolean
@@ -528,7 +589,7 @@ export function useFilaSiga(
       const { data, error } = await supabase
         .from('integracao_saida')
         .select(
-          'id, operacao, estado, simulacao, tentativas, erro, enviado, rotulo, created_at, processado_em'
+          'id, registro_id, operacao, estado, simulacao, tentativas, erro, enviado, rotulo, created_at, processado_em'
         )
         .eq('obra_id', obraId!)
         .neq('estado', 'descartado')
@@ -538,6 +599,59 @@ export function useFilaSiga(
       return (data ?? []) as EnvioSiga[]
     }
   })
+}
+
+/**
+ * Lançamento feito aqui, de serviço com forma de medir, que alguém alterou no SIGA web: a leitura não reescreve a
+ * quantidade nem as medidas daqui e deixa a marca. `qtd` é o número lá; `enviado`, o que foi daqui.
+ */
+export interface DivergenciaSiga {
+  em: string | null
+  qtd: number | null
+  enviado: number | null
+  /** o serviço de lá, quando foi trocado no SIGA */
+  servico?: string | null
+  /** o trecho de lá, quando foi trocado no SIGA */
+  trecho?: string | null
+}
+
+/** Os lançamentos da obra com a marca "alterado no SIGA", pelo id do lançamento. */
+export function useDivergenciasSiga(
+  obraId: string | null | undefined,
+  ativo: boolean
+): ReturnType<typeof useQuery<Map<string, DivergenciaSiga>>> {
+  return useQuery({
+    queryKey: ['siga', 'divergencias', obraId],
+    enabled: !!obraId && ativo,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('vw_acompanhamento_producao_enriquecida')
+        .select('id, divergente_siga')
+        .eq('obra_id', obraId!)
+        .not('divergente_siga', 'is', null)
+        .order('id')
+        .limit(500)
+      if (error) throw error
+      return new Map(
+        (data ?? []).map((d) => [d.id as string, d.divergente_siga as DivergenciaSiga])
+      )
+    }
+  })
+}
+
+/** "Alterado no SIGA": o que a marca diz, numa frase. */
+export function textoDaDivergencia(d: DivergenciaSiga, unidade?: string | null): string {
+  const n = (v: number | null): string =>
+    v == null
+      ? '—'
+      : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const partes = [
+    `no SIGA está ${n(d.qtd)}${unidade ? ` ${unidade}` : ''}; daqui foi ${n(d.enviado)}`,
+    d.servico ? `serviço lá: ${d.servico}` : null,
+    d.trecho ? `trecho lá: ${d.trecho}` : null
+  ].filter(Boolean)
+  const desde = d.em ? ` (desde ${new Date(d.em).toLocaleDateString('pt-BR')})` : ''
+  return `Alterado no SIGA web${desde}: ${partes.join('; ')}. A quantidade e as medidas daqui não mudaram; altere o lançamento aqui para reenviar, ou corrija lá.`
 }
 
 export type AcaoGravacaoSiga =

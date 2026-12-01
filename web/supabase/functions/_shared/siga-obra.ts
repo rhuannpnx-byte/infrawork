@@ -4,6 +4,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 import { consultar, type ConexaoSiga } from './siga.ts'
 import { faixaDaEstaca, type EixoDoLocal } from './siga-estaca.ts'
+import { separarObs } from './siga-obs-medida.ts'
 
 const VIVO = `p.controle_producao_deletado = 'N' and p.controle_producao_inativo = 'N'`
 const LOTE = 1500
@@ -390,7 +391,11 @@ export async function sincronizarObra(
         ? { nome: material, quantidade: num(l.material_qtd) ?? 0, unidade: txt(l.material_unidade) }
         : null
     }
-    linhas.push({ ...linha, assinatura: await assinar(linha) })
+    // A observação também vai separada do resumo que o conector põe no começo ("[Sul · 4,00 m · TP 03] texto"): o
+    // banco usa o texto sem o resumo no lançamento que nasceu aqui e tem o que entra nele. Fora da assinatura, que
+    // continua a mesma de antes (a linha que não mudou no SIGA não é reaplicada).
+    const obs = separarObs(linha.obs)
+    linhas.push({ ...linha, obs_texto: obs.texto, obs_resumo: obs.resumo, assinatura: await assinar(linha) })
   }
 
   const resumo: ResumoSync = { lidos: lidas.length, novos: 0, alterados: 0, iguais: 0, removidos: 0, erros: [] }

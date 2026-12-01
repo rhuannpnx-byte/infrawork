@@ -133,7 +133,14 @@ function getPosition(opts: PositionOptions): Promise<FixedPosition> {
  *
  * Retorna função pra parar o watch — chamar no cleanup do useEffect.
  */
-export function watchCurrentPosition(cb: (r: GeoResult) => void): () => void {
+export function watchCurrentPosition(
+  cb: (r: GeoResult) => void,
+  /**
+   * `maximumAge` do navegador: 5 s por padrão (a foto aceita um fix de segundos atrás). O km pela posição pede 0: a
+   * leitura tem de ser de agora, não a de quando o apontador estava no outro km.
+   */
+  opcoes: { maximumAge?: number } = {},
+): () => void {
   // Emite cache imediatamente (se houver) pra UI mostrar "GPS cache" enquanto
   // o watch ainda não emitiu o primeiro fix. Operador vê valor preliminar e
   // sabe que sistema está vivo.
@@ -141,10 +148,14 @@ export function watchCurrentPosition(cb: (r: GeoResult) => void): () => void {
   if (cached) cb({ status: 'ok', position: cached, stale: true })
   else cb({ status: 'pending' })
 
-  return startBrowserWatch(cb, cached)
+  return startBrowserWatch(cb, cached, opcoes.maximumAge ?? 5_000)
 }
 
-function startBrowserWatch(cb: (r: GeoResult) => void, cached: FixedPosition | null): () => void {
+function startBrowserWatch(
+  cb: (r: GeoResult) => void,
+  cached: FixedPosition | null,
+  maximumAge: number,
+): () => void {
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     cb({ status: 'unavailable', errorMessage: 'Geolocation API indisponível' })
     return () => {}
@@ -175,7 +186,7 @@ function startBrowserWatch(cb: (r: GeoResult) => void, cached: FixedPosition | n
     },
     {
       enableHighAccuracy: true,
-      maximumAge: 5_000,
+      maximumAge,
       timeout: 10_000,
     },
   )

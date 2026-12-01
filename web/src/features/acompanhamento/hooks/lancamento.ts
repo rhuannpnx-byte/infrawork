@@ -182,7 +182,8 @@ export function useLancamentosDia(
     queryFn: async (): Promise<ProducaoEnriquecida[]> => {
       const { data, error } = await supabase
         .from('vw_acompanhamento_producao_enriquecida')
-        .select(PROD_COLS)
+        // as colunas da medida: a edição de um lançamento com forma de medir parte delas
+        .select(`${PROD_COLS}, ${COLS_MEDIDA}`)
         .eq('obra_id', obraId!)
         .eq('data', dataISO)
         .order('created_at', { ascending: false })
@@ -191,6 +192,11 @@ export function useLancamentosDia(
     }
   })
 }
+
+/** As colunas de medida da view (migração 0079). */
+const COLS_MEDIDA =
+  'frente_id, frente_nome, equipamento_id, equipamento_apelido, lado, lado_rotulo, faixa, comprimento_m, ' +
+  'largura_m, espessura_m, chuva, gps_desvio_m, tem_gps'
 
 const CHAVES_MEDIDA = [
   'frente_id',

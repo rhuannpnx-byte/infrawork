@@ -1583,6 +1583,16 @@ const consv = {}
     /lança por equipamento/.test(motivo(semEquipamento)) && /Equipamento de outra obra/.test(motivo(equipamentoAlheio)) && /inativo/.test(motivo(equipamentoInativo)),
     `${motivo(semEquipamento)} / ${motivo(equipamentoAlheio)} / ${motivo(equipamentoInativo)}`
   )
+  // na importação da planilha do cliente, a equipe vale no lugar do equipamento (o histórico foi lançado por equipe)
+  const idImportado = await salvar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, largura_m: 4, lado: 'LD', equipe_id: eqC.id }, 'importacao')
+  const pImportado = await lerProd(idImportado)
+  const importadoSemEquipe = await tentar({ item_orcamentario_id: rocada, posicao_inicio_m: 0, posicao_fim_m: 100, largura_m: 4, lado: 'LD' }, 'importacao')
+  check(
+    'importação: na frente por equipamento a equipe vale no lugar do equipamento; sem os dois, recusa',
+    pImportado.equipe_id === eqC.id && pImportado.equipamento_id === null && pImportado.origem === 'importacao' && /na importação, a equipe/.test(motivo(importadoSemEquipe)),
+    `${pImportado.equipe_id === eqC.id} / ${motivo(importadoSemEquipe)}`
+  )
+  await q('acompanhamento_producao', (t) => t.delete().eq('id', idImportado).select('id'))
   // o mesmo serviço em duas frentes: o lançamento diz a frente
   await q('obra_frente_servico', (t) => t.insert({ frente_id: fRemendo.id, item_orcamentario_id: poda, obra_id: OC }).select())
   const semFrente = await tentar({ item_orcamentario_id: poda, quantidade: 3, posicao_inicio_m: 200 })
@@ -1633,7 +1643,7 @@ const consv = {}
     vRocada.frente_nome === 'Roçada mecanizada' && vRocada.frente_layout === 'area_lado' && vRocada.contrato_numero === '10' && vRocada.equipamento_apelido === 'TP 01' && vRocada.equipamento_prefixo === `TR1-${STAMP}` &&
       vRocada.lado === 'LE' && vRocada.lado_rotulo === 'Norte' && Number(vRocada.largura_m) === 3.5 && vRocada.chuva === false && Number(vRocada.gps_desvio_m) === 30 && vRocada.tem_gps === true &&
       vRemendo.faixa === 'F2' && Number(vRemendo.espessura_m) === 0.05 && vRemendo.tem_gps === false && vRemendo.frente === '(sem frente)' &&
-      !colunasView.includes('gps') && colunasView.indexOf('externo_id') < colunasView.indexOf('frente_id') && colunasView[colunasView.length - 1] === 'tem_gps',
+      !colunasView.includes('gps') && colunasView.indexOf('externo_id') < colunasView.indexOf('frente_id') && colunasView.slice(-2).join() === 'tem_gps,divergente_siga',
     JSON.stringify([vRocada.frente_nome, vRocada.contrato_numero, vRocada.equipamento_apelido, vRocada.lado_rotulo, colunasView.slice(-3)])
   )
 
@@ -2135,6 +2145,15 @@ const consv = {}
     const ligados = await q('acompanhamento_producao', (t) => t.select('id, quantidade, fator_conversao').eq('obra_id', obraId).eq('origem', 'siga').eq('item_orcamentario_id', grupoComp.id).limit(2))
     check('siga: o de-para vale para os lançamentos que já tinham vindo, com o fator',
       !dp.error && ligados.length > 0 && Number(ligados[0].fator_conversao) === 0.5, `${dp.error?.message ?? ''} ${ligados.length}`)
+    // 0080: a medida que vai ao SIGA só existe em serviço com forma de medir (o da obra de teste mede pela quantidade)
+    const dpMedida = await u.eng.c.rpc('siga_de_para_salvar', {
+      _obra_id: obraId,
+      _linhas: [{ tipo: 'servico', externo_id: pend[0].externo_id, externo_nome: pend[0].externo_nome, interno_id: grupoComp.id, fator_conversao: 0.5, principal: true, medida: 'area' }]
+    })
+    const medidaGravada = (await q('integracao_de_para', (t) => t.select('medida').eq('obra_id', obraId).eq('tipo', 'servico').eq('externo_id', pend[0].externo_id)))[0]?.medida
+    check('siga: a área como medida do SIGA é recusada em serviço sem largura, e o de-para fica na quantidade (com a lista de avisos)',
+      !!dpMedida.error && /largura/.test(dpMedida.error.message) && medidaGravada === 'quantidade' && Array.isArray(dp.data?.avisos),
+      `${dpMedida.error?.message?.slice(0, 80) ?? 'gravou'} / ${medidaGravada} / ${JSON.stringify(dp.data ?? null).slice(0, 80)}`)
     const altera = await u.eng.c.from('acompanhamento_producao').update({ quantidade: 1 }).eq('id', ligados[0].id).select('id')
     const apaga = await u.eng.c.from('acompanhamento_producao').delete().eq('id', ligados[0].id).select('id')
     const lancaAqui = await u.eng.c.from('acompanhamento_producao').insert({ obra_id: obraId, data: '2026-10-01', item_orcamentario_id: grupoComp.id, servico_nome: 'x', quantidade: 1 })

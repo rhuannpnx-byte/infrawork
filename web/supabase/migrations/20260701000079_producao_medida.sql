@@ -32,8 +32,10 @@
 --     antigo não saberia mandar).
 --   * Frente: a informada tem de ser da obra e conter o serviço; sem ela, o serviço que está numa única frente
 --     ativa ganha essa frente, e o que está em mais de uma é recusado. Frente que lança por equipamento exige o
---     equipamento. O equipamento tem de ser da obra e estar ativo; sem equipe no lançamento, vale a do equipamento
---     (e o encarregado dela, como já acontece quando a equipe é informada).
+--     equipamento; na importação (origem `importacao`, a planilha do cliente) aceita a equipe no lugar, porque o
+--     histórico anterior ao lançamento por equipamento foi feito por equipe. O equipamento tem de ser da obra e
+--     estar ativo; sem equipe no lançamento, vale a do equipamento (e o encarregado dela, como já acontece quando a
+--     equipe é informada).
 --   * gps: { inicio?: { lat, lng, precisao_m?, posicao_m?, em? }, fim?: { … } }, livre para o app. gps_desvio_m é
 --     calculado: a maior diferença entre a posição do lançamento e a posição pelo celular (posicao_m), no melhor
 --     dos dois pareamentos (o banco pode trocar início e fim de ordem). Sem posicao_m no gps, null.
@@ -323,7 +325,9 @@ begin
         end if;
       end if;
 
-      -- frente que lança por equipamento (a cascata da exclusão do equipamento passa)
+      -- frente que lança por equipamento (a cascata da exclusão do equipamento passa). Na importação da planilha
+      -- do cliente, a equipe vale no lugar do equipamento: o histórico anterior ao lançamento por equipamento foi
+      -- feito por equipe.
       if new.frente_id is not null and new.equipamento_id is null
          and (tg_op = 'INSERT' or new.frente_id is distinct from old.frente_id
               or new.equipamento_id is distinct from old.equipamento_id)
@@ -331,7 +335,13 @@ begin
                   and not exists (select 1 from public.obra_equipamento e where e.id = old.equipamento_id)) then
         select f.nome, f.executor into v_frente from public.obra_frente f where f.id = new.frente_id;
         if v_frente.executor = 'equipamento' then
-          raise exception 'A frente "%" lança por equipamento: informe o equipamento', v_frente.nome;
+          if new.origem = 'importacao' then
+            if new.equipe_id is null then
+              raise exception 'A frente "%" lança por equipamento: informe o equipamento ou, na importação, a equipe', v_frente.nome;
+            end if;
+          else
+            raise exception 'A frente "%" lança por equipamento: informe o equipamento', v_frente.nome;
+          end if;
         end if;
       end if;
     end if;

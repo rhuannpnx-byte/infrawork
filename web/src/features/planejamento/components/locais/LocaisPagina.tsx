@@ -12,6 +12,7 @@ import {
   MapPinned,
   Pencil,
   Plus,
+  Signpost,
   Trash2,
   Upload
 } from 'lucide-react'
@@ -65,6 +66,7 @@ import { QuantidadesTrechoDialog } from '../../modals/QuantidadesTrechoDialog'
 import { QuantidadesNasTarefasDialog } from '../../modals/QuantidadesNasTarefasDialog'
 import { ImportarQuantidadesDialog } from '../../modals/ImportarQuantidadesDialog'
 import { MapaAreaDialog } from '../../modals/MapaAreaDialog'
+import { LadosMarcosDialog } from '../../modals/LadosMarcosDialog'
 
 const CABECALHO =
   'border-y border-border bg-bg-elevated text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
@@ -256,7 +258,7 @@ export function LocaisPagina(): ReactNode {
               semRecuo
             >
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1040px] text-sm">
+                <table className="w-full min-w-[1220px] text-sm">
                   <thead>
                     <tr className={CABECALHO}>
                       <th className="w-14 px-4 py-2 text-left font-semibold">Cor</th>
@@ -266,6 +268,9 @@ export function LocaisPagina(): ReactNode {
                       <th className="w-[120px] px-2 py-2 text-right font-semibold">Comprimento</th>
                       <th className="w-[110px] px-2 py-2 text-left font-semibold">Numeração</th>
                       <th className="w-[140px] px-2 py-2 text-left font-semibold">Mapa</th>
+                      <th className="w-[180px] px-2 py-2 text-left font-semibold">
+                        Lados e marcos
+                      </th>
                       <th className="w-[190px] px-2 py-2 text-left font-semibold">Quantidades</th>
                       <th className="w-24 px-2 py-2" aria-label="Ações" />
                     </tr>
@@ -415,6 +420,11 @@ function LinhaLocal({
   const [mapaDialog, setMapaDialog] = useState<null | 'visualizar' | 'novo' | 'trocar' | 'editar'>(
     null
   )
+  const [ladosAberto, setLadosAberto] = useState(false)
+  const nomesLados = (['LD', 'CC', 'LE'] as const)
+    .map((k) => trecho.lado_rotulos?.[k])
+    .filter(Boolean)
+    .join(' · ')
   const ehEixo = trecho.tipo === 'eixo'
   const oLocal = ehEixo ? 'o eixo' : 'a área'
   const comMapa = temGeometria(trecho)
@@ -601,6 +611,20 @@ function LinhaLocal({
                 )}
               </button>
             </td>
+            <td className="px-2 py-1.5">
+              <button
+                type="button"
+                onClick={() => setLadosAberto(true)}
+                className={cn(
+                  BOTAO_CELULA,
+                  !nomesLados && 'border-dashed border-border-strong text-text-muted'
+                )}
+                title="Os lados da rodovia (LD, CC, LE) e os marcos de km do traçado"
+                aria-label={`Lados e marcos de km de ${trecho.nome}`}
+              >
+                <Signpost size={12} /> {nomesLados || 'Sem lados'}
+              </button>
+            </td>
           </>
         ) : (
           <td className="px-2 py-1.5">
@@ -718,6 +742,14 @@ function LinhaLocal({
             onEditar={() => setMapaDialog('editar')}
             onTrocar={() => setMapaDialog('trocar')}
           />
+          {ladosAberto ? (
+            <LadosMarcosDialog
+              open
+              onOpenChange={setLadosAberto}
+              trecho={trecho}
+              readOnly={readOnly}
+            />
+          ) : null}
           <ImportarKmlTrechoDialog
             open={mapaDialog === 'novo' || mapaDialog === 'trocar' || mapaDialog === 'editar'}
             onOpenChange={(o) => {

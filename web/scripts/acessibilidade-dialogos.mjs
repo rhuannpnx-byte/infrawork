@@ -60,6 +60,15 @@ const CENARIOS = [
   ['/acompanhamento/viagens', 'Nova ficha'],
   ['/acompanhamento/producao', 'Importar planilha'],
   ['/acompanhamento/producao', 'Lançar produção'],
+  // conserva: só em obra de conserva (empresa com a capacidade `conserva`)
+  ['/acompanhamento/conserva/cadastro', 'Novo contrato'],
+  ['/acompanhamento/conserva/cadastro', 'Nova frente'],
+  ['/acompanhamento/conserva/cadastro', 'Novo serviço'],
+  ['/acompanhamento/conserva/cadastro', 'Novo equipamento'],
+  ['/acompanhamento/conserva', 'Importar'],
+  ['/acompanhamento/conserva', 'Lançar produção'],
+  // lados e marcos de km de um eixo
+  ['/planejamento/trechos', 'Lados e marcos de km de', { exato: false }],
   // só aparece em empresa com a integração do SIGA habilitada
   ['/gerencial/integracoes', 'Conectar SIGA'],
   ['/gerencial/usuarios', ' no SIGA', { exato: false }]

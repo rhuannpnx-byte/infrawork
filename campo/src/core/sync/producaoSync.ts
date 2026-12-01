@@ -91,7 +91,14 @@ async function doPush(): Promise<PushSummary> {
   }
 }
 
-function paraDto(o: OutProducao): ProducaoRegistroDto {
+/**
+ * O registro que vai ao servidor. O objeto `medida` (0079) só vai quando o serviço tem forma de medir ou o lançamento
+ * tem frente/equipamento; o lançamento de quantidade na obra comum manda exatamente o que mandava antes (sem `medida`:
+ * o banco não mexe nas colunas novas). A quantidade da medida vai como o app calculou; o banco refaz a conta.
+ */
+export function paraDto(o: OutProducao): ProducaoRegistroDto {
+  const comMedida =
+    (o.modoMedicao != null && o.modoMedicao !== 'quantidade') || !!o.frenteId || !!o.equipamentoId
   return {
     app_uuid: o.id,
     obra_id: o.obraId,
@@ -108,6 +115,21 @@ function paraDto(o: OutProducao): ProducaoRegistroDto {
     frente: null,
     obs: o.obs,
     material_qtd: o.materialQtd,
+    ...(comMedida
+      ? {
+          medida: {
+            frente_id: o.frenteId ?? null,
+            equipamento_id: o.equipamentoId ?? null,
+            lado: o.lado ?? null,
+            faixa: o.faixa ?? null,
+            comprimento_m: o.comprimentoM ?? null,
+            largura_m: o.larguraM ?? null,
+            espessura_m: o.espessuraM ?? null,
+            chuva: o.chuva ?? false,
+            gps: o.gps && (o.gps.inicio || o.gps.fim) ? o.gps : null,
+          },
+        }
+      : {}),
     ...(o.excluir ? { excluir: true } : {}),
   }
 }

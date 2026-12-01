@@ -1,12 +1,15 @@
-import type { CatCatalogo } from '@/core/db/entities'
+import type { CatCatalogo, CatEixo } from '@/core/db/entities'
+import { locaisComEixo, precisaDosEixos } from '@/lib/frentes'
 import { NOME_DO_MODULO, moduloLigado, type ModuloPacote, type PacoteEstado } from './pacotes'
 
 /**
  * A obra está pronta para trabalhar sem internet? Lógica pura, para a tela inicial dizer a verdade.
  *
- * O que os cartões de uma obra precisam: o catálogo geral dela (Produção, Viagens e Fotos) e, na obra ligada ao
- * SIGA, o pacote de cada módulo do SIGA que está ligado ou em simulação (Carreteiro e Parte Diária). "Funciona sem
- * sinal" só vale com TUDO isso guardado no aparelho.
+ * O que os cartões de uma obra precisam: o catálogo geral dela (Produção, Viagens e Fotos), na obra que usa o km
+ * pela posição do celular (a conserva) o eixo de cada local com traçado e, na obra ligada ao SIGA, o pacote de cada
+ * módulo do SIGA que está ligado ou em simulação (Carreteiro e Parte Diária). "Funciona sem sinal" só vale com TUDO
+ * isso guardado no aparelho. Um eixo guardado de versão anterior continua valendo (como o pacote antigo) até o novo
+ * chegar.
  */
 
 /** O que as telas de um módulo precisam saber sobre as listas do SIGA guardadas. */
@@ -46,7 +49,7 @@ export function situacaoDoEstado(
   }
 }
 
-export type ChaveDaPeca = 'catalogo' | ModuloPacote
+export type ChaveDaPeca = 'catalogo' | 'eixos' | ModuloPacote
 
 export interface PecaDaObra {
   chave: ChaveDaPeca
@@ -82,6 +85,8 @@ export function prontidaoDaObra(p: {
   baixandoCatalogo: boolean
   /** o pacote do módulo está sendo baixado agora (ou na fila desta rodada) */
   baixando: (modulo: ModuloPacote) => boolean
+  /** os eixos guardados no aparelho (de todas as obras; vale o da obra do catálogo) */
+  eixos?: Pick<CatEixo, 'obraId' | 'trechoId' | 'fetchedAt'>[]
 }): ProntidaoDaObra {
   const { catalogo } = p
   const pecas: PecaDaObra[] = [
@@ -93,6 +98,21 @@ export function prontidaoDaObra(p: {
       motivo: null,
     },
   ]
+  if (catalogo && precisaDosEixos(catalogo)) {
+    // o eixo de cada local com traçado (o km pela posição do celular)
+    const locais = locaisComEixo(catalogo)
+    if (locais.length) {
+      const guardados = (p.eixos ?? []).filter((e) => e.obraId === catalogo.obraId)
+      const deCada = locais.map((l) => guardados.find((e) => e.trechoId === l.id)?.fetchedAt ?? null)
+      pecas.push({
+        chave: 'eixos',
+        nome: locais.length === 1 ? 'o eixo da rodovia' : 'os eixos das rodovias',
+        guardadoEm: deCada.some((x) => x == null) ? null : Math.min(...(deCada as number[])),
+        baixando: p.baixandoCatalogo,
+        motivo: null,
+      })
+    }
+  }
   if (catalogo) {
     for (const modulo of ['carreteiro', 'parte_diaria'] as const) {
       // módulo desligado na obra (ou obra que não é do SIGA): não faz parte do que ela precisa

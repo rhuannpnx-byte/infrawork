@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** O banco como cada versão anterior do app deixou no aparelho. */
-function bancoAntigo(ate: 2 | 3 | 4): Dexie {
+function bancoAntigo(ate: 2 | 3 | 4 | 5): Dexie {
   const antigo = new Dexie('infrawork_campo')
   antigo.version(1).stores({
     cat_obra: '&id, codigo',
@@ -27,6 +27,13 @@ function bancoAntigo(ate: 2 | 3 | 4): Dexie {
       out_parte_diaria_siga: '&id, syncStatus, obraId, mveId, dt, capturedAt',
     })
   }
+  if (ate >= 5) {
+    antigo.version(5).stores({
+      pacote_siga: '&[obraId+modulo+parte], [obraId+modulo]',
+      pacote_estado: '&[obraId+modulo], obraId',
+      cache_siga: null,
+    })
+  }
   return antigo
 }
 
@@ -39,6 +46,7 @@ afterEach(async () => {
 })
 
 const TABELAS_DOS_PACOTES = ['pacote_siga', 'pacote_estado']
+const VERSAO_ATUAL = 6
 
 describe('banco local: migrações', () => {
   it('quem tinha a versão 2 mantém as filas e ganha as tabelas do Carreteiro, da Parte Diária e dos pacotes', async () => {
@@ -70,7 +78,7 @@ describe('banco local: migrações', () => {
 
     const { db } = await import('./dexie')
     await db.open()
-    expect(db.verno).toBe(5)
+    expect(db.verno).toBe(VERSAO_ATUAL)
     expect(await db.out_ficha.get('ficha-pendente')).toMatchObject({
       syncStatus: 'PENDING',
       viagens: [{ id: 'v1' }],
@@ -86,6 +94,7 @@ describe('banco local: migrações', () => {
         'draft_parte_diaria_siga',
         'out_parte_diaria_siga',
         ...TABELAS_DOS_PACOTES,
+        'cat_eixo',
       ].sort(),
     )
     expect(await db.out_carreteiro_siga.count()).toBe(0)
@@ -158,7 +167,7 @@ describe('banco local: migrações', () => {
 
     const { db } = await import('./dexie')
     await db.open()
-    expect(db.verno).toBe(5)
+    expect(db.verno).toBe(VERSAO_ATUAL)
     // nada do que estava nas filas e nos rascunhos se perde
     expect((await db.out_producao.get('producao-pendente'))?.syncStatus).toBe('PENDING')
     expect((await db.out_ficha.get('ficha-recusada'))?.syncStatus).toBe('REJEITADA')
@@ -182,7 +191,7 @@ describe('banco local: migrações', () => {
     // o cache por dia sai; entram as duas tabelas dos pacotes
     const tabelas = db.tables.map((t) => t.name)
     expect(tabelas.sort()).toEqual(
-      [...tabelasAntigas.filter((t) => t !== 'cache_siga'), ...TABELAS_DOS_PACOTES].sort(),
+      [...tabelasAntigas.filter((t) => t !== 'cache_siga'), ...TABELAS_DOS_PACOTES, 'cat_eixo'].sort(),
     )
     // nascem vazias e aceitam gravação pela chave composta (obra, módulo, parte)
     expect(await db.pacote_siga.count()).toBe(0)
@@ -210,7 +219,7 @@ describe('banco local: migrações', () => {
     expect(await db.pacote_estado.where('obraId').equals('o1').count()).toBe(1)
   })
 
-  it('quem tinha a versão 3 chega à 5 com as filas do Carreteiro e sem o cache antigo', async () => {
+  it('quem tinha a versão 3 chega à atual com as filas do Carreteiro e sem o cache antigo', async () => {
     const antigo = bancoAntigo(3)
     await antigo.open()
     await antigo.table('out_carreteiro_siga').put({
@@ -226,10 +235,60 @@ describe('banco local: migrações', () => {
 
     const { db } = await import('./dexie')
     await db.open()
-    expect(db.verno).toBe(5)
+    expect(db.verno).toBe(VERSAO_ATUAL)
     expect((await db.out_carreteiro_siga.get('carreteiro-pendente'))?.syncStatus).toBe('PENDING')
     const tabelas = db.tables.map((t) => t.name)
     expect(tabelas).not.toContain('cache_siga')
     expect(tabelas).toEqual(expect.arrayContaining(['out_parte_diaria_siga', ...TABELAS_DOS_PACOTES]))
+  })
+
+  it('quem tinha a versão 5 sobe para a 6 sem perder nenhuma fila, rascunho, pacote nem catálogo, e ganha o eixo', async () => {
+    const antigo = bancoAntigo(5)
+    await antigo.open()
+    expect(antigo.verno).toBe(5)
+    await antigo.table('out_producao').bulkPut([
+      { id: 'p-pendente', syncStatus: 'PENDING', obraId: 'o1', dt: '2026-11-30', capturedAt: '2026-11-30T12:00:00.000Z', quantidade: 12.5 },
+      { id: 'p-recusada', syncStatus: 'REJEITADA', obraId: 'o1', dt: '2026-11-30', capturedAt: '2026-11-30T12:00:00.000Z', failureReason: 'Informe o local' },
+      { id: 'p-enviada', syncStatus: 'SYNCED', obraId: 'o1', dt: '2026-11-29', capturedAt: '2026-11-29T12:00:00.000Z' },
+    ])
+    await antigo.table('out_foto').put({ id: 'f1', syncStatus: 'PENDING', obraId: 'o1', capturedAt: 'x', producaoId: 'p-pendente' })
+    await antigo.table('out_ficha').put({ id: 'fi1', syncStatus: 'FAILED', obraId: 'o1', dt: '2026-11-30', capturedAt: 'x', viagens: [] })
+    await antigo.table('out_carreteiro_siga').put({ id: 'c1', syncStatus: 'PENDING', obraId: 'o1', dt: '2026-11-30', capturedAt: 'x', ficha: { viagens: [{ id: 'v' }] } })
+    await antigo.table('out_parte_diaria_siga').put({ id: 'pd1', syncStatus: 'PENDING', obraId: 'o1', mveId: 7, dt: '2026-11-30', capturedAt: 'x' })
+    await antigo.table('draft_carreteiro_siga').put({ id: 'dc1', obraId: 'o1', lastUpdatedAt: 3, state: '{}' })
+    await antigo.table('draft_parte_diaria_siga').put({ id: 'dp1', obraId: 'o1', lastUpdatedAt: 4, state: '{}' })
+    await antigo.table('cat_catalogo').put({ obraId: 'o1', versao: 'v1', fetchedAt: 9 })
+    await antigo.table('pacote_siga').put({ obraId: 'o1', modulo: 'carreteiro', parte: 'base', valor: { ok: 1 } })
+    await antigo.table('pacote_estado').put({ obraId: 'o1', modulo: 'carreteiro', baixadoEm: 5 })
+    const tabelasAntigas = antigo.tables.map((t) => t.name)
+    antigo.close()
+
+    const { db } = await import('./dexie')
+    await db.open()
+    expect(db.verno).toBe(6)
+    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, 'cat_eixo'].sort())
+    // a fila de produção inteira, com a situação de cada lançamento, e consultável pelos índices do envio
+    expect((await db.out_producao.get('p-pendente'))?.quantidade).toBe(12.5)
+    expect((await db.out_producao.get('p-recusada'))?.failureReason).toBe('Informe o local')
+    expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
+    expect(await db.out_producao.where('[obraId+dt]').equals(['o1', '2026-11-30']).count()).toBe(2)
+    expect((await db.out_foto.get('f1'))?.producaoId).toBe('p-pendente')
+    expect((await db.out_ficha.get('fi1'))?.syncStatus).toBe('FAILED')
+    expect(await db.out_carreteiro_siga.get('c1')).toMatchObject({ ficha: { viagens: [{ id: 'v' }] } })
+    expect((await db.out_parte_diaria_siga.get('pd1'))?.mveId).toBe(7)
+    expect((await db.draft_carreteiro_siga.get('dc1'))?.lastUpdatedAt).toBe(3)
+    expect((await db.draft_parte_diaria_siga.get('dp1'))?.lastUpdatedAt).toBe(4)
+    expect((await db.cat_catalogo.get('o1'))?.versao).toBe('v1')
+    expect((await db.pacote_siga.get(['o1', 'carreteiro', 'base']))?.valor).toEqual({ ok: 1 })
+    // o eixo nasce vazio e é guardado por obra e local
+    expect(await db.cat_eixo.count()).toBe(0)
+    const eixo = {
+      obraId: 'o1', trechoId: 't1', fetchedAt: 1, trecho_id: 't1', versao: 'abc', passo_m: 50,
+      pontos: [[-16.7, -49.3, 0], [-16.7, -49.3005, 53.2]] as [number, number, number][],
+      comprimento_m: 53.2, geometry_comprimento_m: 53.2, geometry_sentido: 'natural' as const, marcos: [],
+    }
+    await db.cat_eixo.bulkPut([eixo, { ...eixo, trechoId: 't2', trecho_id: 't2' }, { ...eixo, obraId: 'o2' }])
+    expect((await db.cat_eixo.get(['o1', 't1']))?.versao).toBe('abc')
+    expect(await db.cat_eixo.where('obraId').equals('o1').count()).toBe(2)
   })
 })

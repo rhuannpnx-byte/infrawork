@@ -18,7 +18,7 @@ import {
 } from '@/features/carreteiro/ultimoCabecalho'
 import { cn } from '@/lib/cn'
 import { formatBR, hojeLocal, ontemLocal } from '@/lib/datas'
-import { ehMaquinaDeCarga, rotuloVeiculo } from '@/lib/frota'
+import { rotuloVeiculo, transporta } from '@/lib/frota'
 import {
   apontaEncarregado,
   encarregadoDaEquipe,
@@ -75,7 +75,8 @@ export function CarreteiroStep0Route() {
   if (!authed) return <Navigate to="/login" replace />
   if (!ficha) return <Navigate to="/carreteiro" replace />
 
-  const veiculos = (catalogo?.veiculos ?? []).filter((v) => !ehMaquinaDeCarga(v))
+  // o caminhão da ficha: nem máquina de carga nem trator (o trator da conserva é lançado na Produção)
+  const veiculos = (catalogo?.veiculos ?? []).filter(transporta)
   const sugerindo = lembrado != null && !tocou && !ficha.veiculoId && !ficha.motorista
   const veiculoSugerido = sugerindo
     ? (veiculos.find((v) => v.id === lembrado.veiculoId) ?? null)

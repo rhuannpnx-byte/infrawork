@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { lerOrigemArquivo, type OrigemArquivo } from '@/lib/exifArquivo'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -28,7 +28,9 @@ import {
   type GeoResult,
 } from '@/core/location/GeolocationProvider'
 import { releaseWakeLock, requestScreenWakeLock } from '@/core/platform/wakeLock'
-import { useCatalogo, useObra } from '@/core/db/daos'
+import { servicosLancaveis, useCatalogo, useEixos, useObra } from '@/core/db/daos'
+import { longeDaRodovia, projetarNoEixo } from '@/lib/eixoGps'
+import { linhaDoKm } from '@/lib/estaca'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { cn } from '@/lib/cn'
 import {
@@ -54,7 +56,10 @@ import { saveFoto } from '@/features/fotos/fotoRepo'
  */
 type Mode = 'live' | 'form'
 
-/** Foto de um lançamento da sessão de produção: já sabe serviço, encarregado e equipe e fica ligada a ele. */
+/**
+ * Foto de um lançamento da sessão de produção: já sabe serviço, encarregado e equipe e fica ligada a ele. Com o
+ * local (eixo), o km e o lado, a marca d'água ganha a linha "BR-060 km 388,200 Sul", como a câmera do campo carimba.
+ */
 export interface ContextoFoto {
   producaoId: string
   servicoId: string
@@ -63,6 +68,12 @@ export interface ContextoFoto {
   encarregadoNome: string | null
   equipeId: string | null
   equipeNome: string | null
+  /** o eixo do lançamento (sem ele, a foto não tem a linha do km) */
+  localId?: string | null
+  /** o km do lançamento (o inicial), em metros internos do local */
+  posicaoM?: number | null
+  /** o nome do lado ("Sul") */
+  ladoNome?: string | null
 }
 
 export function FotosCaptureRoute() {
@@ -425,7 +436,8 @@ function FormMode({
 }: FormModeProps) {
   const [quando] = useState(() => dataFoto ?? new Date())
   const catalogo = useCatalogo(obraId)
-  const servicos = catalogo?.servicos ?? []
+  const eixos = useEixos(obraId)
+  const servicos = servicosLancaveis(catalogo)
   const encarregados = catalogo?.encarregados ?? []
   const todasEquipes = catalogo?.equipes ?? []
 
@@ -455,6 +467,19 @@ function FormMode({
   const [erroAoSalvar, setErroAoSalvar] = useState(false)
   const renderSeqRef = useRef(0)
 
+  // A linha do km (foto de lançamento com local): o km onde a foto foi tirada, pela posição do celular no eixo do
+  // local (o que a câmera do campo carimba); sem GPS perto do eixo, o km do lançamento
+  const localDaFoto = contexto?.localId
+    ? ((catalogo?.locais ?? []).find((l) => l.id === contexto.localId) ?? null)
+    : null
+  const linhaKm = useMemo(() => {
+    if (!localDaFoto) return null
+    const eixo = (eixos ?? []).find((e) => e.trechoId === localDaFoto.id)
+    const p = eixo && position ? projetarNoEixo(eixo, position.lat, position.lng) : null
+    const posicao = p && !longeDaRodovia(p) ? p.posicao_m : (contexto?.posicaoM ?? null)
+    return linhaDoKm(localDaFoto, posicao, contexto?.ladoNome)
+  }, [localDaFoto, eixos, position, contexto?.posicaoM, contexto?.ladoNome])
+
   // Re-renderiza watermark sempre que metadados mudam (debounced)
   useEffect(() => {
     const seq = ++renderSeqRef.current
@@ -468,6 +493,7 @@ function FormMode({
           blob: rawBlob,
           data: formatBR(quando),
           quando,
+          local: linhaKm,
           servico: servicoNome,
           encarregado: encarregadoNome,
           equipe: equipeNome,
@@ -499,7 +525,7 @@ function FormMode({
     }, 300)
 
     return () => clearTimeout(handle)
-  }, [rawBlob, servicoNome, encarregadoNome, equipeNome, position, quando])
+  }, [rawBlob, servicoNome, encarregadoNome, equipeNome, position, quando, linhaKm])
 
   // Cleanup do URL ao desmontar
   useEffect(() => {
@@ -654,6 +680,11 @@ function FormMode({
             />
           </div>
 
+          {linhaKm && (
+            <p className="tabular text-xs text-on-surface-dim" data-testid="linha-km">
+              {linhaKm}
+            </p>
+          )}
           {position ? (
             <p className="tabular text-xs text-on-surface-dim">
               GPS: {position.lat.toFixed(5)}, {position.lng.toFixed(5)} · ±

@@ -1478,6 +1478,55 @@ try {
           chaves.join(', ')
         )
 
+        // planilha do cliente: exporta o contrato e importa o mesmo arquivo (prévia, gravação e desfazer)
+        const planilha = await chamar('conserva', {
+          acao: 'planilha_exportar',
+          obra_id: OC,
+          numero: '10'
+        })
+        const previaPl = await chamar('conserva', {
+          acao: 'planilha_importar',
+          obra_id: OC,
+          numero: '10',
+          arquivo_base64: planilha.base64
+        })
+        const totalRocada = previaPl.impacto?.totais?.find((t) => t.aba === 'Roçada mecanizada')
+        const gravadoPl = await chamar('conserva', {
+          acao: 'planilha_importar',
+          obra_id: OC,
+          numero: '10',
+          arquivo_base64: planilha.base64,
+          confirmar: true
+        })
+        const desfeitoPl = await chamar('producao', {
+          acao: 'desfazer_importacao',
+          obra_id: OC,
+          importacao_id: gravadoPl.importacao_id,
+          confirmar: true
+        })
+        check(
+          'conserva: planilha do contrato no formato do cliente; importar mostra a prévia, grava e desfaz',
+          /^PROD\. DIARIA .+ 10\.xlsx$/.test(planilha.arquivo) &&
+            planilha.abas.some((a) => a.aba === 'Roçada mecanizada' && a.linhas === 1) &&
+            planilha.base64.length > 1000 &&
+            previaPl.precisa_confirmar === true &&
+            previaPl.impacto.lancamentos_para_gravar === 1 &&
+            previaPl.impacto.recusados === 0 &&
+            Math.abs(Number(totalRocada?.totalPlanilha) - 0.28) < 1e-6 &&
+            Math.abs(Number(totalRocada?.totalInfraWork) - 0.28) < 1e-6 &&
+            gravadoPl.inseridos === 1 &&
+            desfeitoPl.removidos === 1,
+          JSON.stringify({
+            arquivo: planilha.arquivo,
+            abas: planilha.abas,
+            previa: previaPl.impacto?.lancamentos_para_gravar,
+            erros: previaPl.impacto?.erros?.slice(0, 2),
+            total: totalRocada,
+            gravado: gravadoPl.inseridos,
+            desfeito: desfeitoPl.removidos
+          })
+        )
+
         const exFrente = await chamar('conserva', {
           acao: 'frente_excluir',
           obra_id: OC,

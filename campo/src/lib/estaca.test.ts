@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { avancarPosicao, estacaParaMetros, resolverLocal } from './estaca'
+import {
+  avancarPosicao,
+  estacaParaMetros,
+  kmParaLer,
+  linhaDoKm,
+  resolverLocal,
+  textoDaPosicao,
+} from './estaca'
 import type { LocalDto } from '@/types/dtos'
 
 const eixo = (u: LocalDto['unidade_espaco_padrao']): LocalDto => ({
@@ -91,3 +98,34 @@ describe('avancarPosicao', () => {
     expect(avancarPosicao(inv, '100', 1)).toBeNull()
   })
 })
+
+describe('o km pela posição do celular, no campo e na foto', () => {
+  const br060: LocalDto = {
+    ...eixo('km'),
+    nome: 'BR-060',
+    comprimento_m: 229044.79,
+    marcador_valor_inicial: 164,
+    lado_rotulos: { LD: 'Sul', CC: 'Canteiro central', LE: 'Norte' },
+  }
+  const invertido: LocalDto = { ...eixo('km'), nome: 'BR-999', marcador_valor_inicial: 12, geometry_sentido: 'invertido' }
+
+  it('textoDaPosicao: o texto que o campo aceita e que volta à mesma posição', () => {
+    expect(textoDaPosicao(br060, 224031)).toBe('388+031')
+    expect(estacaParaMetros(br060, '388+031')).toBe(224031)
+    expect(textoDaPosicao(br060, 0)).toBe('164+000')
+    // sentido invertido: a posição 1.250 m é o km 10,750
+    expect(textoDaPosicao(invertido, 1250)).toBe('10+750')
+    expect(estacaParaMetros(invertido, '10+750')).toBe(1250)
+    expect(textoDaPosicao(eixo('estaca'), 256.4)).toBe('12+16,4')
+    expect(textoDaPosicao(eixo('m'), 256.4)).toBe('256,4')
+  })
+
+  it('kmParaLer e linhaDoKm: "BR-060 km 388,200 Sul", como a câmera do campo carimba', () => {
+    expect(kmParaLer(br060, 224200)).toBe('km 388,200')
+    expect(linhaDoKm(br060, 224200, 'Sul')).toBe('BR-060 km 388,200 Sul')
+    expect(linhaDoKm(br060, 224200)).toBe('BR-060 km 388,200')
+    expect(linhaDoKm(br060, null, 'Sul')).toBeNull()
+    expect(kmParaLer(eixo('estaca'), 256.4)).toBe('EST 12+16,40')
+  })
+})
+

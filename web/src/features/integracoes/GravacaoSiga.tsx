@@ -11,8 +11,11 @@ import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useAuthStore } from '@/stores/auth-store'
 import { contar } from '@/lib/rotulos'
 import {
+  textoDaDivergencia,
+  useDivergenciasSiga,
   useFilaSiga,
   useGravacaoSigaAcao,
+  type DivergenciaSiga,
   type EnvioSiga,
   type ModoGravacaoSiga,
   type ModuloSiga,
@@ -140,6 +143,8 @@ export function GravacaoSiga({
   const acao = useGravacaoSigaAcao()
   const confirm = useConfirm()
   const fila = useFilaSiga(obraId, vinculo.gravacao !== 'desligada')
+  // lançamento daqui (serviço com forma de medir) que alguém alterou no SIGA web: o selo vai no envio mais recente dele
+  const divergencias = useDivergenciasSiga(obraId, vinculo.gravacao !== 'desligada')
   const [aberto, setAberto] = useState<number | null>(null)
 
   const mudarModo = async (m: (typeof MODULOS)[number], modo: ModoGravacaoSiga): Promise<void> => {
@@ -191,6 +196,20 @@ export function GravacaoSiga({
   const envios = fila.data ?? []
   const aEnviar = envios.filter((e) => e.estado === 'pendente').length
   const comErro = envios.filter((e) => e.estado === 'erro').length
+  // a fila vem do mais novo para o mais antigo: o primeiro envio de cada lançamento é o mais recente
+  const maisRecente = new Set<number>()
+  {
+    const vistos = new Set<string>()
+    for (const e of envios)
+      if (!vistos.has(e.registro_id)) {
+        vistos.add(e.registro_id)
+        maisRecente.add(e.id)
+      }
+  }
+  const divergenciaDe = (e: EnvioSiga): DivergenciaSiga | null =>
+    e.operacao === 'gravar' && maisRecente.has(e.id)
+      ? (divergencias.data?.get(e.registro_id) ?? null)
+      : null
 
   return (
     <Secao
@@ -288,95 +307,116 @@ export function GravacaoSiga({
                 </tr>
               </thead>
               <tbody>
-                {envios.map((e) => (
-                  <tr key={e.id} className="border-b border-border last:border-b-0 align-top">
-                    <td className="tabular whitespace-nowrap px-3 py-2 text-text-muted">
-                      {dataHora(e.processado_em ?? e.created_at)}
-                    </td>
-                    <td className="px-3 py-2 text-text">
-                      {e.operacao === 'excluir' ? 'Exclusão: ' : ''}
-                      {e.rotulo ?? '—'}
-                    </td>
-                    <td className="px-3 py-2 text-text-muted">
-                      {e.estado === 'erro' ? (
-                        <span className="text-danger">{e.erro}</span>
-                      ) : (
-                        resumoDoEnvio(e) || '—'
-                      )}
-                      {e.enviado ? (
-                        <>
-                          {' '}
-                          <button
-                            type="button"
-                            className="text-xs text-accent underline-offset-2 hover:underline"
-                            aria-expanded={aberto === e.id}
-                            onClick={() => setAberto(aberto === e.id ? null : e.id)}
+                {envios.map((e) => {
+                  const divergencia = divergenciaDe(e)
+                  return (
+                    <tr key={e.id} className="border-b border-border last:border-b-0 align-top">
+                      <td className="tabular whitespace-nowrap px-3 py-2 text-text-muted">
+                        {dataHora(e.processado_em ?? e.created_at)}
+                      </td>
+                      <td className="px-3 py-2 text-text">
+                        {e.operacao === 'excluir' ? 'Exclusão: ' : ''}
+                        {e.rotulo ?? '—'}
+                      </td>
+                      <td className="px-3 py-2 text-text-muted">
+                        {e.estado === 'erro' ? (
+                          <span className="text-danger">{e.erro}</span>
+                        ) : (
+                          resumoDoEnvio(e) || '—'
+                        )}
+                        {e.enviado ? (
+                          <>
+                            {' '}
+                            <button
+                              type="button"
+                              className="text-xs text-accent underline-offset-2 hover:underline"
+                              aria-expanded={aberto === e.id}
+                              onClick={() => setAberto(aberto === e.id ? null : e.id)}
+                            >
+                              {aberto === e.id ? 'ocultar a linha' : 'ver a linha inteira'}
+                            </button>
+                            {aberto === e.id ? (
+                              <pre className="mt-2 max-w-xl overflow-x-auto rounded-md border border-border bg-bg-elevated p-2 text-2xs text-text-muted">
+                                {JSON.stringify(e.enviado, null, 2)}
+                              </pre>
+                            ) : null}
+                          </>
+                        ) : null}
+                        {divergencia ? (
+                          <p
+                            className="mt-1 max-w-xl text-xs text-warn"
+                            data-testid="siga-divergencia"
                           >
-                            {aberto === e.id ? 'ocultar a linha' : 'ver a linha inteira'}
-                          </button>
-                          {aberto === e.id ? (
-                            <pre className="mt-2 max-w-xl overflow-x-auto rounded-md border border-border bg-bg-elevated p-2 text-2xs text-text-muted">
-                              {JSON.stringify(e.enviado, null, 2)}
-                            </pre>
-                          ) : null}
-                        </>
-                      ) : null}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      <Badge variant={ESTADO[e.estado].variante}>{ESTADO[e.estado].rotulo}</Badge>
-                      {e.estado === 'erro' && e.tentativas > 1 ? (
-                        <span className="ml-1.5 text-2xs text-text-dim">
-                          {contar(e.tentativas, 'tentativa', 'tentativas')}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right">
-                      {e.estado === 'erro' ? (
-                        <span className="inline-flex gap-1">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title="Tentar de novo"
-                            aria-label={`Tentar de novo o envio de ${e.rotulo ?? 'lançamento'}`}
-                            disabled={acao.isPending}
-                            onClick={() =>
-                              pedir(
-                                { acao: 'reenviar', obra_id: obraId, id: e.id },
-                                'Envio pedido.'
-                              )
-                            }
-                          >
-                            <RotateCcw size={13} />
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="text-danger hover:bg-danger/10 hover:text-danger"
-                            title="Desistir deste envio"
-                            aria-label={`Desistir do envio de ${e.rotulo ?? 'lançamento'}`}
-                            disabled={acao.isPending}
-                            onClick={async () => {
-                              const ok = await confirm({
-                                title: 'Desistir deste envio?',
-                                description:
-                                  'O SIGA é a verdade. O lançamento que nunca chegou ao SIGA é excluído do InfraWork; o que já existe lá volta, na próxima leitura, a ser o que está lá.',
-                                confirmLabel: 'Desistir do envio',
-                                variant: 'danger'
-                              })
-                              if (ok)
+                            {textoDaDivergencia(
+                              divergencia,
+                              e.enviado
+                                ? String(e.enviado.servico_executado_unidade_nome ?? '')
+                                : null
+                            )}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <Badge variant={ESTADO[e.estado].variante}>{ESTADO[e.estado].rotulo}</Badge>
+                        {divergencia ? (
+                          <Badge variant="warn" className="ml-1.5">
+                            Alterado no SIGA
+                          </Badge>
+                        ) : null}
+                        {e.estado === 'erro' && e.tentativas > 1 ? (
+                          <span className="ml-1.5 text-2xs text-text-dim">
+                            {contar(e.tentativas, 'tentativa', 'tentativas')}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        {e.estado === 'erro' ? (
+                          <span className="inline-flex gap-1">
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              title="Tentar de novo"
+                              aria-label={`Tentar de novo o envio de ${e.rotulo ?? 'lançamento'}`}
+                              disabled={acao.isPending}
+                              onClick={() =>
                                 pedir(
-                                  { acao: 'descartar', obra_id: obraId, id: e.id },
-                                  'Envio descartado.'
+                                  { acao: 'reenviar', obra_id: obraId, id: e.id },
+                                  'Envio pedido.'
                                 )
-                            }}
-                          >
-                            <Trash2 size={13} />
-                          </Button>
-                        </span>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
+                              }
+                            >
+                              <RotateCcw size={13} />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="text-danger hover:bg-danger/10 hover:text-danger"
+                              title="Desistir deste envio"
+                              aria-label={`Desistir do envio de ${e.rotulo ?? 'lançamento'}`}
+                              disabled={acao.isPending}
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: 'Desistir deste envio?',
+                                  description:
+                                    'O SIGA é a verdade. O lançamento que nunca chegou ao SIGA é excluído do InfraWork; o que já existe lá volta, na próxima leitura, a ser o que está lá.',
+                                  confirmLabel: 'Desistir do envio',
+                                  variant: 'danger'
+                                })
+                                if (ok)
+                                  pedir(
+                                    { acao: 'descartar', obra_id: obraId, id: e.id },
+                                    'Envio descartado.'
+                                  )
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </Button>
+                          </span>
+                        ) : null}
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>

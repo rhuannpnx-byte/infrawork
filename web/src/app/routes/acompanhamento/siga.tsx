@@ -21,6 +21,9 @@ import { numeroParaCampo } from '@/lib/mascara/numero'
 import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import {
+  avisoDeUnidade,
+  MEDIDAS_SIGA,
+  medidasDaForma,
   useCadastrosSiga,
   useCapacidadesDoEscopo,
   useDeParaSiga,
@@ -30,6 +33,8 @@ import {
   useVinculoSigaAcao,
   type CadastroSiga,
   type DeParaSiga,
+  type MedidaSiga,
+  type OpcaoInterna,
   type TipoDePara,
   type VinculoSiga
 } from '@/features/integracoes/hooks'
@@ -373,23 +378,33 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
     acao.mutate(
       { acao: 'de_para', obra_id: obraId, linhas },
       {
-        onSuccess: () => void toast.success(ok),
+        onSuccess: (r) => {
+          toast.success(ok)
+          // a unidade do serviço no SIGA que não é a da medida escolhida: o banco grava e avisa
+          for (const aviso of r.avisos ?? []) toast.warning(aviso)
+        },
         onError: (e) => void toast.error(`Não foi possível gravar o vínculo. ${e.message}`)
       }
     )
-  const linhaDe = (l: LinhaDePara, mudanca: Record<string, unknown>): Record<string, unknown> => ({
+  const linhaDe = (
+    l: LinhaDePara,
+    mudanca: Record<string, unknown>,
+    extra: Record<string, unknown> = {}
+  ): Record<string, unknown> => ({
     tipo: aba,
     externo_id: l.externo.id,
     externo_nome: l.externo.nome,
     externo_unidade: l.externo.unidade ?? null,
     interno_id: l.atual?.interno_id ?? null,
     fator_conversao: l.atual?.fator_conversao ?? 1,
+    ...(aba === 'servico' ? { medida: l.atual?.medida ?? 'quantidade' } : {}),
     principal: l.atual?.principal ?? true,
     ignorado: l.atual?.ignorado ?? false,
     ...(aba === 'equipe' && l.externo.encarregado_id
       ? { dados: { encarregado_id: l.externo.encarregado_id } }
       : {}),
-    ...mudanca
+    ...mudanca,
+    ...extra
   })
   // equipes e encarregados do SIGA que ainda não existem aqui: cria todos de uma vez, já vinculados
   const trazer = (): void => {
@@ -455,7 +470,10 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
         <Vazio className="mt-3">O projeto não tem {info.rotulo.toLowerCase()} no SIGA.</Vazio>
       ) : (
         <div className="mt-3 overflow-x-auto rounded border border-border">
-          <table className="w-full min-w-[720px] text-sm" data-testid={`siga-de-para-${aba}`}>
+          <table
+            className={cn('w-full text-sm', aba === 'servico' ? 'min-w-[900px]' : 'min-w-[720px]')}
+            data-testid={`siga-de-para-${aba}`}
+          >
             <thead>
               <tr className={CABECALHO}>
                 <th className="px-4 py-2 text-left font-semibold">No SIGA</th>
@@ -467,6 +485,14 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
                     title="Quantidade no InfraWork = quantidade do SIGA × fator"
                   >
                     Fator
+                  </th>
+                ) : null}
+                {aba === 'servico' ? (
+                  <th
+                    className="px-2 py-2 text-left font-semibold"
+                    title="Em serviço com forma de medir: o número que vai ao SIGA (a quantidade ÷ fator, ou a extensão, a área ou o volume do lançamento)"
+                  >
+                    O que vai ao SIGA
                   </th>
                 ) : null}
                 <th className="px-4 py-2 text-left font-semibold">Situação</th>
@@ -511,13 +537,26 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
                         title={acao.isPending ? 'Gravando…' : undefined}
                         onChange={(e) => {
                           const v = e.target.value
+                          // a medida que vai ao SIGA só fica se o serviço novo também a der
+                          const medida: MedidaSiga =
+                            aba === 'servico' &&
+                            v &&
+                            v !== '__fora' &&
+                            medidasDaForma(opcoes.find((o) => o.id === v)?.modoMedicao).includes(
+                              l.atual?.medida ?? 'quantidade'
+                            )
+                              ? (l.atual?.medida ?? 'quantidade')
+                              : 'quantidade'
                           gravar(
                             [
                               linhaDe(
                                 l,
                                 v === '__fora'
                                   ? { interno_id: null, ignorado: true }
-                                  : { interno_id: v || null, ignorado: false }
+                                  : { interno_id: v || null, ignorado: false },
+                                aba === 'servico'
+                                  ? { medida: v === '__fora' ? 'quantidade' : medida }
+                                  : {}
                               )
                             ],
                             v === '__fora'
@@ -556,6 +595,27 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
                         />
                       </td>
                     ) : null}
+                    {aba === 'servico' ? (
+                      <td className="px-2 py-1.5">
+                        <MedidaDoSiga
+                          nome={l.externo.nome}
+                          unidadeNoSiga={l.externo.unidade ?? l.atual?.externo_unidade ?? null}
+                          servico={
+                            ligado && !l.atual?.ignorado
+                              ? (opcoes.find((o) => o.id === l.atual?.interno_id) ?? null)
+                              : null
+                          }
+                          valor={l.atual?.medida ?? 'quantidade'}
+                          gravando={acao.isPending}
+                          aoMudar={(medida) =>
+                            gravar(
+                              [linhaDe(l, { medida })],
+                              `${l.externo.nome}: vai ao SIGA ${MEDIDAS_SIGA.find((m) => m.valor === medida)!.rotulo.toLowerCase()}.`
+                            )
+                          }
+                        />
+                      </td>
+                    ) : null}
                     <td className="whitespace-nowrap px-4 py-2">
                       {l.atual?.ignorado ? (
                         <Badge variant="outline">Fora do orçamento</Badge>
@@ -588,6 +648,55 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
         </div>
       )}
     </Secao>
+  )
+}
+
+/**
+ * O número que vai ao SIGA de um serviço com forma de medir: a quantidade (÷ fator, como sempre) ou a extensão, a área
+ * ou o volume do lançamento, conforme o que a forma de medir dá. Avisa quando a unidade do serviço no SIGA não é a da
+ * medida escolhida. Serviço sem forma de medir leva a quantidade, sem escolha.
+ */
+function MedidaDoSiga({
+  nome,
+  unidadeNoSiga,
+  servico,
+  valor,
+  gravando,
+  aoMudar
+}: {
+  nome: string
+  unidadeNoSiga: string | null
+  servico: OpcaoInterna | null
+  valor: MedidaSiga
+  gravando: boolean
+  aoMudar: (medida: MedidaSiga) => void
+}): ReactNode {
+  if (!servico) return <span className="text-text-muted">—</span>
+  const medidas = medidasDaForma(servico.modoMedicao)
+  if (medidas.length < 2) return <span className="text-text-muted">Quantidade</span>
+  const aviso = avisoDeUnidade(valor, unidadeNoSiga)
+  return (
+    <div className="min-w-[150px]">
+      <Select
+        aria-label={`O que vai ao SIGA de ${nome}`}
+        value={medidas.includes(valor) ? valor : 'quantidade'}
+        disabled={gravando}
+        title={gravando ? 'Gravando…' : undefined}
+        onChange={(e) => aoMudar(e.target.value as MedidaSiga)}
+        className="h-8 w-full"
+      >
+        {MEDIDAS_SIGA.filter((m) => medidas.includes(m.valor)).map((m) => (
+          <option key={m.valor} value={m.valor}>
+            {m.rotulo}
+          </option>
+        ))}
+      </Select>
+      {aviso ? (
+        <p className="mt-1 max-w-[220px] text-2xs text-warn" data-testid="siga-medida-aviso">
+          {aviso}
+        </p>
+      ) : null}
+    </div>
   )
 }
 

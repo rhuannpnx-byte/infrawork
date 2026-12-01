@@ -1,26 +1,43 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Camera, Plus, X } from 'lucide-react'
+import { ArrowLeft, Camera, CloudRain, Plus, X } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated } from '@/core/auth/SessionStore'
 import { PickerSheet } from '@/features/common/PickerSheet'
-import { servicosPorModo, useCatalogo } from '@/core/db/daos'
+import { useCatalogo, useEixos } from '@/core/db/daos'
 import { refreshAllCatalogs } from '@/core/sync/catalogSync'
 import { SeloEnvio } from '@/features/common/SyncStatusIndicator'
 import { useProducaoStore, type ApontamentoDraft } from '@/features/producao/producaoStore'
 import { ServicoFormSheet } from '@/features/producao/ServicoFormSheet'
 import { excluirApontamento, saveProducaoSession } from '@/features/producao/producaoRepo'
-import type { ServicoDto } from '@/types/dtos'
+import type { LocalDto, ModoMedicao, ServicoDto } from '@/types/dtos'
+import { resumoDoLancamento } from '@/features/producao/resumo'
 import { formatBR, formatNumero } from '@/lib/datas'
+import {
+  modoDoServico,
+  nomeNaFrente,
+  obraComFrentes,
+  servicosLancaveis,
+} from '@/lib/frentes'
+import { formatarQuantidade } from '@/lib/medida'
 import { contar } from '@/lib/texto'
 import { paraProducao } from '@/lib/equipes'
 import type { ContextoFoto } from '@/routes/fotos/capture'
 
+const FORMA_CURTA: Record<ModoMedicao, string | null> = {
+  quantidade: null,
+  extensao: 'extensão',
+  extensao_largura: 'extensão × largura',
+  dimensoes: 'C × L × E',
+  contagem: 'contagem',
+}
+
 /**
- * Sessão de produção: os lançamentos do dia (um por serviço).
+ * Sessão de produção: os lançamentos do dia (um por serviço; na medida por lado, um por lado).
  *
- * - "Adicionar serviço" → serviços da obra lançados por quantidade (os de viagens ficam no módulo Viagens)
- * - Cada lançamento abre o `ServicoFormSheet` (guiado pela parametrização do serviço)
+ * - "Adicionar serviço" → serviços da obra lançados na Produção (os de viagens ficam no módulo Viagens); na obra com
+ *   frentes, só os da frente da sessão
+ * - Cada lançamento abre o `ServicoFormSheet` (guiado pela parametrização e pela forma de medir do serviço)
  * - "Finalizar sessão" grava na fila e tenta enviar na hora
  */
 export function ProducaoSessionRoute() {
@@ -29,7 +46,10 @@ export function ProducaoSessionRoute() {
 
   const store = useProducaoStore()
   const catalogo = useCatalogo(store.obraId)
-  const servicos = servicosPorModo(catalogo, 'quantidade')
+  const eixos = useEixos(store.obraId)
+  const frente = (catalogo?.frentes ?? []).find((f) => f.id === store.frenteId) ?? null
+  const comFrentes = obraComFrentes(catalogo)
+  const servicos = servicosLancaveis(catalogo, comFrentes ? frente : null)
   const locais = paraProducao(catalogo, catalogo?.locais ?? [])
 
   const [showServicoPicker, setShowServicoPicker] = useState(false)
@@ -60,7 +80,7 @@ export function ProducaoSessionRoute() {
     }
   }
 
-  const totalServicos = servicos?.length ?? 0
+  const totalServicos = servicos.length
 
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
@@ -76,12 +96,15 @@ export function ProducaoSessionRoute() {
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-semibold text-on-surface">Sessão de produção</h1>
+            <h1 className="truncate text-lg font-semibold text-on-surface">
+              {store.frenteNome ?? 'Sessão de produção'}
+            </h1>
             {/* a data e a contagem primeiro: o fim da linha é o que o corte esconde em tela estreita */}
             <p className="truncate text-xs text-on-surface-dim">
               {[
                 formatBR(store.dt),
                 contar(store.itens.length, 'lançamento', 'lançamentos'),
+                store.equipamentoApelido,
                 store.encarregadoNome,
                 store.equipeNome,
               ]
@@ -105,39 +128,47 @@ export function ProducaoSessionRoute() {
           </div>
         ) : (
           <ul className="mx-auto w-full max-w-2xl space-y-3 p-4">
-            {store.itens.map((item) => (
-              <li key={item.id}>
-                <ApontamentoCard
-                  item={item}
-                  onClick={() => {
-                    setEditingServico(item.servico)
-                    setEditingDraft(item)
-                  }}
-                  onFoto={() =>
-                    navigate('/fotos/capture', {
-                      state: {
-                        foto: {
-                          producaoId: item.id,
-                          servicoId: item.servico.id,
-                          servicoNome: item.servico.descricao,
-                          encarregadoId: store.encarregadoId,
-                          encarregadoNome: store.encarregadoNome,
-                          equipeId: store.equipeId,
-                          equipeNome: store.equipeNome,
-                        } satisfies ContextoFoto,
-                      },
-                    })
-                  }
-                  onDelete={() => {
-                    if (!window.confirm(`Excluir o lançamento de ${item.servico.descricao}?`))
-                      return
-                    store.removeItem(item.id)
-                    // já gravado (sessão reaberta): sai da fila ou vira exclusão no servidor
-                    void excluirApontamento(item.id)
-                  }}
-                />
-              </li>
-            ))}
+            {store.itens.map((item) => {
+              const local = locais.find((l) => l.id === item.localId) ?? null
+              const nome = nomeNaFrente(item.servico, frente)
+              return (
+                <li key={item.id}>
+                  <ApontamentoCard
+                    item={item}
+                    nome={nome}
+                    local={local}
+                    onClick={() => {
+                      setEditingServico(item.servico)
+                      setEditingDraft(item)
+                    }}
+                    onFoto={() =>
+                      navigate('/fotos/capture', {
+                        state: {
+                          foto: {
+                            producaoId: item.id,
+                            servicoId: item.servico.id,
+                            servicoNome: nome,
+                            encarregadoId: store.encarregadoId,
+                            encarregadoNome: store.encarregadoNome,
+                            equipeId: store.equipeId,
+                            equipeNome: store.equipeNome,
+                            localId: local?.tipo === 'eixo' ? local.id : null,
+                            posicaoM: local?.tipo === 'eixo' ? item.posicaoInicioM : null,
+                            ladoNome: item.ladoNome ?? null,
+                          } satisfies ContextoFoto,
+                        },
+                      })
+                    }
+                    onDelete={() => {
+                      if (!window.confirm(`Excluir o lançamento de ${nome}?`)) return
+                      store.removeItem(item.id)
+                      // já gravado (sessão reaberta): sai da fila ou vira exclusão no servidor
+                      void excluirApontamento(item.id)
+                    }}
+                  />
+                </li>
+              )
+            })}
             {/* Espaço pro FAB não tampar o último card */}
             <li className="h-24" />
           </ul>
@@ -182,11 +213,12 @@ export function ProducaoSessionRoute() {
         <PickerSheet
           open
           title="Selecionar serviço"
-          items={servicos ?? []}
-          label={(s) => `${s.codigo} ${s.descricao}`}
+          items={servicos}
+          label={(s) => `${s.codigo} ${nomeNaFrente(s, frente)}`}
           sublabel={(s) =>
             [
               s.unidade ?? '—',
+              FORMA_CURTA[modoDoServico(s)],
               s.controla_material ? `material: ${s.material?.nome ?? '?'}` : null,
               s.exige_local ? 'local obrigatório' : null,
             ]
@@ -202,7 +234,9 @@ export function ProducaoSessionRoute() {
           searchHint="Buscar serviço"
           emptyMessage={
             totalServicos === 0
-              ? `Nenhum serviço lançado por quantidade na obra ${store.obraCodigo}.`
+              ? frente
+                ? `Nenhum serviço na frente ${frente.nome}.`
+                : `Nenhum serviço lançado por quantidade na obra ${store.obraCodigo}.`
               : 'Nenhum serviço encontrado'
           }
           emptyAction={
@@ -218,8 +252,11 @@ export function ProducaoSessionRoute() {
           servico={editingServico}
           locais={locais}
           initial={editingDraft}
-          onSave={(draft) => {
-            store.addOrUpdateItem({ ...draft, syncStatus: undefined, failureReason: null })
+          frente={frente}
+          eixos={eixos ?? []}
+          onSave={(drafts) => {
+            for (const d of drafts)
+              store.addOrUpdateItem({ ...d, syncStatus: undefined, failureReason: null })
             setEditingServico(null)
             setEditingDraft(null)
           }}
@@ -239,11 +276,15 @@ export function ProducaoSessionRoute() {
 
 function ApontamentoCard({
   item,
+  nome,
+  local,
   onClick,
   onFoto,
   onDelete,
 }: {
   item: ApontamentoDraft
+  nome: string
+  local: LocalDto | null
   onClick: () => void
   onFoto: () => void
   onDelete: () => void
@@ -252,19 +293,26 @@ function ApontamentoCard({
     item.servico.controla_material && item.materialQtd != null
       ? `${formatNumero(item.materialQtd)} ${item.servico.material?.unidade ?? ''} ${item.servico.material?.nome ?? ''}`.trim()
       : null,
-    item.localNome,
-    item.estacaInicial && item.estacaFinal ? `${item.estacaInicial} – ${item.estacaFinal}` : null,
+    ...resumoDoLancamento(item, local),
   ].filter((x): x is string => x != null)
+  const medida = modoDoServico(item.servico) !== 'quantidade'
 
   return (
-    <div className="card-surface flex items-stretch overflow-hidden">
+    <div className="card-surface flex items-stretch overflow-hidden" data-testid="lancamento">
       <button type="button" onClick={onClick} className="min-w-0 flex-1 p-4 text-left">
         {/* o nome inteiro na primeira linha; a situação do envio ao lado da quantidade */}
-        <p className="font-medium text-on-surface">{item.servico.descricao}</p>
+        <p className="font-medium text-on-surface">{nome}</p>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           {item.qtd != null && (
-            <span className="tabular text-lg font-semibold text-accent">
-              {formatNumero(item.qtd)} {item.servico.unidade ?? ''}
+            <span className="tabular text-lg font-semibold text-accent" data-quantidade={item.qtd}>
+              {medida ? formatarQuantidade(item.qtd) : formatNumero(item.qtd)}{' '}
+              {item.servico.unidade ?? ''}
+            </span>
+          )}
+          {item.chuva && (
+            <span className="selo bg-info/10 text-info">
+              <CloudRain className="h-3 w-3" aria-hidden />
+              Chuva
             </span>
           )}
           <Situacao item={item} />
@@ -281,7 +329,7 @@ function ApontamentoCard({
         type="button"
         onClick={onFoto}
         className="flex w-12 flex-shrink-0 items-center justify-center border-l border-border text-accent transition-colors hover:bg-accent/10"
-        aria-label={`Foto do lançamento de ${item.servico.descricao}`}
+        aria-label={`Foto do lançamento de ${nome}`}
       >
         <Camera className="h-5 w-5" aria-hidden />
       </button>
@@ -289,7 +337,7 @@ function ApontamentoCard({
         type="button"
         onClick={onDelete}
         className="flex w-12 flex-shrink-0 items-center justify-center border-l border-border text-bad transition-colors hover:bg-bad/10"
-        aria-label={`Excluir o lançamento de ${item.servico.descricao}`}
+        aria-label={`Excluir o lançamento de ${nome}`}
       >
         <X className="h-5 w-5" aria-hidden />
       </button>

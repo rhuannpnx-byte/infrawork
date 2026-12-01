@@ -1,22 +1,25 @@
 import { db } from '@/core/db/dexie'
 import { catalogEndpoints } from '@/core/api/endpoints'
 import { sessionStore } from '@/core/auth/SessionStore'
+import { apagarEixosDasObras, sincronizarEixos } from './eixoSync'
 
 /**
  * Catálogos do InfraWork Web: as obras liberadas ao usuário e, por obra, o snapshot de `campo_catalogo` (serviços
  * parametrizados, equipes, encarregados, locais, frota, origens/destinos, rotas). O snapshot só é regravado quando a
  * `versao` (hash do conteúdo) muda. Erro de rede não apaga nada: o app segue com o que tem guardado.
+ * Depois do catálogo, os eixos dos locais (o km pela posição do celular, `eixoSync.ts`): só quando a versão muda.
  */
 let running: Promise<void> | null = null
 
 export async function refreshObras(): Promise<void> {
   const obras = await catalogEndpoints.obras()
-  await db.transaction('rw', db.cat_obra, db.cat_catalogo, async () => {
+  await db.transaction('rw', db.cat_obra, db.cat_catalogo, db.cat_eixo, async () => {
     const ids = new Set(obras.map((o) => o.id))
     const antigas = (await db.cat_obra.toArray()).filter((o) => !ids.has(o.id)).map((o) => o.id)
     if (antigas.length) {
       await db.cat_obra.bulkDelete(antigas)
       await db.cat_catalogo.bulkDelete(antigas)
+      await apagarEixosDasObras(antigas)
     }
     await db.cat_obra.bulkPut(obras)
   })
@@ -25,12 +28,16 @@ export async function refreshObras(): Promise<void> {
 export async function refreshCatalogo(obraId: string): Promise<boolean> {
   const c = await catalogEndpoints.catalogo(obraId)
   const atual = await db.cat_catalogo.get(obraId)
-  if (atual?.versao === c.versao) {
-    await db.cat_catalogo.update(obraId, { fetchedAt: Date.now() })
-    return false
+  const mudou = atual?.versao !== c.versao
+  if (mudou) await db.cat_catalogo.put({ ...c, obraId, fetchedAt: Date.now() })
+  else await db.cat_catalogo.update(obraId, { fetchedAt: Date.now() })
+  // os eixos também quando o catálogo não mudou: um download de eixo que falhou antes é tentado de novo
+  try {
+    await sincronizarEixos(obraId, c)
+  } catch (e) {
+    console.warn('[catalogSync] eixos da obra', obraId, 'falharam:', e)
   }
-  await db.cat_catalogo.put({ ...c, obraId, fetchedAt: Date.now() })
-  return true
+  return mudou
 }
 
 let ultimoAt = 0

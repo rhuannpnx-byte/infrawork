@@ -21,7 +21,18 @@ export interface ObraDto {
   carreteiro_externo?: 'desligada' | 'simulacao' | 'ligada' | null
   /** Parte Diária do outro sistema nesta obra: simulacao e ligada = o app lança; ausente = catálogo antigo */
   parte_diaria_externa?: 'desligada' | 'simulacao' | 'ligada' | null
+  /** obra = como sempre; conserva = contrato recorrente, com frentes de serviço (migração 0078). Ausente = obra */
+  modalidade?: 'obra' | 'conserva'
 }
+
+/**
+ * Forma de medir do serviço (migração 0079): quantidade (digitada, como sempre), extensão (km inicial e final),
+ * extensão × largura, dimensões (comprimento × largura × espessura num km) ou contagem (digitada, num km).
+ */
+export type ModoMedicao = 'quantidade' | 'extensao' | 'extensao_largura' | 'dimensoes' | 'contagem'
+
+/** Lados do local: direito, canteiro central e esquerdo (o nome de cada um vem em `LocalDto.lado_rotulos`). */
+export type LadoChave = 'LD' | 'CC' | 'LE'
 
 export interface MaterialServicoDto {
   id: string
@@ -43,6 +54,47 @@ export interface ServicoDto {
   exige_local: boolean
   /** viagem medida por volume ou por peso (peso exige o ticket); ausente em catálogos antigos = volume */
   medicao_viagem?: 'volume' | 'peso'
+  // ── só nos serviços de `servicos_medida` (forma de medir diferente de "quantidade"); ausente = quantidade ──
+  modo_medicao?: ModoMedicao
+  /** leva a medida em metros, m² ou m³ à unidade do serviço (ha = 0,0001; t = 2,4) */
+  medida_fator?: number
+  pede_lado?: boolean
+  pede_faixa?: boolean
+  pede_chuva?: boolean
+  /** o lançamento pede a posição do celular ("Usar minha posição"); sem ela o web marca "conferir" */
+  pede_gps?: boolean
+}
+
+/** Frente de serviço da obra (roçada mecanizada, remendos…): agrupa serviços e diz quem executa. */
+export interface FrenteDto {
+  id: string
+  nome: string
+  /** desenho da aba da planilha do cliente e do formulário (area_tres_lados = largura por lado) */
+  layout:
+    | 'area_lado'
+    | 'area_tres_lados'
+    | 'extensao'
+    | 'extensao_lados'
+    | 'dimensoes'
+    | 'ponto'
+    | 'contagem'
+  /** equipe = o apontador escolhe a equipe; equipamento = escolhe o equipamento (a equipe vem dele) */
+  executor: 'equipe' | 'equipamento'
+  contrato: { id: string; numero: string; nome: string | null } | null
+  /** os serviços da frente (item do orçamento), na ordem */
+  servicos: string[]
+  /** o nome do serviço dentro da frente, quando é outro */
+  rotulos: Record<string, string>
+}
+
+/** Equipamento da frota dentro da obra, com o apelido do campo ("TP 01") e a equipe dele. */
+export interface EquipamentoDto {
+  id: string
+  apelido: string
+  prefixo: string
+  tipo: string
+  modelo: string | null
+  equipe_id: string | null
 }
 
 export interface NomeDto {
@@ -76,6 +128,25 @@ export interface LocalDto {
   unidade_custom_divisor_m: number | null
   marcador_valor_inicial: number | null
   geometry_sentido: 'natural' | 'invertido' | null
+  /** os lados do local com o nome que a rodovia usa ({ LD: 'Sul', LE: 'Norte' }); null = sem lados */
+  lado_rotulos?: Partial<Record<LadoChave, string>> | null
+  /** versão do eixo para o app (traçado + marcos de km); null = sem traçado. O eixo vem por `campo_eixos` */
+  eixo_versao?: string | null
+}
+
+/**
+ * `campo_eixos(obra)`: o traçado do local reamostrado a cada `passo_m` metros (`pontos`: [lat, lng, distância no
+ * traçado]) e os marcos de km (a distância no traçado de cada marco e a posição dele em metros internos).
+ */
+export interface EixoDto {
+  trecho_id: string
+  versao: string
+  passo_m: number
+  pontos: [number, number, number][]
+  comprimento_m: number | null
+  geometry_comprimento_m: number | null
+  geometry_sentido: 'natural' | 'invertido' | null
+  marcos: { km: number; dist_m: number; posicao_m: number }[]
 }
 
 export interface VeiculoDto {
@@ -123,6 +194,36 @@ export interface CatalogoDto {
   veiculos: VeiculoDto[]
   origens_destinos: OrigemDestinoDto[]
   rotas: RotaDto[]
+  /** serviços com forma de medir (0079); ausente no catálogo antigo */
+  servicos_medida?: ServicoDto[]
+  /** frentes de serviço ativas (0079); ausente no catálogo antigo */
+  frentes?: FrenteDto[]
+  /** equipamentos ativos da obra, com o apelido (0079); ausente no catálogo antigo */
+  equipamentos?: EquipamentoDto[]
+}
+
+/** Uma leitura do GPS no lançamento: onde o celular estava e a posição que ela dá no eixo. */
+export interface GpsPontoDto {
+  lat: number
+  lng: number
+  precisao_m?: number | null
+  /** posição em metros internos do local, pelo eixo */
+  posicao_m?: number | null
+  /** ISO 8601 */
+  em?: string | null
+}
+
+/** O objeto `medida` de `campo_sync_producao` (0079). */
+export interface MedidaDto {
+  frente_id: string | null
+  equipamento_id: string | null
+  lado: LadoChave | null
+  faixa: string | null
+  comprimento_m: number | null
+  largura_m: number | null
+  espessura_m: number | null
+  chuva: boolean
+  gps: { inicio?: GpsPontoDto; fim?: GpsPontoDto } | null
 }
 
 /** Registro do lote `campo_sync_producao` (upsert por app_uuid). */
@@ -142,6 +243,8 @@ export interface ProducaoRegistroDto {
   frente: string | null
   obs: string | null
   material_qtd: number | null
+  /** só quando o serviço tem forma de medir ou o lançamento tem frente/equipamento */
+  medida?: MedidaDto
   excluir?: boolean
 }
 

@@ -2,6 +2,7 @@ import { BUCKET_FOTOS, SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from '@/core/
 import type {
   PainelDto,
   CatalogoDto,
+  EixoDto,
   FichaDto,
   FotoMetaDto,
   ObraDto,
@@ -185,6 +186,11 @@ export const catalogEndpoints = {
   /** Catálogo da obra (serviços parametrizados, equipes, encarregados, locais, frota, origens/destinos, rotas). */
   catalogo: (obraId: string) =>
     rpc<CatalogoDto>('campo_catalogo', { _obra_id: obraId }, PRAZO_LEITURA),
+  /**
+   * Os eixos dos locais com traçado (pontos a cada 50 m e marcos de km), para o km pela posição do celular. O
+   * catálogo só traz a versão de cada eixo; o app busca aqui quando ela muda.
+   */
+  eixos: (obraId: string) => rpc<EixoDto[]>('campo_eixos', { _obra_id: obraId }, PRAZO_LEITURA),
   /** Visão estratégica da obra (só god, adm e engenheiro — o servidor confere). */
   painel: (obraId: string) => rpc<PainelDto>('campo_painel', { _obra_id: obraId }, PRAZO_LEITURA),
 }

@@ -19,12 +19,23 @@ import {
   temEquipesVinculadas,
   paraProducao,
 } from '@/lib/equipes'
-import type { EncarregadoDto } from '@/types/dtos'
+import {
+  equipamentosDaObra,
+  nomeDoContrato,
+  nomeDoExecutor,
+  obraComFrentes,
+  servicosLancaveis,
+} from '@/lib/frentes'
+import type { EncarregadoDto, EquipamentoDto, FrenteDto } from '@/types/dtos'
 
 /**
  * Nova sessão de produção: a obra (escolhida no Home), o dia (hoje ou ontem), o encarregado e depois uma das equipes
  * dele. Encarregado e equipe valem para todos os lançamentos da sessão. Na obra que não aponta o encarregado (opção
  * de Equipes e encarregados, no web) a tela pede só a equipe, e o encarregado vem dela.
+ *
+ * Obra com frentes de serviço (a conserva): primeiro a frente. Na frente que lança por equipamento, o apontador
+ * escolhe o equipamento pelo apelido ("TP 03") e a equipe vem dele (o encarregado, da equipe; na obra que aponta o
+ * encarregado ele aparece preenchido e pode ser trocado). Na frente que lança por equipe, como na obra comum.
  */
 export function ProducaoSetupRoute() {
   const authed = useIsAuthenticated()
@@ -47,23 +58,57 @@ export function ProducaoSetupRoute() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aponta, store.encarregadoId, store.equipeId])
 
-  const [picker, setPicker] = useState<'encarregado' | 'equipe' | null>(null)
+  const [picker, setPicker] = useState<'frente' | 'equipamento' | 'encarregado' | 'equipe' | null>(
+    null,
+  )
   const [abrindo, setAbrindo] = useState(false)
-  const [faltaEncarregado, setFaltaEncarregado] = useState(false)
+  const [tentou, setTentou] = useState(false)
   const corpoRef = useRef<HTMLDivElement>(null)
 
   if (!authed) return <Navigate to="/login" replace />
   if (!session?.obraAtualId) return <Navigate to="/" replace />
+
+  const comFrentes = obraComFrentes(catalogo)
+  const frentes = catalogo?.frentes ?? []
+  const frente = frentes.find((f) => f.id === store.frenteId) ?? null
+  const porEquipamento = comFrentes && frente?.executor === 'equipamento'
+  const equipamentos = equipamentosDaObra(catalogo)
+  const equipamento = equipamentos.find((e) => e.id === store.equipamentoId) ?? null
+  // a equipe vem do equipamento (quando ele tem uma)
+  const equipeDoEquipamento =
+    porEquipamento && !!equipamento?.equipe_id && store.equipeId === equipamento.equipe_id
 
   const encarregados = paraProducao(catalogo, catalogo?.encarregados ?? [])
   const todasEquipes = paraProducao(catalogo, catalogo?.equipes ?? [])
   const exigeEncarregado = aponta && encarregados.length > 0
   const semEncarregado = exigeEncarregado && !store.encarregadoId
   const equipes = aponta ? equipesDoEncarregado(todasEquipes, store.encarregadoId) : todasEquipes
+  const semFrente = comFrentes && !frente
+  const semEquipamento = porEquipamento && !equipamento
+
+  function escolherFrente(f: FrenteDto) {
+    store.setFrente(f.id, f.nome)
+    // a frente por equipe usa a escolha de sempre; a por equipamento recomeça pelo equipamento
+    if (f.executor === 'equipamento') {
+      store.setEquipe(null, null)
+      if (!aponta) store.setEncarregado(null, null)
+    }
+  }
+
+  function escolherEquipamento(e: EquipamentoDto) {
+    store.setEquipamento(e.id, e.apelido)
+    const equipe = e.equipe_id ? todasEquipes.find((q) => q.id === e.equipe_id) : null
+    // a equipe e o encarregado vêm do equipamento; sem equipe nele, o apontador escolhe a equipe
+    store.setEquipe(equipe?.id ?? null, equipe?.nome ?? null)
+    const enc = equipe ? encarregadoDaEquipe(catalogo, equipe.id) : null
+    if (enc || !aponta) store.setEncarregado(enc?.id ?? null, enc?.nome ?? null)
+  }
 
   function escolherEncarregado(e: EncarregadoDto) {
     const id = e.id || null
     store.setEncarregado(id, id ? e.nome : null)
+    // a equipe do equipamento fica: só o encarregado muda
+    if (equipeDoEquipamento) return
     const lista = equipesDoEncarregado(todasEquipes, id)
     if (temEquipesVinculadas(todasEquipes, id) && lista.length === 1) {
       store.setEquipe(lista[0]!.id, lista[0]!.nome)
@@ -71,11 +116,14 @@ export function ProducaoSetupRoute() {
       store.setEquipe(null, null)
     }
   }
+
   const existente =
     store.obraId != null
       ? (sessoes ?? []).find(
           (s) =>
             s.dt === store.dt &&
+            (s.frenteId ?? null) === (comFrentes ? store.frenteId : null) &&
+            (s.equipamentoId ?? null) === (porEquipamento ? store.equipamentoId : null) &&
             (s.encarregadoId ?? null) === store.encarregadoId &&
             (s.equipeId ?? null) === store.equipeId,
         )
@@ -91,6 +139,8 @@ export function ProducaoSetupRoute() {
           dt: existente.dt,
           encarregadoId: existente.encarregadoId,
           equipeId: existente.equipeId,
+          frenteId: existente.frenteId,
+          equipamentoId: existente.equipamentoId,
         }),
       )
       navigate('/producao/session')
@@ -102,6 +152,19 @@ export function ProducaoSetupRoute() {
       setAbrindo(false)
     }
   }
+
+  function continuar() {
+    if (semFrente || semEquipamento || semEncarregado) {
+      flushSync(() => setTentou(true))
+      return focarPrimeiroInvalido(corpoRef.current)
+    }
+    // obra comum: a sessão não leva frente nem equipamento (um rascunho de outra tela não pode deixar)
+    if (!comFrentes && (store.frenteId || store.equipamentoId)) store.setFrente(null, null)
+    if (!porEquipamento && store.equipamentoId) store.setEquipamento(null, null)
+    navigate('/producao/session')
+  }
+
+  const nServicos = (f: FrenteDto) => servicosLancaveis(catalogo, f).length
 
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
@@ -146,34 +209,83 @@ export function ProducaoSetupRoute() {
             ))}
           </div>
         </div>
-        {aponta && (
+
+        {comFrentes && (
           <PickerField
-            label="Encarregado"
-            value={store.encarregadoNome ?? 'Selecionar…'}
-            onClick={() => setPicker('encarregado')}
-            hint={encarregados.length === 0 ? 'Sem encarregados cadastrados na obra' : undefined}
-            erro={
-              faltaEncarregado && semEncarregado ? 'Escolha o encarregado para continuar.' : null
+            label="Frente de serviço"
+            value={frente ? frente.nome : 'Selecionar…'}
+            onClick={() => setPicker('frente')}
+            hint={
+              frente
+                ? [nomeDoContrato(frente), nomeDoExecutor(frente)].filter(Boolean).join(' · ')
+                : frentes.length === 0
+                  ? 'A obra não tem frentes ativas no web'
+                  : undefined
             }
+            erro={tentou && semFrente ? 'Escolha a frente para continuar.' : null}
           />
         )}
-        <PickerField
-          label="Equipe"
-          value={store.equipeNome ?? 'Selecionar…'}
-          onClick={() => setPicker('equipe')}
-          disabled={semEncarregado}
-          hint={
-            semEncarregado
-              ? 'Escolha o encarregado primeiro'
-              : todasEquipes.length === 0
-                ? 'Sem equipes cadastradas na obra'
-                : aponta &&
-                    store.encarregadoId &&
-                    !temEquipesVinculadas(todasEquipes, store.encarregadoId)
-                  ? 'Encarregado sem equipes vinculadas: a lista mostra as equipes sem encarregado'
-                  : undefined
-          }
-        />
+
+        {porEquipamento && (
+          <PickerField
+            label="Equipamento"
+            value={equipamento ? equipamento.apelido : 'Selecionar…'}
+            onClick={() => setPicker('equipamento')}
+            hint={
+              equipamento
+                ? [equipamento.prefixo, equipamento.modelo].filter(Boolean).join(' · ')
+                : equipamentos.length === 0
+                  ? 'A obra não tem equipamentos ativos no web'
+                  : 'A equipe vem do equipamento'
+            }
+            erro={tentou && semEquipamento ? 'Escolha o equipamento para continuar.' : null}
+          />
+        )}
+
+        {(!porEquipamento || equipamento) && (
+          <>
+            {aponta && (
+              <PickerField
+                label="Encarregado"
+                value={store.encarregadoNome ?? 'Selecionar…'}
+                onClick={() => setPicker('encarregado')}
+                hint={
+                  encarregados.length === 0
+                    ? 'Sem encarregados cadastrados na obra'
+                    : equipeDoEquipamento && store.encarregadoId
+                      ? 'O da equipe do equipamento'
+                      : undefined
+                }
+                erro={
+                  tentou && semEncarregado ? 'Escolha o encarregado para continuar.' : null
+                }
+              />
+            )}
+            {equipeDoEquipamento ? (
+              <InfoRow label="Equipe (do equipamento)" value={store.equipeNome ?? '—'} />
+            ) : (
+              <PickerField
+                label="Equipe"
+                value={store.equipeNome ?? 'Selecionar…'}
+                onClick={() => setPicker('equipe')}
+                disabled={semEncarregado}
+                hint={
+                  semEncarregado
+                    ? 'Escolha o encarregado primeiro'
+                    : todasEquipes.length === 0
+                      ? 'Sem equipes cadastradas na obra'
+                      : porEquipamento
+                        ? 'O equipamento não tem equipe no web: escolha a equipe'
+                        : aponta &&
+                            store.encarregadoId &&
+                            !temEquipesVinculadas(todasEquipes, store.encarregadoId)
+                          ? 'Encarregado sem equipes vinculadas: a lista mostra as equipes sem encarregado'
+                          : undefined
+                }
+              />
+            )}
+          </>
+        )}
         {catalogo === null && (
           <div className="rounded-md border border-warn/50 bg-warn/10 p-4 text-sm text-on-surface">
             Os dados desta obra ainda não foram baixados. Conecte-se à internet uma vez para
@@ -186,8 +298,12 @@ export function ProducaoSetupRoute() {
             <div className="flex-1">
               <p className="text-sm text-on-surface">
                 Já existe sessão deste dia com{' '}
-                {aponta ? 'este encarregado e equipe' : 'esta equipe'} (
-                <strong>{contar(existente.total, 'lançamento', 'lançamentos')}</strong>). Continuar
+                {porEquipamento
+                  ? 'este equipamento'
+                  : aponta
+                    ? 'este encarregado e equipe'
+                    : 'esta equipe'}{' '}
+                (<strong>{contar(existente.total, 'lançamento', 'lançamentos')}</strong>). Continuar
                 abaixo cria uma sessão separada.
               </p>
               <Button
@@ -214,19 +330,63 @@ export function ProducaoSetupRoute() {
               ? 'Os dados da obra ainda não foram baixados'
               : undefined
           }
-          onClick={() => {
-            if (semEncarregado) {
-              flushSync(() => setFaltaEncarregado(true))
-              return focarPrimeiroInvalido(corpoRef.current)
-            }
-            navigate('/producao/session')
-          }}
+          onClick={continuar}
           className="w-full"
         >
           Continuar
         </Button>
       </div>
 
+      {picker === 'frente' && (
+        <PickerSheet
+          open
+          title="Frente de serviço"
+          items={frentes}
+          label={(f) => f.nome}
+          sublabel={(f) =>
+            [
+              nomeDoContrato(f),
+              nomeDoExecutor(f),
+              contar(nServicos(f), 'serviço', 'serviços'),
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          }
+          onPick={(f) => {
+            escolherFrente(f)
+            setPicker(null)
+          }}
+          onDismiss={() => setPicker(null)}
+          searchHint="Buscar frente"
+          emptyMessage="A obra não tem frentes ativas"
+        />
+      )}
+      {picker === 'equipamento' && (
+        <PickerSheet
+          open
+          title="Equipamento"
+          items={equipamentos}
+          label={(e) => e.apelido}
+          sublabel={(e) =>
+            [
+              e.prefixo,
+              e.modelo,
+              e.equipe_id
+                ? (todasEquipes.find((q) => q.id === e.equipe_id)?.nome ?? null)
+                : 'sem equipe',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          }
+          onPick={(e) => {
+            escolherEquipamento(e)
+            setPicker(null)
+          }}
+          onDismiss={() => setPicker(null)}
+          searchHint="Buscar pelo apelido ou prefixo"
+          emptyMessage="A obra não tem equipamentos ativos"
+        />
+      )}
       {picker === 'encarregado' && (
         <PickerSheet
           open

@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './dexie'
 import type {
   CatCatalogo,
+  CatEixo,
   CatObra,
   CatPainel,
   DraftCarreteiroSiga,
@@ -15,6 +16,8 @@ import type {
   SyncStatus,
 } from './entities'
 import type { ServicoDto } from '@/types/dtos'
+
+export { servicosLancaveis } from '@/lib/frentes'
 
 /** Consultas reativas ao banco local (Dexie + useLiveQuery): as telas re-renderizam quando os dados mudam. */
 
@@ -42,6 +45,28 @@ export function usePainel(obraId: string | null | undefined): CatPainel | null |
   )
 }
 
+/** Os eixos guardados da obra (o km pela posição do celular). */
+export function useEixos(obraId: string | null | undefined): CatEixo[] | undefined {
+  return useLiveQuery(
+    async () => (obraId ? db.cat_eixo.where('obraId').equals(obraId).toArray() : []),
+    [obraId],
+  )
+}
+
+/** Os eixos guardados de todas as obras (só o que a tela inicial precisa: de quando é cada um). */
+export function useEixosGuardados():
+  | Pick<CatEixo, 'obraId' | 'trechoId' | 'versao' | 'fetchedAt'>[]
+  | undefined {
+  return useLiveQuery(async () => {
+    const out: Pick<CatEixo, 'obraId' | 'trechoId' | 'versao' | 'fetchedAt'>[] = []
+    // sem carregar os pontos de cada eixo na tela inicial
+    await db.cat_eixo.each((e) =>
+      out.push({ obraId: e.obraId, trechoId: e.trechoId, versao: e.versao, fetchedAt: e.fetchedAt }),
+    )
+    return out
+  }, [])
+}
+
 export function servicosPorModo(
   c: CatCatalogo | null | undefined,
   modo: ServicoDto['modo_lancamento'],
@@ -55,6 +80,11 @@ export interface SessaoProducao {
   obraId: string
   obraCodigo: string
   dt: string
+  /** frente e equipamento (obra com frentes); null na obra comum */
+  frenteId: string | null
+  frenteNome: string | null
+  equipamentoId: string | null
+  equipamentoApelido: string | null
   encarregadoId: string | null
   encarregadoNome: string | null
   equipeId: string | null
@@ -67,7 +97,7 @@ export interface SessaoProducao {
   statusDominante: SyncStatus
 }
 
-/** Sessões (dia + encarregado + equipe) com algo ainda não enviado ou recusado. */
+/** Sessões (dia + frente + equipamento + encarregado + equipe) com algo ainda não enviado ou recusado. */
 export function useSessoesDaObra(obraId: string | null | undefined): SessaoProducao[] | undefined {
   return useLiveQuery(async (): Promise<SessaoProducao[]> => {
     if (!obraId) return []
@@ -76,7 +106,7 @@ export function useSessoesDaObra(obraId: string | null | undefined): SessaoProdu
     )
     const map = new Map<string, SessaoProducao>()
     for (const r of rows) {
-      const k = `${r.dt}|${r.encarregadoId ?? ''}|${r.equipeId ?? ''}`
+      const k = `${r.dt}|${r.frenteId ?? ''}|${r.equipamentoId ?? ''}|${r.encarregadoId ?? ''}|${r.equipeId ?? ''}`
       const s = map.get(k)
       if (s) s.itens.push(r)
       else
@@ -85,6 +115,10 @@ export function useSessoesDaObra(obraId: string | null | undefined): SessaoProdu
           obraId: r.obraId,
           obraCodigo: r.obraCodigo,
           dt: r.dt,
+          frenteId: r.frenteId ?? null,
+          frenteNome: r.frenteNome ?? null,
+          equipamentoId: r.equipamentoId ?? null,
+          equipamentoApelido: r.equipamentoApelido ?? null,
           encarregadoId: r.encarregadoId,
           encarregadoNome: r.encarregadoNome,
           equipeId: r.equipeId,
@@ -122,7 +156,11 @@ export function useSessoesDaObra(obraId: string | null | undefined): SessaoProdu
     return out.sort((a, b) =>
       a.dt !== b.dt
         ? b.dt.localeCompare(a.dt)
-        : (a.encarregadoNome ?? '').localeCompare(b.encarregadoNome ?? ''),
+        : `${a.frenteNome ?? ''}|${a.equipamentoApelido ?? ''}|${a.encarregadoNome ?? ''}`.localeCompare(
+            `${b.frenteNome ?? ''}|${b.equipamentoApelido ?? ''}|${b.encarregadoNome ?? ''}`,
+            'pt-BR',
+            { numeric: true },
+          ),
     )
   }, [obraId])
 }

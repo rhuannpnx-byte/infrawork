@@ -13,6 +13,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { NewObraDialog } from '@/features/gerencial/modals/NewObraDialog'
 import { rotuloStatusObra } from '@/features/gerencial/lib/status-obra'
 import { formatDate } from '@/lib/format'
+import { rotuloObraModalidade } from '@/lib/rotulos'
 import type { ObraComEmpresa } from '@/types/gerencial'
 
 export function ObrasPage(): ReactNode {
@@ -22,6 +23,8 @@ export function ObrasPage(): ReactNode {
   const [openNew, setOpenNew] = useState(false)
 
   const podeAcessar = role === 'god' || role === 'adm'
+  // a modalidade só aparece quando há obra de conserva na lista (empresa com a capacidade `conserva`)
+  const comConserva = obras.some((o) => o.modalidade === 'conserva')
 
   const columns = useMemo<ColumnDef<ObraComEmpresa, unknown>[]>(
     () => [
@@ -68,6 +71,20 @@ export function ObrasPage(): ReactNode {
         },
         meta: { label: 'Status' },
         size: 130
+      },
+      {
+        // a conserva aparece só nas obras que são de conserva (o padrão não leva marca)
+        id: 'modalidade',
+        header: 'Modalidade',
+        accessorFn: (row) => rotuloObraModalidade(row.modalidade),
+        cell: ({ row }) =>
+          row.original.modalidade === 'conserva' ? (
+            <Badge variant="accent">{rotuloObraModalidade('conserva')}</Badge>
+          ) : (
+            <span className="text-text-muted">{rotuloObraModalidade(row.original.modalidade)}</span>
+          ),
+        meta: { label: 'Modalidade' },
+        size: 120
       },
       {
         id: 'ativa',
@@ -150,7 +167,7 @@ export function ObrasPage(): ReactNode {
         <DataTable
           exportTitulo="Obras"
           data={obras}
-          columns={columns}
+          columns={comConserva ? columns : columns.filter((c) => c.id !== 'modalidade')}
           loading={isLoading}
           globalSearchPlaceholder="Buscar por código ou nome…"
           emptyMessage="Nenhuma obra encontrada com essa busca."

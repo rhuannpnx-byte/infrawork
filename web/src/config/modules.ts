@@ -324,6 +324,31 @@ export const MODULES: ModuleConfig[] = [
         ]
       },
       {
+        // obra de conserva (contrato recorrente): só com a capacidade da empresa e a obra nessa modalidade
+        title: 'CONSERVA',
+        requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+        items: [
+          {
+            icon: 'tractor',
+            label: 'Lançamentos',
+            route: '/acompanhamento/conserva',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
+            icon: 'clipboard-list',
+            label: 'Cadastro',
+            route: '/acompanhamento/conserva/cadastro',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          }
+        ]
+      },
+      {
         title: 'ADMINISTRAÇÃO',
         requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
         items: [

@@ -24,6 +24,15 @@ const DE_PARA = z.object({
     .positive()
     .optional()
     .describe('serviço: quantidade no InfraWork = quantidade do SIGA × fator (padrão 1)'),
+  medida: z
+    .enum(['quantidade', 'comprimento', 'area', 'volume'])
+    .optional()
+    .describe(
+      'serviço: o número que vai ao SIGA. quantidade (padrão) = a quantidade daqui ÷ fator; comprimento, area ou ' +
+        'volume = a medida do lançamento em m, m² ou m³, sem fator (só em serviço com forma de medir: comprimento ' +
+        'em extensão, extensão × largura ou dimensões; área nas que têm largura; volume em dimensões). Sem ela, ' +
+        'fica a que estava'
+    ),
   principal: z
     .boolean()
     .optional()
@@ -62,7 +71,9 @@ export const integracoes = ferramenta({
     'projeto descarta o espelho e os de-para do anterior) | desvincular (tira da obra o que veio do SIGA) | ' +
     'cadastros (serviços, equipes com encarregado, encarregados e locais do projeto no SIGA, com quantos ' +
     'lançamentos usam cada um) | de_para (o que já está ligado) | salvar_de_para (linhas: liga ou desliga; vale ' +
-    'para os lançamentos que já vieram) | sincronizar (lê o SIGA agora) | usuarios (os usuários ativos do SIGA e ' +
+    'para os lançamentos que já vieram; em serviço com forma de medir, `medida` diz o número que vai ao SIGA, e a ' +
+    'resposta traz `avisos` quando a unidade do serviço lá não é a da medida) | sincronizar (lê o SIGA agora) | ' +
+    'usuarios (os usuários ativos do SIGA e ' +
     'quem do InfraWork já está ligado a cada um; só god e adm) | vincular_usuario (user_id, externo_id: liga um ' +
     'usuário do InfraWork ao dele no SIGA; externo_id nulo desfaz). ' +
     'Para gravar no SIGA o lançamento leva o nome do usuário de lá: o apontador entra no app de campo com o ' +
@@ -84,7 +95,13 @@ export const integracoes = ferramenta({
     'enviar (processa a fila agora) | reenviar (id?: tenta de novo o que falhou) | descartar (id: desiste de um ' +
     'envio; o lançamento que nunca chegou ao SIGA é excluído daqui). ' +
     'Um serviço do SIGA cai num agrupador do orçamento que tenha composição; sem vínculo, a produção entra com ' +
-    'o nome do SIGA e fica como pendência (não conta no previsto e realizado).',
+    'o nome do SIGA e fica como pendência (não conta no previsto e realizado). ' +
+    'Lançamento com forma de medir (conserva): vai ao SIGA o número da `medida` do de-para, a chuva do lançamento ' +
+    'e, no começo da observação, o resumo do que o SIGA não tem ("[Sul · 4,00 m · TP 03 · ctr 10] texto"); a ' +
+    'leitura tira o resumo de volta. Se alguém muda lá a quantidade (ou o serviço ou o trecho) de um lançamento ' +
+    'feito aqui com forma de medir, a quantidade e as medidas daqui não mudam e ele fica com divergente_siga (na ' +
+    'producao: { em, qtd lá, enviado daqui }). Lançamento daqui com data anterior à data_corte do vínculo (o ' +
+    'histórico) fica só no InfraWork: não vai para a fila nem pede o SIGA.',
   entrada: {
     acao: z.enum([
       'status',
@@ -110,7 +127,9 @@ export const integracoes = ferramenta({
     data_corte: z
       .string()
       .optional()
-      .describe('vincular: AAAA-MM-DD; lançamentos anteriores não são trazidos'),
+      .describe(
+        'vincular: AAAA-MM-DD; lançamentos anteriores não são trazidos, e os feitos aqui antes dela (o histórico) não vão ao SIGA'
+      ),
     linhas: z.array(DE_PARA).optional().describe('salvar_de_para'),
     user_id: z.string().uuid().optional().describe('vincular_usuario: id do usuário do InfraWork'),
     modo: z
@@ -209,7 +228,7 @@ export const integracoes = ferramenta({
       case 'de_para':
         return ler('integracao_de_para', {
           colunas:
-            'tipo, externo_id, externo_nome, externo_unidade, interno_id, fator_conversao, principal, ignorado',
+            'tipo, externo_id, externo_nome, externo_unidade, interno_id, fator_conversao, medida, principal, ignorado',
           filtros: obra,
           ordem: [{ coluna: 'tipo' }, { coluna: 'externo_nome' }],
           limite: 1000

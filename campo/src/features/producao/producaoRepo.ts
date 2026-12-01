@@ -2,6 +2,7 @@ import { db } from '@/core/db/dexie'
 import { sessionStore } from '@/core/auth/SessionStore'
 import type { OutProducao } from '@/core/db/entities'
 import type { ServicoDto } from '@/types/dtos'
+import { modoDoServico, servicosLancaveis } from '@/lib/frentes'
 import type { ApontamentoDraft, ProducaoSessionState } from './producaoStore'
 import { pushProducaoOutbox, type PushSummary } from '@/core/sync/producaoSync'
 import { triggerForegroundSync } from '@/core/sync/foregroundSync'
@@ -40,12 +41,17 @@ export async function saveProducaoSession(
   return { savedCount: entities.length, pushResult }
 }
 
-/** Itens de uma sessão (obra + dia + encarregado + equipe) de volta como rascunhos, mantendo os ids. */
+/**
+ * Itens de uma sessão (obra + dia + frente + equipamento + encarregado + equipe) de volta como rascunhos, mantendo
+ * os ids.
+ */
 export async function loadSessionItensAsDrafts(args: {
   obraId: string
   dt: string
   encarregadoId: string | null
   equipeId: string | null
+  frenteId?: string | null
+  equipamentoId?: string | null
 }): Promise<ApontamentoDraft[]> {
   const rows = (
     await db.out_producao.where('[obraId+dt]').equals([args.obraId, args.dt]).toArray()
@@ -53,10 +59,12 @@ export async function loadSessionItensAsDrafts(args: {
     (r) =>
       !r.excluir &&
       (r.encarregadoId ?? null) === (args.encarregadoId ?? null) &&
-      (r.equipeId ?? null) === (args.equipeId ?? null),
+      (r.equipeId ?? null) === (args.equipeId ?? null) &&
+      (r.frenteId ?? null) === (args.frenteId ?? null) &&
+      (r.equipamentoId ?? null) === (args.equipamentoId ?? null),
   )
   const cat = await db.cat_catalogo.get(args.obraId)
-  const porId = new Map((cat?.servicos ?? []).map((s) => [s.id, s]))
+  const porId = new Map(servicosLancaveis(cat).map((s) => [s.id, s]))
   return rows.map((r) => ({
     id: r.id,
     servico: porId.get(r.servicoId) ?? servicoDoRegistro(r),
@@ -69,6 +77,14 @@ export async function loadSessionItensAsDrafts(args: {
     posicaoFimM: r.posicaoFimM,
     materialQtd: r.materialQtd,
     obs: r.obs,
+    lado: r.lado ?? null,
+    ladoNome: r.ladoNome ?? null,
+    faixa: r.faixa ?? null,
+    comprimentoM: r.comprimentoM ?? null,
+    larguraM: r.larguraM ?? null,
+    espessuraM: r.espessuraM ?? null,
+    chuva: r.chuva ?? false,
+    gps: r.gps ?? null,
     syncStatus: r.syncStatus,
     failureReason: r.failureReason ?? null,
   }))
@@ -90,6 +106,15 @@ function mudou(a: OutProducao, b: OutProducao): boolean {
       o.posicaoFimM,
       o.materialQtd,
       o.obs,
+      o.frenteId ?? null,
+      o.equipamentoId ?? null,
+      o.lado ?? null,
+      o.faixa ?? null,
+      o.comprimentoM ?? null,
+      o.larguraM ?? null,
+      o.espessuraM ?? null,
+      o.chuva ?? false,
+      o.gps ?? null,
     ])
   return k(a) !== k(b)
 }
@@ -106,7 +131,9 @@ export async function excluirApontamento(id: string): Promise<void> {
   }
 }
 
+/** O serviço saiu do catálogo: o rascunho é remontado com o que o lançamento guardou (a forma de medir inclusive). */
 function servicoDoRegistro(r: OutProducao): ServicoDto {
+  const modo = r.modoMedicao ?? 'quantidade'
   return {
     id: r.servicoId,
     codigo: r.servicoCodigo,
@@ -117,7 +144,17 @@ function servicoDoRegistro(r: OutProducao): ServicoDto {
     material: r.materialNome ? { id: '', nome: r.materialNome, unidade: r.materialUnidade } : null,
     material_obrigatorio: false,
     habilita_obs: true,
-    exige_local: false,
+    exige_local: r.localId != null && modo !== 'quantidade',
+    ...(modo !== 'quantidade'
+      ? {
+          modo_medicao: modo,
+          medida_fator: r.medidaFator ?? 1,
+          pede_lado: r.lado != null,
+          pede_faixa: r.faixa != null,
+          pede_chuva: !!r.chuva,
+          pede_gps: r.gps != null,
+        }
+      : {}),
   }
 }
 
@@ -152,6 +189,20 @@ function paraEntidade(
     materialUnidade: d.servico.controla_material ? (d.servico.material?.unidade ?? null) : null,
     materialQtd: d.servico.controla_material ? d.materialQtd : null,
     obs: d.servico.habilita_obs ? d.obs : null,
+    modoMedicao: modoDoServico(d.servico),
+    medidaFator: d.servico.medida_fator ?? null,
+    frenteId: s.frenteId ?? null,
+    frenteNome: s.frenteNome ?? null,
+    equipamentoId: s.equipamentoId ?? null,
+    equipamentoApelido: s.equipamentoApelido ?? null,
+    lado: d.lado ?? null,
+    ladoNome: d.ladoNome ?? null,
+    faixa: d.faixa ?? null,
+    comprimentoM: d.comprimentoM ?? null,
+    larguraM: d.larguraM ?? null,
+    espessuraM: d.espessuraM ?? null,
+    chuva: d.chuva ?? false,
+    gps: d.gps ?? null,
     capturedAt,
     cadastradorNome,
     syncStatus: 'PENDING',

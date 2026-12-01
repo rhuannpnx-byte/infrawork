@@ -3,7 +3,10 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ChevronRight, Plus } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
-import { useObra, useSessoesDaObra, type SessaoProducao } from '@/core/db/daos'
+import { useCatalogo, useObra, useSessoesDaObra, type SessaoProducao } from '@/core/db/daos'
+import { resumoDoLancamento } from '@/features/producao/resumo'
+import { formatarQuantidade } from '@/lib/medida'
+import type { LocalDto } from '@/types/dtos'
 import { SeloEnvio, SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
 import { cn } from '@/lib/cn'
 import { formatBR } from '@/lib/datas'
@@ -31,12 +34,15 @@ export function ProducaoListRoute() {
   const session = useSession()
   const navigate = useNavigate()
   const obra = useObra(session?.obraAtualId)
+  const catalogo = useCatalogo(session?.obraAtualId)
 
   const sessoes = useSessoesDaObra(session?.obraAtualId)
 
   // Rascunho em memória — se o usuário voltou da Session sem finalizar.
   const rascunhoItens = useProducaoStore((s) => s.itens)
   const rascunhoObraId = useProducaoStore((s) => s.obraId)
+  const rascunhoFrenteNome = useProducaoStore((s) => s.frenteNome)
+  const rascunhoEquipamento = useProducaoStore((s) => s.equipamentoApelido)
   const rascunhoEncarregadoNome = useProducaoStore((s) => s.encarregadoNome)
   const rascunhoEquipeNome = useProducaoStore((s) => s.equipeNome)
   const rascunhoDt = useProducaoStore((s) => s.dt)
@@ -79,10 +85,14 @@ export function ProducaoListRoute() {
         dt: s.dt,
         encarregadoId: s.encarregadoId,
         equipeId: s.equipeId,
+        frenteId: s.frenteId,
+        equipamentoId: s.equipamentoId,
       })
       const store = useProducaoStore.getState()
       store.reset()
       store.setObra(s.obraId, s.obraCodigo)
+      store.setFrente(s.frenteId, s.frenteNome)
+      store.setEquipamento(s.equipamentoId, s.equipamentoApelido)
       store.setEncarregado(s.encarregadoId, s.encarregadoNome)
       store.setEquipe(s.equipeId, s.equipeNome)
       store.setDt(s.dt)
@@ -125,7 +135,13 @@ export function ProducaoListRoute() {
             <p className="mt-1 text-on-surface">
               <strong>{contar(rascunhoNovos, 'lançamento', 'lançamentos')}</strong>{' '}
               {plural(rascunhoNovos, 'não finalizado', 'não finalizados')}
-              {[rascunhoDt && formatBR(rascunhoDt), rascunhoEncarregadoNome, rascunhoEquipeNome]
+              {[
+                rascunhoDt && formatBR(rascunhoDt),
+                rascunhoFrenteNome,
+                rascunhoEquipamento,
+                rascunhoEncarregadoNome,
+                rascunhoEquipeNome,
+              ]
                 .filter(Boolean)
                 .map((t) => ` · ${t}`)
                 .join('')}
@@ -166,7 +182,12 @@ export function ProducaoListRoute() {
             <ul className="space-y-3">
               {sessoes.map((s) => (
                 <li key={s.key}>
-                  <SessaoCard sessao={s} onClick={() => void abrirSessao(s)} disabled={opening} />
+                  <SessaoCard
+                    sessao={s}
+                    locais={catalogo?.locais ?? []}
+                    onClick={() => void abrirSessao(s)}
+                    disabled={opening}
+                  />
                 </li>
               ))}
             </ul>
@@ -188,15 +209,23 @@ export function ProducaoListRoute() {
 //  Card de sessão
 // ----------------------------------------------------------------------------
 
+/** Quantos lançamentos da sessão aparecem no cartão (o resto, "e mais N"). */
+const NO_CARTAO = 3
+
 function SessaoCard({
   sessao,
+  locais,
   onClick,
   disabled,
 }: {
   sessao: SessaoProducao
+  locais: LocalDto[]
   onClick: () => void
   disabled?: boolean
 }) {
+  // na sessão da frente, o que foi lançado aparece no cartão: serviço, km, lado e quantidade
+  const comMedida = sessao.frenteId != null || sessao.itens.some((i) => i.lado || i.modoMedicao)
+  const itens = [...sessao.itens].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))
   const reasons = [
     ...new Set(
       sessao.itens
@@ -223,10 +252,47 @@ function SessaoCard({
           <p className="tabular font-medium text-on-surface">{formatBR(sessao.dt)}</p>
           <SeloEnvio status={sessao.statusDominante} />
         </div>
+        {sessao.frenteNome && (
+          <p className="mt-1 truncate text-sm font-medium text-on-surface">
+            {[sessao.frenteNome, sessao.equipamentoApelido].filter(Boolean).join(' · ')}
+          </p>
+        )}
         <p className="mt-1 truncate text-sm text-on-surface-dim">
           {[sessao.encarregadoNome, sessao.equipeNome].filter(Boolean).join(' · ') ||
             'Sem encarregado nem equipe'}
         </p>
+        {comMedida && (
+          <ul className="mt-2 space-y-1 border-l-2 border-border pl-2 text-xs text-on-surface-dim">
+            {itens.slice(0, NO_CARTAO).map((i) => (
+              <li key={i.id} data-testid="lancamento-na-sessao">
+                <span className="text-on-surface">{i.servicoNome}</span>
+                {' · '}
+                <span className="tabular">
+                  {formatarQuantidade(i.quantidade)} {i.unidade ?? ''}
+                </span>
+                {(() => {
+                  const r = resumoDoLancamento(
+                    {
+                      localNome: i.localNome,
+                      estacaInicial: i.estacaInicial ?? '',
+                      estacaFinal: i.estacaFinal ?? '',
+                      posicaoInicioM: i.posicaoInicioM,
+                      posicaoFimM: i.posicaoFimM,
+                      ladoNome: i.ladoNome,
+                      faixa: i.faixa,
+                      larguraM: null,
+                      comprimentoM: null,
+                      espessuraM: null,
+                    },
+                    locais.find((l) => l.id === i.localId) ?? null,
+                  )
+                  return r.length ? <span className="tabular block">{r.join(' · ')}</span> : null
+                })()}
+              </li>
+            ))}
+            {itens.length > NO_CARTAO && <li>e mais {itens.length - NO_CARTAO}</li>}
+          </ul>
+        )}
         <p className="tabular mt-2 text-sm text-on-surface">
           {contar(sessao.total, 'lançamento', 'lançamentos')}
           {sessao.pendentes > 0 && sessao.pendentes !== sessao.total && (

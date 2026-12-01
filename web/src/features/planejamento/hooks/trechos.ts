@@ -6,6 +6,7 @@
 
 import { useMemo } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { LadoRotulos } from '@/types/conserva'
 import { supabase } from '@/lib/supabase/client'
 import type { ObraTrecho, UnidadeEspacoPadrao } from '@/types/gerencial'
 import type { TrechoQuantidadeVersaoCompleta } from '@/types/quantidades'
@@ -109,6 +110,8 @@ export interface UpdateTrechoInput {
   geometry_comprimento_m?: number | null
   geometry_sentido?: 'natural' | 'invertido'
   geometry_importado_em?: string | null
+  /** lados do eixo com o nome da rodovia ({ LD: 'Sul', CC: 'Canteiro central', LE: 'Norte' }); null = sem lados */
+  lado_rotulos?: LadoRotulos | null
 }
 
 export function useUpdateTrecho(): ReturnType<typeof useMutation<void, Error, UpdateTrechoInput>> {
@@ -136,6 +139,7 @@ export function useUpdateTrecho(): ReturnType<typeof useMutation<void, Error, Up
       if (rest.geometry_sentido !== undefined) payload.geometry_sentido = rest.geometry_sentido
       if (rest.geometry_importado_em !== undefined)
         payload.geometry_importado_em = rest.geometry_importado_em
+      if (rest.lado_rotulos !== undefined) payload.lado_rotulos = rest.lado_rotulos
       if (Object.keys(payload).length === 0) return
       const { error } = await supabase.from('obra_trecho').update(payload).eq('id', id)
       if (error) throw error

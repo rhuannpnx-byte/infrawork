@@ -22,8 +22,8 @@ Todas as colunas têm o prefixo `controle_producao_`. A linha guarda o código *
 | `_trecho_id`, `_trecho_nome` | de-para `local` → `trecho_id` | idem |
 | `_estaca`, `_estaca_inicial`, `_estaca_final` | `estaca_inicial`, `estaca_final`, `posicao_inicio_m`, `posicao_fim_m` | texto livre; ver "Estaca" |
 | `_material_id`, `_material_nome`, `_material_qtd`, `_material_unidade_*` | `acompanhamento_producao_material` | na leitura, só quando há nome e quantidade maior que zero. Na gravação vai o material do serviço (`cdt_servico_executado`), com a quantidade lançada ou 0,00 |
-| `_obs` | `obs` | |
-| `_chuva` (`'S'`/`'N'`) | `externo.chuva` | |
+| `_obs` | `obs` | no lançamento feito aqui, sem o resumo `[…]` que a gravação põe no começo (ver "Gravação") |
+| `_chuva` (`'S'`/`'N'`) | `externo.chuva`; no lançamento feito aqui, também `chuva` | a gravação leva a `chuva` do lançamento daqui |
 | `_cadastrador_nome` | `externo.cadastrador` | é o **nome** do usuário do SIGA; não há id |
 | `_deletado`, `_inativo` (`'S'`/`'N'`) | a linha sai do espelho | |
 | `_servico_executado_prioridade` | não usado na leitura | na gravação, a do serviço no projeto (`cdt_projeto_tem_servico_executado`); `'N'` se o serviço não está ligado ao projeto |
@@ -103,6 +103,10 @@ Como o conector faz (`_shared/siga-saida.ts`; o que sai do cadastro, em `_shared
 - `INSERT ... ON DUPLICATE KEY UPDATE` pela chave `controle_producao_app_uuid`;
 - nomes e códigos juntos, copiados do cadastro; `_cadastrador_nome` com o nome do usuário do SIGA;
 - `_estaca` como `"inicial - final"` e os dois campos separados; `_chuva` `'S'`/`'N'`;
+- serviço com forma de medir (conserva): `_servico_executado_qtd` pela medida do de-para (quantidade ÷ fator, ou o
+  comprimento, a área ou o volume do lançamento); posição única (contagem) só em `_estaca` e `_estaca_inicial`;
+  `_obs` começando pelo resumo `[lado · faixa · largura ou C × L × E · equipamento · ctr N]` no lançamento feito
+  aqui, com o texto do usuário cortado para caber em 65.535 bytes;
 - três campos saem do cadastro do SIGA, como o SIGA web os grava, na inclusão e na alteração:
   - **encarregado**: o da equipe naquele projeto (`cdt_projeto_tem_equipe` → `cdt_encarregado`, a primeira linha).
     O encarregado escolhido no lançamento só vai quando o SIGA não tem esse vínculo (equipe fora do projeto, ou

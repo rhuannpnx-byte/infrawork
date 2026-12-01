@@ -193,6 +193,14 @@ const AcompanhamentoEstoquePage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/estoque'),
   'AcompanhamentoEstoquePage'
 )
+const AcompanhamentoConservaPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/conserva'),
+  'AcompanhamentoConservaPage'
+)
+const AcompanhamentoConservaCadastroPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/conserva'),
+  'AcompanhamentoConservaCadastroPage'
+)
 const AcompanhamentoTransportePage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/transporte'),
   'AcompanhamentoTransportePage'
@@ -520,6 +528,16 @@ function buildRouteTree() {
       getParentRoute: () => acompanhamentoLayout,
       path: 'transporte',
       component: AcompanhamentoTransportePage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'conserva',
+      component: AcompanhamentoConservaPage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'conserva/cadastro',
+      component: AcompanhamentoConservaCadastroPage
     })
   ])
 
