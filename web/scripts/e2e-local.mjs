@@ -1639,11 +1639,11 @@ const consv = {}
   const [vRemendo] = await q('vw_acompanhamento_producao_enriquecida', (t) => t.select('*').eq('id', idRemendo))
   const colunasView = Object.keys(vRocada)
   check(
-    'view da produção: frente, contrato, equipamento, lado com o nome da rodovia, faixa, medidas, chuva e desvio do GPS no fim; o gps não sai',
+    'view da produção: frente, contrato, equipamento, lado com o nome da rodovia, faixa, medidas, chuva e desvio do GPS no fim (antes da demanda atendida, da 0082); o gps não sai',
     vRocada.frente_nome === 'Roçada mecanizada' && vRocada.frente_layout === 'area_lado' && vRocada.contrato_numero === '10' && vRocada.equipamento_apelido === 'TP 01' && vRocada.equipamento_prefixo === `TR1-${STAMP}` &&
       vRocada.lado === 'LE' && vRocada.lado_rotulo === 'Norte' && Number(vRocada.largura_m) === 3.5 && vRocada.chuva === false && Number(vRocada.gps_desvio_m) === 30 && vRocada.tem_gps === true &&
       vRemendo.faixa === 'F2' && Number(vRemendo.espessura_m) === 0.05 && vRemendo.tem_gps === false && vRemendo.frente === '(sem frente)' &&
-      !colunasView.includes('gps') && colunasView.indexOf('externo_id') < colunasView.indexOf('frente_id') && colunasView.slice(-2).join() === 'tem_gps,divergente_siga',
+      !colunasView.includes('gps') && colunasView.indexOf('externo_id') < colunasView.indexOf('frente_id') && colunasView.slice(-5).join() === 'tem_gps,divergente_siga,demanda_item_id,demanda_tipo,demanda_numero',
     JSON.stringify([vRocada.frente_nome, vRocada.contrato_numero, vRocada.equipamento_apelido, vRocada.lado_rotulo, colunasView.slice(-3)])
   )
 
@@ -1742,8 +1742,8 @@ const consv = {}
   const pr = await rpc('obra_prontidao', { _obra_id: OC })
   const et = (k) => pr.etapas.find((e) => e.chave === k)
   check(
-    'prontidão da conserva: etapas próprias (frentes, forma de medir, equipes, locais, equipamentos), sem planilha de venda, composição, plano nem linha de base',
-    pr.etapas.map((e) => e.chave).join() === 'frentes,medicao,equipes,locais,equipamentos,campo,producao' &&
+    'prontidão da conserva: etapas próprias (frentes, forma de medir, equipes, locais, equipamentos, tipos de demanda), sem planilha de venda, composição, plano nem linha de base',
+    pr.etapas.map((e) => e.chave).join() === 'frentes,medicao,equipes,locais,equipamentos,demandas,campo,producao' &&
       et('frentes').situacao === 'ok' && et('medicao').situacao === 'aviso' && et('medicao').itens.length === 1 && et('medicao').itens[0].id === comum &&
       et('equipes').situacao === 'aviso' && et('locais').situacao === 'ok' && et('equipamentos').situacao === 'ok' && et('producao').situacao === 'ok' && et('producao').rota === '/acompanhamento/conserva',
     JSON.stringify(pr.etapas.map((e) => [e.chave, e.situacao, e.resumo]))
@@ -1764,6 +1764,326 @@ const consv = {}
   check('prontidão da obra comum não muda (planilha de venda, composições, plano, linha de base)', ['orcamento', 'composicoes', 'plano', 'linha_base'].every((k) => prObra.etapas.some((e) => e.chave === k)) && !prObra.etapas.some((e) => ['frentes', 'medicao', 'equipamentos'].includes(e.chave)), prObra.etapas.map((e) => e.chave).join())
 
   Object.assign(consv, { equipamento: tp01.id, ids: { rocada, remendo, comum, idRocada, br: br.id, fRemendo: fRemendo.id, eqC: eqC.id } })
+}
+
+// ── 15. Demandas do cliente (migração 0082): tipos, demanda com itens, prazo, importação, atendimento, app e alerta ─
+// Na obra de conserva da seção 14 (BR-060, km 190 a 192,13, lados Sul e Norte). Fica antes da seção 11, que confere
+// o acesso às tabelas e funções daqui.
+const dem = {}
+{
+  const OC = obraCons.id
+  const BR = consv.trecho
+  const godId = auth.user.id
+  // JPEG de 1 × 1 (o bucket só aceita imagem)
+  const JPEG = Uint8Array.from(
+    Buffer.from(
+      '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
+      'base64'
+    )
+  )
+  const subir = async () => {
+    const key = `${empresa.id}/${OC}/demanda/${crypto.randomUUID()}.jpg`
+    const up = await sb.storage.from('acompanhamento-fotos').upload(key, new Blob([JPEG], { type: 'image/jpeg' }), { contentType: 'image/jpeg', upsert: false })
+    if (up.error) throw new Error(`upload da foto: ${up.error.message}`)
+    return key
+  }
+  const motivo = (r) => r.error?.message ?? 'passou'
+  const itensDe = (demandaId) => q('vw_demanda_item', (t) => t.select('*').eq('demanda_id', demandaId).order('ordem'))
+  const resumo = async (id) => (await q('vw_demanda_resumo', (t) => t.select('*').eq('id', id)))[0]
+  const etapaDemandas = async () => (await rpc('obra_prontidao', { _obra_id: OC })).etapas.find((e) => e.chave === 'demandas')
+  const isoZ = (v) => (v ? new Date(v).toISOString() : null)
+
+  // tipos de demanda da obra
+  const etSemTipo = await etapaDemandas()
+  const t1 = await rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [
+    { nome: 'TRO', descricao: 'Ocorrência do fiscal', prazo_horas: 24, ordem: 1 },
+    { nome: 'RTA', prazo_horas: 72, ordem: 2 },
+    { nome: 'CCO', ordem: 3 }
+  ] })
+  const t2 = await rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ nome: ' tro ', descricao: 'Termo de registro de ocorrência' }] })
+  const tipoFracao = await sb.rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ nome: 'X', prazo_horas: 1.5 }] })
+  const tipoSemNome = await sb.rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ descricao: 'sem nome' }] })
+  const tro = t2.find((t) => t.nome === 'TRO')
+  const etComTipo = await etapaDemandas()
+  check(
+    'demandas: tipos da obra (sem id, o mesmo nome em qualquer caixa altera; prazo em horas inteiras; nome obrigatório)',
+    t1.length === 3 && t2.length === 3 && tro?.prazo_horas === 24 && tro?.descricao === 'Termo de registro de ocorrência' &&
+      /horas inteiras/.test(motivo(tipoFracao)) && /nome/.test(motivo(tipoSemNome)),
+    JSON.stringify({ t2: t2.map((t) => [t.nome, t.prazo_horas]), fracao: motivo(tipoFracao), semNome: motivo(tipoSemNome) })
+  )
+  check(
+    'prontidão da conserva: "Tipos de demanda" é aviso sem tipo e ok com os tipos (nunca pendência)',
+    etSemTipo?.situacao === 'aviso' && etComTipo?.situacao === 'ok' && /TRO \(24 h\)/.test(etComTipo?.resumo ?? '') && etComTipo?.rota === '/acompanhamento/conserva/demandas',
+    `${etSemTipo?.situacao} / ${etComTipo?.situacao} — ${etComTipo?.resumo}`
+  )
+
+  // demanda feita à mão, com itens: posição pelo km, ponto, item sem local
+  const ev1 = await subir()
+  const idTro = await rpc('demanda_salvar', { _obra_id: OC, _dados: {
+    tipo: 'tro', numero: ' 22712026 ', origem: 'Fiscal', recebida_em: '2026-11-10', prazo_em: '2026-11-11',
+    itens: [
+      { grupo: 'Equipe Roçada', equipe_id: consv.ids.eqC, trecho_id: BR, lado: 'ld', lado_texto: 'SUL', km_inicial: 190.9, km_final: 190.4,
+        elemento: 'VEGETAÇÃO ALTA', acao: 'ROÇAR', evidencias: [{ storage_key: ev1, mime: 'image/jpeg', size_bytes: JPEG.length }] },
+      { grupo: 'Equipe EPS', trecho_id: BR, km_inicial: 191.25, elemento: 'PLACA', acao: 'SUBSTITUIÇÃO', detalhe: 'Tipo: PARE · Dimensão: 0,60 m',
+        extras: { TIPO: 'PARE', DIMENSAO: '0,60' }, prazo_em: '2030-01-10T10:00:00-03:00' },
+      { local_texto: 'BR 999', lado_texto: 'NÃO CONSTA', km_texto: '12,5', elemento: 'BURACO' }
+    ] } })
+  let [i1, i2, i3] = await itensDe(idTro)
+  check(
+    'demanda à mão: número sem espaços, posição pelo km na numeração do local (crescente), ponto sem a final, lado com o nome da rodovia, evidência ligada, item sem local guarda o texto',
+    i1?.numero === '22712026' && i1?.tipo_nome === 'TRO' && Number(i1?.posicao_inicio_m) === 400 && Number(i1?.posicao_fim_m) === 900 && i1?.km_texto === '190,9 a 190,4' &&
+      i1?.lado === 'LD' && i1?.lado_rotulo === 'Sul' && i1?.lado_texto === 'SUL' && i1?.equipe_nome === 'Roçada 1' && i1?.fotos_evidencia === 1 &&
+      Number(i2?.posicao_inicio_m) === 1250 && i2?.posicao_fim_m === null && i2?.extras?.TIPO === 'PARE' && i2?.km_texto === '191,25' &&
+      i3?.trecho_id === null && i3?.posicao_inicio_m === null && i3?.local_texto === 'BR 999' && i3?.km_texto === '12,5' && i3?.lado === null,
+    JSON.stringify([i1 && [i1.numero, i1.posicao_inicio_m, i1.posicao_fim_m, i1.km_texto, i1.lado_rotulo, i1.fotos_evidencia], i2 && [i2.posicao_inicio_m, i2.km_texto], i3 && [i3.local_texto, i3.km_texto]])
+  )
+  check(
+    'prazo: só a data vale até o fim do dia (-03:00) e a chegada só com a data, do começo; o prazo do item sobrepõe o da demanda',
+    isoZ(i1.prazo_efetivo) === '2026-11-12T02:59:59.000Z' && i1.prazo_origem === 'demanda' && i1.vencido === true && i1.vencendo === false &&
+      isoZ(i1.recebida_em) === '2026-11-10T03:00:00.000Z' && isoZ(i2.prazo_efetivo) === '2030-01-10T13:00:00.000Z' && i2.prazo_origem === 'item' && i2.vencido === false,
+    JSON.stringify([i1.prazo_efetivo, i1.recebida_em, i2.prazo_efetivo])
+  )
+  const recebidaRta = new Date(Date.now() - 70 * 3600 * 1000).toISOString()
+  const idRta = await rpc('demanda_salvar', { _obra_id: OC, _dados: { tipo_id: t2.find((t) => t.nome === 'RTA').id, numero: 'RTA-48', recebida_em: recebidaRta,
+    itens: [{ trecho_id: BR, km_inicial: 191.5, lado: 'LE', elemento: 'DESCIDA D\'ÁGUA', acao: 'LIMPEZA' }] } })
+  const idCco = await rpc('demanda_salvar', { _obra_id: OC, _dados: { tipo: 'CCO', numero: 'CCO-1', itens: [{ elemento: 'LIXO', acao: 'RECOLHER' }] } })
+  const [iRta] = await itensDe(idRta)
+  const [iCco] = await itensDe(idCco)
+  check(
+    'prazo pelas horas do tipo: chegada + 72 h (faltam 2 h: vencendo); sem prazo na demanda nem no tipo, o item fica sem prazo',
+    Math.abs(new Date(iRta.prazo_efetivo).getTime() - (new Date(recebidaRta).getTime() + 72 * 3600 * 1000)) < 1000 && iRta.prazo_origem === 'tipo' &&
+      iRta.vencendo === true && iRta.vencido === false && iCco.prazo_efetivo === null && iCco.prazo_origem === null && !iCco.vencido && !iCco.vencendo,
+    JSON.stringify([iRta.prazo_efetivo, iRta.vencendo, iCco.prazo_efetivo])
+  )
+  const rTro = await resumo(idTro)
+  check(
+    'resumo da demanda: aberta, os totais por situação, o menor prazo dos pendentes e vencida',
+    rTro.situacao === 'aberta' && rTro.itens_total === 3 && rTro.itens_abertos === 3 && rTro.itens_vencidos === 2 && rTro.vencida === true &&
+      isoZ(rTro.prazo_efetivo) === '2026-11-12T02:59:59.000Z' && rTro.tipo_nome === 'TRO' && rTro.origem === 'Fiscal',
+    JSON.stringify(rTro)
+  )
+
+  // recusas: lado que o local não tem, fora do local, lado sem local, equipe de outra obra, número repetido, tipo que
+  // não existe, sem número, data inválida; erro num item desfaz a demanda inteira e diz qual item
+  const [eqOutra] = await q('equipe', (t) => t.select('id').eq('obra_id', obraCampo.id).limit(1))
+  const tentarD = (d) => sb.rpc('demanda_salvar', { _obra_id: OC, _dados: d })
+  const recusas = {
+    ladoCC: await tentarD({ tipo: 'TRO', numero: 'X1', itens: [{ trecho_id: BR, km_inicial: 190.5, lado: 'CC' }] }),
+    fora: await tentarD({ tipo: 'TRO', numero: 'X1', itens: [{ trecho_id: BR, km_inicial: 195 }] }),
+    ladoSemLocal: await tentarD({ tipo: 'TRO', numero: 'X1', itens: [{ lado: 'LD' }] }),
+    equipeAlheia: await tentarD({ tipo: 'TRO', numero: 'X1', itens: [{ equipe_id: eqOutra.id }] }),
+    repetida: await tentarD({ tipo: 'TRO', numero: '22712026' }),
+    tipoNao: await tentarD({ tipo: 'XYZ', numero: '1' }),
+    semNumero: await tentarD({ tipo: 'TRO' }),
+    dataRuim: await tentarD({ tipo: 'TRO', numero: 'X2', prazo_em: 'amanhã' }),
+    atomica: await tentarD({ tipo: 'TRO', numero: 'X3', itens: [{ elemento: 'ok' }, { trecho_id: BR, km_inicial: 300 }] })
+  }
+  const x3 = await q('demanda', (t) => t.select('id').eq('obra_id', OC).in('numero', ['X1', 'X2', 'X3']))
+  check(
+    'demanda: lado que o local não tem, fora do local, lado sem local, equipe de outra obra, número repetido, tipo que não existe, sem número e data inválida são recusados; erro no item desfaz tudo e diz qual',
+    /não tem o lado CC/.test(motivo(recusas.ladoCC)) && /fora do local/.test(motivo(recusas.fora)) && /local do item para dizer o lado/.test(motivo(recusas.ladoSemLocal)) &&
+      /Equipe de outra obra/.test(motivo(recusas.equipeAlheia)) && /Já existe a demanda TRO 22712026/.test(motivo(recusas.repetida)) && /não cadastrado/.test(motivo(recusas.tipoNao)) &&
+      /número/.test(motivo(recusas.semNumero)) && /Data inválida/.test(motivo(recusas.dataRuim)) && /TRO X3, item 2: Posição fora do local/.test(motivo(recusas.atomica)) && x3.length === 0,
+    Object.entries(recusas).map(([k, r]) => `${k}: ${motivo(r).slice(0, 45)}`).join(' | ')
+  )
+
+  // edição: só muda o que vem; item sem atendimento sai; item novo entra no fim
+  await rpc('demanda_salvar', { _obra_id: OC, _dados: { id: idTro, descricao: 'Vegetação e placas', itens: [
+    { id: i3.id, remover: true },
+    { id: i2.id, acao: 'IMPLANTAÇÃO' },
+    { trecho_id: BR, km_inicial: 191.8, lado: 'LE', elemento: 'CANALETA', acao: 'LIMPEZA' }
+  ] } })
+  const itensEd = await itensDe(idTro)
+  const i2Ed = itensEd.find((i) => i.id === i2.id)
+  const i4 = itensEd[2]
+  const rTroEd = await resumo(idTro)
+  check(
+    'edição da demanda: só muda o que veio; o item sem atendimento é excluído; o novo entra no fim',
+    itensEd.length === 3 && !itensEd.some((i) => i.id === i3.id) && i2Ed?.acao === 'IMPLANTAÇÃO' && i2Ed?.elemento === 'PLACA' && Number(i2Ed?.posicao_inicio_m) === 1250 &&
+      i2Ed?.detalhe === 'Tipo: PARE · Dimensão: 0,60 m' && i4?.elemento === 'CANALETA' && Number(i4?.posicao_inicio_m) === 1800 && i4?.ordem === 4 &&
+      rTroEd.descricao === 'Vegetação e placas' && rTroEd.origem === 'Fiscal' && isoZ(rTroEd.prazo_em) === '2026-11-12T02:59:59.000Z',
+    JSON.stringify(itensEd.map((i) => [i.ordem, i.elemento, i.acao, i.posicao_inicio_m]))
+  )
+
+  // atendimento pelo web: situação, quando e quem; lançamento ligado; foto de correção
+  const prodRoc = consv.ids.idRocada
+  const cor1 = await subir()
+  const at1 = await rpc('demanda_item_atender', { _item_id: i1.id, _dados: { obs: ' Roçado e fotografado ', producao_id: prodRoc, fotos: [{ storage_key: cor1, mime: 'image/jpeg' }] } })
+  const [pLig] = await q('vw_acompanhamento_producao_enriquecida', (t) => t.select('id, demanda_item_id, demanda_tipo, demanda_numero').eq('id', prodRoc))
+  const fotosI1 = await q('vw_acompanhamento_foto_enriquecida', (t) => t.select('id, storage_key, demanda_item_id, papel').eq('obra_id', OC).eq('demanda_item_id', i1.id))
+  check(
+    'atender pelo web: atendido com quando e quem, a observação, o lançamento ligado (a produção mostra a demanda) e a foto de correção (a evidência fica fora da galeria)',
+    at1.situacao === 'atendido' && !!at1.atendido_em && at1.atendido_por === godId && at1.obs_atendimento === 'Roçado e fotografado' && at1.fotos_correcao === 1 && at1.fotos_evidencia === 1 &&
+      at1.producoes === 1 && at1.atendido_fora_do_prazo === true && pLig.demanda_item_id === i1.id && pLig.demanda_tipo === 'TRO' && pLig.demanda_numero === '22712026' &&
+      fotosI1.length === 1 && fotosI1[0].storage_key === cor1 && fotosI1[0].papel === 'correcao',
+    JSON.stringify({ at1: [at1.situacao, at1.atendido_por === godId, at1.fotos_correcao, at1.producoes], pLig, galeria: fotosI1.map((f) => f.papel) })
+  )
+  const [prodAlheia] = await q('acompanhamento_producao', (t) => t.select('id').eq('obra_id', obraId).limit(1))
+  const tentarA = (id, d) => sb.rpc('demanda_item_atender', { _item_id: id, _dados: d })
+  const recusasA = {
+    alheia: await tentarA(i2.id, { producao_id: prodAlheia.id }),
+    jaLigada: await tentarA(i2.id, { producao_id: prodRoc }),
+    situacao: await tentarA(i2.id, { situacao: 'feito' }),
+    futuro: await tentarA(i2.id, { atendido_em: '2031-01-01T00:00:00Z' }),
+    removerAtendido: await sb.rpc('demanda_salvar', { _obra_id: OC, _dados: { id: idTro, itens: [{ id: i1.id, remover: true }] } })
+  }
+  const [i2Depois] = (await itensDe(idTro)).filter((i) => i.id === i2.id)
+  check(
+    'atender: lançamento de outra obra, lançamento que já atende outro item, situação inválida e data no futuro são recusados (o item fica como estava); item atendido não é excluído',
+    /outra obra/.test(motivo(recusasA.alheia)) && /já atende outro item/.test(motivo(recusasA.jaLigada)) && /Situação inválida/.test(motivo(recusasA.situacao)) &&
+      /futuro/.test(motivo(recusasA.futuro)) && /cancele-o/.test(motivo(recusasA.removerAtendido)) && i2Depois.situacao === 'aberto' && i2Depois.producoes === 0,
+    Object.entries(recusasA).map(([k, r]) => `${k}: ${motivo(r).slice(0, 40)}`).join(' | ')
+  )
+  const re1 = await rpc('demanda_item_atender', { _item_id: i1.id, _dados: { situacao: 'aberto' } })
+  const de1 = await rpc('demanda_item_atender', { _item_id: i1.id, _dados: { atendido_em: new Date(Date.now() - 3600 * 1000).toISOString() } })
+  const ca4 = await rpc('demanda_item_atender', { _item_id: i4.id, _dados: { situacao: 'cancelado', obs: 'Fora do contrato' } })
+  check(
+    'reabrir limpa quando e quem (o lançamento continua ligado); atender de novo com a hora informada; cancelar registra quem encerrou',
+    re1.situacao === 'aberto' && re1.atendido_em === null && re1.atendido_por === null && re1.producoes === 1 &&
+      de1.situacao === 'atendido' && Math.abs(new Date(de1.atendido_em).getTime() - (Date.now() - 3600 * 1000)) < 60000 && de1.atendido_por === godId &&
+      ca4.situacao === 'cancelado' && !!ca4.atendido_em && ca4.obs_atendimento === 'Fora do contrato',
+    JSON.stringify([re1.situacao, re1.atendido_em, de1.atendido_em, ca4.situacao])
+  )
+
+  // app de campo: a lista, a foto de correção e o atendimento (com o lançamento feito no app), idempotentes
+  const cd1 = await rpc('campo_demandas', { _obra_id: OC })
+  const cdIgual = await rpc('campo_demandas', { _obra_id: OC, _versao: cd1.versao })
+  const cdI1 = cd1.itens.find((i) => i.id === i1.id)
+  check(
+    'campo_demandas: pendentes e encerrados nos últimos 7 dias, na ordem do prazo, com a evidência, a correção e o lançamento; a mesma versão volta sem o conteúdo',
+    /^[0-9a-f]{32}$/.test(cd1.versao) && cd1.sem_mudanca === false && cd1.tipos.length === 3 && cd1.itens.length === 5 && cd1.itens[0].id === i1.id &&
+      cdI1?.evidencias?.[0]?.storage_key === ev1 && cdI1?.correcoes?.[0]?.storage_key === cor1 && cdI1?.producoes?.[0]?.id === prodRoc && cdI1?.lado_rotulo === 'Sul' &&
+      cdI1?.tipo === 'TRO' && cdI1?.numero === '22712026' && cd1.itens.some((i) => i.id === i4.id && i.situacao === 'cancelado') &&
+      cdIgual.sem_mudanca === true && cdIgual.versao === cd1.versao && !('itens' in cdIgual),
+    JSON.stringify({ n: cd1.itens.length, ordem: cd1.itens.map((i) => i.numero + ':' + i.situacao), igual: cdIgual })
+  )
+  const pu = crypto.randomUUID()
+  const fu = crypto.randomUUID()
+  const au = crypto.randomUUID()
+  await rpc('campo_sync_producao', { _registros: [{ app_uuid: pu, obra_id: OC, data: iso(ontem), item_orcamentario_id: consv.ids.comum, quantidade: 2, trecho_id: null }] })
+  const cor2 = await subir()
+  const fotoApp = await rpc('campo_registrar_foto', { _meta: { app_uuid: fu, obra_id: OC, demanda_item_id: i2.id, storage_key: cor2, mime: 'image/jpeg', size_bytes: JPEG.length, captured_at: new Date().toISOString() } })
+  const fotoDeNovo = await rpc('campo_registrar_foto', { _meta: { app_uuid: fu, obra_id: OC, demanda_item_id: i2.id, storage_key: cor2 } })
+  const [i2Foto] = (await itensDe(idTro)).filter((i) => i.id === i2.id)
+  const fotoEvidenciaApp = await sb.rpc('campo_registrar_foto', { _meta: { app_uuid: crypto.randomUUID(), obra_id: OC, demanda_item_id: i2.id, papel: 'evidencia', storage_key: cor2 } })
+  const fotoPapelSemItem = await sb.rpc('campo_registrar_foto', { _meta: { app_uuid: crypto.randomUUID(), obra_id: OC, papel: 'correcao', storage_key: cor2 } })
+  check(
+    'foto de correção pelo app: ligada ao item (o item aberto passa a em atendimento), reenvio não duplica; evidência pelo app e papel sem item são recusados',
+    fotoApp.duplicada === false && fotoDeNovo.duplicada === true && fotoDeNovo.id === fotoApp.id && i2Foto.situacao === 'em_atendimento' && i2Foto.atendido_por === godId &&
+      i2Foto.fotos_correcao === 1 && /só entra a foto de correção/.test(motivo(fotoEvidenciaApp)) && /precisa do item da demanda/.test(motivo(fotoPapelSemItem)),
+    `${JSON.stringify([fotoApp, fotoDeNovo, i2Foto.situacao])} / ${motivo(fotoEvidenciaApp)} / ${motivo(fotoPapelSemItem)}`
+  )
+  const quando = new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+  const envio = (u, r) => ({ app_uuid: u, obra_id: OC, ...r })
+  const s1 = await rpc('campo_sync_demanda', { _registros: [
+    envio(au, { item_id: i2.id, situacao: 'atendido', atendido_em: quando, obs: 'Placa trocada', producao_app_uuid: pu }),
+    envio(crypto.randomUUID(), { item_id: iRta.id, producao_app_uuid: crypto.randomUUID() }),
+    envio(crypto.randomUUID(), { item_id: i4.id }),
+    envio(crypto.randomUUID(), { item_id: iRta.id, situacao: 'cancelado' })
+  ] })
+  const [i2App] = (await itensDe(idTro)).filter((i) => i.id === i2.id)
+  const [prodApp] = await q('acompanhamento_producao', (t) => t.select('id, demanda_item_id').eq('app_uuid', pu))
+  const s2 = await rpc('campo_sync_demanda', { _registros: [envio(au, { item_id: i2.id, situacao: 'aberto' })] })
+  const [i2Reenvio] = (await itensDe(idTro)).filter((i) => i.id === i2.id)
+  const cd2 = await rpc('campo_demandas', { _obra_id: OC, _versao: cd1.versao })
+  const motivos = s1.rejeitados.map((r) => r.motivo)
+  check(
+    'atendimento pelo app: atendido com a hora do campo, a observação e o lançamento do app ligado; lançamento que ainda não chegou, item cancelado e situação que o app não usa voltam com o motivo',
+    s1.aceitos.length === 1 && s1.aceitos[0] === au && s1.rejeitados.length === 3 && i2App.situacao === 'atendido' && isoZ(i2App.atendido_em) === isoZ(quando) &&
+      i2App.obs_atendimento === 'Placa trocada' && i2App.app_uuid === au && i2App.producoes === 1 && prodApp?.demanda_item_id === i2.id &&
+      motivos.some((m) => /ainda não chegou/.test(m)) && motivos.some((m) => /cancelado pelo escritório/.test(m)) && motivos.some((m) => /Situação inválida pelo app/.test(m)),
+    JSON.stringify({ s1, i2: [i2App.situacao, i2App.atendido_em, i2App.producoes] })
+  )
+  check(
+    'reenvio do mesmo registro do app é aceito sem mudar nada; a versão de campo_demandas muda com o atendimento',
+    s2.aceitos.length === 1 && s2.rejeitados.length === 0 && i2Reenvio.situacao === 'atendido' && isoZ(i2Reenvio.atendido_em) === isoZ(quando) &&
+      cd2.sem_mudanca === false && cd2.versao !== cd1.versao && cd2.itens.find((i) => i.id === i2.id)?.situacao === 'atendido',
+    JSON.stringify({ s2, situacao: i2Reenvio.situacao, versoes: [cd1.versao, cd2.versao] })
+  )
+
+  // importação em lote: grava tudo ou nada, com as evidências; repetida é recusada ou fica de fora; desfazer
+  const evA = await subir()
+  const evB = await subir()
+  const lote = { arquivo_nome: "TRO's - 27-10.xlsx", demandas: [
+    { tipo: 'TRO', numero: '23112026', prazo_em: '2026-10-30', origem: 'Fiscal', itens: [
+      { grupo: 'Equipe EPS', local_texto: 'BR-060', lado_texto: 'NORTE', trecho_id: BR, lado: 'LE', km_inicial: 190.2, elemento: 'PLACA', acao: 'REMOVER', evidencias: [{ storage_key: evA, mime: 'image/jpeg' }] },
+      { grupo: 'Equipe EPS', local_texto: 'BR 452', lado_texto: 'CC', km_texto: '184,65', elemento: 'PLACA', acao: 'REMOVER' }
+    ] },
+    { tipo: 'TRO', numero: '22702026', prazo_em: '20/11/2026', itens: [
+      { grupo: 'Equipe EPS', trecho_id: BR, lado: 'LD', km_inicial: 191.6, elemento: 'PLACA', acao: 'IMPLANTAÇÃO', detalhe: 'Tipo: PROIBIDO ULTRAPASSAR', evidencias: [{ storage_key: evB }] }
+    ] }
+  ] }
+  const imp = await rpc('demandas_importar', { _obra_id: OC, _lote: lote })
+  const dImp = await q('vw_demanda_resumo', (t) => t.select('*').eq('importacao_id', imp.importacao_id).order('numero'))
+  const evImp = await q('acompanhamento_foto', (t) => t.select('id, papel').in('demanda_item_id', imp.demandas.flatMap((d) => d.itens)))
+  const impDeNovo = await sb.rpc('demandas_importar', { _obra_id: OC, _lote: lote })
+  const semFotos = lote.demandas.map((d) => ({ ...d, itens: d.itens.map(({ evidencias: _e, ...i }) => i) }))
+  const impIgnorar = await rpc('demandas_importar', { _obra_id: OC, _lote: { existentes: 'ignorar', demandas: [...semFotos, { tipo: 'RTA', numero: 'RTA-49', itens: [{ elemento: 'TALUDE' }] }] } })
+  const impDuplo = await sb.rpc('demandas_importar', { _obra_id: OC, _lote: { demandas: [{ tipo: 'CCO', numero: 'D1' }, { tipo: 'CCO', numero: 'D1' }] } })
+  const impRuim = await sb.rpc('demandas_importar', { _obra_id: OC, _lote: { demandas: [{ tipo: 'CCO', numero: 'D2' }, { tipo: 'TRO', numero: 'Z1', itens: [{ trecho_id: BR, km_inicial: 500 }] }] } })
+  const restoRuim = await q('demanda', (t) => t.select('id').eq('obra_id', OC).in('numero', ['D1', 'D2', 'Z1']))
+  check(
+    'importação em lote: grava as demandas com os itens e as evidências num lote (arquivo, prazo DD/MM/AAAA); a repetida recusa o lote ou fica de fora com "ignorar"; repetida no lote e erro num item desfazem tudo',
+    imp.demandas.length === 2 && imp.itens === 3 && imp.ignoradas.length === 0 && imp.demandas[0].itens.length === 2 && dImp.length === 2 &&
+      dImp.every((d) => d.arquivo_nome === "TRO's - 27-10.xlsx" && d.importacao_id === imp.importacao_id) &&
+      isoZ(dImp.find((d) => d.numero === '22702026')?.prazo_em) === '2026-11-21T02:59:59.000Z' && evImp.length === 2 && evImp.every((f) => f.papel === 'evidencia') &&
+      /já existe nesta obra/.test(motivo(impDeNovo)) && impIgnorar.ignoradas.length === 2 && impIgnorar.demandas.length === 1 && impIgnorar.demandas[0].numero === 'RTA-49' &&
+      /duas vezes no lote/.test(motivo(impDuplo)) && /Demanda 2 do lote: TRO Z1, item 1: Posição fora do local/.test(motivo(impRuim)) && restoRuim.length === 0,
+    JSON.stringify({ imp: [imp.demandas.length, imp.itens], ignorar: impIgnorar.ignoradas.length, de_novo: motivo(impDeNovo), duplo: motivo(impDuplo), ruim: motivo(impRuim) })
+  )
+  const desf1 = await rpc('demandas_importacao_desfazer', { _obra_id: OC, _importacao_id: impIgnorar.importacao_id })
+  const evC = await subir()
+  const impC = await rpc('demandas_importar', { _obra_id: OC, _lote: { demandas: [{ tipo: 'CCO', numero: 'CCO-9', itens: [{ elemento: 'ANIMAL', evidencias: [{ storage_key: evC }] }] }] } })
+  const desf2 = await rpc('demandas_importacao_desfazer', { _obra_id: OC, _importacao_id: impC.importacao_id })
+  const [fotoSolta] = await q('acompanhamento_foto', (t) => t.select('id, demanda_item_id, papel, excluida_em').in('id', desf2.fotos))
+  const apagou = await fn('acompanhamento-foto-delete', { foto_ids: desf2.fotos })
+  const arquivoDepois = await sb.storage.from('acompanhamento-fotos').download(evC)
+  const desf3 = await sb.rpc('demandas_importacao_desfazer', { _obra_id: OC, _importacao_id: impC.importacao_id })
+  check(
+    'desfazer a importação: exclui as demandas do lote e devolve as fotos, que ficam sem item até a exclusão do arquivo; lote já desfeito é recusado',
+    desf1.demandas === 1 && desf1.itens === 1 && desf1.fotos.length === 0 && desf2.demandas === 1 && desf2.fotos.length === 1 && fotoSolta?.demanda_item_id === null &&
+      fotoSolta?.papel === 'evidencia' && apagou.removidas === 1 && !!arquivoDepois.error && /Nenhuma demanda desta importação/.test(motivo(desf3)),
+    JSON.stringify({ desf1, desf2, fotoSolta, apagou, arquivo: arquivoDepois.error?.message ?? 'ainda existe' })
+  )
+
+  // alerta de prazo: vencido (crítico) e vencendo em menos de 6 h (atenção), um por item; some quando o item é atendido
+  const alertasDemanda = () => q('acompanhamento_alerta', (t) => t.select('*').eq('obra_id', OC).eq('tipo', 'demanda_prazo'))
+  const r1 = await fn('acompanhamento-alertas-recalcular', { obra_id: OC })
+  const al1 = (await alertasDemanda()).filter((a) => a.status === 'aberto')
+  const alRta = al1.find((a) => a.chave === `demanda_prazo|item:${iRta.id}`)
+  const itensImp = imp.demandas.flatMap((d) => d.itens)
+  check(
+    'alerta de prazo: um por item pendente, crítico quando vencido e atenção quando vence em menos de 6 h; itens sem prazo, atendidos e cancelados não alertam',
+    r1.resultados?.[0]?.erros?.length === 0 && al1.length === 4 && itensImp.every((id) => al1.find((a) => a.chave === `demanda_prazo|item:${id}`)?.severidade === 'critical') &&
+      alRta?.severidade === 'warn' && /^RTA RTA-48 — vence em [12] h: DESCIDA D'ÁGUA — LIMPEZA$/.test(alRta?.titulo ?? '') && alRta?.contexto?.demanda_item_id === iRta.id &&
+      /TRO 23112026 — prazo vencido: PLACA — REMOVER/.test(al1.find((a) => a.chave === `demanda_prazo|item:${itensImp[0]}`)?.titulo ?? ''),
+    JSON.stringify({ r: r1.resultados?.[0], alertas: al1.map((a) => [a.severidade, a.titulo, a.descricao]) })
+  )
+  await rpc('demanda_item_atender', { _item_id: iRta.id, _dados: { obs: 'Limpa' } })
+  await rpc('demanda_item_atender', { _item_id: itensImp[0], _dados: { situacao: 'cancelado', obs: 'Placa já removida' } })
+  const r2 = await fn('acompanhamento-alertas-recalcular', { obra_id: OC })
+  const r3 = await fn('acompanhamento-alertas-recalcular', { obra_id: OC })
+  const al2 = await alertasDemanda()
+  const estado = (id) => al2.find((a) => a.chave === `demanda_prazo|item:${id}`)
+  check(
+    'alerta de prazo: o item atendido ou cancelado tem o alerta resolvido sozinho; os outros continuam e a rodada seguinte não recria',
+    estado(iRta.id)?.status === 'resolvido' && estado(iRta.id)?.resolvido_automaticamente === true && estado(itensImp[0])?.status === 'resolvido' &&
+      estado(itensImp[1])?.status === 'aberto' && estado(itensImp[2])?.status === 'aberto' && r2.resultados?.[0]?.resolvidos >= 2 && r3.resultados?.[0]?.inseridos === 0 &&
+      al2.filter((a) => a.status === 'aberto').length === 2,
+    JSON.stringify({ r2: r2.resultados?.[0], r3: r3.resultados?.[0], alertas: al2.map((a) => [a.chave.slice(-8), a.status]) })
+  )
+  const desfAtendido = await sb.rpc('demandas_importacao_desfazer', { _obra_id: OC, _importacao_id: imp.importacao_id })
+  const rImp = await q('demanda', (t) => t.select('id').eq('importacao_id', imp.importacao_id))
+  check('desfazer a importação é recusado quando um item do lote já foi atendido ou mexido', /atendidos ou alterados depois dela/.test(motivo(desfAtendido)) && rImp.length === 2, motivo(desfAtendido))
+
+  // o tipo com demandas não é excluído; desativado, não recebe demanda nova
+  const exTipo = await sb.rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ id: tro.id, remover: true }] })
+  await rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ id: t2.find((t) => t.nome === 'CCO').id, ativo: false }] })
+  const tipoInativo = await sb.rpc('demanda_salvar', { _obra_id: OC, _dados: { tipo: 'CCO', numero: 'CCO-2' } })
+  await rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ nome: 'CCO', ativo: true }] })
+  check('tipo com demandas não é excluído (desative); tipo desativado não recebe demanda nova', /desative-o/.test(motivo(exTipo)) && /desativado/.test(motivo(tipoInativo)), `${motivo(exTipo)} / ${motivo(tipoInativo)}`)
+
+  Object.assign(dem, { evidencia: ev1, importacao: imp.importacao_id, itemAberto: itensImp[1], itemGod: i1.id, demanda: idTro })
 }
 
 // ── 11. Segurança e papéis (migração 0035): duas empresas, um usuário de cada papel ───────────────────────────
@@ -1999,6 +2319,93 @@ const consv = {}
     const semCapDeNovo = await u.admA.c.rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'conserva' })
     const [obraAinda] = await q('obras', (t) => t.select('modalidade').eq('id', OC))
     check('conserva: sem a capacidade a modalidade não é dada de novo, e a obra que já é de conserva continua', !!semCapDeNovo.error && obraAinda.modalidade === 'conserva', `${semCapDeNovo.error?.message} / ${obraAinda.modalidade}`)
+  }
+
+  // 0082: demandas do cliente. Quem lança na obra lê (o apontador também); o cliente da obra, a outra empresa e quem
+  // não entrou, não. Só quem planeja cadastra, importa e cancela; o apontador atende e vê a evidência no bucket.
+  {
+    const OC = obraCons.id
+    await fn('grant-obra-permissao', { obra_id: OC, user_id: apt.id })
+    const tabelasD = ['obra_demanda_tipo', 'demanda', 'demanda_item', 'vw_demanda_item', 'vw_demanda_resumo']
+    const leituraD = {}
+    for (const t of tabelasD) {
+      const le = async (c) => {
+        const r = await c.from(t).select('obra_id').eq('obra_id', OC)
+        return r.error ? `erro ${r.error.code}` : r.data.length
+      }
+      leituraD[t] = { eng: await le(u.eng.c), admA: await le(u.admA.c), apt: await le(u.apt.c), cli: await le(u.cli.c), admB: await le(u.admB.c), anon: await le(novoCliente()) }
+    }
+    check(
+      'demandas: tipos, demandas, itens e as views são lidos por quem lança na obra (engenheiro, adm e apontador); o cliente da obra, a outra empresa e quem não entrou não leem',
+      tabelasD.every((t) => leituraD[t].eng > 0 && leituraD[t].admA > 0 && leituraD[t].apt > 0 && leituraD[t].cli === 0 && leituraD[t].admB === 0 && String(leituraD[t].anon).startsWith('erro')),
+      JSON.stringify(leituraD)
+    )
+    const chave = `${empresa.id}/${OC}/demanda/${crypto.randomUUID()}.jpg`
+    const fnsD = [
+      ['demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ nome: 'Invasor' }] }],
+      ['demanda_salvar', { _obra_id: OC, _dados: { tipo: 'TRO', numero: 'INV-1' } }],
+      ['demandas_importar', { _obra_id: OC, _lote: { demandas: [{ tipo: 'TRO', numero: 'INV-2' }] } }],
+      ['demandas_importacao_desfazer', { _obra_id: OC, _importacao_id: dem.importacao }],
+      ['demanda_item_atender', { _item_id: dem.itemAberto, _dados: { situacao: 'em_atendimento' } }],
+      ['demanda_foto_registrar', { _item_id: dem.itemAberto, _dados: { storage_key: chave } }],
+      ['campo_demandas', { _obra_id: OC }]
+    ]
+    for (const [f, a] of fnsD) {
+      const an = await novoCliente().rpc(f, a)
+      const ou = await u.admB.c.rpc(f, a)
+      const cl = await u.cli.c.rpc(f, a)
+      check(`${f}: recusa quem não entrou, o adm de outra empresa e o cliente da obra`, !!an.error && !!ou.error && !!cl.error, `${an.error?.code ?? 'passou'} / ${ou.error?.code ?? 'passou'} / ${cl.error?.code ?? 'passou'}`)
+    }
+    const syncReg = [{ app_uuid: crypto.randomUUID(), item_id: dem.itemAberto, situacao: 'em_atendimento' }]
+    const syncAnon = await novoCliente().rpc('campo_sync_demanda', { _registros: syncReg })
+    const syncB = await u.admB.c.rpc('campo_sync_demanda', { _registros: syncReg })
+    const syncCli = await u.cli.c.rpc('campo_sync_demanda', { _registros: syncReg })
+    check(
+      'campo_sync_demanda: sem login é recusado; o adm de outra empresa e o cliente da obra têm o registro rejeitado com o motivo',
+      !!syncAnon.error && syncB.data?.rejeitados?.length === 1 && /Sem permissão/.test(syncB.data.rejeitados[0].motivo) && syncCli.data?.rejeitados?.length === 1,
+      `${syncAnon.error?.code ?? 'passou'} / ${JSON.stringify(syncB.data ?? syncB.error)} / ${JSON.stringify(syncCli.data ?? syncCli.error)}`
+    )
+
+    // apontador: atende e lê, não cadastra nem cancela; reabre só o que ele atendeu; vê a evidência no bucket
+    const aptRecusas = {
+      tipos: await u.apt.c.rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ nome: 'APT' }] }),
+      salvar: await u.apt.c.rpc('demanda_salvar', { _obra_id: OC, _dados: { tipo: 'TRO', numero: 'APT-1' } }),
+      importar: await u.apt.c.rpc('demandas_importar', { _obra_id: OC, _lote: { demandas: [{ tipo: 'TRO', numero: 'APT-2' }] } }),
+      cancelar: await u.apt.c.rpc('demanda_item_atender', { _item_id: dem.itemAberto, _dados: { situacao: 'cancelado' } }),
+      reabrirAlheio: await u.apt.c.rpc('demanda_item_atender', { _item_id: dem.itemGod, _dados: { situacao: 'aberto' } }),
+      evidencia: await u.apt.c.rpc('demanda_foto_registrar', { _item_id: dem.itemAberto, _dados: { storage_key: chave, papel: 'evidencia' } }),
+      direto: await u.apt.c.from('demanda_item').update({ situacao: 'atendido' }).eq('id', dem.itemAberto).select('id')
+    }
+    const aptAtende = await u.apt.c.rpc('demanda_item_atender', { _item_id: dem.itemAberto, _dados: { situacao: 'em_atendimento', obs: 'A caminho' } })
+    const aptLista = await u.apt.c.rpc('campo_demandas', { _obra_id: OC })
+    const aptEvid = await u.apt.c.storage.from('acompanhamento-fotos').download(dem.evidencia)
+    const bEvid = await u.admB.c.storage.from('acompanhamento-fotos').download(dem.evidencia)
+    check(
+      'apontador: não cadastra tipo, demanda nem importação, não cancela, não reabre o que outro atendeu nem anexa evidência, e não grava direto; atende pela função, recebe a lista do app e baixa a evidência',
+      Object.values(aptRecusas).slice(0, 6).every((r) => !!r.error) && (aptRecusas.direto.data ?? []).length === 0 &&
+        /Só quem cadastra/.test(aptRecusas.cancelar.error?.message ?? '') && /atendido por outro usuário/.test(aptRecusas.reabrirAlheio.error?.message ?? '') &&
+        aptAtende.data?.situacao === 'em_atendimento' && aptAtende.data?.atendido_por === apt.id && aptLista.data?.itens?.length > 0 && !aptEvid.error && !!bEvid.error,
+      JSON.stringify({ recusas: Object.fromEntries(Object.entries(aptRecusas).map(([k, r]) => [k, r.error?.message?.slice(0, 40) ?? r.data?.length ?? 'passou'])), atende: aptAtende.data?.situacao ?? aptAtende.error?.message, lista: aptLista.data?.itens?.length, evid: aptEvid.error?.message ?? 'ok', b: bEvid.error?.message ?? 'baixou' })
+    )
+
+    // engenheiro da obra cadastra; as funções internas não são chamadas por ninguém de fora
+    const engTipos = await u.eng.c.rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ nome: 'TRO', prazo_horas: 24 }] })
+    const internasD = [
+      ['fn_demanda_gravar', { _obra_id: OC, _d: { tipo: 'TRO', numero: 'INT-1' }, _importacao_id: null }],
+      ['fn_demanda_foto_inserir', { _item_id: dem.itemAberto, _f: { storage_key: chave }, _papel: 'correcao' }],
+      ['fn_demanda_momento', { _v: '2026-11-11', _fim_do_dia: true }],
+      ['fn_trecho_posicao_km', { _trecho_id: consv.trecho, _km: 190.5 }]
+    ]
+    const internasEngD = []
+    for (const [f, a] of internasD) internasEngD.push((await u.eng.c.rpc(f, a)).error?.code ?? 'passou')
+    const gravaCliD = await u.cli.c.from('demanda').insert({ obra_id: OC, tipo_id: engTipos.data?.[0]?.id, numero: 'CLI-1' })
+    const apagaBD = await u.admB.c.from('demanda').delete().eq('obra_id', OC).select('id')
+    check(
+      'demandas: o engenheiro da obra cadastra os tipos; as funções internas são recusadas até para ele; o cliente não grava e a outra empresa não apaga',
+      Array.isArray(engTipos.data) && engTipos.data.length >= 3 && internasEngD.every((c) => c !== 'passou') && !!gravaCliD.error && (apagaBD.data ?? []).length === 0,
+      `${engTipos.error?.message ?? engTipos.data?.length} / ${internasEngD.join(',')} / ${gravaCliD.error?.code ?? 'gravou'} / ${apagaBD.data?.length}`
+    )
+    await fn('revoke-obra-permissao', { obra_id: OC, user_id: apt.id })
   }
 
   // 0069: estoque. O saldo segue a leitura que ajusta; quem é de outra empresa não lê nem lança; o cliente não vê.

@@ -68,6 +68,8 @@ export type AlertaTipo =
   | 'sem_foto_periodo'
   | 'produtividade_baixa'
   | 'lancamento_sem_equipe'
+  /** migração 0082: item de demanda do cliente vencendo (< 6 h, atenção) ou vencido (crítico), um por item */
+  | 'demanda_prazo'
 
 export type AlertaSeveridade = 'info' | 'warn' | 'critical'
 export type AlertaStatus = 'aberto' | 'silenciado' | 'resolvido'
@@ -94,7 +96,8 @@ export const ALERTA_TIPO_LABEL: Record<AlertaTipo, string> = {
   desvio_prazo: 'Desvio de prazo',
   sem_foto_periodo: 'Sem evidência fotográfica',
   produtividade_baixa: 'Produtividade abaixo da meta',
-  lancamento_sem_equipe: 'Lançamentos sem equipe'
+  lancamento_sem_equipe: 'Lançamentos sem equipe',
+  demanda_prazo: 'Prazo de demanda'
 }
 
 // ─── Views enriquecidas ──────────────────────────────────────────────────
@@ -182,6 +185,10 @@ export interface ProducaoEnriquecida {
     servico?: string | null
     trecho?: string | null
   } | null
+  /** migração 0082: o item de demanda do cliente que o lançamento atendeu, o tipo e o número da demanda */
+  demanda_item_id?: string | null
+  demanda_tipo?: string | null
+  demanda_numero?: string | null
 }
 
 export interface FotoEnriquecida {
@@ -213,6 +220,9 @@ export interface FotoEnriquecida {
   correlacao_producao: 'direto' | 'inferido' | 'avulso'
   producao_inferida_id: string | null
   frente: string
+  /** migração 0082: foto de correção de um item de demanda (a de evidência não entra na galeria) */
+  demanda_item_id?: string | null
+  papel?: 'correcao' | null
 }
 
 // ─── Comparativo previsto × realizado ────────────────────────────────────

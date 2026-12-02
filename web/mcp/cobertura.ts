@@ -17,6 +17,8 @@ export const LEGIVEIS: string[] = [
   'calendario',
   'calendario_definicao',
   'comentario_item',
+  'demanda',
+  'demanda_item',
   'cpu',
   'cpu_item',
   'empresas',
@@ -39,6 +41,7 @@ export const LEGIVEIS: string[] = [
   'item_orcamentario',
   'memoria_calculo_item',
   'obra_contrato',
+  'obra_demanda_tipo',
   'obra_equipamento',
   'obra_fleet_obra',
   'obra_frente',
@@ -93,6 +96,8 @@ export const LEGIVEIS: string[] = [
   'vw_acompanhamento_previsto_x_realizado',
   'vw_acompanhamento_producao_enriquecida',
   'vw_acompanhamento_produtividade_equipe',
+  'vw_demanda_item',
+  'vw_demanda_resumo',
   'vw_estoque_extrato',
   'vw_estoque_saldo',
   'vw_siga_pendencias',
@@ -229,6 +234,18 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'interna: a versão do eixo (traçado + marcos) que o catálogo do app e campo_eixos devolvem',
   fn_trecho_marcos_projetar:
     'interna: refaz a posição e a distância de todos os marcos do local quando o traçado ou a numeração muda',
+  campo_demandas:
+    'API do app de campo: os itens de demanda pendentes (e os encerrados há até 7 dias) com as fotos, para o apontador atender; a IA lê por demandas.itens e demandas.detalhe',
+  campo_sync_demanda:
+    'API do app de campo: atendimentos feitos no app (idempotentes pelo app_uuid); a IA atende por demandas.atender',
+  fn_demanda_gravar:
+    'interna: grava a demanda com os itens para demanda_salvar e demandas_importar (que conferem a permissão)',
+  fn_demanda_foto_inserir:
+    'interna: registra a foto de evidência ou de correção de um item (usada por demanda_salvar, demandas_importar, demanda_item_atender e demanda_foto_registrar)',
+  fn_demanda_momento:
+    'interna: converte a data informada (só a data vale o fim do dia no prazo e o começo na chegada, -03:00)',
+  fn_trecho_posicao_km:
+    'interna: a posição (metros internos) de um km na numeração do local, para os itens de demanda informados por km',
   registrar_acesso: 'presença no web (contagem de acessos)',
   registrar_presenca: 'presença no web (último visto)',
   diagnostico_cron: 'diagnóstico de administração do banco',

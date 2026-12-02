@@ -149,7 +149,8 @@ export const producao = ferramenta({
     'serviço está em mais de uma frente; frente por equipamento exige equipamento_id (no lote com origem ' +
     'importacao, a equipe vale no lugar). listar devolve também ' +
     'frente_nome, contrato_numero, equipamento_apelido, lado, lado_rotulo, faixa, medidas, chuva e gps_desvio_m ' +
-    '(diferença entre o km lançado e o km pelo celular).',
+    '(diferença entre o km lançado e o km pelo celular), e demanda_tipo/demanda_numero quando o lançamento ' +
+    'atendeu um item de demanda do cliente (ligado por demandas.atender).',
   entrada: {
     acao: z.enum([
       'listar',
@@ -781,7 +782,8 @@ export const alertas = ferramenta({
   nome: 'alertas',
   titulo: 'Alertas da obra',
   descricao:
-    'Alertas automáticos (desvio de quantidade e de prazo, produtividade, sem foto, sem equipe). acao: listar (status aberto|' +
+    'Alertas automáticos (desvio de quantidade e de prazo, produtividade, sem foto, sem equipe, prazo de demanda do ' +
+    'cliente). acao: listar (status aberto|' +
     'silenciado|resolvido; resolvido_automaticamente=true quando a condição sumiu) | silenciar (até uma data) | ' +
     'resolver | reabrir | recalcular (roda as regras agora; também roda de hora em hora). Silenciado ou resolvido ' +
     'à mão não volta a abrir com a mesma chave (tipo + tarefa/serviço/equipe + período).',
@@ -853,7 +855,8 @@ export const fotos = ferramenta({
   descricao:
     'Relatório fotográfico. acao: listar (filtros de data, serviço, equipe, encarregado, produção, só com GPS; ' +
     'com links assinados de 1 h) | links (por ids) | enviar (JPEG em base64, ligado a uma produção ou avulso, ' +
-    'com GPS opcional) | excluir.',
+    'com GPS opcional) | excluir. A foto de evidência das demandas do cliente fica fora da galeria (veja ' +
+    'demandas.detalhe); a de correção aparece aqui.',
   entrada: {
     acao: z.enum(['listar', 'links', 'enviar', 'excluir']),
     obra_id: OBRA,

@@ -4,7 +4,8 @@
 // analítico: a grade mês a mês no orçamento e a tarefa mês a mês no cronograma. E a obra de conserva (contratos,
 // frentes, serviços com a forma de medir, equipamentos, marcos de km e o lançamento por medida): como a capacidade
 // da empresa não é ligada pela IA, esse caso roda inteiro com um usuário god e E2E_ANON (a chave pública do stack
-// local); sem isso, confere só as recusas.
+// local); sem isso, confere só as recusas. E as demandas do cliente (tipos, demanda com itens, importação, atendimento
+// com o lançamento e a foto, alerta de prazo e exclusão), na obra principal.
 //
 //   node mcp/build.mjs --modo=local
 //   E2E_EMAIL=<adm> E2E_PASSWORD=<senha> [E2E_APONTADOR=<email> E2E_APONTADOR_SENHA=<senha>] [E2E_ANON=<chave>] //     node mcp/e2e-mcp.mjs
@@ -1610,6 +1611,238 @@ try {
           .eq('empresa_id', EMP)
           .eq('chave', 'conserva')
     }
+  }
+
+  // ── 8c. Demandas do cliente (migração 0082) ────────────────────────────────────────────────────
+  // Na obra principal (o eixo de 5 km): tipos, demanda com itens pelo km, prazo, importação com prévia e desfazer,
+  // atendimento com o lançamento e a foto de correção, reabrir, alerta de prazo e exclusão com confirmação.
+  {
+    const JPEG_B64 =
+      '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='
+    const tiposD = await chamar('demandas', {
+      acao: 'tipos_salvar',
+      obra_id: O,
+      tipos: [
+        { nome: 'TRO', prazo_horas: 24, descricao: 'Ocorrência do fiscal' },
+        { nome: 'RTA', prazo_horas: 72 }
+      ]
+    })
+    const semNome = await tentar('demandas', {
+      acao: 'tipos_salvar',
+      obra_id: O,
+      tipos: [{ descricao: 'x' }]
+    })
+    const criada = await chamar('demandas', {
+      acao: 'salvar',
+      obra_id: O,
+      demanda: {
+        tipo: 'TRO',
+        numero: `T-${STAMP}`,
+        origem: 'Fiscal',
+        prazo_em: '2026-11-11',
+        itens: [
+          {
+            grupo: 'Equipe Roçada',
+            trecho_id: principal.id,
+            km_inicial: 1.5,
+            km_final: 1.2,
+            elemento: 'VEGETAÇÃO ALTA',
+            acao: 'ROÇAR'
+          },
+          {
+            trecho_id: principal.id,
+            km_inicial: 3,
+            elemento: 'PLACA',
+            acao: 'REMOVER',
+            prazo_em: '2030-01-10'
+          }
+        ]
+      }
+    })
+    const [it1, it2] = criada.itens
+    check(
+      'demandas: tipos da obra e demanda com itens (posição pelo km, prazo só com a data até o fim do dia, o do item vale para ele)',
+      tiposD.length === 2 &&
+        semNome.erro &&
+        /nome/.test(semNome.texto) &&
+        criada.demanda?.situacao === 'aberta' &&
+        criada.demanda?.vencida === true &&
+        Number(it1?.posicao_inicio_m) === 1200 &&
+        Number(it1?.posicao_fim_m) === 1500 &&
+        it1?.km_texto === '1,5 a 1,2' &&
+        new Date(it1?.prazo_efetivo).toISOString() === '2026-11-12T02:59:59.000Z' &&
+        it1?.prazo_origem === 'demanda' &&
+        new Date(it2?.prazo_efetivo).toISOString() === '2030-01-11T02:59:59.000Z' &&
+        it2?.prazo_origem === 'item',
+      JSON.stringify({ demanda: criada.demanda?.situacao, itens: criada.itens })
+    )
+    const vencendoD = await chamar('demandas', { acao: 'itens', obra_id: O, vencendo: true })
+    const listaD = await chamar('demandas', {
+      acao: 'listar',
+      obra_id: O,
+      tipo: 'tro',
+      vencendo: true
+    })
+    const repetida = await tentar('demandas', {
+      acao: 'salvar',
+      obra_id: O,
+      demanda: { tipo: 'TRO', numero: `T-${STAMP}` }
+    })
+    check(
+      'demandas: itens vencidos ou vencendo e a lista com o filtro de tipo; número repetido é recusado com o motivo',
+      vencendoD.length === 1 &&
+        vencendoD[0].id === it1.id &&
+        vencendoD[0].vencido === true &&
+        listaD.length === 1 &&
+        listaD[0].numero === `T-${STAMP}` &&
+        repetida.erro &&
+        /Já existe a demanda TRO/.test(repetida.texto),
+      `${vencendoD.length} / ${listaD.length} / ${repetida.texto.slice(0, 80)}`
+    )
+
+    // importação: prévia, gravação, repetição recusada e desfazer
+    const loteD = {
+      arquivo_nome: 'Pedidos.xlsx',
+      demandas: [
+        {
+          tipo: 'RTA',
+          numero: `R-${STAMP}`,
+          recebida_em: '2026-11-29',
+          itens: [
+            {
+              grupo: 'Equipe Drenagem',
+              local_texto: 'Eixo principal',
+              km_texto: '2,3',
+              elemento: 'CANALETA',
+              acao: 'LIMPEZA'
+            },
+            { trecho_id: principal.id, km_inicial: 2.4, elemento: 'BUEIRO', acao: 'DESOBSTRUIR' }
+          ]
+        }
+      ]
+    }
+    const previaD = await chamar('demandas', { acao: 'importar', obra_id: O, lote: loteD })
+    const gravadoD = await chamar('demandas', {
+      acao: 'importar',
+      obra_id: O,
+      lote: loteD,
+      confirmar: true
+    })
+    const previaDeNovo = await chamar('demandas', { acao: 'importar', obra_id: O, lote: loteD })
+    const deNovo = await tentar('demandas', {
+      acao: 'importar',
+      obra_id: O,
+      lote: loteD,
+      confirmar: true
+    })
+    const desfazerPedido = await chamar('demandas', {
+      acao: 'desfazer_importacao',
+      obra_id: O,
+      importacao_id: gravadoD.importacao_id
+    })
+    const desfeitoD = await chamar('demandas', {
+      acao: 'desfazer_importacao',
+      obra_id: O,
+      importacao_id: gravadoD.importacao_id,
+      confirmar: true
+    })
+    check(
+      'demandas: importar mostra a prévia, grava o lote, recusa a repetida e desfaz com confirmação',
+      previaD.precisa_confirmar === true &&
+        previaD.impacto.demandas === 1 &&
+        previaD.impacto.itens === 2 &&
+        previaD.impacto.ja_existem.length === 0 &&
+        gravadoD.demandas.length === 1 &&
+        gravadoD.itens === 2 &&
+        previaDeNovo.impacto.ja_existem[0] === `RTA R-${STAMP}` &&
+        deNovo.erro &&
+        /já existe/.test(deNovo.texto) &&
+        desfazerPedido.precisa_confirmar === true &&
+        desfeitoD.demandas === 1 &&
+        desfeitoD.itens === 2,
+      JSON.stringify({ previa: previaD.impacto, gravado: gravadoD.itens, desfeito: desfeitoD })
+    )
+
+    // atender: o lançamento e a foto de correção; a produção mostra a demanda; reabrir; evidência pela ação foto
+    const atendido = await chamar('demandas', {
+      acao: 'atender',
+      obra_id: O,
+      item_id: it1.id,
+      obs: 'Roçado',
+      producao_id: prod.id,
+      foto_base64: JPEG_B64
+    })
+    const prodLigada = (await chamar('producao', { acao: 'listar', obra_id: O })).find(
+      (l) => l.id === prod.id
+    )
+    const reaberto = await chamar('demandas', { acao: 'reabrir', obra_id: O, item_id: it1.id })
+    const evidencia = await chamar('demandas', {
+      acao: 'foto',
+      obra_id: O,
+      item_id: it2.id,
+      papel: 'evidencia',
+      arquivo_base64: JPEG_B64
+    })
+    const detalheD = await chamar('demandas', { acao: 'detalhe', obra_id: O, id: criada.id })
+    check(
+      'demandas: atender liga o lançamento e a foto de correção (a produção mostra a demanda), reabrir limpa quem e quando, a evidência entra pela ação foto e o detalhe traz tudo',
+      atendido.situacao === 'atendido' &&
+        atendido.obs_atendimento === 'Roçado' &&
+        atendido.fotos_correcao === 1 &&
+        atendido.producoes === 1 &&
+        prodLigada?.demanda_numero === `T-${STAMP}` &&
+        prodLigada?.demanda_tipo === 'TRO' &&
+        reaberto.situacao === 'aberto' &&
+        reaberto.atendido_em === null &&
+        evidencia.duplicada === false &&
+        detalheD.itens.length === 2 &&
+        detalheD.fotos.filter((f) => f.papel === 'correcao').length === 1 &&
+        detalheD.fotos.filter((f) => f.papel === 'evidencia').length === 1 &&
+        detalheD.producoes.length === 1,
+      JSON.stringify({
+        atendido: [atendido.situacao, atendido.fotos_correcao, atendido.producoes],
+        prod: prodLigada?.demanda_numero,
+        reaberto: reaberto.situacao,
+        fotos: detalheD.fotos.map((f) => f.papel)
+      })
+    )
+
+    // alerta de prazo: o item vencido alerta (crítico) e o alerta some quando a demanda sai
+    const rAl = (await chamar('alertas', { acao: 'recalcular', obra_id: O })).resultados[0]
+    const alD = (await chamar('alertas', { acao: 'listar', obra_id: O, status: 'aberto' })).filter(
+      (a) => a.tipo === 'demanda_prazo'
+    )
+    const exPedido = await chamar('demandas', { acao: 'excluir', obra_id: O, id: criada.id })
+    const exFeito = await chamar('demandas', {
+      acao: 'excluir',
+      obra_id: O,
+      id: criada.id,
+      confirmar: true
+    })
+    await chamar('alertas', { acao: 'recalcular', obra_id: O })
+    const alDepois = (await chamar('alertas', { acao: 'listar', obra_id: O })).filter(
+      (a) => a.tipo === 'demanda_prazo'
+    )
+    check(
+      'demandas: o item vencido gera o alerta crítico; excluir sem confirmar mostra o impacto, com confirmação apaga as fotos e o alerta é resolvido',
+      rAl.erros.length === 0 &&
+        alD.length === 1 &&
+        alD[0].severidade === 'critical' &&
+        alD[0].contexto?.demanda_item_id === it1.id &&
+        exPedido.precisa_confirmar === true &&
+        exPedido.impacto.itens === 2 &&
+        exPedido.impacto.fotos_apagadas === 2 &&
+        exPedido.impacto.lancamentos_que_ficam_sem_demanda === 1 &&
+        exFeito.excluida === criada.id &&
+        exFeito.fotos_apagadas === 2 &&
+        alDepois.every((a) => a.status === 'resolvido'),
+      JSON.stringify({
+        alertas: alD.map((a) => [a.severidade, a.titulo]),
+        impacto: exPedido.impacto,
+        feito: exFeito,
+        depois: alDepois.map((a) => a.status)
+      })
+    )
   }
 
   // ── 9. Papéis ──────────────────────────────────────────────────────────────────────────────────

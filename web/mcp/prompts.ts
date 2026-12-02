@@ -56,6 +56,17 @@ export const PROMPTS: Prompt[] = [
       `(viagens.listar) e a produção resultante (producao.listar).`
   },
   {
+    nome: 'demandas_do_dia',
+    titulo: 'Demandas do cliente com prazo',
+    descricao: 'O que está vencido ou vence hoje, por equipe, e o que já foi respondido.',
+    argumentos: ['obra'],
+    texto: (a) =>
+      `Para ${obra(a)}: liste os itens de demanda vencidos ou que vencem nas próximas 6 horas ` +
+      `(demandas.itens com vencendo=true), agrupados por equipe (grupo) e por demanda (tipo e número), com o local, ` +
+      `o km, o elemento e a ação. Depois resuma as demandas em aberto (demandas.listar) e as atendidas sem foto de ` +
+      `correção. Para registrar um atendimento, use demandas.atender (com o lançamento e a foto, quando houver).`
+  },
+  {
     nome: 'situacao_obra',
     titulo: 'Situação da obra',
     descricao: 'Previsto × realizado, atrasos, alertas e medição do mês.',

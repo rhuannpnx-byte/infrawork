@@ -29,7 +29,8 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
 
 Obra de conserva (contrato recorrente) segue outra ordem: obras.criar → obras.definir_modalidade → trechos (as
 rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.equipamento_salvar → conserva
-(contratos, serviços com a forma de medir, frentes e os serviços de cada uma) → producao.
+(contratos, serviços com a forma de medir, frentes e os serviços de cada uma) → producao → demandas (os tipos de
+demanda do cliente e os pedidos com prazo).
 
 ## Regras do domínio
 - **Cadeia viva**: o custo de cada serviço do orçamento vem ao vivo da composição; mudar preço de recurso ou
@@ -123,6 +124,25 @@ rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.e
   continua em km. Um lançamento por lado: "NORTE/SUL" vira dois. O
   InfraWork recalcula as quantidades pelas medidas e não copia o total da planilha; mostre ao usuário as
   diferenças antes de confirmar. Desfaz com producao.desfazer_importacao.
+- **Demandas do cliente** (ferramenta demandas; vale para qualquer obra, a prontidão cobra só na conserva): pedido
+  formal com prazo (o termo de ocorrência do fiscal, o levantamento de pontos a corrigir, o pedido do centro de
+  operação). Nada por cliente: cada obra tem os seus tipos (demandas.tipos_salvar: nome curto, ex. "TRO", e o prazo
+  padrão em horas). A demanda tem tipo, número (único por tipo na obra), quem enviou, a chegada e o prazo; cada item
+  diz onde (local, lado, km — km_inicial/km_final na unidade do local, que o banco converte; sem local, o texto
+  como veio em local_texto, lado_texto e km_texto), o quê (elemento, ação, detalhe) e pode ter prazo próprio.
+  **Prazo efetivo do item** = o do item; sem ele, o da demanda; sem ele, a chegada + o prazo padrão do tipo. Prazo
+  informado só com a data vale até o fim do dia (23:59:59, -03:00); a chegada só com a data vale do começo do dia.
+  **Situação do item**: aberto → em_atendimento → atendido, ou cancelado (só quem planeja cancela e reabre o
+  cancelado). O banco grava quando e quem na mudança; reabrir (demandas.reabrir) limpa os dois. Foto de correção
+  num item aberto o põe em atendimento. **Situação da demanda** (derivada): sem pendentes = atendida (ou cancelada,
+  se todos foram cancelados); pendentes com algum atendido ou em atendimento = em_atendimento; senão aberta. O prazo
+  da demanda é o menor entre os itens pendentes; vencido = antes de agora, vencendo = nas próximas 6 h. Atender
+  (demandas.atender): obs, a foto de correção (foto_base64) e o lançamento feito para atender (producao_id: o
+  lançamento passa a mostrar demanda_tipo e demanda_numero em producao.listar). A importação (demandas.importar)
+  recebe o lote já lido da planilha do cliente, mostra a prévia e grava tudo ou nada num lote (importacao_id);
+  demanda que já existe recusa o lote, ou fica de fora com existentes "ignorar". demandas.desfazer_importacao
+  exclui o lote se nenhum item foi atendido ou mexido depois. Fotos: a evidência (a foto do pedido) não aparece na
+  galeria; a correção sim. O apontador vê e atende no app; o cliente da obra não lê as demandas.
 - **Estoque** (ferramenta estoque): tanques de material betuminoso e depósitos da obra, cada um num ponto do mapa.
   O saldo do tanque é em litros; o do depósito, na unidade do material. A leitura que ajusta é o ponto de partida:
   saldo = quantidade dessa leitura + entradas − saídas depois dela. A diferença de cada leitura (medido − o que os
@@ -145,6 +165,8 @@ rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.e
   episódio): o que continua mantém a data de abertura e só atualiza os números; o que sumiu fica "resolvido"
   automaticamente. Silenciado (até a data) ou resolvido à mão não reabre com a mesma chave. "Sem foto" é um por
   serviço nos últimos 7 dias e ignora produção importada e de viagens (a evidência é a planilha/ficha).
+  "Prazo de demanda" (demanda_prazo) é um por item pendente: vence em menos de 6 h (atenção) ou vencido
+  (crítico); some sozinho quando o item é atendido ou cancelado.
   Não há hodômetro. A medição desses serviços sai como quadro de distribuição (origem → destino com as estacas,
   DMT, momento).
 - **Empresas com soluções diferentes**: o sistema é um só; o que muda por empresa está em empresa_capacidade

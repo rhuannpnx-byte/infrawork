@@ -18,6 +18,7 @@ import {
 import { analises } from './analises'
 import { estoque } from './estoque'
 import { conserva } from './conserva'
+import { demandas } from './demandas'
 import { integracoes } from './integracoes'
 
 /** Todas as ferramentas do MCP (a ordem é a da lista mostrada aos clientes). */
@@ -49,6 +50,7 @@ export const FERRAMENTAS = [
   producao,
   parametrosServico,
   conserva,
+  demandas,
   transporte,
   viagens,
   estoque,

@@ -145,6 +145,40 @@ export const rotuloLado = (
   rotulos?: Record<string, string> | null
 ): string => (lado ? (rotulos?.[lado] ?? ROTULO_LADO[lado] ?? lado) : '—')
 
+// ── Demandas do cliente ──
+/** Situação do item da demanda (`demanda_item.situacao`). */
+export const ROTULO_DEMANDA_ITEM_SITUACAO: Record<string, string> = {
+  aberto: 'Aberto',
+  em_atendimento: 'Em atendimento',
+  atendido: 'Atendido',
+  cancelado: 'Cancelado'
+}
+export const rotuloDemandaItemSituacao = (s: string): string => ROTULO_DEMANDA_ITEM_SITUACAO[s] ?? s
+
+/** Situação da demanda, derivada dos itens (`vw_demanda_resumo.situacao`). */
+export const ROTULO_DEMANDA_SITUACAO: Record<string, string> = {
+  aberta: 'Aberta',
+  em_atendimento: 'Em atendimento',
+  atendida: 'Atendida',
+  cancelada: 'Cancelada'
+}
+export const rotuloDemandaSituacao = (s: string): string => ROTULO_DEMANDA_SITUACAO[s] ?? s
+
+/** Papel da foto ligada ao item da demanda (`acompanhamento_foto.papel`). */
+export const ROTULO_FOTO_PAPEL: Record<string, string> = {
+  evidencia: 'Evidência',
+  correcao: 'Correção'
+}
+export const rotuloFotoPapel = (p: string): string => ROTULO_FOTO_PAPEL[p] ?? p
+
+/** De onde veio o prazo do item (`vw_demanda_item.prazo_origem`). */
+export const ROTULO_DEMANDA_PRAZO_ORIGEM: Record<string, string> = {
+  item: 'Prazo do item',
+  demanda: 'Prazo da demanda',
+  tipo: 'Prazo padrão do tipo'
+}
+export const rotuloDemandaPrazoOrigem = (o: string): string => ROTULO_DEMANDA_PRAZO_ORIGEM[o] ?? o
+
 /** "1 lançamento", "3 lançamentos". */
 export const contar = (n: number, singular: string, plural: string): string =>
   `${n.toLocaleString('pt-BR')} ${n === 1 ? singular : plural}`

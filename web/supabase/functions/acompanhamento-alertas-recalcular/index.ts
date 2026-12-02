@@ -45,7 +45,9 @@ async function recalcOneObra(
   const erros: string[] = []
   const novos: AlertaSpec[] = []
 
-  const [prodResp, fotosResp, prevRealResp, produtResp] = await Promise.all([
+  // demandas do cliente: itens pendentes com prazo nas próximas 6 h ou já vencido (o resto não alerta)
+  const limiteDemanda = new Date(Date.now() + 6 * 3600 * 1000).toISOString()
+  const [prodResp, fotosResp, prevRealResp, produtResp, demandaResp] = await Promise.all([
     lerTodas((de, ate) =>
       admin
         .from('acompanhamento_producao')
@@ -70,12 +72,23 @@ async function recalcOneObra(
     admin
       .from('vw_acompanhamento_produtividade_equipe')
       .select('equipe_id, equipe_display_nome, servico_nome, item_orcamentario_id, dias_trabalhados, qtd_p50, producao_diaria_meta, pct_aderencia_meta')
-      .eq('obra_id', obraId)
+      .eq('obra_id', obraId),
+    lerTodas((de, ate) =>
+      admin
+        .from('vw_demanda_item')
+        .select('id, demanda_id, tipo_nome, numero, grupo, elemento, acao, km_texto, trecho_id, trecho_nome, lado, lado_rotulo, lado_texto, prazo_efetivo, situacao')
+        .eq('obra_id', obraId)
+        .in('situacao', ['aberto', 'em_atendimento'])
+        .lte('prazo_efetivo', limiteDemanda)
+        .order('id')
+        .range(de, ate)
+    )
   ])
   if (prodResp.error) erros.push(`prod: ${prodResp.error.message}`)
   if (fotosResp.error) erros.push(`fotos: ${fotosResp.error.message}`)
   if (prevRealResp.error) erros.push(`prevReal: ${prevRealResp.error.message}`)
   if (produtResp.error) erros.push(`produt: ${produtResp.error.message}`)
+  if (demandaResp.error) erros.push(`demandas: ${demandaResp.error.message}`)
 
   const prods = prodResp.data ?? []
   const fotos = fotosResp.data ?? []
@@ -226,6 +239,52 @@ async function recalcOneObra(
         datas,
         producao_ids: semFoto.map((p) => p.id),
         semana: semanaIso
+      }
+    })
+  }
+
+  // ── 6) Demandas do cliente: um alerta por item pendente (aberto ou em atendimento) ──
+  // Vence em menos de 6 h = atenção; vencido = crítico (a mesma chave: o alerta sobe de severidade). Atendido ou
+  // cancelado, o item sai da lista e o alerta é resolvido sozinho na rodada seguinte.
+  const agoraMs = Date.now()
+  const quando = (iso: string): string =>
+    new Date(iso).toLocaleString('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+  for (const d of (demandaResp.data ?? []) as Record<string, unknown>[]) {
+    if (!d.prazo_efetivo) continue
+    const prazoMs = new Date(String(d.prazo_efetivo)).getTime()
+    const vencido = prazoMs < agoraMs
+    const horas = Math.max(0, (prazoMs - agoraMs) / 3600000)
+    const falta = horas < 1 ? `${Math.max(1, Math.round(horas * 60))} min` : `${Math.floor(horas)} h`
+    const demanda = `${d.tipo_nome} ${d.numero}`
+    const oque = [d.elemento, d.acao].filter(Boolean).join(' — ') || 'item da demanda'
+    const onde = [
+      d.trecho_nome,
+      d.km_texto ? `km ${d.km_texto}` : null,
+      d.lado_rotulo ?? d.lado_texto ?? d.lado
+    ].filter(Boolean).join(' · ')
+    novos.push({
+      obra_id: obraId,
+      chave: `demanda_prazo|item:${d.id}`,
+      tipo: 'demanda_prazo',
+      severidade: vencido ? 'critical' : 'warn',
+      titulo: vencido ? `${demanda} — prazo vencido: ${oque}` : `${demanda} — vence em ${falta}: ${oque}`,
+      descricao: `${onde ? `${onde}. ` : ''}Prazo: ${quando(String(d.prazo_efetivo))}${d.grupo ? ` · ${d.grupo}` : ''}.`,
+      contexto: {
+        demanda_id: d.demanda_id,
+        demanda_item_id: d.id,
+        tipo: d.tipo_nome,
+        numero: d.numero,
+        prazo_em: d.prazo_efetivo,
+        situacao: d.situacao,
+        vencido,
+        trecho_id: d.trecho_id ?? null,
+        km_texto: d.km_texto ?? null
       }
     })
   }
