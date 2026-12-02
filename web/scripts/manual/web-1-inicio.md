@@ -336,25 +336,6 @@ Marcar o usuário como **Inativo** impede a entrada no web e no aplicativo de ca
 2. Marque as obras em que ele vai lançar. Cada marcação é gravada na hora.
 3. Clique em [[Fechar]].
 
-### Usuário no SIGA
-
-Só aparece em empresa que lança a produção no SIGA. O lançamento guarda, no SIGA, o nome de quem lançou; por isso cada pessoa que lança em obra do SIGA precisa estar ligada ao usuário dela lá.
-
-| Quem | Como entra | O que fazer |
-|---|---|---|
-| Apontador | No aplicativo de campo, com o usuário e a senha do SIGA | Nada: a conta aparece na lista no primeiro acesso, com o selo **Entra pelo SIGA**, e as obras são as dos projetos liberados para ele no SIGA |
-| Engenheiro, apoio e administrador | No web, com o e-mail e a senha do InfraWork | Ligar a conta ao usuário do SIGA, uma vez |
-
-Para ligar uma conta:
-
-1. Na linha do usuário, clique no ícone de elo.
-2. Em **Usuário do SIGA**, procure pelo nome ou pelo usuário e escolha.
-3. Clique em [[Salvar]]. A coluna **Usuário no SIGA** passa a mostrar o nome de lá.
-
-Cada usuário do SIGA serve a uma conta só; os que já estão ligados ficam fora da lista. [[Desfazer o vínculo]] tira a ligação.
-
-O sistema confere a cada 10 minutos se o usuário continua ativo no SIGA. Quem foi desligado lá aparece com **Inativo no SIGA**, e o apontador perde as obras mesmo com o aplicativo aberto. Quem entra pelo SIGA não tem senha nem obras para definir aqui: para tirar o acesso, marque o usuário como inativo.
-
 ### Excluir um usuário
 
 Clique na lixeira e confirme em [[Excluir usuário]]. A exclusão é definitiva. Para só impedir a entrada, edite o usuário e marque-o como inativo.
@@ -432,20 +413,6 @@ Sem FleetHub, ou para veículos de terceiros, use a seção **Cadastro manual**:
 ## Integrações
 
 Em **Gerencial › Integrações** o administrador vê as conexões da empresa com outros sistemas. A página só mostra o que está habilitado para a empresa; a habilitação é feita pelo suporte do InfraWork. A conta da FleetHub continua em **Gerencial › Frota**.
-
-### SIGA
-
-Para empresas que usam o SIGA, a produção e as fotos passam a vir de lá. O que muda é só a origem desses dados: as telas, os relatórios e o aplicativo de campo são os mesmos.
-
-1. Clique em [[Conectar SIGA]].
-2. Informe o **Servidor**, a **Porta**, o **Banco de dados**, o **Usuário** e a **Senha** do banco do SIGA.
-3. Clique em [[Testar e conectar]]. A conexão é testada antes de salvar; se falhar, a mensagem diz o motivo (usuário ou senha recusados, banco inexistente, servidor que não responde).
-
-A senha fica cifrada no servidor e não é exibida de novo. Use [[Alterar credenciais]] para trocá-la e [[Desconectar]] para apagá-la: a produção já trazida continua no InfraWork, mas deixa de ser atualizada.
-
-:::atencao
-O servidor do SIGA precisa aceitar conexões de fora da rede da empresa. Peça essa liberação a quem administra o banco.
-:::
 
 ### Sistema de diário de obra
 
