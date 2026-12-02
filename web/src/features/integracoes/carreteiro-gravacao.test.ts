@@ -289,7 +289,11 @@ describe('preparação das viagens para gravar', () => {
       deletado: 'N',
       ...p
     }) as Viagem
-  const preparar = (d: SigaDeMentira, viagens: Viagem[], tipo: 'R' | 'U' = 'R') =>
+  const preparar = (
+    d: SigaDeMentira,
+    viagens: Viagem[],
+    tipo: 'R' | 'U' = 'R'
+  ): ReturnType<typeof prepararViagens> =>
     comConexao(siga({ servicos: SERVICOS, ...d }).con, () =>
       prepararViagens({ tipo, mveId: 501, dt: '2026-11-30', viagens })
     )

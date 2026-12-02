@@ -87,7 +87,7 @@ function Etapa({ etapa }: { etapa: EtapaProntidao }): ReactNode {
               type="button"
               onClick={() => setAberta((a) => !a)}
               aria-expanded={aberta}
-              className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-accent hover:underline"
+              className="mt-0.5 flex min-h-6 w-fit items-center gap-1 text-sm font-semibold text-accent hover:underline"
             >
               {aberta ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               {aberta ? 'Ocultar' : 'Ver'}{' '}

@@ -128,6 +128,12 @@ Regras que valem para todos:
   dos meses, ao preço vigente. O outro modo é **valor fechado** (`ROTULO_INDIRETO_MODO`).
 - **Mês da obra**: o Mês 1 é o mês do calendário da data de início do plano. Escreva "Mês 1 · nov/26" na tela e
   "Mês 1 (nov/26)" no cabeçalho da planilha, sempre por `lib/indireto/meses` (`rotuloMes`, `rotuloMesPlanilha`).
+- Na conserva: **demanda** (o pedido do cliente com prazo; cada ponto dela é um **item**), **tipo de demanda** (com o
+  prazo padrão em horas), **prazo** (o do item, o da demanda ou a chegada mais o prazo do tipo; o item pendente fica
+  **vencido** ou **vencendo** nas próximas 6 h), **programação semanal** (o que cada frente faz na semana; não
+  "cronograma"), **diário de obra** (RDO só no número do diário), **memória de quantidades** (a área de cada faixa de
+  km e lado), **medição** e **boletim de medição**. Sem nome de cliente no texto: "demanda do cliente", "centro de
+  operação", "sistema externo de diário de obra".
 - Código do banco não vai para a tela: papéis, situações e tipos passam por `src/lib/rotulos.ts`.
 - Plural certo com `contar(n, 'lançamento', 'lançamentos')`; nada de "item(ns)".
 - Subtítulo de página curto e sem o nome da obra (ela já está na barra superior). Sem travessão como separador.

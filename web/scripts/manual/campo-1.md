@@ -12,9 +12,9 @@ O aplicativo foi feito para o campo:
 
 | Papel | O que vê no aplicativo |
 |---|---|
-| Apontador | Produção, Viagens e Fotos das obras liberadas a ele. |
-| Apoio | Produção, Viagens e Fotos. |
-| Engenheiro e administrador | Produção, Viagens, Fotos e a **Visão estratégica**, um resumo da obra para consultar no celular. |
+| Apontador | Produção, Viagens e Fotos das obras liberadas a ele e, na obra de conserva, Demandas e Programação. |
+| Apoio | Produção, Viagens e Fotos, e Demandas e Programação na obra de conserva. |
+| Engenheiro e administrador | Os mesmos módulos e a **Visão estratégica**, um resumo da obra para consultar no celular. |
 | Cliente | Não entra no aplicativo. |
 
 ## O que você precisa
@@ -111,7 +111,7 @@ A tela inicial mostra a obra em uso, o que está esperando para ser enviado e os
 - **Obra atual:** o código e o nome da obra.
 - **Linha de pendências:** o que ainda não foi enviado, por exemplo "2 lançamentos de produção · 1 ficha de viagens · 3 fotos aguardando rede". Um ponto vermelho indica itens recusados pelo servidor, que precisam de correção.
 - **Situação dos dados da obra:** **Funciona sem sinal · dados de** dia e hora da última atualização.
-- **Módulos:** [[Visão estratégica]] (engenheiro e administrador), [[Produção]], [[Viagens]] e [[Fotos]]. Um número em âmbar sobre o cartão mostra os itens aguardando envio; em vermelho, os recusados.
+- **Módulos:** [[Visão estratégica]] (engenheiro e administrador), [[Produção]], [[Demandas]] e [[Programação]] (na obra de conserva, capítulos 5 e 6), [[Viagens]] e [[Fotos]]. Um número em âmbar sobre o cartão mostra os itens aguardando envio; em vermelho, os recusados.
 - **Rodapé:** a hora da última sincronização e a versão do aplicativo.
 
 Um cartão apagado não pode ser aberto ainda. Os motivos são: nenhuma obra escolhida, dados da obra ainda não baixados, ou, no caso de Viagens, nenhum serviço da obra lançado por viagens.
@@ -152,7 +152,7 @@ Se uma sessão foi começada e não finalizada, aparece o quadro **Sessão em co
 4. Em **Equipe**, escolha uma das equipes desse encarregado. Se ele tiver uma só, ela já vem escolhida.
 5. Toque em [[Continuar]].
 
-Na obra em que o escritório desligou o apontamento do encarregado, o campo **Encarregado** não aparece em nenhuma tela do aplicativo: escolha só a **Equipe**, entre todas as da obra. O encarregado da equipe, quando ela tem um, entra no lançamento sozinho.
+Na obra em que o escritório deixou de pedir o encarregado no lançamento, o campo **Encarregado** não aparece em nenhuma tela do aplicativo: escolha só a **Equipe**, entre todas as da obra. O encarregado da equipe, quando ela tem um, entra no lançamento sozinho.
 
 :::nota
 Se já existe uma sessão do mesmo dia com o mesmo encarregado e a mesma equipe, o aplicativo avisa e oferece [[Adicionar à sessão existente]], para não duplicar.
@@ -290,6 +290,99 @@ Na lista de sessões, o cartão mostra a frente (com o equipamento), a equipe e,
 ### Sem internet
 
 Junto com os dados da obra, o aplicativo guarda no celular o traçado de cada rodovia e os marcos de km. Por isso o **Usar minha posição** funciona sem sinal, e os lançamentos vão para a fila de envio como os demais. Na obra de conserva, a tela inicial só mostra **Funciona sem sinal** depois que o traçado das rodovias foi baixado; tocando nessa linha, a folha **Dados no aparelho** mostra a linha **Km pela posição**, com quantos eixos estão guardados.
+
+# Demandas do cliente
+
+Na obra de conserva, o cliente manda **demandas**: pedidos com prazo, como o termo de ocorrência do fiscal ou o pedido urgente do centro de operação. Cada demanda tem um ou mais itens, e cada item diz onde fica o ponto na rodovia, o que fazer e traz a foto do pedido. O escritório registra as demandas no sistema web, e o apontador atende pelo aplicativo, com a foto da correção.
+
+O cartão **Demandas** aparece na tela inicial da obra que tem tipos de demanda ou itens. Ele mostra quantos itens estão pendentes e um selo para os vencidos ou vencendo.
+
+![Tela inicial da obra de conserva, com os cartões Demandas e Programação](conserva-inicio.jpg){celular}
+
+## A lista por prazo
+
+![Itens pendentes na ordem do prazo](demandas-lista.jpg){celular}
+
+A lista mostra os itens pendentes da obra na ordem do prazo, com o vencido em cima. Cada cartão traz:
+
+- o tipo, o número da demanda e o item;
+- o prazo: **Vencido há** ou **Vence em**, em vermelho quando venceu e em âmbar quando vence nas próximas 6 horas;
+- o que fazer, a rodovia, o km e o lado;
+- a quem o pedido foi endereçado, ou a equipe;
+- o selo **Em atendimento**, quando alguém já começou.
+
+Os filtros **Grupo / equipe** e **Tipo** abrem uma folha para escolher. Abaixo dos pendentes ficam os itens atendidos e os cancelados dos últimos 7 dias. A data no topo diz quando a lista foi atualizada; o botão de atualizar busca a lista de novo.
+
+## O item
+
+![O item: a foto do pedido, o que fazer, onde e o prazo](demandas-item.jpg){celular dupla}
+![Os botões do atendimento](demandas-atendimento.jpg){celular dupla}
+
+Toque no item para ver:
+
+- **Foto do pedido:** a foto que o cliente mandou. [[Ampliar]] abre em tela cheia, com zoom.
+- **O que fazer** e o detalhe do pedido.
+- **Onde:** a rodovia, o km e o lado, e o km no eixo. [[Abrir no mapa]] abre o aplicativo de mapas do celular no ponto do km, para chegar ao local.
+- **Prazo** e **Demanda:** quando o pedido chegou, de quem e para quem.
+- **Situação** e o **Atendimento**.
+
+## Atender
+
+1. Ao chegar ao ponto, toque em [[Iniciar atendimento]]. O item passa a **Em atendimento**, e o escritório vê que alguém começou.
+2. Feito o serviço, toque em [[Fotografar a correção]]. A câmera abre como nas outras fotos, e a marca d'água ganha a linha do item, com o tipo, o número da demanda, a rodovia, o km e o lado. Toque em [[Salvar foto]].
+3. Se o serviço entra na produção, toque em [[Lançar a produção]]. A sessão de produção abre com a frente e a equipe do item, quando ele tem, e o formulário vem com o local, o km e o lado dele. Os lançamentos feitos nessa sessão ficam ligados ao item.
+4. Toque em [[Marcar como atendido]], escreva a **Observação**, se quiser, e confirme em [[Marcar como atendido]].
+
+![A foto da correção, com a linha do item na marca d'água](demandas-correcao.jpg){celular}
+
+![Marcar como atendido](demandas-atender.jpg){celular dupla}
+![Compartilhar o atendimento](demandas-compartilhar.jpg){celular dupla}
+
+O cliente cobra uma foto da correção por item. Sem foto, a folha pede para marcar **Atender sem foto** e dizer o motivo, que vai na observação do atendimento.
+
+Depois de atender, a folha **Compartilhar o atendimento** mostra o texto do item (o tipo, o número, onde, o que foi feito e quando) e a foto da correção, para mandar ao cliente. [[Compartilhar]] usa o compartilhamento do próprio celular, como o aplicativo de mensagens. No aparelho que não compartilha arquivo, vai só o texto e a foto fica para baixar e anexar; no que não compartilha nada, [[Copiar o texto]] copia o texto. O botão **Compartilhar** continua no item atendido, para mandar de novo.
+
+:::nota
+O item cancelado pelo escritório, ou atendido por outra pessoa, não pode ser reaberto pelo aplicativo: o envio é recusado com o motivo. Fale com o escritório.
+:::
+
+## Sem internet
+
+A lista das demandas e as fotos dos pedidos pendentes ficam guardadas no celular, junto com os dados da obra. Sem sinal, a lista, o item, o **Abrir no mapa** pelo km do eixo guardado, a foto da correção, o lançamento e o atendimento funcionam normalmente e entram na fila de envio. Quando a rede volta, o aplicativo envia primeiro a produção, depois as fotos e por último o atendimento, para o escritório receber o item já com a foto e o lançamento.
+
+A foto do pedido de um item já encerrado não fica guardada no aparelho; com internet, ela pode ser baixada na hora.
+
+# Programação da semana
+
+O escritório monta, no sistema web, a **programação semanal** da obra de conserva: o que cada frente vai fazer na semana, com o executor, a rodovia, o trecho de km, os lados e os dias. O cartão **Programação** aparece na tela inicial quando a semana atual ou a próxima têm itens, com quantos trechos estão programados e o percentual já executado.
+
+## A semana
+
+![A semana do executor, com o executado e o Lançar aqui](programacao-semana.jpg){celular}
+
+No topo ficam três escolhas, cada uma abre uma folha:
+
+- **Semana:** a semana atual ou a próxima.
+- **Frente:** todas ou uma frente de serviço.
+- **Quem executa:** todos ou um equipamento ou equipe. Escolha o seu, para ver só a sua semana. A escolha fica guardada no aparelho.
+
+Abaixo, a situação da semana (enviada ao cliente ou em rascunho) e o resumo: o percentual executado, os trechos e a extensão já feita nos trechos medidos pela extensão. Os itens vêm por frente, cada um com:
+
+- o executor e o selo **Programado para hoje**;
+- a rodovia e o km de → até, na ordem do trabalho;
+- os lados e os dias;
+- a interdição, a observação e a demanda ligada, quando houver;
+- a barra do executado: o percentual, a extensão feita e o dia do último lançamento.
+
+## Lançar aqui
+
+![Lançar aqui: a sessão já com a frente, o executor e o trecho da programação](programacao-lancar.jpg){celular}
+
+[[Lançar aqui]] abre a sessão de produção com a frente e o executor do item: o equipamento, com a equipe dele, ou a equipe. O quadro **Lançamento da programação** lembra o item, e o formulário do serviço vem com o local, o lado e o km onde a execução parou. Ao finalizar a sessão, o aplicativo volta para a semana.
+
+O botão fica apagado, com o motivo, quando a semana ainda não começou ou já terminou, ou quando a frente não está ativa no aplicativo.
+
+O executado anda quando os lançamentos chegam ao servidor. A programação fica guardada no celular e funciona sem internet.
 
 # Viagens
 
@@ -466,11 +559,11 @@ A tela **Equipes e encarregados** mostra quem lançou hoje (ponto verde), quem t
 
 ## O que fica guardado no celular
 
-Ao abrir o aplicativo com internet, ele baixa os dados de cada obra liberada: serviços e as suas configurações, equipes, encarregados, locais, frota, origens e destinos e as distâncias de transporte. Na obra de conserva, baixa também as frentes de serviço, os equipamentos e o traçado e os marcos de km de cada rodovia, usados no **Usar minha posição**. Esses dados são renovados ao abrir o aplicativo, quando a rede volta e, durante o uso, a cada 10 minutos, se mudaram. A linha **Funciona sem sinal · dados de** mostra quando foi a última atualização.
+Ao abrir o aplicativo com internet, ele baixa os dados de cada obra liberada: serviços e as suas configurações, equipes, encarregados, locais, frota, origens e destinos e as distâncias de transporte. Na obra de conserva, baixa também as frentes de serviço, os equipamentos, o traçado e os marcos de km de cada rodovia, usados no **Usar minha posição**, a lista das demandas com as fotos dos pedidos pendentes e a programação da semana atual e da próxima. Esses dados são renovados ao abrir o aplicativo, quando a rede volta e, durante o uso, a cada 10 minutos, se mudaram. A linha **Funciona sem sinal · dados de** mostra quando foi a última atualização.
 
 ## Quando os lançamentos são enviados
 
-Produção, fichas e fotos entram em filas e são enviados nesta ordem: primeiro a produção, depois as fichas e por fim as fotos. O aplicativo tenta enviar:
+Produção, fichas, fotos e atendimentos de demanda entram em filas e são enviados nesta ordem: primeiro a produção, depois as fichas, as fotos e, por último, os atendimentos. O aplicativo tenta enviar:
 
 - ao abrir;
 - quando a rede volta (aparece o aviso **Conexão restabelecida**);
@@ -520,6 +613,8 @@ Com internet, o acesso se renova sozinho. Se o servidor pedir um novo login, apa
 | A câmera não abre | Permita o uso da câmera ao navegador ou ao aplicativo, ou envie a foto pela galeria. |
 | Aviso de pouco espaço | Conecte-se à internet para enviar as fotos pendentes, que ocupam memória. |
 | Não consigo entrar: há itens de outro usuário | O dono dos itens precisa entrar no aparelho e enviá-los antes. |
+| O cartão Demandas ou Programação não aparece | A obra ainda não tem tipos de demanda, ou a semana atual e a próxima não têm itens programados. Abra o aplicativo com internet para atualizar. |
+| O atendimento da demanda foi recusado | O item foi cancelado pelo escritório ou atendido por outra pessoa. Fale com o escritório. |
 
 ## Motivos de recusa mais comuns
 
@@ -538,7 +633,8 @@ Com internet, o acesso se renova sozinho. Se o servidor pedir um novo login, apa
 ## Rotina recomendada para o apontador
 
 1. No início do dia, com internet, abra o aplicativo e confira a obra e a data dos dados.
-2. Ao longo do dia, lance a produção de cada equipe, as viagens de cada caminhão e as fotos.
-3. Ao fim do dia, finalize as sessões e grave as fichas em andamento.
-4. Assim que tiver sinal, abra o aplicativo e espere o indicador ficar verde.
-5. Se houver itens recusados, corrija no mesmo dia: o escritório depende da produção para acompanhar a obra.
+2. Na obra de conserva, confira a programação da semana e as demandas vencidas ou vencendo.
+3. Ao longo do dia, lance a produção de cada equipe, as viagens de cada caminhão e as fotos, e atenda as demandas com a foto da correção.
+4. Ao fim do dia, finalize as sessões e grave as fichas em andamento.
+5. Assim que tiver sinal, abra o aplicativo e espere o indicador ficar verde.
+6. Se houver itens recusados, corrija no mesmo dia: o escritório depende da produção para acompanhar a obra.

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatNumber } from '@/lib/format'
 import type { ProducaoEnriquecida } from '@/types/acompanhamento'
 import type { ObraTrecho } from '@/types/gerencial'
@@ -39,6 +39,18 @@ function unir(intervalos: Array<[number, number]>): Array<[number, number]> {
 
 const km = (m: number): string => formatNumber(m / 1000, 1)
 
+/** Distância mínima entre duas marcas da régua: o rótulo ("km 230") com folga, mesmo com o do fim à esquerda da marca. */
+const ESPACO_MARCA_PX = 64
+/** Meio rótulo: a marca mais perto do fim que isso tem o rótulo alinhado à direita, para não passar da régua. */
+const MEIO_ROTULO_PX = 24
+const PASSOS_KM = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500]
+
+/** Passo da régua, em metros: o menor passo "redondo" em que as marcas cabem na largura da régua sem se encostar. */
+function passoDaRegua(comprimento: number, largura: number): number {
+  const minimo = ((comprimento / 1000) * ESPACO_MARCA_PX) / Math.max(largura, 1)
+  return (PASSOS_KM.find((p) => p >= minimo) ?? PASSOS_KM.at(-1)!) * 1000
+}
+
 // Em tela larga: nome, faixa e executado na mesma linha. Em tela estreita: nome e executado em cima, faixa embaixo.
 const LINHA =
   'grid items-center gap-x-3 gap-y-1 grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(140px,240px)_minmax(0,1fr)_190px]'
@@ -70,6 +82,17 @@ export function FaixaObra({
     return m
   }, [producao])
   const [escolhido, setEscolhido] = useState<string | null>(null)
+  // largura da régua, para o passo das marcas caber nela (a régua só existe quando há linhas)
+  const [largura, setLargura] = useState(600)
+  const observador = useRef<ResizeObserver | null>(null)
+  const regua = useCallback((el: HTMLDivElement | null) => {
+    observador.current?.disconnect()
+    observador.current = null
+    if (!el) return
+    setLargura(el.clientWidth)
+    observador.current = new ResizeObserver(([e]) => e && setLargura(e.contentRect.width))
+    observador.current.observe(el)
+  }, [])
   const eixo =
     eixos.find((t) => t.id === escolhido) ??
     [...eixos].sort((a, b) => (porEixo.get(b.id) ?? 0) - (porEixo.get(a.id) ?? 0))[0] ??
@@ -119,10 +142,17 @@ export function FaixaObra({
 
   if (!eixo) return null
   const comprimento = Number(eixo.comprimento_m)
-  const passo = comprimento > 40000 ? 10000 : comprimento > 12000 ? 5000 : 1000
+  const passo = passoDaRegua(comprimento, largura)
   const marcas: number[] = []
   for (let m = 0; m <= comprimento; m += passo) marcas.push(m)
   const pct = (m: number): string => `${(m / comprimento) * 100}%`
+  // o primeiro rótulo começa na marca; o que fica perto do fim termina na marca; os demais ficam centrados
+  const alinhamento = (m: number): string =>
+    m === 0
+      ? 'translate-x-0'
+      : ((comprimento - m) / comprimento) * largura < MEIO_ROTULO_PX
+        ? '-translate-x-full'
+        : '-translate-x-1/2'
 
   return (
     <section
@@ -169,11 +199,14 @@ export function FaixaObra({
         <div className="flex flex-col gap-y-2 sm:gap-y-1.5">
           <div className={LINHA}>
             <span className="hidden sm:block" />
-            <div className="relative col-span-2 h-5 border-b border-border-strong sm:col-span-1">
+            <div
+              ref={regua}
+              className="relative col-span-2 h-5 border-b border-border-strong sm:col-span-1"
+            >
               {marcas.map((m) => (
                 <span
                   key={m}
-                  className="absolute bottom-0.5 -translate-x-1/2 text-2xs tabular text-text-dim whitespace-nowrap first:translate-x-0"
+                  className={`absolute bottom-0.5 ${alinhamento(m)} text-2xs tabular text-text-dim whitespace-nowrap`}
                   style={{ left: pct(m) }}
                 >
                   km {formatNumber(m / 1000, 0)}

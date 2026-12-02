@@ -20,18 +20,27 @@ const ir = async (page, rota) => {
   await assentar(page, 1600)
 }
 const dialogo = (page) => page.getByRole('dialog').last()
+/** A caixa do diálogo ou do painel lateral, sem o fundo da página (recorte mais legível no PDF). */
+const caixa = (page) => dialogo(page).locator('[tabindex="-1"]').first()
 const clicar = async (page, nome, opcoes = {}) => {
   await page.getByRole('button', { name: nome, exact: opcoes.exact ?? false }).first().click()
   await page.waitForTimeout(opcoes.espera ?? 900)
 }
 /** Captura a tela inteira, ou só o elemento (diálogo, painel) com uma margem. */
-async function foto(page, nome, alvo) {
+async function foto(page, nome, alvo, { ateOConteudo = false } = {}) {
   const arquivo = join(SAIDA, `${nome}.jpg`)
   if (!alvo) {
     await page.screenshot({ path: arquivo, type: 'jpeg', quality: 88 })
     return
   }
   const caixa = await alvo.boundingBox()
+  // painel lateral mais alto que o conteúdo: corta logo abaixo do último elemento
+  if (ateOConteudo)
+    caixa.height = await alvo.evaluate((el) => {
+      const topo = el.getBoundingClientRect().top
+      const fim = Math.max(...[...el.querySelectorAll('*')].map((x) => x.getBoundingClientRect().bottom))
+      return Math.min(el.getBoundingClientRect().height, fim - topo + 12)
+    })
   const m = 10
   await page.screenshot({
     path: arquivo,
@@ -548,6 +557,187 @@ const CONSERVA = {
     await p.waitForTimeout(900)
     await foto(p, 'conserva-importar-linhas', p.locator('section[aria-label="Lançamentos da prévia"]'))
     await p.keyboard.press('Escape')
+  },
+
+  // ── demandas do cliente ──
+  'conserva-demandas': async (p) => {
+    await ir(p, '/acompanhamento/conserva/demandas')
+    await foto(p, 'conserva-demandas')
+  },
+  'conserva-demanda-nova': async (p) => {
+    await p.setViewportSize({ width: 1440, height: 1300 })
+    await ir(p, '/acompanhamento/conserva/demandas')
+    await clicar(p, 'Nova demanda', { espera: 1200 })
+    const d = dialogo(p)
+    await d.getByLabel(/^Tipo/).selectOption({ label: 'Ocorrência (24 h)' })
+    await d.getByLabel(/^Número/).fill('1004/2026')
+    await d.getByLabel('Quem mandou').fill('Fiscal do contrato')
+    await d.getByLabel('Grupo').fill('Equipe de roçada')
+    await d.getByLabel('Local').selectOption({ label: 'BR-060' })
+    await d.getByLabel('KM inicial').fill('292,5')
+    await d.getByLabel('KM final').fill('293')
+    await d.getByLabel('Lado').selectOption({ label: 'Norte' })
+    await d.getByLabel('Elemento').fill('VEGETAÇÃO ALTA')
+    await d.getByLabel('Ação').fill('ROÇAR')
+    await d.getByLabel('Ação').blur()
+    await p.waitForTimeout(600)
+    await foto(p, 'conserva-demanda-nova', caixa(p))
+    await p.keyboard.press('Escape')
+    await p.setViewportSize({ width: 1440, height: 900 })
+  },
+  'conserva-demandas-importar': async (p) => {
+    const arquivo = join(ARQUIVOS, 'demandas-exemplo.xlsx')
+    if (!existsSync(arquivo)) throw new Error('falta saida/demandas-exemplo.xlsx (demo-conserva.mjs)')
+    await ir(p, '/acompanhamento/conserva/demandas')
+    await clicar(p, 'Importar planilha', { espera: 1000 })
+    await dialogo(p).locator('input[type="file"]').setInputFiles(arquivo)
+    await dialogo(p).getByText('Abas (grupos) e a quem atribuir').waitFor({ timeout: 30000 })
+    await dialogo(p).getByLabel(/^Tipo das demandas/).selectOption({ label: 'Levantamento (168 h)' })
+    await dialogo(p).getByLabel('Quem mandou').fill('Fiscal do contrato')
+    await assentar(p, 1500)
+    await foto(p, 'conserva-demandas-importar', caixa(p))
+    await p.keyboard.press('Escape')
+  },
+  // o item já atendido: a foto do pedido e a da correção lado a lado
+  'conserva-demanda-item': async (p) => {
+    await p.setViewportSize({ width: 1440, height: 1200 })
+    await ir(p, '/acompanhamento/conserva/demandas')
+    await p.getByRole('button', { name: 'Situação: Pendentes' }).click()
+    await p.getByRole('option', { name: 'Atendidas' }).click()
+    await assentar(p, 1200)
+    // com uma demanda só na lista, ela já vem aberta
+    const mostrar = p.getByRole('button', { name: 'Mostrar os itens de Ocorrência 0981/2026' })
+    if (await mostrar.count()) await mostrar.click()
+    await p.waitForTimeout(800)
+    await p.getByRole('button', { name: 'Abrir o item 2 de Ocorrência 0981/2026' }).click()
+    await assentar(p, 2500)
+    await dialogo(p).getByText(/^Evidência/i).first().scrollIntoViewIfNeeded()
+    await assentar(p, 1500)
+    await foto(p, 'conserva-demanda-item', caixa(p))
+    await p.keyboard.press('Escape')
+    await p.setViewportSize({ width: 1440, height: 900 })
+  },
+  'conserva-demanda-atender': async (p) => {
+    const arquivo = join(ARQUIVOS, 'correcao-exemplo.jpg')
+    await ir(p, '/acompanhamento/conserva/demandas')
+    await p.getByRole('button', { name: 'Mostrar os itens de Levantamento 12/2026' }).click()
+    await p.waitForTimeout(800)
+    await p.getByRole('button', { name: 'Atender o item 3 de Levantamento 12/2026' }).click()
+    await p.waitForTimeout(1200)
+    if (existsSync(arquivo)) await dialogo(p).locator('input[type="file"]').setInputFiles(arquivo)
+    await dialogo(p).getByLabel('Lançamento que atendeu').selectOption({ index: 0 })
+    const obs = dialogo(p).getByLabel(/Observação/)
+    if (await obs.count()) await obs.fill('Placa substituída por uma nova, no mesmo poste.')
+    await assentar(p, 1500)
+    await foto(p, 'conserva-demanda-atender', caixa(p))
+    await p.keyboard.press('Escape')
+  },
+  'conserva-tipos-demanda': async (p) => {
+    await ir(p, '/acompanhamento/conserva/cadastro')
+    const secao = p.getByRole('region', { name: 'Tipos de demanda', exact: true })
+    await secao.scrollIntoViewIfNeeded()
+    await p.waitForTimeout(600)
+    await foto(p, 'conserva-tipos-demanda', secao)
+  },
+
+  // ── programação semanal ──
+  'conserva-programacao': async (p) => {
+    await ir(p, '/acompanhamento/conserva/programacao')
+    await foto(p, 'conserva-programacao')
+  },
+  'conserva-programacao-sugerir': async (p) => {
+    await ir(p, '/acompanhamento/conserva/programacao')
+    await p.getByRole('button', { name: 'Ir para a próxima' }).click()
+    await assentar(p, 1200)
+    await clicar(p, /Montar a semana/, { espera: 600 })
+    await p.getByRole('menuitem', { name: /Sugerir a partir de onde cada um parou/ }).click()
+    await dialogo(p).getByText('Proposta').first().waitFor({ timeout: 30000 })
+    await assentar(p, 1200)
+    await foto(p, 'conserva-programacao-sugerir', caixa(p))
+    await p.keyboard.press('Escape')
+  },
+  'conserva-programado-executado': async (p) => {
+    await ir(p, '/acompanhamento/conserva/programacao')
+    await p.getByRole('tab', { name: /Programado × executado/ }).click()
+    await assentar(p, 2000)
+    await foto(p, 'conserva-programado-executado')
+  },
+
+  // ── diário de obra: o mês de novembro, o dia 27 aprovado e as fotos do dia 30 (rascunho) ──
+  'conserva-diario': async (p) => {
+    await p.setViewportSize({ width: 1440, height: 1000 })
+    await ir(p, '/acompanhamento/conserva/diario')
+    await p.getByRole('button', { name: 'Mês anterior' }).click()
+    await assentar(p, 1500)
+    await p.getByRole('button', { name: /^27\/11\/2026/ }).first().click()
+    await assentar(p, 2000)
+    await foto(p, 'conserva-diario')
+    await p.setViewportSize({ width: 1440, height: 900 })
+  },
+  'conserva-diario-fotos': async (p) => {
+    await p.setViewportSize({ width: 1440, height: 1200 })
+    await ir(p, '/acompanhamento/conserva/diario')
+    await p.getByRole('button', { name: 'Mês anterior' }).click()
+    await assentar(p, 1500)
+    await p.getByRole('button', { name: /^30\/11\/2026/ }).first().click()
+    await assentar(p, 2000)
+    const secao = p.getByRole('region', { name: 'Fotos', exact: true }).last()
+    await secao.scrollIntoViewIfNeeded()
+    await p
+      .waitForFunction(() => [...document.querySelectorAll('main img')].filter((i) => i.naturalWidth > 0).length >= 3, null, { timeout: 30000 })
+      .catch(() => console.log('  (miniaturas do diário não carregaram)'))
+    await assentar(p, 1500)
+    await foto(p, 'conserva-diario-fotos', secao)
+    await p.setViewportSize({ width: 1440, height: 900 })
+  },
+
+  // ── mapa da rodovia: o trecho com memória, por % coberto, e o painel de uma faixa ──
+  'conserva-mapa': async (p) => {
+    await p.setViewportSize({ width: 1440, height: 1100 })
+    await ir(p, '/acompanhamento/conserva/mapa')
+    await p.getByLabel('Recorte: km de início').fill('245')
+    await p.getByLabel('Recorte: km de fim').fill('335')
+    await p.getByLabel('Recorte: km de fim').blur()
+    await p.getByRole('radio', { name: '% coberto' }).click().catch(() => p.getByRole('button', { name: '% coberto' }).click())
+    await assentar(p, 2000)
+    await foto(p, 'conserva-mapa')
+    await p.setViewportSize({ width: 1440, height: 900 })
+  },
+  'conserva-mapa-faixa': async (p) => {
+    await ir(p, '/acompanhamento/conserva/mapa')
+    await p.getByLabel('Recorte: km de início').fill('245')
+    await p.getByLabel('Recorte: km de fim').fill('335')
+    await p.getByLabel('Recorte: km de fim').blur()
+    await assentar(p, 1500)
+    // a faixa do km 262 no lado Norte (a primeira linha do diagrama é o Norte, 30 faixas por linha)
+    await p.locator('[role="group"][aria-label^="Diagrama de"] button').nth(17).click()
+    await assentar(p, 1500)
+    await foto(p, 'conserva-mapa-faixa', caixa(p), { ateOConteudo: true })
+    await p.keyboard.press('Escape')
+  },
+  'conserva-memoria': async (p) => {
+    await ir(p, '/acompanhamento/conserva/cadastro')
+    const secao = p.getByRole('region', { name: 'Memória de quantidades', exact: true })
+    await secao.scrollIntoViewIfNeeded()
+    await p.waitForTimeout(600)
+    await foto(p, 'conserva-memoria', secao)
+  },
+
+  // ── preços e medição ──
+  'conserva-precos': async (p) => {
+    await ir(p, '/acompanhamento/conserva/cadastro')
+    const secao = p.getByRole('region', { name: 'Preços do contrato', exact: true })
+    await secao.scrollIntoViewIfNeeded()
+    await p.waitForTimeout(600)
+    await foto(p, 'conserva-precos', secao)
+  },
+  // a tela um pouco mais larga mostra as colunas do acumulado
+  'conserva-medicao': async (p) => {
+    await p.setViewportSize({ width: 1600, height: 1150 })
+    await ir(p, '/acompanhamento/conserva/medicao')
+    await assentar(p, 1500)
+    await foto(p, 'conserva-medicao')
+    await p.setViewportSize({ width: 1440, height: 900 })
   }
 }
 

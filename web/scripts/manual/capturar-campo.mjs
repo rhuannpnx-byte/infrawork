@@ -3,6 +3,8 @@
 //   [CAMPO_VIDEO=quadro.y4m] node scripts/manual/capturar-campo.mjs [etapas]
 // A etapa "conserva" (fora do padrão) pede o apontador da obra montada por demo-conserva.mjs: o celular "anda" pela
 // BR-060 e pela BR-452 (os pontos saem dos marcos de km do arquivo de teste do app) para o "Usar minha posição".
+// As etapas "demandas" e "programacao" (também fora do padrão) usam a mesma obra: a lista e o atendimento de um item
+// de demanda, e a semana programada com o "Lançar aqui".
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -288,6 +290,56 @@ try {
     await folha().getByRole('button', { name: 'Adicionar lançamento' }).click()
     await espera(page, 1200)
     await toque(page, /Finalizar sessão/, { espera: 3000 })
+  }
+
+  // Demandas do cliente e programação da semana, na obra de conserva (demo-conserva.mjs). Para a foto da correção,
+  // CAMPO_VIDEO=scripts/manual/saida/camera-correcao.y4m (a placa trocada, desenhada pela demonstração).
+  if (etapas.includes('demandas')) {
+    const ctx = page.context()
+    const folha = () => page.getByRole('dialog').last()
+    await page.goto(URL)
+    await espera(page, 2500)
+    await foto(page, 'conserva-inicio')
+    await page.getByText('Demandas', { exact: true }).first().click()
+    await espera(page, 2000)
+    await foto(page, 'demandas-lista')
+    await page.getByText('PLACA DANIFICADA').first().click()
+    await espera(page, 2500)
+    await foto(page, 'demandas-item')
+    await page.getByRole('button', { name: 'Iniciar atendimento' }).scrollIntoViewIfNeeded()
+    await espera(page, 600)
+    await foto(page, 'demandas-atendimento')
+    // a foto da correção: a marca d'água ganha a linha do item
+    await ctx.setGeolocation(pontoNoKm('BR-060', 281.7))
+    await toque(page, 'Fotografar a correção', { espera: 4000 })
+    await page.waitForFunction(() => /GPS ±/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {})
+    await page.getByRole('button', { name: 'Tirar foto', exact: true }).click()
+    await page.getByAltText("Foto com marca d'água").waitFor({ timeout: 30000 })
+    await espera(page, 1500)
+    await foto(page, 'demandas-correcao')
+    await toque(page, 'Salvar foto', { espera: 2500 })
+    // marcar como atendido (com a foto) e compartilhar com o cliente
+    await toque(page, 'Marcar como atendido', { espera: 1200 })
+    const obs = folha().getByLabel(/Observação/)
+    if (await obs.count()) await obs.fill('Placa substituída por uma nova, no mesmo poste.')
+    await espera(page, 600)
+    await foto(page, 'demandas-atender')
+    await folha().getByRole('button', { name: 'Marcar como atendido' }).click()
+    await espera(page, 2500)
+    await foto(page, 'demandas-compartilhar')
+  }
+
+  if (etapas.includes('programacao')) {
+    await page.goto(`${URL}/programacao`)
+    await espera(page, 2500)
+    // a semana de quem executa: o trator TP 03
+    await page.getByRole('button', { name: /^Quem executa/i }).first().click()
+    await espera(page, 800)
+    await page.getByRole('dialog').last().getByRole('button', { name: /^TP 03/ }).first().click()
+    await espera(page, 1200)
+    await foto(page, 'programacao-semana')
+    await toque(page, 'Lançar aqui', { espera: 2500 })
+    await foto(page, 'programacao-lancar')
   }
 
   if (etapas.includes('painel') && process.env.CAMPO_ENG_EMAIL) {

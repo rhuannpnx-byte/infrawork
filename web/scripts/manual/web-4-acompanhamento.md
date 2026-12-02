@@ -334,6 +334,8 @@ A página **Alertas** reúne os pontos que pedem atenção na obra, calculados a
 | Produtividade abaixo da meta | Aviso | Equipe com 5 ou mais dias trabalhados e produção típica abaixo de 60% da meta da composição. |
 | Sem evidência fotográfica | Informativo | Lançamentos dos últimos 7 dias sem foto. |
 | Lançamentos sem equipe | Informativo | Lançamentos sem equipe nos últimos 7 dias. |
+| Prazo de demanda | Atenção quando vence em menos de 6 h; crítico quando venceu | Um por item de demanda do cliente pendente. Some quando o item é atendido ou cancelado (seção 10.7). |
+| Diário de obra pendente | Informativo para ontem; atenção para os dias anteriores | Um por dia dos últimos 7 com lançamento e sem diário aprovado, na obra de conserva e na que já tem diário. Some quando o diário é aprovado (seção 10.9). |
 
 Em cada alerta é possível [[Silenciar por 7 dias]], [[Resolver]] ou [[Reabrir]]. O botão [[Recalcular]] confere a obra de novo na hora. Os filtros separam os alertas abertos, silenciados e resolvidos, e os críticos, os avisos e os informativos.
 
@@ -345,6 +347,8 @@ O usuário com papel Cliente acompanha a obra sem lançar nada e sem ver valores
 - **Produção**, para consulta;
 - **Fotos e mapa**;
 - **Previsto e realizado**, sem desvios, situação, projeções e valores em reais.
+
+Na obra de conserva, o cliente vê também os diários de obra aprovados, com o PDF (seção 10.9), e as medições fechadas, com o boletim (seção 10.11). Ele não vê as demandas, a programação semanal nem o mapa da rodovia.
 
 ## Vínculo com o SIGA
 

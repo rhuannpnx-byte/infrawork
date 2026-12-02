@@ -1,6 +1,6 @@
 # Modelos de planilha (Excel)
 
-O InfraWork importa sete tipos de planilha. Em todos, o modelo é baixado no próprio sistema, já com o nome da empresa, a obra e a data, e a importação passa por uma **prévia** antes de gravar qualquer coisa.
+O InfraWork importa nove tipos de planilha. Nos sete primeiros, o modelo é baixado no próprio sistema, já com o nome da empresa, a obra e a data; as planilhas de demandas e de memória de quantidades vêm do cliente, no layout dele. Em todos, a importação passa por uma **prévia** antes de gravar qualquer coisa.
 
 | Planilha | Onde importar | Modelo |
 |---|---|---|
@@ -11,6 +11,8 @@ O InfraWork importa sete tipos de planilha. Em todos, o modelo é baixado no pr�
 | Quantidades por local | Planejamento › Locais › Importar quantidades… | Exportar planilha |
 | Produção diária | Acompanhamento › Produção › Importar planilha | Baixar modelo (.xlsx) |
 | Produção da conserva | Acompanhamento › Conserva › Lançamentos › Importar | Exportar (a planilha do próprio contrato) |
+| Demandas do cliente | Acompanhamento › Conserva › Demandas › Importar planilha | A planilha do cliente; a resposta sai em Exportar resposta |
+| Memória de quantidades | Acompanhamento › Conserva › Cadastro › Importar memória | A planilha de áreas por km do cliente |
 
 ## Regras comuns
 
@@ -196,6 +198,26 @@ Na obra de conserva (capítulo 10), o modelo é a própria planilha do contrato,
 
 As quantidades da planilha servem só de conferência: o sistema recalcula cada lançamento pelas medidas, e a prévia compara os totais de cada aba. A linha com a largura de mais de um lado vira um lançamento por lado.
 
+## Demandas do cliente
+
+A planilha de pedidos do cliente, importada em **Conserva › Demandas › Importar planilha** (seção 10.7):
+
+- **Uma aba por equipe ou grupo**, que vira o grupo dos itens; na prévia, cada aba recebe a equipe e a frente que vão atender.
+- **Uma linha por item**, com o cabeçalho reconhecido pelo nome: Nº, RODOVIA, SENTIDO, KM INICIAL, KM FINAL, ELEMENTO, AÇÃO, DATA LIMITE, EVIDÊNCIA e CORREÇÃO. As demais colunas, como TIPO e DIMENSÃO, vão para o detalhe do item.
+- **As fotos** dentro da célula da EVIDÊNCIA (a foto do pedido) e da CORREÇÃO (o item que já veio atendido), ou sobre a célula.
+
+O mesmo número em abas diferentes é uma demanda só. O tipo da demanda, quem mandou e a data da chegada são escolhidos na prévia. A planilha de resposta (**Exportar resposta**) volta no mesmo layout, com a foto da correção e as colunas SITUAÇÃO e ATENDIDO EM.
+
+## Memória de quantidades
+
+A planilha da área de cada km da rodovia, importada em **Conserva › Cadastro › Memória de quantidades** (seção 10.10):
+
+- **Uma aba por rodovia**, ligada a um local da obra na prévia.
+- **Uma linha por km**, com o km como número na primeira coluna e uma coluna com a área de cada lado.
+- Acima dos dados, as linhas **Unidade**, **Quantidade** (o total da coluna) e **Meta/Dia** (a produção esperada por dia de trabalho em cada coluna).
+
+Cada linha vale do km dela até o km da linha seguinte. A meta por dia vai para a frente escolhida na prévia.
+
 <!-- quebra -->
 
 # Integração com assistentes de IA
@@ -206,7 +228,7 @@ Exemplos do que se pode pedir ao assistente:
 
 - "Quais serviços da obra BR-000 estão atrasados e quanto falta de cada um?"
 - "Monte a programação da próxima semana com as equipes disponíveis."
-- "Lance a produção desta planilha de apontamentos."
+- "Lance a produção desta planilha."
 
 ## Conectar um assistente
 
@@ -293,6 +315,14 @@ O lançamento veio do aplicativo sem a posição do celular, ou o km lançado es
 
 A obra não está na modalidade conserva, ou a conserva não está habilitada para a empresa. O administrador muda a modalidade em Gerencial › Obras › Editar dados (seção 10.2).
 
+### Não consigo alterar um lançamento da conserva: o sistema diz que a medição está fechada.
+
+O lançamento é de um contrato com a medição fechada no período. Quem edita o orçamento reabre a última medição fechada em Conserva › Medição, corrige e fecha de novo (seção 10.11).
+
+### O apontador não vê a programação nem as demandas no aplicativo.
+
+O aplicativo mostra o cartão **Programação** só quando a semana atual ou a próxima têm itens, e o cartão **Demandas** só quando a obra tem tipos de demanda ou itens. Confira a programação em Conserva › Programação e os tipos em Conserva › Cadastro (seções 10.7 e 10.8), e peça ao apontador para abrir o aplicativo com internet.
+
 ### Importei uma planilha de produção errada.
 
 Logo depois da importação, use **Desfazer importação** na página Produção para remover o lote inteiro.
@@ -306,11 +336,14 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Aditivo | Alteração formal da planilha de venda do contrato: quantidades, exclusões e itens novos. |
 | Agrupar | Ligar receitas da planilha orçamentária a um serviço. |
 | Área | Local da obra sem estaqueamento, como uma obra de arte ou um pátio. |
+| Boletim de medição | O resultado da medição de um contrato de conserva num período: por serviço, a quantidade, o preço vigente e o valor do período, do anterior e do acumulado. |
 | Composição | Receita de custo de um serviço: recursos, consumos e produção da equipe por dia. |
 | Conserva | Obra de contrato recorrente de manutenção de rodovias, sem cronograma: a produção é lançada por frente de serviço, com o km e o lado. |
 | Controle | Modo do plano travado: mostra o executado e o término previsto a partir da produção lançada. |
 | Curva S | Gráfico do avanço acumulado no tempo, previsto e realizado. |
+| Demanda | Pedido formal do cliente com prazo, como o termo de ocorrência do fiscal. Tem um ou mais itens, cada um com o local, o que fazer e a foto do pedido. |
 | Dependência | Ligação entre tarefas que define a ordem de execução. |
+| Diário de obra | O relatório de cada dia da obra: clima, expediente, efetivo, equipamentos, atividades, demandas atendidas, ocorrências e fotos. Montado a partir dos lançamentos e aprovado. |
 | DMT | Distância média de transporte entre a origem e o destino de uma viagem, em km. |
 | Eixo | Local linear da obra, com estaqueamento. |
 | Encarregado | Responsável por uma ou mais equipes e pelos lançamentos delas. |
@@ -329,15 +362,19 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Linha de base | Plano travado e aprovado, referência do previsto. |
 | Linha de base vigente | A linha de base em uso pelo acompanhamento. |
 | Marco de km | Ponto do traçado de uma rodovia com o km dele. Com os marcos, o aplicativo de campo calcula o km pela posição do celular. |
-| Medição | Apuração do valor executado num período, por item da planilha de venda. |
+| Medição | Apuração do valor executado num período: por item da planilha de venda, na obra com orçamento; por serviço, com o preço vigente do contrato, na obra de conserva. |
+| Memória de quantidades | A área de cada faixa de km em cada lado da rodovia, como a área roçável. É a base do % coberto no mapa da rodovia. |
 | Mês da obra | Contagem dos meses do indireto mês a mês: o Mês 1 é o mês do calendário da data de início do plano, e os seguintes vêm em ordem (Mês 1 · nov/26, Mês 2 · dez/26…). |
 | Parametrização | Configuração de como cada serviço é lançado em campo. |
 | Plano em edição | Versão do cronograma ainda aberta a alterações. |
+| Prazo (da demanda) | O limite para atender um item de demanda: o prazo do item, o da demanda ou a chegada mais o prazo padrão do tipo. |
 | Produção por dia | Quanto uma equipe executa por dia, segundo a composição. |
+| Programação semanal | O que cada frente de serviço da obra de conserva vai fazer na semana: o executor, a rodovia, o trecho de km, os lados e os dias. Vai ao centro de operação do cliente. |
 | Rateio | Divisão de uma receita entre dois ou mais serviços. |
 | Receita | Item cobrado do cliente na planilha de venda. |
 | Recurso | Insumo: mão de obra, equipamento, combustível, material ou administrativo. |
 | Serviço | Unidade de trabalho do sistema: reúne receitas, tem composição, entra no cronograma e recebe produção. |
 | Tempo-caminho | Diagrama de estacas por tempo que mostra o avanço das frentes de serviço. |
+| Tipo de demanda | A classe do pedido do cliente na obra, com o prazo padrão em horas, como um pedido com prazo de 24 h. |
 | Valor agregado | Valor do que foi executado, pelos preços do contrato. |
 | Viagem | Transporte de uma carga por um caminhão, com origem, destino, quantidade e DMT. |

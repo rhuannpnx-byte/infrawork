@@ -32,8 +32,8 @@ Cada usuário tem um papel, e o papel decide o que ele vê. Itens de menu fora d
 | Administrador | Web | Tudo na empresa: usuários, obras, frota, orçamento, planejamento e acompanhamento de todas as obras. |
 | Engenheiro | Web e app | Orça, planeja e acompanha as obras liberadas a ele. Cadastra os seus apoios e os apontadores. |
 | Apoio | Web e app | Ajuda um engenheiro: consulta o orçamento e o planejamento e lança produção nas obras desse engenheiro. |
-| Cliente | Web | Acompanha o avanço da obra (calendário, produção, fotos e previsto e realizado), sem acesso a preços e custos. |
-| Apontador | Só o app | Lança produção, viagens e fotos no aplicativo de campo. Não entra no sistema web. |
+| Cliente | Web | Acompanha o avanço da obra (calendário, produção, fotos e previsto e realizado), sem acesso a preços e custos. Na obra de conserva, lê também os diários aprovados e as medições fechadas. |
+| Apontador | Só o app | Lança produção, viagens e fotos no aplicativo de campo e, na obra de conserva, atende as demandas do cliente e vê a programação da semana. Não entra no sistema web. |
 
 Existe ainda o **administrador geral**, papel reservado à equipe do InfraWork, que cadastra as empresas clientes e atende todas elas.
 
@@ -446,3 +446,13 @@ A senha fica cifrada no servidor e não é exibida de novo. Use [[Alterar creden
 :::atencao
 O servidor do SIGA precisa aceitar conexões de fora da rede da empresa. Peça essa liberação a quem administra o banco.
 :::
+
+### Sistema de diário de obra
+
+Para a empresa que também registra o diário de obra num sistema externo de diário, a conexão leva os diários aprovados no InfraWork para lá (seção 10.9). Ela é habilitada pelo suporte do InfraWork.
+
+1. No sistema externo, gere o token de acesso da empresa.
+2. Em **Gerencial › Integrações**, clique em [[Conectar sistema de diário]], cole o token e clique em [[Testar e conectar]]. O acesso é testado e o token fica guardado no servidor.
+3. [[Diagnóstico]] confere a conexão lendo o sistema externo, sem gravar nada lá.
+
+Com a empresa conectada, cada obra é ligada à obra correspondente de lá na própria página do diário. [[Desconectar]] apaga o token e desliga as obras; os diários continuam no InfraWork.
