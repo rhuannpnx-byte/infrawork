@@ -2,10 +2,12 @@
 // ferramentas — recursos, composição, orçamento com rateio, plano, cronograma (motor), linha de base, produção,
 // transporte e viagens (com a medição em QDM) — confere confirmação, papéis e exclui a obra no fim. Inclui o indireto
 // analítico: a grade mês a mês no orçamento e a tarefa mês a mês no cronograma. E a obra de conserva (contratos,
-// frentes, serviços com a forma de medir, equipamentos, marcos de km e o lançamento por medida): como a capacidade
+// frentes, serviços com a forma de medir, equipamentos, marcos de km, o lançamento por medida, a memória de
+// quantidades, o mapa da rodovia, os preços e a medição do contrato com a trava do fechamento): como a capacidade
 // da empresa não é ligada pela IA, esse caso roda inteiro com um usuário god e E2E_ANON (a chave pública do stack
 // local); sem isso, confere só as recusas. E as demandas do cliente (tipos, demanda com itens, importação, atendimento
-// com o lançamento e a foto, alerta de prazo e exclusão), na obra principal.
+// com o lançamento e a foto, alerta de prazo e exclusão), na obra principal. E o diário de obra (proposta, rascunho,
+// aprovação, reabertura e exclusão; o conector do sistema de diário contra a API falsa, com god e E2E_ANON).
 //
 //   node mcp/build.mjs --modo=local
 //   E2E_EMAIL=<adm> E2E_PASSWORD=<senha> [E2E_APONTADOR=<email> E2E_APONTADOR_SENHA=<senha>] [E2E_ANON=<chave>] //     node mcp/e2e-mcp.mjs
@@ -1595,6 +1597,427 @@ try {
             exFrente.impacto.servicos_na_frente === 1,
           JSON.stringify(exFrente.impacto)
         )
+
+        // programação semanal (migração 0083): a semana do lançamento do TP 01 com o executado, a sugestão da próxima
+        // (o lado Norte avançou em dois dias antes de hoje, fora da faixa do item), envio, reabertura, cópia e exclusão
+        const maisDias = (s, n) => {
+          const x = new Date(`${s}T12:00:00Z`)
+          x.setUTCDate(x.getUTCDate() + n)
+          return x.toISOString().slice(0, 10)
+        }
+        const SEM = maisDias(hojeC, -((new Date(`${hojeC}T12:00:00Z`).getUTCDay() + 6) % 7))
+        const PROX = maisDias(SEM, 7)
+        const hojeSP = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+        for (const [data, a, b] of [
+          [maisDias(hojeSP, -2), 1300, 1500],
+          [maisDias(hojeSP, -1), 1500, 1800]
+        ])
+          await chamar('producao', {
+            acao: 'lancar',
+            obra_id: OC,
+            lancamento: {
+              data,
+              item_orcamentario_id: rocada.id,
+              trecho_id: br.id,
+              posicao_inicio_m: a,
+              posicao_fim_m: b,
+              lado: 'LE',
+              largura_m: 4,
+              equipamento_id: tp01.id
+            }
+          })
+        const progSalva = await chamar('programacao', {
+          acao: 'salvar',
+          obra_id: OC,
+          programacao: {
+            inicio: SEM,
+            itens: [
+              {
+                frente_id: fRocada.id,
+                equipamento_id: tp01.id,
+                trecho_id: br.id,
+                lados: ['Sul', 'Norte'],
+                km_inicial: 190.5,
+                km_final: 191.2,
+                interdicao: 'Sem interdição',
+                obs: 'TP. ROC. ARTICULADA'
+              }
+            ]
+          }
+        })
+        const naTerca = await tentar('programacao', {
+          acao: 'salvar',
+          obra_id: OC,
+          programacao: { inicio: maisDias(SEM, 1) }
+        })
+        const exec = await chamar('programacao', { acao: 'execucao', obra_id: OC, inicio: SEM })
+        const it0 = exec.itens[0]
+        check(
+          'programacao: semana na segunda com item por equipamento (lados pelo nome do local, km na numeração, equipe do equipamento); o executado sai dos lançamentos; outro dia é recusado',
+          progSalva.itens.length === 1 &&
+            progSalva.itens[0].lados.join() === 'LD,LE' &&
+            progSalva.itens[0].equipe_nome === 'Roçada 1' &&
+            Number(progSalva.itens[0].km_inicial) === 190.5 &&
+            Number(it0?.extensao_programada_m) === 1400 &&
+            Number(it0?.extensao_executada_m) === 700 &&
+            Number(it0?.percentual_executado) === 50 &&
+            it0?.lancamentos === 1 &&
+            Number(exec.semana.percentual_executado) === 50 &&
+            naTerca.erro &&
+            /segunda-feira/.test(naTerca.texto),
+          JSON.stringify({ item: it0, semana: exec.semana, terca: naTerca.texto.slice(0, 80) })
+        )
+        const sug = await chamar('programacao', { acao: 'sugerir', obra_id: OC, inicio: PROX })
+        const sNorte = sug.sugestoes.find(
+          (s) => s.equipamento_apelido === 'TP 01' && s.lados.join() === 'LE'
+        )
+        check(
+          'programacao: sugestão de onde o TP 01 parou no lado Norte, no sentido dos dias anteriores, com a média × 5 dias, parando no fim do local',
+          sug.dias_uteis.join() === '1,2,3,4,5' &&
+            sNorte?.sentido === 'crescente' &&
+            sNorte?.sentido_origem === 'historico' &&
+            Number(sNorte?.media_diaria_m) === 250 &&
+            Number(sNorte?.onde_parou?.km) === 191.8 &&
+            Number(sNorte?.proposta?.km_inicial) === 191.8 &&
+            // o local mede 2.130,1 m (o comprimento do traçado importado): a proposta para no fim dele
+            Number(sNorte?.proposta?.posicao_fim_m) === 2130.1 &&
+            Number(sNorte?.proposta?.km_final) === 192.1301 &&
+            sNorte?.proposta?.limitado_pelo_fim === true,
+          JSON.stringify(sNorte ?? sug.sugestoes)
+        )
+        const env = await chamar('programacao', {
+          acao: 'enviar',
+          obra_id: OC,
+          semana_id: progSalva.id
+        })
+        const travada = await tentar('programacao', {
+          acao: 'salvar',
+          obra_id: OC,
+          programacao: { id: progSalva.id, obs: 'mudança' }
+        })
+        const reab = await chamar('programacao', {
+          acao: 'reabrir',
+          obra_id: OC,
+          semana_id: progSalva.id
+        })
+        const copia = await chamar('programacao', {
+          acao: 'copiar',
+          obra_id: OC,
+          de: SEM,
+          para: PROX
+        })
+        const semanas = await chamar('programacao', { acao: 'semanas', obra_id: OC })
+        const exPedido = await chamar('programacao', {
+          acao: 'excluir',
+          obra_id: OC,
+          semana_id: copia.id
+        })
+        const exFeito = await chamar('programacao', {
+          acao: 'excluir',
+          obra_id: OC,
+          semana_id: copia.id,
+          confirmar: true
+        })
+        const detalhe = await chamar('programacao', { acao: 'detalhe', obra_id: OC, inicio: SEM })
+        check(
+          'programacao: enviar trava a semana até reabrir; copiar para a semana seguinte; excluir pede confirmação; semanas e detalhe',
+          env.situacao === 'enviada' &&
+            !!env.enviada_em &&
+            travada.erro &&
+            /já foi enviada/.test(travada.texto) &&
+            reab.situacao === 'rascunho' &&
+            reab.enviada_em === env.enviada_em &&
+            copia.copiados === 1 &&
+            copia.fora_da_copia === 0 &&
+            semanas.length === 2 &&
+            exPedido.precisa_confirmar === true &&
+            exPedido.impacto.itens === 1 &&
+            exFeito.excluida === copia.id &&
+            detalhe.itens.length === 1 &&
+            detalhe.semana.inicio === SEM,
+          JSON.stringify({
+            env: env.situacao,
+            travada: travada.texto.slice(0, 60),
+            reab: reab.situacao,
+            copia: [copia.copiados, copia.fora_da_copia],
+            semanas: semanas.length,
+            excluir: exPedido.impacto
+          })
+        )
+        // a planilha no formato do centro de operação: título com a semana, a seção da frente com o cabeçalho e a
+        // linha do item (rodovia pelo número do local, km na ordem, sentido pelos nomes dos lados, executor à esquerda)
+        const progXlsx = await chamar('programacao', { acao: 'planilha_xlsx', obra_id: OC, inicio: SEM })
+        const wbProg = new ExcelJS.Workbook()
+        await wbProg.xlsx.load(Buffer.from(progXlsx.base64, 'base64'))
+        const abaProg = wbProg.worksheets[0]
+        const dmaSem = `${SEM.slice(8, 10)}/${SEM.slice(5, 7)}/${SEM.slice(0, 4)}`
+        const linhaProg = [1, 2, 3, 4, 5, 6, 7, 8].map((c) => abaProg?.getCell(6, c).value ?? null)
+        check(
+          'programacao: planilha_xlsx no formato do centro de operação (seção por frente, RODOVIA … OBS., executor à esquerda)',
+          progXlsx.itens === 1 &&
+            progXlsx.arquivo.startsWith('Programação ') &&
+            progXlsx.arquivo.endsWith(` semana ${SEM.slice(8, 10)}-${SEM.slice(5, 7)}-${SEM.slice(0, 4)}.xlsx`) &&
+            String(abaProg?.getCell(1, 1).value).includes(`SEMANA DE ${dmaSem}`) &&
+            abaProg?.getCell(4, 2).value === 'ROÇADA MECANIZADA' &&
+            abaProg?.getCell(5, 2).value === 'RODOVIA' &&
+            abaProg?.getCell(5, 8).value === 'OBS.' &&
+            linhaProg[0] === 'TP 01' &&
+            linhaProg[1] === 60 &&
+            linhaProg[2] === 190.5 &&
+            linhaProg[3] === 191.2 &&
+            linhaProg[4] === 'SUL/NORTE' &&
+            linhaProg[5] === 'CONSERVAÇÃO' &&
+            linhaProg[6] === 'SEM INTERDIÇÃO' &&
+            linhaProg[7] === 'TP. ROC. ARTICULADA',
+          JSON.stringify({ arquivo: progXlsx.arquivo, linha: linhaProg })
+        )
+
+        // mapa da rodovia e medição (migração 0085): memória por km e lado, meta da frente, mapa com a cobertura, preço
+        // com vigência, medição calculada, fechamento com prévia, trava, reabertura e exclusão
+        const hojeConta = hojeC <= hojeSP ? 1 : 0
+        const memGravada = await chamar('conserva', {
+          acao: 'memoria_salvar',
+          obra_id: OC,
+          trecho_id: br.id,
+          linhas: [
+            { lado: 'Sul', km: 190, area_m2: 4000 },
+            { lado: 'Norte', km: 190, largura_m: 4 },
+            { lado: 'LD', km: 191, area_m2: 4000 },
+            { lado: 'LE', km: 191, area_m2: 4000 }
+          ]
+        })
+        const memPedido = await chamar('conserva', {
+          acao: 'memoria_salvar',
+          obra_id: OC,
+          trecho_id: br.id,
+          linhas: [{ lado: 'LD', km: 190, area_m2: 1 }]
+        })
+        const memForaDoLocal = await tentar('conserva', {
+          acao: 'memoria_salvar',
+          obra_id: OC,
+          trecho_id: br.id,
+          substituir: false,
+          linhas: [{ lado: 'LD', km: 195, area_m2: 1 }]
+        })
+        const memoria = await chamar('conserva', { acao: 'memoria', obra_id: OC, trecho_id: br.id })
+        const fMeta = await chamar('conserva', {
+          acao: 'frente_salvar',
+          obra_id: OC,
+          id: fRocada.id,
+          meta_diaria: { LD: 960, LE: 1248 }
+        })
+        check(
+          'conserva: memória de quantidades por km e lado (nome do lado no local, largura vira área); trocar a memória pede confirmação; fora do local é recusado; meta diária da frente por lado',
+          memGravada.gravadas === 4 &&
+            memPedido.precisa_confirmar === true &&
+            memPedido.impacto.faixas_gravadas_no_local === 4 &&
+            memForaDoLocal.erro &&
+            /fora do local/.test(memForaDoLocal.texto) &&
+            memoria.linhas.length === 4 &&
+            memoria.resumo.length === 2 &&
+            memoria.resumo.every((r) => r.area_m2 === 8000 && r.faixas === 2) &&
+            fMeta.meta_diaria?.LD === 960,
+          JSON.stringify({
+            gravadas: memGravada.gravadas,
+            resumo: memoria.resumo,
+            meta: fMeta.meta_diaria
+          })
+        )
+        const mapaRoc = await chamar('conserva', {
+          acao: 'mapa',
+          obra_id: OC,
+          trecho_id: br.id,
+          filtro: { frentes: [fRocada.id], ate: hojeC }
+        })
+        const mLD = mapaRoc.lados.find((l) => l.lado === 'LD')
+        const mLE = mapaRoc.lados.find((l) => l.lado === 'LE')
+        const k191 = mapaRoc.faixas.find((f) => Number(f.km_inicial) === 191)
+        const mapaNada = await chamar('conserva', {
+          acao: 'mapa',
+          obra_id: OC,
+          trecho_id: br.id,
+          filtro: { frentes: [fRocada.id] },
+          faixas: 'nenhuma'
+        })
+        const mapaRem = await chamar('conserva', {
+          acao: 'mapa',
+          obra_id: OC,
+          trecho_id: br.id,
+          filtro: { frentes: [fRemendo.id], ate: hojeC },
+          ordem_faixas: 'lancamentos'
+        })
+        check(
+          'conserva: mapa da rodovia — o executado pela união das faixas lançadas, a memória coberta, o % e os dias para completar pela meta; só as faixas com lançamento por padrão; a reincidência ordena pelos lançamentos',
+          Number(mLE?.extensao_executada_m) === 500 &&
+            Number(mLE?.area_coberta_m2) === 2000 &&
+            Number(mLE?.percentual_coberto) === 25 &&
+            Number(mLE?.meta_diaria) === 1248 &&
+            Number(mLE?.dias_para_completar) === 5 &&
+            Number(mLD?.extensao_executada_m) === 700 &&
+            Number(mLD?.percentual_coberto) === 35 &&
+            !!k191?.lados.some((l) => l.lado === 'LE' && Number(l.percentual_coberto) === 50) &&
+            mapaRoc.faixas.every((f) => f.lados.every((l) => l.lancamentos > 0)) &&
+            mapaRoc.faixas_no_mapa === 3 &&
+            mapaNada.faixas.length === 0 &&
+            mapaNada.faixas_no_mapa === 3 &&
+            mapaRem.faixas[0]?.lados[0]?.lancamentos === 1 &&
+            Number(mapaRem.faixas[0]?.km_inicial) === 191,
+          JSON.stringify({ LD: mLD, LE: mLE, k191, rem: mapaRem.faixas[0] })
+        )
+
+        // preços (o da roçada muda ontem) e a medição do contrato 10 nos últimos 30 dias
+        const ontemSP = maisDias(hojeSP, -1)
+        const inicioMed = maisDias(hojeSP, -30)
+        const precos = await chamar('conserva', {
+          acao: 'precos_salvar',
+          obra_id: OC,
+          numero: '10',
+          itens: [
+            { item_orcamentario_id: rocada.id, preco_unitario: 1000 },
+            { item_orcamentario_id: rocada.id, preco_unitario: 1200, vigencia_inicio: ontemSP }
+          ]
+        })
+        const precosLidos = await chamar('conserva', { acao: 'precos', obra_id: OC, numero: '10' })
+        const medCalc = await chamar('conserva', {
+          acao: 'medicao',
+          obra_id: OC,
+          numero: '10',
+          de: inicioMed,
+          ate: hojeSP
+        })
+        const itRoc = medCalc.itens.find((i) => i.item_orcamentario_id === rocada.id)
+        const itPoda = medCalc.itens.find((i) => i.item_orcamentario_id === poda.id)
+        const valorRoc = 0.08 * 1000 + 0.12 * 1200 + 0.28 * 1200 * hojeConta
+        check(
+          'conserva: preço com vigência e medição calculada — cada lançamento no preço da sua data, serviço sem preço com aviso, o remendo (frente sem contrato) fora',
+          precos.precos.length === 2 &&
+            precosLidos.length === 2 &&
+            precosLidos[0].servico?.descricao === 'Roçada mecanizada' &&
+            Math.abs(Number(itRoc?.valor_periodo) - valorRoc) < 0.005 &&
+            itRoc?.precos_periodo.length === 2 &&
+            itPoda?.aviso === 'sem_preco' &&
+            !medCalc.itens.some((i) => i.item_orcamentario_id === remendo.id) &&
+            Math.abs(Number(medCalc.totais.valor_periodo) - valorRoc) < 0.005,
+          JSON.stringify({ roc: itRoc, poda: itPoda?.aviso, totais: medCalc.totais })
+        )
+        const medGravada = await chamar('conserva', {
+          acao: 'medicao_salvar',
+          obra_id: OC,
+          medicao: { contrato_id: contrato.id, periodo_inicio: inicioMed, periodo_fim: hojeSP }
+        })
+        const fecharPedido = await chamar('conserva', {
+          acao: 'medicao_fechar',
+          obra_id: OC,
+          medicao_id: medGravada.id
+        })
+        const fechada = await chamar('conserva', {
+          acao: 'medicao_fechar',
+          obra_id: OC,
+          medicao_id: medGravada.id,
+          confirmar: true
+        })
+        const lancarNaFechada = await tentar('producao', {
+          acao: 'lancar',
+          obra_id: OC,
+          lancamento: {
+            data: maisDias(hojeSP, -3),
+            item_orcamentario_id: rocada.id,
+            trecho_id: br.id,
+            posicao_inicio_m: 0,
+            posicao_fim_m: 100,
+            lado: 'LD',
+            largura_m: 4,
+            equipamento_id: tp01.id
+          }
+        })
+        const precoNaFechada = await tentar('conserva', {
+          acao: 'precos_salvar',
+          obra_id: OC,
+          numero: '10',
+          itens: [
+            { item_orcamentario_id: rocada.id, preco_unitario: 1300, vigencia_inicio: ontemSP }
+          ]
+        })
+        const medicoes = await chamar('conserva', { acao: 'medicoes', obra_id: OC, numero: '10' })
+        const umaMedicao = await chamar('conserva', {
+          acao: 'medicoes',
+          obra_id: OC,
+          medicao_id: medGravada.id
+        })
+        check(
+          'conserva: medição gravada — fechar sem confirmar mostra a prévia; fechada grava o retrato e trava o lançamento do período e o preço que ela usou',
+          medGravada.numero === 1 &&
+            medGravada.situacao === 'aberta' &&
+            fecharPedido.precisa_confirmar === true &&
+            Math.abs(Number(fecharPedido.impacto.totais.valor_periodo) - valorRoc) < 0.005 &&
+            fechada.situacao === 'fechada' &&
+            Math.abs(Number(fechada.total) - valorRoc) < 0.005 &&
+            lancarNaFechada.erro &&
+            /que está fechada/.test(lancarNaFechada.texto) &&
+            precoNaFechada.erro &&
+            /usa o preço/.test(precoNaFechada.texto) &&
+            medicoes.length === 1 &&
+            medicoes[0].situacao === 'fechada' &&
+            Array.isArray(umaMedicao.itens) &&
+            umaMedicao.contrato_numero === '10',
+          JSON.stringify({
+            med: [medGravada.numero, medGravada.situacao],
+            previa: fecharPedido.impacto?.totais,
+            fechada: [fechada.situacao, fechada.total],
+            lancar: lancarNaFechada.texto.slice(0, 90),
+            preco: precoNaFechada.texto.slice(0, 90)
+          })
+        )
+        // o boletim da medição fechada em planilha (o mesmo arquivo da tela Conserva › Medição)
+        const boletim = await chamar('conserva', {
+          acao: 'medicao_xlsx',
+          obra_id: OC,
+          medicao_id: medGravada.id
+        })
+        const wbBol = new ExcelJS.Workbook()
+        await wbBol.xlsx.load(Buffer.from(boletim.base64, 'base64'))
+        let totalBol = null
+        wbBol.getWorksheet('Boletim')?.eachRow((r) => {
+          if (r.getCell(1).value === 'Total (R$)') totalBol = r.getCell(6).value
+        })
+        const abaRoc = wbBol.worksheets.find((w) => /Roçada mecanizada/.test(w.name))
+        check(
+          'conserva: medicao_xlsx — boletim da fechada (retrato) com a aba Boletim, o total em R$ e a memória por serviço',
+          /^Boletim de medição .+ contrato 10 nº 1\.xlsx$/.test(boletim.arquivo) &&
+            boletim.situacao === 'fechada' &&
+            Math.abs(Number(totalBol) - valorRoc) < 0.005 &&
+            Math.abs(Number(boletim.total_periodo) - valorRoc) < 0.005 &&
+            !!abaRoc &&
+            abaRoc.rowCount > 8,
+          JSON.stringify({
+            arquivo: boletim.arquivo,
+            abas: wbBol.worksheets.map((w) => w.name),
+            total: totalBol
+          })
+        )
+        const reaberta = await chamar('conserva', {
+          acao: 'medicao_reabrir',
+          obra_id: OC,
+          medicao_id: medGravada.id
+        })
+        const exMedPedido = await chamar('conserva', {
+          acao: 'medicao_excluir',
+          obra_id: OC,
+          medicao_id: medGravada.id
+        })
+        const exMed = await chamar('conserva', {
+          acao: 'medicao_excluir',
+          obra_id: OC,
+          medicao_id: medGravada.id,
+          confirmar: true
+        })
+        check(
+          'conserva: reabrir a medição destrava; excluir pede confirmação',
+          reaberta.situacao === 'aberta' &&
+            exMedPedido.precisa_confirmar === true &&
+            exMed.excluida === medGravada.id,
+          JSON.stringify({ reaberta: reaberta.situacao, excluir: exMedPedido.impacto })
+        )
       } else {
         console.log(
           '· conserva: caso completo pulado (rode como god com E2E_ANON=<chave pública do stack local> para ligar a capacidade da empresa)'
@@ -1807,6 +2230,35 @@ try {
       })
     )
 
+    // resposta no layout do fiscal: uma aba por grupo, as fotos (evidência e correção) sobre as células
+    const resp = await chamar('demandas', { acao: 'resposta_xlsx', obra_id: O, id: criada.id })
+    const wbResp = new ExcelJS.Workbook()
+    await wbResp.xlsx.load(Buffer.from(resp.base64, 'base64'))
+    const abaRoc = wbResp.worksheets.find((w) => w.name === 'Equipe Roçada')
+    const cabResp = (abaRoc?.getRow(1).values ?? []).filter(Boolean)
+    const fotosResp = wbResp.worksheets.reduce((s, w) => s + w.getImages().length, 0)
+    check(
+      'demandas: resposta_xlsx devolve a planilha no layout do fiscal (uma aba por grupo, Nº do tipo, situação e atendido em) com as fotos nas células',
+      resp.arquivo === `TRO T-${STAMP}.xlsx` &&
+        resp.itens === 2 &&
+        resp.fotos === 2 &&
+        wbResp.worksheets.length === 2 &&
+        !!abaRoc &&
+        cabResp.includes('Nº TRO') &&
+        cabResp.includes('EVIDÊNCIA') &&
+        cabResp.includes('CORREÇÃO') &&
+        cabResp.at(-2) === 'SITUAÇÃO' &&
+        cabResp.at(-1) === 'ATENDIDO EM' &&
+        fotosResp === 2,
+      JSON.stringify({
+        arquivo: resp.arquivo,
+        itens: resp.itens,
+        fotos: resp.fotos,
+        abas: wbResp.worksheets.map((w) => [w.name, w.getImages().length]),
+        cab: cabResp
+      })
+    )
+
     // alerta de prazo: o item vencido alerta (crítico) e o alerta some quando a demanda sai
     const rAl = (await chamar('alertas', { acao: 'recalcular', obra_id: O })).resultados[0]
     const alD = (await chamar('alertas', { acao: 'listar', obra_id: O, status: 'aberto' })).filter(
@@ -1842,6 +2294,204 @@ try {
         feito: exFeito,
         depois: alDepois.map((a) => a.status)
       })
+    )
+  }
+
+  // ── 8d. Diário de obra (migração 0084) ─────────────────────────────────────────────────────────
+  // Na obra principal: a proposta do dia do lançamento de produção, o rascunho, a recusa do banco, aprovar (trava),
+  // reabrir, listar, detalhe e excluir com confirmação. O conector do sistema de diário de obra: o status diz se está
+  // habilitado; com E2E_ANON e um god, e a função apontando para a API falsa (scripts/diario-local/api-falsa.mjs), o
+  // roteiro liga a capacidade e conecta por fora (o token não passa pela IA), confere obras, vincular, relatórios e o
+  // envio "não confirmado", e desfaz no fim.
+  {
+    const mont = await chamar('diario', { acao: 'montar', obra_id: O, data: ontem })
+    const ativ = mont.atividades.find((x) => Number(x.quantidade) === 150)
+    const salvo = await chamar('diario', {
+      acao: 'salvar',
+      obra_id: O,
+      diario: {
+        data: ontem,
+        clima: { manha: 'bom', tarde: 'nublado' },
+        efetivo: [
+          { funcao: 'Encarregado', quantidade: 1 },
+          { funcao: 'Ajudante', quantidade: 4 }
+        ],
+        equipamentos: mont.equipamentos,
+        atividades: mont.atividades,
+        ocorrencias: 'Sem ocorrências',
+        ...(mont.fotos[0]
+          ? { fotos: [{ foto_id: mont.fotos[0].foto_id, legenda: mont.fotos[0].legenda_sugerida }] }
+          : {})
+      }
+    })
+    const semFuncao = await tentar('diario', {
+      acao: 'salvar',
+      obra_id: O,
+      diario: { data: ontem, efetivo: [{ funcao: ' ', quantidade: 2 }] }
+    })
+    const aprov = await chamar('diario', { acao: 'aprovar', obra_id: O, diario_id: salvo.id })
+    const travado = await tentar('diario', {
+      acao: 'salvar',
+      obra_id: O,
+      diario: { id: salvo.id, ocorrencias: 'outra' }
+    })
+    const exAprovado = await chamar('diario', { acao: 'excluir', obra_id: O, diario_id: salvo.id })
+    const reab = await chamar('diario', { acao: 'reabrir', obra_id: O, diario_id: salvo.id })
+    const listaR = await chamar('diario', { acao: 'listar', obra_id: O })
+    const det = await chamar('diario', { acao: 'detalhe', obra_id: O, data: ontem })
+    check(
+      'diario: montar propõe o dia pelos lançamentos; salvar grava o rascunho; o banco recusa a função vazia; aprovar trava (salvar e excluir pedem reabrir) e grava o retrato; reabrir, listar e detalhe (com o retrato da última aprovação)',
+      mont.lancamentos >= 1 &&
+        !!ativ &&
+        !!ativ.executor &&
+        salvo.diario?.situacao === 'rascunho' &&
+        salvo.diario?.clima?.tarde === 'nublado' &&
+        Number(salvo.diario?.efetivo_total) === 5 &&
+        semFuncao.erro &&
+        /informe a função/.test(semFuncao.texto) &&
+        aprov.situacao === 'aprovado' &&
+        !!aprov.aprovado_em &&
+        aprov.retrato?.aprovado_em === aprov.aprovado_em &&
+        Array.isArray(aprov.retrato?.demandas) &&
+        det.diario?.retrato?.aprovado_em === aprov.aprovado_em &&
+        travado.erro &&
+        /já foi aprovado: reabra-o/.test(travado.texto) &&
+        exAprovado.precisa_confirmar === true &&
+        /reabra-o/.test(exAprovado.impacto?.aviso ?? '') &&
+        reab.situacao === 'rascunho' &&
+        reab.aprovado_em === aprov.aprovado_em &&
+        listaR.length === 1 &&
+        listaR[0].id === salvo.id &&
+        det.diario?.id === salvo.id &&
+        det.diario?.atividades?.length === mont.atividades.length &&
+        det.fotos.length === (mont.fotos[0] ? 1 : 0),
+      JSON.stringify({
+        ativ,
+        salvo: salvo.diario?.situacao,
+        semFuncao: semFuncao.texto.slice(0, 80),
+        travado: travado.texto.slice(0, 80),
+        lista: listaR.length,
+        fotos: det.fotos.length
+      })
+    )
+
+    // conector
+    const st0 = await chamar('diario', { acao: 'status', obra_id: O })
+    const local = /^(host\.docker\.internal|localhost|127\.0\.0\.1)(:\d+)?$/.test(
+      st0.servidor ?? ''
+    )
+    if (!st0.habilitada) {
+      const semCap = await tentar('diario', { acao: 'obras', obra_id: O })
+      check(
+        'diario: sem a capacidade da empresa o conector recusa com o motivo',
+        semCap.erro && /não está habilitado/.test(semCap.texto),
+        semCap.texto.slice(0, 90)
+      )
+    }
+    if (!st0.conectada && local && process.env.E2E_ANON && eu.usuario.role === 'god') {
+      const { iniciarApiFalsa, TOKEN_FALSO, PORTA_PADRAO } =
+        await import('../scripts/diario-local/api-falsa.mjs')
+      let api = null
+      try {
+        api = await iniciarApiFalsa(PORTA_PADRAO)
+      } catch (e) {
+        if (e?.code !== 'EADDRINUSE') throw e
+      }
+      const { createClient } = await import('@supabase/supabase-js')
+      const sbG = createClient(URL_LOCAL, process.env.E2E_ANON, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      })
+      const { data: ses } = await sbG.auth.signInWithPassword({ email: EMAIL, password: SENHA })
+      const [{ empresa_id: EMPD }] = (
+        await chamar('consultar', {
+          tabela: 'obras',
+          filtros: [{ coluna: 'id', op: 'eq', valor: O }]
+        })
+      ).linhas
+      const fnG = async (body) => {
+        const r = await fetch(`${URL_LOCAL}/functions/v1/diario-obra`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${ses.session.access_token}`,
+            apikey: process.env.E2E_ANON,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(body)
+        })
+        return { status: r.status, j: await r.json().catch(() => null) }
+      }
+      const ligou = !st0.habilitada
+      try {
+        if (ligou)
+          await sbG
+            .from('empresa_capacidade')
+            .upsert({ empresa_id: EMPD, chave: 'diario_obra', valor: true })
+        const con = await fnG({ acao: 'conectar', empresa_id: EMPD, token: TOKEN_FALSO })
+        const obrasL = await chamar('diario', { acao: 'obras', obra_id: O })
+        const vinc = await chamar('diario', {
+          acao: 'vincular',
+          obra_id: O,
+          externo_obra_id: 'obra-100'
+        })
+        const trocar = await chamar('diario', {
+          acao: 'vincular',
+          obra_id: O,
+          externo_obra_id: 'obra-200'
+        })
+        const rels = await chamar('diario', { acao: 'relatorios', obra_id: O, limite: 2 })
+        const st1 = await chamar('diario', { acao: 'status', obra_id: O })
+        await chamar('diario', { acao: 'aprovar', obra_id: O, diario_id: salvo.id })
+        const env = await chamar('diario', { acao: 'enviar', obra_id: O, diario_id: salvo.id })
+        await chamar('diario', { acao: 'reabrir', obra_id: O, diario_id: salvo.id })
+        check(
+          'diario: conector com a API falsa — obras de lá, vincular (trocar pede confirmação), relatórios, status e o envio que responde "gravação não confirmada" sem erro',
+          con.status === 200 &&
+            obrasL.obras?.length === 2 &&
+            vinc.vinculada === true &&
+            vinc.vinculo?.externo_obra_nome === 'Conserva BR-060 (teste)' &&
+            trocar.precisa_confirmar === true &&
+            rels.relatorios?.length === 2 &&
+            st1.conectada === true &&
+            st1.vinculo?.externo_obra_id === 'obra-100' &&
+            st1.gravacao_confirmada === false &&
+            env.enviado === false &&
+            env.codigo === 'GRAVACAO_NAO_CONFIRMADA' &&
+            /ainda não foi confirmada/.test(env.motivo ?? ''),
+          JSON.stringify({
+            con: con.status,
+            obras: obrasL.obras?.length,
+            trocar: trocar.impacto,
+            env
+          })
+        )
+      } finally {
+        await fnG({ acao: 'desconectar', empresa_id: EMPD })
+        if (ligou)
+          await sbG
+            .from('empresa_capacidade')
+            .delete()
+            .eq('empresa_id', EMPD)
+            .eq('chave', 'diario_obra')
+        await api?.fechar()
+      }
+    } else if (!local) {
+      console.log(
+        `· diario: conector pulado (a função aponta para ${st0.servidor}; no stack local use DIARIO_OBRA_API_URL=http://host.docker.internal:5598/)`
+      )
+    }
+
+    const exPedido = await chamar('diario', { acao: 'excluir', obra_id: O, diario_id: salvo.id })
+    const exFeito = await chamar('diario', {
+      acao: 'excluir',
+      obra_id: O,
+      diario_id: salvo.id,
+      confirmar: true
+    })
+    const depois = await chamar('diario', { acao: 'listar', obra_id: O })
+    check(
+      'diario: excluir o rascunho pede confirmação e exclui',
+      exPedido.precisa_confirmar === true && exFeito.excluido === salvo.id && depois.length === 0,
+      JSON.stringify({ pedido: exPedido.impacto, feito: exFeito })
     )
   }
 

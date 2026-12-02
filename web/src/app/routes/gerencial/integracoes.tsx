@@ -9,6 +9,7 @@ import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useAuthStore } from '@/stores/auth-store'
 import { useCapacidades, useDefinirCapacidade } from '@/features/integracoes/hooks'
 import { SigaIntegracao } from '@/features/integracoes/SigaIntegracao'
+import { DiarioObraIntegracao } from '@/features/integracoes/DiarioObraIntegracao'
 
 /**
  * Integrações da empresa: o que está habilitado para ela e a conexão com os sistemas de fora. É aqui que uma
@@ -95,8 +96,13 @@ function Inner(): ReactNode {
             ) : null}
 
             <Secao titulo="Conexões" nota="A conta da FleetHub é conectada em Gerencial › Frota.">
-              {capacidades.integracao_siga ? (
-                <SigaIntegracao empresaId={empresaId} podeGerenciar podeDiagnosticar={god} />
+              {capacidades.integracao_siga || capacidades.diario_obra ? (
+                <div className="space-y-3">
+                  {capacidades.integracao_siga ? (
+                    <SigaIntegracao empresaId={empresaId} podeGerenciar podeDiagnosticar={god} />
+                  ) : null}
+                  {capacidades.diario_obra ? <DiarioObraIntegracao empresaId={empresaId} /> : null}
+                </div>
               ) : (
                 <Vazio>
                   {god

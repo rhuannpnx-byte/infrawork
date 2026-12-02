@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   LONGE_DA_RODOVIA_M,
+  distanciaPelaPosicao,
   eixoMaisPerto,
+  latLngDaPosicao,
   longeDaRodovia,
   posicaoPelaDistancia,
   projetarNoEixo,
@@ -305,5 +307,90 @@ describe('eixoGps: BR-060 e BR-452 reais', () => {
     const ms = (performance.now() - t0) / n
     console.info(`[desempenho] ${ms.toFixed(3)} ms por posição (BR-060 + BR-452, ${REAIS.reduce((s, e) => s + e.pontos.length, 0)} pontos)`)
     expect(ms).toBeLessThan(20)
+  })
+})
+
+// ── a volta: posição (metros internos) → ponto no mapa ("Abrir no mapa" do item de demanda) ─────────────────────────
+describe('eixoGps: posição → lat/lng e de volta (ida e volta)', () => {
+  /** distância entre dois pontos em metros (haversine) */
+  const metros = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
+    distanciaM([a.lng, a.lat], [b.lng, b.lat])
+
+  it('sem marcos: o ponto da posição projeta de volta na mesma posição (erro < 1 m) e cai no eixo', () => {
+    const eixo: EixoGeo = {
+      pontos: PONTOS,
+      marcos: [],
+      comprimento_m: comprimentoDoTracado,
+      geometry_comprimento_m: comprimentoDoTracado,
+    }
+    for (const pos of posicoesDeTeste(comprimentoDoTracado)) {
+      const ponto = latLngDaPosicao(eixo, pos)!
+      const volta = projetarNoEixo(eixo, ponto.lat, ponto.lng)!
+      expect(Math.abs(volta.posicao_m - pos), `posição ${pos}`).toBeLessThan(1)
+      expect(volta.afastamento_m).toBeLessThan(0.5)
+      // e o ponto é o da regra do mapa do web (o mesmo lugar, a menos da reamostragem a cada 50 m)
+      expect(metros(ponto, coordDaPosicao(TRACADO, pos))).toBeLessThan(2)
+    }
+  })
+
+  for (const sentido of ['natural', 'invertido'] as const)
+    it(`com marcos de km, sentido ${sentido}: distância ↔ posição são a mesma conta ao contrário`, () => {
+      const ctx: TrechoCtx = {
+        unidade_espaco_padrao: 'km',
+        marcador_valor_inicial: sentido === 'natural' ? 190 : 193.2,
+        geometry_sentido: sentido,
+        geometry_comprimento_m: comprimentoDoTracado,
+      }
+      const marcos = [190, 191, 192, 193].map((km) => {
+        const pos = (sentido === 'natural' ? km - 190 : 193.2 - km) * 1000
+        const { lat, lng } = coordDaPosicao(TRACADO, pos)
+        return marco(km, lat, lng, ctx)
+      })
+      const eixo: EixoGeo = {
+        pontos: PONTOS,
+        marcos: [...marcos].sort((a, b) => a.dist_m - b.dist_m),
+        comprimento_m: comprimentoDoTracado,
+        geometry_comprimento_m: comprimentoDoTracado,
+      }
+      for (const pos of posicoesDeTeste(comprimentoDoTracado)) {
+        // nas duas pontas a ida prende a posição ao local (e a volta, a distância ao traçado): 10 cm de folga
+        const folga = pos === 0 || pos === comprimentoDoTracado ? 0.1 : 1e-6
+        expect(Math.abs(posicaoPelaDistancia(eixo, distanciaPelaPosicao(eixo, pos)) - pos)).toBeLessThan(folga)
+        const ponto = latLngDaPosicao(eixo, pos)!
+        expect(Math.abs(projetarNoEixo(eixo, ponto.lat, ponto.lng)!.posicao_m - pos), `posição ${pos}`).toBeLessThan(1)
+      }
+    })
+
+  it('um marco só e as pontas: a posição fica dentro do local e o ponto dentro do traçado', () => {
+    const eixo: EixoGeo = {
+      pontos: PONTOS,
+      marcos: [{ km: 191, dist_m: 1050, posicao_m: 1000 }],
+      comprimento_m: comprimentoDoTracado,
+      geometry_comprimento_m: comprimentoDoTracado,
+    }
+    expect(distanciaPelaPosicao(eixo, 1000)).toBeCloseTo(1050, 6)
+    // antes do início do local: a posição 0, que é onde a ida chega
+    expect(posicaoPelaDistancia(eixo, distanciaPelaPosicao(eixo, -50))).toBeCloseTo(0, 6)
+    const fim = latLngDaPosicao(eixo, 1e9)!
+    const ultimo = PONTOS[PONTOS.length - 1]!
+    expect(metros(fim, { lat: ultimo[0], lng: ultimo[1] })).toBeLessThan(0.01)
+    expect(latLngDaPosicao({ ...eixo, pontos: [] }, 100)).toBeNull()
+  })
+
+  it('BR-060 e BR-452 reais: no km de cada uma das 425 placas, o ponto do mapa fica onde a placa projeta no eixo', () => {
+    let piorPosicao = 0
+    let piorPonto = 0
+    for (const e of REAIS)
+      for (const [, lat, lng] of e.placas) {
+        const p = projetarNoEixo(e, lat, lng)!
+        const ponto = latLngDaPosicao(e, p.posicao_m)!
+        const volta = projetarNoEixo(e, ponto.lat, ponto.lng)!
+        piorPosicao = Math.max(piorPosicao, Math.abs(volta.posicao_m - p.posicao_m))
+        // o ponto do mapa está no eixo, à distância da placa igual ao afastamento dela
+        piorPonto = Math.max(piorPonto, Math.abs(metros(ponto, { lat, lng }) - p.afastamento_m))
+      }
+    console.info(`[ida e volta] placas reais: posição volta com erro máximo de ${piorPosicao.toFixed(2)} m; ponto do mapa a ${piorPonto.toFixed(2)} m do pé da placa no eixo`)
+    expect(piorPosicao).toBeLessThan(1)
+    expect(piorPonto).toBeLessThan(2)
   })
 })

@@ -1,13 +1,17 @@
 import Dexie, { type EntityTable, type Table } from 'dexie'
 import type {
   CatCatalogo,
+  CatDemandaFoto,
+  CatDemandas,
   CatEixo,
   CatObra,
   CatPainel,
+  CatProgramacao,
   DraftCarreteiroSiga,
   DraftFicha,
   DraftParteDiariaSiga,
   OutCarreteiroSiga,
+  OutDemanda,
   OutFicha,
   OutFoto,
   OutParteDiariaSiga,
@@ -38,6 +42,10 @@ class CampoDatabase extends Dexie {
   pacote_siga!: Table<PacoteSigaParte, [string, string, string]>
   pacote_estado!: Table<PacoteEstado, [string, string]>
   cat_eixo!: Table<CatEixo, [string, string]>
+  cat_demandas!: EntityTable<CatDemandas, 'obraId'>
+  cat_demanda_foto!: EntityTable<CatDemandaFoto, 'id'>
+  out_demanda!: EntityTable<OutDemanda, 'id'>
+  cat_programacao!: EntityTable<CatProgramacao, 'obraId'>
 
   constructor() {
     super('infrawork_campo')
@@ -77,6 +85,20 @@ class CampoDatabase extends Dexie {
     // sem internet (`campo_eixos`, migração 0078). Só acrescenta a tabela; filas e rascunhos ficam como estão.
     this.version(6).stores({
       cat_eixo: '&[obraId+trechoId], obraId',
+    })
+    // v7: demandas do cliente (migração 0082): a lista por obra (`cat_demandas`), as fotos de evidência dos itens
+    // pendentes para abrir sem sinal (`cat_demanda_foto`) e a fila dos atendimentos (`out_demanda`); a fila de fotos
+    // ganha o índice do item de demanda (a foto da correção). As filas e os rascunhos ficam como estão.
+    this.version(7).stores({
+      out_foto: '&id, syncStatus, obraId, capturedAt, producaoId, demandaItemId',
+      cat_demandas: '&obraId',
+      cat_demanda_foto: '&id, obraId, itemId',
+      out_demanda: '&id, syncStatus, obraId, itemId, capturedAt',
+    })
+    // v8: a programação semanal por obra (migração 0083): a semana atual e a próxima com o executado, para o
+    // apontador ver a semana e lançar pelo item sem sinal. Só acrescenta a tabela; filas e rascunhos ficam como estão.
+    this.version(8).stores({
+      cat_programacao: '&obraId',
     })
   }
 }

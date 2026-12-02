@@ -50,5 +50,10 @@ export const ROTAS = [
   '/acompanhamento/siga-lancamentos',
   '/acompanhamento/conserva',
   '/acompanhamento/conserva/cadastro',
+  '/acompanhamento/conserva/demandas',
+  '/acompanhamento/conserva/programacao',
+  '/acompanhamento/conserva/diario',
+  '/acompanhamento/conserva/mapa',
+  '/acompanhamento/conserva/medicao',
   '/lancar'
 ]

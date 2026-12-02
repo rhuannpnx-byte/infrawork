@@ -1,4 +1,4 @@
-import type { CatCatalogo, CatEixo } from '@/core/db/entities'
+import type { CatCatalogo, CatDemandas, CatEixo, CatProgramacao } from '@/core/db/entities'
 import { locaisComEixo, precisaDosEixos } from '@/lib/frentes'
 import { NOME_DO_MODULO, moduloLigado, type ModuloPacote, type PacoteEstado } from './pacotes'
 
@@ -7,9 +7,11 @@ import { NOME_DO_MODULO, moduloLigado, type ModuloPacote, type PacoteEstado } fr
  *
  * O que os cartões de uma obra precisam: o catálogo geral dela (Produção, Viagens e Fotos), na obra que usa o km
  * pela posição do celular (a conserva) o eixo de cada local com traçado e, na obra ligada ao SIGA, o pacote de cada
- * módulo do SIGA que está ligado ou em simulação (Carreteiro e Parte Diária). "Funciona sem sinal" só vale com TUDO
- * isso guardado no aparelho. Um eixo guardado de versão anterior continua valendo (como o pacote antigo) até o novo
- * chegar.
+ * módulo do SIGA que está ligado ou em simulação (Carreteiro e Parte Diária), na obra de conserva ou na que tem
+ * demandas do cliente, a lista de demandas e, na obra de conserva ou na que tem programação semanal, a programação.
+ * "Funciona sem sinal" só vale com TUDO isso guardado no aparelho. Um eixo
+ * guardado de versão anterior continua valendo (como o pacote antigo) até o novo chegar. As fotos de evidência das
+ * demandas não entram na conta (têm limite de espaço): "Dados no aparelho" diz quantas estão guardadas.
  */
 
 /** O que as telas de um módulo precisam saber sobre as listas do SIGA guardadas. */
@@ -49,7 +51,7 @@ export function situacaoDoEstado(
   }
 }
 
-export type ChaveDaPeca = 'catalogo' | 'eixos' | ModuloPacote
+export type ChaveDaPeca = 'catalogo' | 'eixos' | 'demandas' | 'programacao' | ModuloPacote
 
 export interface PecaDaObra {
   chave: ChaveDaPeca
@@ -72,6 +74,35 @@ export interface ProntidaoDaObra {
   atualizando: boolean
 }
 
+/**
+ * A obra precisa da lista de demandas no aparelho: a de conserva sempre (as demandas do cliente moram nela) e
+ * qualquer outra que já tenha tipos ou itens. Servidor sem as demandas (anterior à migração 0082): não precisa.
+ */
+export function precisaDasDemandas(
+  catalogo: Pick<CatCatalogo, 'obra'>,
+  demandas: { semSuporte?: boolean; tipos: number; itens: number } | null | undefined,
+): boolean {
+  if (demandas?.semSuporte) return false
+  return catalogo.obra?.modalidade === 'conserva' || (!!demandas && demandas.tipos + demandas.itens > 0)
+}
+
+/**
+ * A obra precisa da programação semanal no aparelho: a de conserva sempre (a programação é dela) e qualquer outra que
+ * já tenha itens programados na semana atual ou na próxima. Servidor sem a programação (anterior à migração 0083):
+ * não precisa.
+ */
+export function precisaDaProgramacao(
+  catalogo: Pick<CatCatalogo, 'obra'>,
+  programacao: { semSuporte?: boolean; itens: number } | null | undefined,
+): boolean {
+  if (programacao?.semSuporte) return false
+  return catalogo.obra?.modalidade === 'conserva' || (!!programacao && programacao.itens > 0)
+}
+
+/** Quantos itens a programação guardada tem (as duas semanas). */
+export const itensProgramados = (p: Pick<CatProgramacao, 'semanas'>): number =>
+  p.semanas.reduce((s, x) => s + x.itens.length, 0)
+
 const NOME_DA_PECA: Record<ModuloPacote, string> = {
   carreteiro: 'as listas do Carreteiro',
   parte_diaria: 'as listas da Parte Diária',
@@ -87,6 +118,10 @@ export function prontidaoDaObra(p: {
   baixando: (modulo: ModuloPacote) => boolean
   /** os eixos guardados no aparelho (de todas as obras; vale o da obra do catálogo) */
   eixos?: Pick<CatEixo, 'obraId' | 'trechoId' | 'fetchedAt'>[]
+  /** a lista de demandas guardada da obra (null = ainda não baixada) */
+  demandas?: Pick<CatDemandas, 'fetchedAt' | 'semSuporte' | 'tipos' | 'itens'> | null
+  /** a programação semanal guardada da obra (null = ainda não baixada) */
+  programacao?: Pick<CatProgramacao, 'fetchedAt' | 'semSuporte' | 'semanas'> | null
 }): ProntidaoDaObra {
   const { catalogo } = p
   const pecas: PecaDaObra[] = [
@@ -112,6 +147,35 @@ export function prontidaoDaObra(p: {
         motivo: null,
       })
     }
+  }
+  const d = p.demandas
+  if (
+    catalogo &&
+    precisaDasDemandas(
+      catalogo,
+      d && { semSuporte: d.semSuporte, tipos: d.tipos.length, itens: d.itens.length },
+    )
+  ) {
+    pecas.push({
+      chave: 'demandas',
+      nome: 'a lista de demandas',
+      guardadoEm: p.demandas?.fetchedAt ?? null,
+      baixando: p.baixandoCatalogo,
+      motivo: null,
+    })
+  }
+  const pr = p.programacao
+  if (
+    catalogo &&
+    precisaDaProgramacao(catalogo, pr && { semSuporte: pr.semSuporte, itens: itensProgramados(pr) })
+  ) {
+    pecas.push({
+      chave: 'programacao',
+      nome: 'a programação da semana',
+      guardadoEm: pr?.fetchedAt ?? null,
+      baixando: p.baixandoCatalogo,
+      motivo: null,
+    })
   }
   if (catalogo) {
     for (const modulo of ['carreteiro', 'parte_diaria'] as const) {

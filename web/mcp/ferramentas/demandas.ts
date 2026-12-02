@@ -3,6 +3,12 @@ import { z } from 'zod'
 import { ctxAtual, fn, rpc } from '../contexto'
 import { CONFIRMAR, exigir, ferramenta, pedirConfirmacao } from '../ferramenta'
 import { eq, gravar, ler, type Filtro } from '../lib/banco'
+import {
+  gerarRespostaDemandas,
+  nomeDaResposta,
+  type FotoResposta
+} from '@/lib/xlsx/demandas/exportar'
+import { itemParaResposta, type ItemParaResposta } from '@/features/conserva/demandas/resposta'
 
 const OBRA = z.string().uuid().describe('id da obra')
 const MOMENTO = z
@@ -12,6 +18,7 @@ const MOMENTO = z
   )
 
 const SITUACAO_ITEM = z.enum(['aberto', 'em_atendimento', 'atendido', 'cancelado'])
+const DATA = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'AAAA-MM-DD')
 
 const TIPO = z.object({
   id: z
@@ -149,6 +156,146 @@ async function apagarFotos(ids: string[]) {
   return removidas
 }
 
+/** Em lotes de 100 (a lista de ids vai no endereço da consulta). */
+async function emLotes<T>(ids: string[], f: (lote: string[]) => Promise<T[]>): Promise<T[]> {
+  const out: T[] = []
+  for (let i = 0; i < ids.length; i += 100) out.push(...(await f(ids.slice(i, i + 100))))
+  return out
+}
+
+type ItemDaResposta = ItemParaResposta & { id: string; demanda_id: string }
+
+/** A planilha de resposta (layout do fiscal) das demandas escolhidas, em base64. */
+async function respostaXlsx(
+  obraId: string,
+  o: {
+    ids?: string[]
+    de?: string
+    ate?: string
+    situacao?: string
+    somentePendentes: boolean
+    incluirFotos: boolean
+  }
+) {
+  const daObra: Filtro[] = [eq('obra_id', obraId)]
+  let ids = o.ids
+  if (!ids) {
+    const dems = await ler<{ id: string }>('vw_demanda_resumo', {
+      colunas: 'id',
+      filtros: [
+        ...daObra,
+        ...(o.de
+          ? [{ coluna: 'recebida_em', op: 'gte' as const, valor: `${o.de}T00:00:00-03:00` }]
+          : []),
+        ...(o.ate
+          ? [{ coluna: 'recebida_em', op: 'lte' as const, valor: `${o.ate}T23:59:59.999-03:00` }]
+          : []),
+        ...(o.situacao ? [eq('situacao', o.situacao)] : [])
+      ],
+      limite: 5000
+    })
+    ids = dems.map((d) => d.id)
+  }
+  if (!ids.length) throw new Error('Nenhuma demanda para a resposta.')
+  const pendentes: Filtro[] = o.somentePendentes
+    ? [{ coluna: 'situacao', op: 'in', valor: ['aberto', 'em_atendimento'] }]
+    : []
+  const itens = (
+    await emLotes(ids, (lote) =>
+      ler<ItemDaResposta>('vw_demanda_item', {
+        filtros: [...daObra, { coluna: 'demanda_id', op: 'in', valor: lote }, ...pendentes],
+        limite: 20_000
+      })
+    )
+  ).sort(
+    (a, b) =>
+      a.tipo_nome.localeCompare(b.tipo_nome, 'pt-BR') ||
+      a.numero.localeCompare(b.numero, 'pt-BR', { numeric: true }) ||
+      a.ordem - b.ordem
+  )
+  if (!itens.length) throw new Error('Nenhum item para a resposta.')
+  const locais = (
+    await ler<{
+      id: string
+      unidade_espaco_padrao: 'km' | 'm' | 'estaca' | 'custom'
+      unidade_custom_divisor_m: number | null
+      marcador_valor_inicial: number | null
+      geometry_sentido: 'natural' | 'invertido' | null
+    }>('obra_trecho', {
+      colunas:
+        'id, unidade_espaco_padrao, unidade_custom_divisor_m, marcador_valor_inicial, geometry_sentido',
+      filtros: daObra
+    })
+  ).map((l) => ({
+    ...l,
+    unidade_custom_divisor_m:
+      l.unidade_custom_divisor_m == null ? null : Number(l.unidade_custom_divisor_m),
+    marcador_valor_inicial: Number(l.marcador_valor_inicial ?? 0)
+  }))
+  const fotos = o.incluirFotos
+    ? await emLotes(
+        itens.map((i) => i.id),
+        (lote) =>
+          ler<{
+            id: string
+            demanda_item_id: string
+            papel: string
+            storage_key: string
+            width: number | null
+            height: number | null
+          }>('acompanhamento_foto', {
+            colunas: 'id, demanda_item_id, papel, storage_key, width, height',
+            filtros: [
+              { coluna: 'demanda_item_id', op: 'in', valor: lote },
+              { coluna: 'excluida_em', op: 'is', valor: null }
+            ],
+            ordem: [{ coluna: 'created_at' }]
+          })
+      )
+    : []
+  const bytes = new Map<string, FotoResposta>()
+  const sb = ctxAtual().sb
+  for (const f of fotos) {
+    const { data, error } = await sb.storage.from('acompanhamento-fotos').download(f.storage_key)
+    if (error || !data) continue
+    bytes.set(f.id, {
+      dados: new Uint8Array(await data.arrayBuffer()),
+      largura: f.width,
+      altura: f.height
+    })
+  }
+  const daFoto = (itemId: string, papel: string): FotoResposta[] =>
+    fotos
+      .filter((f) => f.demanda_item_id === itemId && f.papel === papel)
+      .map((f) => bytes.get(f.id))
+      .filter((x): x is FotoResposta => !!x)
+  const [obra] = await ler<{ codigo: string }>('obras', {
+    colunas: 'id, codigo',
+    filtros: [eq('id', obraId)]
+  })
+  const buf = await gerarRespostaDemandas(
+    itens.map((i) =>
+      itemParaResposta(i, locais, {
+        evidencias: daFoto(i.id, 'evidencia'),
+        correcoes: daFoto(i.id, 'correcao')
+      })
+    )
+  )
+  // hoje no horário de Brasília (o nome do arquivo leva a data)
+  const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10)
+  return {
+    arquivo: nomeDaResposta(
+      itens.map((i) => ({ tipo: i.tipo_nome, numero: i.numero })),
+      obra?.codigo ?? 'obra',
+      hoje
+    ),
+    demandas: new Set(itens.map((i) => i.demanda_id)).size,
+    itens: itens.length,
+    fotos: bytes.size,
+    base64: Buffer.from(new Uint8Array(buf)).toString('base64')
+  }
+}
+
 export const demandas = ferramenta({
   nome: 'demandas',
   titulo: 'Demandas do cliente: pedidos com prazo e atendimento',
@@ -163,7 +310,10 @@ export const demandas = ferramenta({
     'arquivo_nome, existentes recusar|ignorar }; sem confirmar devolve a prévia) | desfazer_importacao ' +
     '(importacao_id) | atender (item_id; situacao padrão atendido, obs, producao_id para ligar o lançamento, ' +
     'foto_base64 da correção) | reabrir (item_id) | foto (item_id, papel evidencia|correcao, arquivo_base64) | ' +
-    'excluir (id da demanda). Posição: km_inicial/km_final na unidade do local (o banco converte) ou posicao_*_m. ' +
+    'excluir (id da demanda) | resposta_xlsx (a planilha de resposta no layout do fiscal em base64: uma aba por ' +
+    'grupo, as colunas do pedido, a foto de evidência e a de correção sobre as células, SITUAÇÃO e ATENDIDO EM; ' +
+    'para id/ids das demandas ou as recebidas entre de e ate, com situacao e somente_pendentes). Posição: ' +
+    'km_inicial/km_final na unidade do local (o banco converte) ou posicao_*_m. ' +
     'Prazo do item = o do item, senão o da demanda, senão chegada + prazo_horas do tipo; data sem hora vale até ' +
     '23:59:59 (-03:00).',
   entrada: {
@@ -179,16 +329,28 @@ export const demandas = ferramenta({
       'atender',
       'reabrir',
       'foto',
-      'excluir'
+      'excluir',
+      'resposta_xlsx'
     ]),
     obra_id: OBRA,
-    id: z.string().uuid().optional().describe('detalhe e excluir: a demanda'),
+    id: z.string().uuid().optional().describe('detalhe, excluir e resposta_xlsx: a demanda'),
+    ids: z.array(z.string().uuid()).optional().describe('resposta_xlsx: as demandas da resposta'),
+    de: DATA.optional().describe('resposta_xlsx: recebidas a partir de (sem id/ids)'),
+    ate: DATA.optional().describe('resposta_xlsx: recebidas até (sem id/ids)'),
+    somente_pendentes: z
+      .boolean()
+      .optional()
+      .describe('resposta_xlsx: só os itens abertos e em atendimento'),
+    incluir_fotos: z
+      .boolean()
+      .optional()
+      .describe('resposta_xlsx: embute as fotos de evidência e de correção (padrão true)'),
     tipos: z.array(TIPO).optional(),
     demanda: DEMANDA.optional().describe('salvar'),
     situacao: z
       .enum(['aberta', 'em_atendimento', 'atendida', 'cancelada'])
       .optional()
-      .describe('listar: situação da demanda'),
+      .describe('listar e resposta_xlsx: situação da demanda'),
     situacao_item: SITUACAO_ITEM.optional().describe('itens: situação do item'),
     tipo: z.string().optional().describe('listar/itens: nome do tipo'),
     numero: z.string().optional().describe('listar: número da demanda'),
@@ -470,6 +632,15 @@ export const demandas = ferramenta({
         const fotos_apagadas = fotos.length ? await apagarFotos(fotos.map((f) => f.id)) : 0
         return { excluida: id, fotos_apagadas }
       }
+      case 'resposta_xlsx':
+        return respostaXlsx(a.obra_id, {
+          ids: a.ids ?? (a.id ? [a.id] : undefined),
+          de: a.de,
+          ate: a.ate,
+          situacao: a.situacao,
+          somentePendentes: a.somente_pendentes ?? false,
+          incluirFotos: a.incluir_fotos ?? true
+        })
     }
   }
 })

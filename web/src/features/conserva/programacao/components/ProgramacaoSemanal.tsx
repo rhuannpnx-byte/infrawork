@@ -1,0 +1,564 @@
+/**
+ * Programação semanal da conserva: o que cada frente vai fazer na semana, o cronograma que vai ao centro de operação
+ * do cliente (para ele avisar a sinalização), ligado ao executado pelos lançamentos.
+ *
+ * Aba Semana: o seletor (abre na próxima semana de quinta a domingo e na atual de segunda a quarta), a situação
+ * (rascunho ou enviada, com quem e quando), os indicadores, a grade por frente e as ajudas de montagem (sugerir a
+ * partir de onde cada um parou, copiar a semana anterior, programar as demandas pendentes), o envio, a reabertura e
+ * a planilha. Aba Programado × executado: a semana passada item a item, com os lançamentos que caíram em cada um.
+ */
+import { useMemo, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
+import { ChevronDown, Download, Lock, Plus, Send, Unlock, Wand2 } from 'lucide-react'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Dropdown, DropdownItem, DropdownLabel } from '@/components/ui/dropdown'
+import { EstadoConsulta } from '@/components/ui/estado'
+import { BarraAvanco, FaixaIndicadores, Indicador } from '@/components/ui/indicador'
+import { TabPill } from '@/components/ui/TabPill'
+import { useConfirm } from '@/components/modals/ConfirmDialog'
+import { dataHoraBR } from '@/features/conserva/demandas/prazo'
+import { useEquipamentosObra, useFrentes, useLancamentosConserva } from '@/features/conserva/hooks'
+import { useEquipes } from '@/features/planejamento/hooks/equipes'
+import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
+import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { diaMesBR, hojeLocalISO } from '@/lib/format/local-date'
+import { contar, rotuloProgramacaoSituacao } from '@/lib/rotulos'
+import { useAuthStore } from '@/stores/auth-store'
+import type { ProgramacaoItemExecucao } from '@/types/programacao'
+import { km } from '../execucao'
+import { baixarPlanilhaProgramacao } from '../exportar'
+import {
+  useCopiarProgramacao,
+  useDemandasPendentes,
+  useEnviarProgramacao,
+  useItensSemana,
+  useSalvarProgramacao,
+  useSemanaProgramacao
+} from '../hooks'
+import { opcoesInterdicao, reordenar, type Cadastro, type LocalCad } from '../itens'
+import { momentoDaSemana, rotuloSemana, semanaPadrao, somarDias } from '../semana'
+import { DemandasSemanaDialog } from './DemandasSemanaDialog'
+import { descricaoDoItem, LancamentosDoItemPainel } from './Execucao'
+import { GradeProgramacao, type GrupoFrente } from './GradeProgramacao'
+import { ItemProgramacaoDialog } from './ItemProgramacaoDialog'
+import { ProgramadoExecutado } from './ProgramadoExecutado'
+import { SeletorSemana } from './SeletorSemana'
+import { SugestoesDialog } from './SugestoesDialog'
+
+type Dialogo =
+  | { tipo: 'item'; item: ProgramacaoItemExecucao | null; frente?: string | null }
+  | { tipo: 'sugestoes' }
+  | { tipo: 'demandas' }
+
+const pctTexto = (v: number | null | undefined): string =>
+  `${Number(v ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+
+export function ProgramacaoSemanal(): ReactNode {
+  const { obraId, obra } = useCurrentScope()
+  const role = useAuthStore((s) => s.profile?.role ?? null)
+  const podePlanejar = role === 'god' || role === 'adm' || role === 'engenheiro'
+  const [hoje] = useState(hojeLocalISO)
+  const [aba, setAba] = useState<'semana' | 'executado'>('semana')
+  const [inicio, setInicio] = useState(() => semanaPadrao(hoje))
+  const fim = somarDias(inicio, 6)
+  const momento = momentoDaSemana(inicio, hoje)
+  const futura = momento === 'futura' ? diaMesBR(inicio) : null
+
+  const semana = useSemanaProgramacao(obraId, inicio)
+  const anterior = useSemanaProgramacao(obraId, somarDias(inicio, -7))
+  const itensQ = useItensSemana(semana.data?.id)
+  const frentesQ = useFrentes(obraId)
+  const equipamentosQ = useEquipamentosObra(obraId)
+  const equipesQ = useEquipes(obraId, { incluirInativas: true })
+  const trechosQ = useObraTrechos(obraId)
+  const demandasQ = useDemandasPendentes(obraId)
+  const [verItem, setVerItem] = useState<ProgramacaoItemExecucao | null>(null)
+  const lancs = useLancamentosConserva(obraId, verItem ? inicio : '', verItem ? fim : '')
+  const [dialogo, setDialogo] = useState<Dialogo | null>(null)
+  const [exportando, setExportando] = useState(false)
+  const salvar = useSalvarProgramacao()
+  const enviar = useEnviarProgramacao()
+  const copiar = useCopiarProgramacao()
+  const confirm = useConfirm()
+
+  const locais: LocalCad[] = useMemo(
+    () =>
+      (trechosQ.data ?? []).map((t) => ({
+        id: t.id,
+        nome: t.nome,
+        tipo: t.tipo,
+        comprimento_m: t.comprimento_m == null ? null : Number(t.comprimento_m),
+        unidade_espaco_padrao: t.unidade_espaco_padrao,
+        unidade_custom_divisor_m:
+          t.unidade_custom_divisor_m == null ? null : Number(t.unidade_custom_divisor_m),
+        marcador_valor_inicial: Number(t.marcador_valor_inicial ?? 0),
+        geometry_sentido: t.geometry_sentido,
+        lado_rotulos: t.lado_rotulos ?? null
+      })),
+    [trechosQ.data]
+  )
+  const cad: Cadastro = useMemo(
+    () => ({
+      frentes: (frentesQ.data ?? []).map((f) => ({
+        id: f.id,
+        nome: f.nome,
+        executor: f.executor,
+        ativa: f.ativa
+      })),
+      equipamentos: (equipamentosQ.data ?? []).map((e) => ({
+        id: e.id,
+        apelido: e.apelido,
+        equipe_id: e.equipe_id,
+        ativo: e.ativo
+      })),
+      equipes: (equipesQ.data ?? []).map((q) => ({ id: q.id, nome: q.nome, ativo: q.ativo })),
+      locais
+    }),
+    [frentesQ.data, equipamentosQ.data, equipesQ.data, locais]
+  )
+
+  const s = semana.data ?? null
+  const itens = useMemo(() => (s ? (itensQ.data ?? []) : []), [s, itensQ.data])
+  const enviada = s?.situacao === 'enviada'
+  const editavel = podePlanejar && !enviada
+  const motivoTravado = !podePlanejar
+    ? 'Só quem planeja a obra altera a programação'
+    : enviada
+      ? 'A semana foi enviada: reabra para alterar'
+      : undefined
+  const ref = { id: s?.id ?? null, inicio }
+  const interdicoes = useMemo(() => opcoesInterdicao(itens.map((i) => i.interdicao)), [itens])
+  const jaLigados = useMemo(
+    () => new Set(itens.map((i) => i.demanda_item_id).filter((x): x is string => !!x)),
+    [itens]
+  )
+  const semFrentes = !frentesQ.isLoading && cad.frentes.filter((f) => f.ativa).length === 0
+  const motivoMontar =
+    motivoTravado ?? (semFrentes ? 'Cadastre as frentes em Conserva › Cadastro' : undefined)
+  const itensAnterior = anterior.data?.itens ?? 0
+
+  // ── ações ──
+  const excluirItem = async (i: ProgramacaoItemExecucao): Promise<void> => {
+    if (!s) return
+    if (
+      !(await confirm({
+        title: 'Excluir o item?',
+        description: `${i.frente_nome}: ${descricaoDoItem(i)}.`,
+        confirmLabel: 'Excluir',
+        variant: 'danger'
+      }))
+    )
+      return
+    try {
+      await salvar.mutateAsync({
+        obra_id: obraId!,
+        dados: { id: s.id, itens: [{ id: i.id, remover: true }] }
+      })
+      toast.success('Item excluído.')
+    } catch (e) {
+      toast.error(`Não foi possível excluir o item. ${(e as Error).message}`)
+    }
+  }
+
+  const mover = async (g: GrupoFrente, de: number, para: number): Promise<void> => {
+    if (!s) return
+    const mudancas = reordenar(
+      g.itens.map((i) => ({ id: i.id, ordem: i.ordem })),
+      de,
+      para
+    )
+    if (!mudancas.length) return
+    try {
+      await salvar.mutateAsync({ obra_id: obraId!, dados: { id: s.id, itens: mudancas } })
+    } catch (e) {
+      toast.error(`Não foi possível mudar a ordem. ${(e as Error).message}`)
+    }
+  }
+
+  const copiarAnterior = async (): Promise<void> => {
+    const de = somarDias(inicio, -7)
+    const substituir = (s?.itens ?? 0) > 0
+    if (
+      substituir &&
+      !(await confirm({
+        title: 'Substituir os itens da semana?',
+        description: `A semana de ${rotuloSemana(inicio)} já tem ${contar(s!.itens, 'item', 'itens')}. Eles saem e entram os ${contar(itensAnterior, 'item', 'itens')} da semana de ${rotuloSemana(de)}.`,
+        confirmLabel: 'Substituir',
+        variant: 'danger'
+      }))
+    )
+      return
+    try {
+      await copiar.mutateAsync({ obra_id: obraId!, de, para: inicio, substituir })
+      const r = await semana.refetch()
+      const n = r.data?.itens ?? 0
+      const fora = itensAnterior - n
+      toast.success(
+        `Semana anterior copiada: ${contar(n, 'item', 'itens')}.${fora > 0 ? ` ${contar(fora, 'item ficou', 'itens ficaram')} de fora (frente, equipamento ou equipe inativos).` : ''}`
+      )
+    } catch (e) {
+      toast.error(`Não foi possível copiar a semana anterior. ${(e as Error).message}`)
+    }
+  }
+
+  const alternarEnvio = async (): Promise<void> => {
+    if (!s) return
+    const reabrir = enviada
+    if (
+      !(await confirm(
+        reabrir
+          ? {
+              title: 'Reabrir a semana?',
+              description:
+                'Ela volta a rascunho e os itens podem ser alterados. O registro do último envio (quem e quando) fica.',
+              confirmLabel: 'Reabrir',
+              variant: 'warn'
+            }
+          : {
+              title: `Marcar a semana de ${rotuloSemana(inicio)} como enviada?`,
+              description:
+                'A semana fica travada: os itens só mudam depois de reabrir. O sistema registra quem marcou e quando. Exporte a planilha e mande ao centro de operação pelo canal de sempre.',
+              confirmLabel: 'Marcar como enviada',
+              variant: 'info'
+            }
+      ))
+    )
+      return
+    try {
+      await enviar.mutateAsync({ semana_id: s.id, reabrir })
+      toast.success(reabrir ? 'Semana reaberta.' : 'Semana marcada como enviada.')
+    } catch (e) {
+      toast.error(
+        `Não foi possível ${reabrir ? 'reabrir' : 'marcar como enviada'}. ${(e as Error).message}`
+      )
+    }
+  }
+
+  const exportar = async (): Promise<void> => {
+    if (!s || !itens.length) return
+    setExportando(true)
+    try {
+      const arquivo = await baixarPlanilhaProgramacao({
+        obra: { codigo: obra?.codigo ?? 'obra', nome: obra?.nome ?? null },
+        inicio,
+        itens,
+        locais,
+        situacao: rotuloProgramacaoSituacao(s.situacao)
+      })
+      toast.success(`${arquivo}: ${contar(itens.length, 'item', 'itens')}.`)
+    } catch (e) {
+      toast.error(`Não foi possível gerar a planilha. ${(e as Error).message}`)
+    } finally {
+      setExportando(false)
+    }
+  }
+
+  const carregando = semana.isLoading || (!!s && itensQ.isLoading)
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader
+        title="Programação semanal"
+        subtitle="O que cada frente faz na semana, para o centro de operação avisar a sinalização."
+        actions={
+          aba === 'semana' ? (
+            <>
+              <Dropdown
+                align="end"
+                trigger={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!!motivoMontar}
+                    title={motivoMontar}
+                  >
+                    <Wand2 size={12} /> Montar a semana <ChevronDown size={12} />
+                  </Button>
+                }
+              >
+                <DropdownLabel>Semana de {rotuloSemana(inicio)}</DropdownLabel>
+                <DropdownItem onClick={() => setDialogo({ tipo: 'sugestoes' })}>
+                  Sugerir a partir de onde cada um parou
+                </DropdownItem>
+                <DropdownItem
+                  disabled={itensAnterior === 0}
+                  title={itensAnterior === 0 ? 'A semana anterior não tem programação' : undefined}
+                  onClick={() => void copiarAnterior()}
+                >
+                  Copiar a semana anterior ({contar(itensAnterior, 'item', 'itens')})
+                </DropdownItem>
+                <DropdownItem onClick={() => setDialogo({ tipo: 'demandas' })}>
+                  Programar as demandas pendentes
+                </DropdownItem>
+              </Dropdown>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!itens.length || exportando}
+                title={!itens.length ? 'A semana não tem itens' : undefined}
+                onClick={() => void exportar()}
+              >
+                <Download size={12} /> {exportando ? 'Gerando…' : 'Exportar planilha'}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!podePlanejar || !s || (!enviada && !itens.length) || enviar.isPending}
+                title={
+                  !podePlanejar
+                    ? 'Só quem planeja a obra envia a programação'
+                    : !s || !itens.length
+                      ? 'A semana não tem itens para enviar'
+                      : undefined
+                }
+                onClick={() => void alternarEnvio()}
+              >
+                {enviada ? <Unlock size={12} /> : <Send size={12} />}
+                {enviada ? 'Reabrir' : 'Marcar como enviada'}
+              </Button>
+              <Button
+                size="sm"
+                disabled={!!motivoMontar}
+                title={motivoMontar}
+                onClick={() => setDialogo({ tipo: 'item', item: null })}
+              >
+                <Plus size={12} /> Novo item
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
+      <div
+        role="tablist"
+        aria-label="Programação"
+        className="flex gap-5 border-b border-border bg-bg-panel px-5"
+      >
+        <TabPill active={aba === 'semana'} onClick={() => setAba('semana')}>
+          Semana
+        </TabPill>
+        <TabPill active={aba === 'executado'} onClick={() => setAba('executado')}>
+          Programado × executado
+        </TabPill>
+      </div>
+
+      {aba === 'executado' && obraId ? (
+        <ProgramadoExecutado obraId={obraId} locais={locais} hoje={hoje} />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SeletorSemana
+              inicio={inicio}
+              hoje={hoje}
+              aoMudar={setInicio}
+              ajuda="De quinta a domingo a tela abre na próxima semana; de segunda a quarta, na atual."
+            />
+            <Situacao semana={s} carregando={semana.isLoading} />
+          </div>
+
+          <FaixaIndicadores rotulo="Resumo da semana">
+            <Indicador
+              rotulo="Trechos programados"
+              valor={<span className="tabular">{(s?.itens ?? 0).toLocaleString('pt-BR')}</span>}
+              tamanho="sm"
+              carregando={carregando}
+            >
+              {s?.frentes.length ? (
+                <span className="text-xs">{contar(s.frentes.length, 'frente', 'frentes')}</span>
+              ) : null}
+            </Indicador>
+            <Indicador
+              rotulo="Executado (extensão)"
+              valor={
+                futura ? '—' : s?.extensao_programada_m ? pctTexto(s.percentual_executado) : '—'
+              }
+              tamanho="sm"
+              carregando={carregando}
+              titulo="Extensão lançada dentro das faixas programadas, por lado, sobre a extensão programada"
+            >
+              {futura ? (
+                <span className="text-xs">A semana começa em {futura}</span>
+              ) : s?.extensao_programada_m ? (
+                <>
+                  <BarraAvanco valor={Number(s.percentual_executado ?? 0) / 100} />
+                  <span className="text-xs tabular">
+                    {km(s.extensao_executada_m)} de {km(s.extensao_programada_m)} km
+                  </span>
+                </>
+              ) : (
+                <span className="text-xs">Sem item medido por extensão</span>
+              )}
+            </Indicador>
+            <Indicador
+              rotulo="Trechos com execução"
+              valor={
+                <span className="tabular">
+                  {futura ? '—' : (s?.itens_com_execucao ?? 0).toLocaleString('pt-BR')}
+                </span>
+              }
+              tamanho="sm"
+              carregando={carregando}
+            >
+              {s && !futura ? (
+                <span className="text-xs">
+                  de {s.itens.toLocaleString('pt-BR')};{' '}
+                  {contar(s.itens_concluidos, 'concluído', 'concluídos')}
+                </span>
+              ) : null}
+            </Indicador>
+            <Indicador
+              rotulo="Lançamentos nos itens"
+              valor={
+                <span className="tabular">
+                  {futura ? '—' : (s?.lancamentos ?? 0).toLocaleString('pt-BR')}
+                </span>
+              }
+              tamanho="sm"
+              carregando={carregando}
+              titulo="Um lançamento que cai em dois itens conta nos dois"
+            />
+            <Indicador
+              rotulo="Ligados a demandas"
+              valor={<span className="tabular">{jaLigados.size.toLocaleString('pt-BR')}</span>}
+              tamanho="sm"
+              carregando={carregando}
+            />
+          </FaixaIndicadores>
+
+          <section
+            aria-label="Programação por frente"
+            className="rounded border border-border bg-bg-panel"
+          >
+            <EstadoConsulta
+              consulta={{
+                isLoading: carregando || frentesQ.isLoading,
+                error: semana.error ?? itensQ.error ?? frentesQ.error,
+                refetch: () => {
+                  void semana.refetch()
+                  void itensQ.refetch()
+                  void frentesQ.refetch()
+                }
+              }}
+              oQue="a programação"
+              vazio={itens.length === 0}
+              textoVazio={
+                semFrentes
+                  ? 'A obra não tem frentes de serviço ativas: cadastre-as em Conserva › Cadastro.'
+                  : `Nada programado na semana de ${rotuloSemana(inicio)}. Comece pela sugestão de onde cada um parou, copie a semana anterior ou acrescente os itens.`
+              }
+              acaoVazio={
+                editavel && !semFrentes ? (
+                  <span className="flex flex-wrap justify-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setDialogo({ tipo: 'sugestoes' })}
+                    >
+                      <Wand2 size={12} /> Sugerir a partir de onde cada um parou
+                    </Button>
+                    {itensAnterior ? (
+                      <Button size="sm" variant="secondary" onClick={() => void copiarAnterior()}>
+                        Copiar a semana anterior
+                      </Button>
+                    ) : null}
+                    <Button size="sm" onClick={() => setDialogo({ tipo: 'item', item: null })}>
+                      <Plus size={12} /> Novo item
+                    </Button>
+                  </span>
+                ) : undefined
+              }
+              className="p-4"
+            >
+              <GradeProgramacao
+                itens={itens}
+                frentes={s?.frentes ?? []}
+                inicio={inicio}
+                hoje={hoje}
+                futura={futura}
+                editavel={editavel}
+                motivoTravado={motivoTravado}
+                aoNovo={(frente) => setDialogo({ tipo: 'item', item: null, frente })}
+                aoEditar={(item) => setDialogo({ tipo: 'item', item })}
+                aoExcluir={(i) => void excluirItem(i)}
+                aoMover={(g, de, para) => void mover(g, de, para)}
+                aoVerExecucao={setVerItem}
+              />
+            </EstadoConsulta>
+          </section>
+          {s?.obs ? <p className="text-sm text-text-muted">Observação da semana: {s.obs}</p> : null}
+        </div>
+      )}
+
+      {dialogo?.tipo === 'item' && obraId ? (
+        <ItemProgramacaoDialog
+          obraId={obraId}
+          semana={ref}
+          item={dialogo.item}
+          frenteInicial={dialogo.frente}
+          cad={cad}
+          demandas={demandasQ.data ?? []}
+          interdicoes={interdicoes}
+          onClose={() => setDialogo(null)}
+        />
+      ) : null}
+      {dialogo?.tipo === 'sugestoes' && obraId ? (
+        <SugestoesDialog obraId={obraId} semana={ref} onClose={() => setDialogo(null)} />
+      ) : null}
+      {dialogo?.tipo === 'demandas' && obraId ? (
+        <DemandasSemanaDialog
+          obraId={obraId}
+          semana={ref}
+          demandas={demandasQ.data ?? []}
+          consulta={demandasQ}
+          jaLigados={jaLigados}
+          cad={cad}
+          onClose={() => setDialogo(null)}
+        />
+      ) : null}
+      {verItem ? (
+        <LancamentosDoItemPainel
+          item={itens.find((i) => i.id === verItem.id) ?? verItem}
+          lancamentos={lancs.data ?? []}
+          consulta={lancs}
+          locais={locais}
+          onClose={() => setVerItem(null)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/** A situação da semana: rascunho ou enviada, com quem e quando (e o último envio de uma semana reaberta). */
+function Situacao({
+  semana: s,
+  carregando
+}: {
+  semana: { situacao: string; enviada_em: string | null; enviada_por_nome: string | null } | null
+  carregando: boolean
+}): ReactNode {
+  if (carregando) return null
+  if (!s)
+    return (
+      <p className="text-sm text-text-muted">
+        <Badge variant="outline" className="mr-2">
+          Sem programação
+        </Badge>
+        A semana é criada no primeiro item.
+      </p>
+    )
+  const quem = s.enviada_por_nome ? ` por ${s.enviada_por_nome}` : ''
+  const quando = s.enviada_em ? ` em ${dataHoraBR(s.enviada_em)}` : ''
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-sm text-text-muted" role="status">
+      <Badge variant={s.situacao === 'enviada' ? 'success' : 'default'}>
+        {s.situacao === 'enviada' ? <Lock size={10} aria-hidden /> : null}
+        {rotuloProgramacaoSituacao(s.situacao)}
+      </Badge>
+      {s.situacao === 'enviada'
+        ? `Enviada${quem}${quando}.`
+        : s.enviada_em
+          ? `Reaberta; o último envio foi${quem}${quando}.`
+          : 'Ainda não enviada ao centro de operação.'}
+    </p>
+  )
+}

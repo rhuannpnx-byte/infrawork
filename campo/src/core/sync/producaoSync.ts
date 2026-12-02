@@ -18,6 +18,8 @@ export interface PushSummary {
   accepted: number
   rejected: number
   reasons: string[]
+  /** as obras com lançamento aceito neste envio (a programação delas é conferida de novo: o executado anda) */
+  obras: string[]
   networkError?: string
 }
 
@@ -30,7 +32,7 @@ export async function pushProducaoOutbox(): Promise<PushSummary> {
 }
 
 async function doPush(): Promise<PushSummary> {
-  const summary: PushSummary = { attempted: 0, accepted: 0, rejected: 0, reasons: [] }
+  const summary: PushSummary = { attempted: 0, accepted: 0, rejected: 0, reasons: [], obras: [] }
   // linhas presas em SYNCING (aba fechada no meio do envio) voltam para PENDING
   await db.out_producao.where('syncStatus').equals('SYNCING').modify({ syncStatus: 'PENDING' })
   const pending = await db.out_producao
@@ -70,6 +72,7 @@ async function doPush(): Promise<PushSummary> {
     const excluidas = pending.filter((p) => p.excluir && aceitos.has(p.id)).map((p) => p.id)
     if (excluidas.length) await db.out_producao.bulkDelete(excluidas)
     summary.accepted = res.aceitos.length
+    summary.obras = [...new Set(pending.filter((p) => aceitos.has(p.id)).map((p) => p.obraId))]
     summary.rejected = res.rejeitados.length
     summary.reasons = [...new Set(res.rejeitados.map((r) => r.motivo))]
     return summary

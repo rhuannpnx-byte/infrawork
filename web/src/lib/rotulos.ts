@@ -179,6 +179,161 @@ export const ROTULO_DEMANDA_PRAZO_ORIGEM: Record<string, string> = {
 }
 export const rotuloDemandaPrazoOrigem = (o: string): string => ROTULO_DEMANDA_PRAZO_ORIGEM[o] ?? o
 
+// ── Programação semanal ──
+/** Situação da semana (`programacao_semana.situacao`). */
+export const ROTULO_PROGRAMACAO_SITUACAO: Record<string, string> = {
+  rascunho: 'Rascunho',
+  enviada: 'Enviada'
+}
+export const rotuloProgramacaoSituacao = (s: string): string => ROTULO_PROGRAMACAO_SITUACAO[s] ?? s
+
+/** Dia da semana do item da programação (1 = segunda … 7 = domingo). */
+export const ROTULO_DIA_SEMANA: Record<number, string> = {
+  1: 'Segunda',
+  2: 'Terça',
+  3: 'Quarta',
+  4: 'Quinta',
+  5: 'Sexta',
+  6: 'Sábado',
+  7: 'Domingo'
+}
+export const ROTULO_DIA_SEMANA_CURTO: Record<number, string> = {
+  1: 'Seg',
+  2: 'Ter',
+  3: 'Qua',
+  4: 'Qui',
+  5: 'Sex',
+  6: 'Sáb',
+  7: 'Dom'
+}
+/** "Seg, Qua, Sex"; vazio = "Semana toda". */
+export const rotuloDiasSemana = (dias: readonly number[] | null | undefined): string =>
+  dias && dias.length > 0 && dias.length < 7
+    ? dias.map((d) => ROTULO_DIA_SEMANA_CURTO[d] ?? String(d)).join(', ')
+    : 'Semana toda'
+
+/** Como o item da programação é comparado com os lançamentos (`vw_programacao_item_execucao.medida`). */
+export const ROTULO_PROGRAMACAO_MEDIDA: Record<string, string> = {
+  extensao: 'Extensão',
+  contagem: 'Lançamentos'
+}
+export const rotuloProgramacaoMedida = (m: string): string => ROTULO_PROGRAMACAO_MEDIDA[m] ?? m
+
+/** Sentido do avanço na sugestão (no km do local). */
+export const ROTULO_SENTIDO_AVANCO: Record<string, string> = {
+  crescente: 'Km crescente',
+  decrescente: 'Km decrescente'
+}
+export const rotuloSentidoAvanco = (s: string): string => ROTULO_SENTIDO_AVANCO[s] ?? s
+
+/** De onde veio o sentido da sugestão. */
+export const ROTULO_SENTIDO_ORIGEM: Record<string, string> = {
+  historico: 'Pelos dias anteriores',
+  gps: 'Pelo GPS do último lançamento',
+  padrao: 'Sem histórico (km crescente)'
+}
+export const rotuloSentidoOrigem = (o: string): string => ROTULO_SENTIDO_ORIGEM[o] ?? o
+
+/** Por que a sugestão não tem proposta (`programacao_sugerir`, motivo). */
+export const ROTULO_SUGESTAO_MOTIVO: Record<string, string> = {
+  sem_producao_recente: 'Sem produção nas 2 semanas anteriores',
+  frente_por_ponto: 'Frente medida por ponto ou contagem',
+  semana_sem_dia_util: 'Semana sem dia de trabalho no calendário',
+  fim_do_local: 'Chegou ao fim do local'
+}
+export const rotuloSugestaoMotivo = (m: string): string => ROTULO_SUGESTAO_MOTIVO[m] ?? m
+
+// ── Diário de obra ──
+/** Situação do diário (`obra_diario.situacao`). */
+export const ROTULO_DIARIO_SITUACAO: Record<string, string> = {
+  rascunho: 'Rascunho',
+  aprovado: 'Aprovado'
+}
+export const rotuloDiarioSituacao = (s: string): string => ROTULO_DIARIO_SITUACAO[s] ?? s
+
+/** Condição do tempo (`obra_diario.clima`). */
+export const ROTULO_DIARIO_CLIMA: Record<string, string> = {
+  bom: 'Bom',
+  nublado: 'Nublado',
+  chuva: 'Chuva',
+  impraticavel: 'Impraticável'
+}
+export const rotuloDiarioClima = (c: string | null | undefined): string =>
+  c ? (ROTULO_DIARIO_CLIMA[c] ?? c) : '—'
+
+/** Período do dia no clima. */
+export const ROTULO_DIARIO_PERIODO: Record<string, string> = {
+  manha: 'Manhã',
+  tarde: 'Tarde',
+  noite: 'Noite'
+}
+export const rotuloDiarioPeriodo = (p: string): string => ROTULO_DIARIO_PERIODO[p] ?? p
+
+/** Papel da foto no diário (`vw_obra_diario_foto.papel`). */
+export const ROTULO_DIARIO_FOTO_PAPEL: Record<string, string> = {
+  producao: 'Foto da obra',
+  correcao: 'Correção de demanda'
+}
+export const rotuloDiarioFotoPapel = (p: string): string => ROTULO_DIARIO_FOTO_PAPEL[p] ?? p
+
+/** De onde veio a proposta do efetivo ou do expediente (`diario_montar`). */
+export const ROTULO_DIARIO_ORIGEM: Record<string, string> = {
+  ultimo_diario: 'Do último diário',
+  equipes: 'Das equipes com lançamento no dia',
+  calendario: 'Do calendário da obra'
+}
+export const rotuloDiarioOrigem = (o: string): string => ROTULO_DIARIO_ORIGEM[o] ?? o
+
+/** Código de recusa do conector do sistema de diário de obra (Edge Function diario-obra, campo `codigo`). */
+export const ROTULO_DIARIO_OBRA_CODIGO: Record<string, string> = {
+  GRAVACAO_NAO_CONFIRMADA: 'Gravação no sistema de diário ainda não confirmada',
+  TOKEN_RECUSADO: 'Token recusado pelo sistema de diário',
+  NAO_ENCONTRADO: 'Não encontrado no sistema de diário',
+  LIMITE: 'Limite de chamadas do sistema de diário',
+  SEM_CONEXAO: 'Sem conexão com o sistema de diário',
+  ERRO_EXTERNO: 'Erro no sistema de diário',
+  JA_ENVIADO: 'Diário já enviado'
+}
+export const rotuloDiarioObraCodigo = (c: string): string => ROTULO_DIARIO_OBRA_CODIGO[c] ?? c
+
+// ── Mapa da rodovia e medição por contrato (0085) ──
+/** Situação da medição (`obra_medicao.situacao`). */
+export const ROTULO_MEDICAO_SITUACAO: Record<string, string> = {
+  aberta: 'Aberta',
+  fechada: 'Fechada'
+}
+export const rotuloMedicaoSituacao = (s: string): string => ROTULO_MEDICAO_SITUACAO[s] ?? s
+
+/** Aviso do serviço na medição (`conserva_medicao`, `itens[].aviso`). */
+export const ROTULO_MEDICAO_AVISO: Record<string, string> = {
+  sem_preco: 'Sem preço no contrato',
+  lancamentos_sem_preco: 'Lançamentos sem preço vigente'
+}
+export const rotuloMedicaoAviso = (a: string): string => ROTULO_MEDICAO_AVISO[a] ?? a
+
+/** O que a leitura do sistema externo mudou depois do fechamento (`obra_medicao.alteracoes[].op`). */
+export const ROTULO_MEDICAO_ALTERACAO: Record<string, string> = {
+  incluido: 'Lançamento incluído',
+  alterado: 'Lançamento alterado',
+  excluido: 'Lançamento excluído'
+}
+export const rotuloMedicaoAlteracao = (op: string): string => ROTULO_MEDICAO_ALTERACAO[op] ?? op
+
+/** De onde veio a faixa da memória de quantidades (`obra_trecho_memoria.origem`). */
+export const ROTULO_MEMORIA_ORIGEM: Record<string, string> = {
+  importacao: 'Importada da planilha',
+  manual: 'Digitada'
+}
+export const rotuloMemoriaOrigem = (o: string): string => ROTULO_MEMORIA_ORIGEM[o] ?? o
+
+/** Chave da meta diária da frente (`obra_frente.meta_diaria`): os lados ou o total (local sem lados). */
+export const ROTULO_META_LADO: Record<string, string> = {
+  ...ROTULO_LADO,
+  total: 'Total'
+}
+export const rotuloMetaLado = (k: string, rotulos?: Record<string, string> | null): string =>
+  k === 'total' ? ROTULO_META_LADO.total! : rotuloLado(k, rotulos)
+
 /** "1 lançamento", "3 lançamentos". */
 export const contar = (n: number, singular: string, plural: string): string =>
   `${n.toLocaleString('pt-BR')} ${n === 1 ? singular : plural}`

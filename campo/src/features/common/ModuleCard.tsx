@@ -8,6 +8,8 @@ export interface ModuleCardProps {
   badge: number
   /** recusados pelo servidor neste módulo (selo vermelho) */
   recusados?: number
+  /** um selo de situação ao lado do título ("2 vencidos"), com o tom */
+  selo?: { texto: string; tom: 'bad' | 'warn' } | null
   enabled: boolean
   /** por que está desabilitado (vira a dica do cartão) */
   motivo?: string
@@ -21,6 +23,7 @@ export function ModuleCard({
   subtitle,
   badge,
   recusados = 0,
+  selo,
   enabled,
   motivo,
   onClick,
@@ -63,6 +66,17 @@ export function ModuleCard({
               aria-label={`${recusados} ${recusados === 1 ? 'recusado' : 'recusados'}`}
             >
               {recusados > 99 ? '99+' : recusados}
+            </span>
+          )}
+          {selo && (
+            <span
+              className={cn(
+                'selo tabular flex-shrink-0',
+                selo.tom === 'bad' ? 'bg-bad/15 text-bad' : 'bg-warn/15 text-warn',
+              )}
+              data-testid={testId ? `${testId}-selo` : undefined}
+            >
+              {selo.texto}
             </span>
           )}
         </div>

@@ -2,7 +2,17 @@ import { useEffect, useId, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Loader2, X } from 'lucide-react'
 import { useSession } from '@/core/auth/SessionStore'
-import { useEixosGuardados, useObras } from '@/core/db/daos'
+import {
+  useEixosGuardados,
+  useEvidenciasGuardadas,
+  useListasDemandasGuardadas,
+  useObras,
+  useProgramacoesGuardadas,
+} from '@/core/db/daos'
+import { precisaDaProgramacao, precisaDasDemandas } from '@/core/offline/prontidao'
+import { segundaDaSemana, somarDias } from '@/features/programacao/regras'
+import { hojeLocal } from '@/lib/datas'
+import { contar } from '@/lib/texto'
 import { locaisComEixo, precisaDosEixos } from '@/lib/frentes'
 import { db } from '@/core/db/dexie'
 import type { CatCatalogo } from '@/core/db/entities'
@@ -39,6 +49,9 @@ export function DadosNoAparelhoSheet({ onDismiss }: { onDismiss: () => void }) {
   const obras = useObras()
   const catalogos = useLiveQuery(() => db.cat_catalogo.toArray(), [])
   const eixos = useEixosGuardados()
+  const demandas = useListasDemandasGuardadas()
+  const evidencias = useEvidenciasGuardadas()
+  const programacoes = useProgramacoesGuardadas()
   const estados = useEstadosDosPacotes()
   const andamento = usePacotesAndamento()
   const { online } = useSyncStatus()
@@ -124,6 +137,9 @@ export function DadosNoAparelhoSheet({ onDismiss }: { onDismiss: () => void }) {
               catalogo={(catalogos ?? []).find((c) => c.obraId === obra.id) ?? null}
               estados={(estados ?? []).filter((e) => e.obraId === obra.id)}
               eixos={(eixos ?? []).filter((e) => e.obraId === obra.id)}
+              demandas={(demandas ?? []).find((d) => d.obraId === obra.id) ?? null}
+              evidencias={evidencias ? evidencias.filter((e) => e.obraId === obra.id) : null}
+              programacao={(programacoes ?? []).find((x) => x.obraId === obra.id) ?? null}
               baixando={(modulo) =>
                 andamento.rodando &&
                 andamento.fila.some((a) => a.obraId === obra.id && a.modulo === modulo)
@@ -195,6 +211,9 @@ function ObraGuardada({
   catalogo,
   estados,
   eixos,
+  demandas,
+  evidencias,
+  programacao,
   baixando,
 }: {
   codigo: string
@@ -203,6 +222,24 @@ function ObraGuardada({
   catalogo: CatCatalogo | null
   estados: PacoteEstado[]
   eixos: { trechoId: string; fetchedAt: number }[]
+  /** a lista de demandas guardada da obra (contagens) */
+  demandas: {
+    fetchedAt: number
+    semSuporte?: boolean
+    tipos: number
+    itens: number
+    pendentes: number
+    evidencias: number
+  } | null
+  /** as fotos de evidência guardadas da obra (null = ainda lendo) */
+  evidencias: { bytes: number }[] | null
+  /** a programação semanal guardada da obra (contagens por semana) */
+  programacao: {
+    fetchedAt: number
+    semSuporte?: boolean
+    itens: number
+    semanas: { inicio: string; itens: number }[]
+  } | null
   baixando: (modulo: PacoteEstado['modulo']) => boolean
 }) {
   const modulos = MODULOS_DE_PACOTE.filter((m) => moduloLigado(catalogo, m))
@@ -235,6 +272,41 @@ function ObraGuardada({
             }
             apoio={`${guardados.length} de ${comEixo.length} ${comEixo.length === 1 ? 'eixo' : 'eixos'}: ${comEixo.map((l) => l.nome).join(', ')}`}
             falta={guardados.length < comEixo.length}
+          />
+        )}
+        {catalogo &&
+          precisaDasDemandas(catalogo, demandas) && (
+            <Linha
+              rotulo="Demandas do cliente"
+              valor={demandas ? quandoGuardado(demandas.fetchedAt) : 'Ainda não baixado'}
+              apoio={
+                demandas
+                  ? [
+                      `${demandas.pendentes} ${demandas.pendentes === 1 ? 'item pendente' : 'itens pendentes'}`,
+                      demandas.evidencias > 0 && evidencias
+                        ? `fotos do pedido: ${evidencias.length} de ${demandas.evidencias}${
+                            evidencias.length
+                              ? ` (${tamanhoLegivel(evidencias.reduce((s, e) => s + e.bytes, 0))})`
+                              : ''
+                          }`
+                        : null,
+                      evidencias && evidencias.length < demandas.evidencias
+                        ? 'as que faltam baixam com rede (até o limite de espaço)'
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : null
+              }
+              falta={!demandas}
+            />
+          )}
+        {catalogo && precisaDaProgramacao(catalogo, programacao) && (
+          <Linha
+            rotulo="Programação da semana"
+            valor={programacao ? quandoGuardado(programacao.fetchedAt) : 'Ainda não baixado'}
+            apoio={programacao ? semanasGuardadas(programacao.semanas) : null}
+            falta={!programacao}
           />
         )}
         {modulos.map((modulo) => {
@@ -287,20 +359,28 @@ function Linha({
   apoio?: string | null
   falta?: boolean
 }) {
+  // dt e dd filhos diretos do grupo (o leitor de tela lê o par; o axe cobra): o apoio é mais um dd, na linha de baixo
   return (
-    <div className="py-2">
-      <div className="flex items-baseline justify-between gap-3">
-        <dt className="text-sm text-on-surface">{rotulo}</dt>
-        <dd
-          className={cn(
-            'tabular flex-shrink-0 text-sm',
-            falta ? 'text-warn' : 'text-on-surface-dim',
-          )}
-        >
-          {valor}
-        </dd>
-      </div>
-      {apoio && <p className="mt-0.5 text-xs text-on-surface-dim">{apoio}</p>}
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
+      <dt className="text-sm text-on-surface">{rotulo}</dt>
+      <dd
+        className={cn('tabular flex-shrink-0 text-sm', falta ? 'text-warn' : 'text-on-surface-dim')}
+      >
+        {valor}
+      </dd>
+      {apoio && <dd className="mt-0.5 w-full text-xs text-on-surface-dim">{apoio}</dd>}
     </div>
   )
+}
+
+/** "semana atual: 3 trechos · próxima: 2 trechos" (pela data de hoje), ou "nenhum trecho programado". */
+function semanasGuardadas(semanas: { inicio: string; itens: number }[]): string {
+  const seg = segundaDaSemana(hojeLocal())
+  const atual = semanas.find((s) => s.inicio === seg)?.itens ?? 0
+  const proxima = semanas.find((s) => s.inicio === somarDias(seg, 7))?.itens ?? 0
+  if (!atual && !proxima) return 'nenhum trecho programado na semana atual nem na próxima'
+  return [
+    `semana atual: ${contar(atual, 'trecho', 'trechos')}`,
+    `próxima: ${contar(proxima, 'trecho', 'trechos')}`,
+  ].join(' · ')
 }

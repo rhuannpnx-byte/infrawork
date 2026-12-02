@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { GpsLancamento } from '@/core/db/entities'
 import type { LadoChave, ServicoDto } from '@/types/dtos'
+import type { ItemProgramadoDto } from '@/types/programacao'
 import { uuidv7 } from '@/lib/uuidv7'
 import { hojeLocal } from '@/lib/datas'
 
@@ -10,6 +11,12 @@ import { hojeLocal } from '@/lib/datas'
  * equipe e os apontamentos (um por serviço, ou um por lado). O rascunho fica gravado no aparelho a cada mudança (o
  * Android pode fechar o app no meio do lançamento ou uma atualização pode recarregar a página); ao finalizar, os
  * apontamentos vão para o outbox (`out_producao`).
+ *
+ * Sessão aberta pelo "Lançar a produção" de um item de demanda: `demanda` guarda o item (o local, o km e o lado que
+ * o formulário já traz) e os lançamentos feitos nela, que são ligados ao item ao finalizar.
+ *
+ * Sessão aberta pelo "Lançar aqui" de um item da programação semanal: `programacao` guarda o item (o local, os lados
+ * e a faixa; o formulário vem com o km onde a execução parou) e a tela volta para a semana ao finalizar.
  */
 export const CHAVE_RASCUNHO_PRODUCAO = 'infrawork-campo:sessao-producao'
 export interface ApontamentoDraft {
@@ -39,6 +46,39 @@ export interface ApontamentoDraft {
   failureReason?: string | null
 }
 
+/** O item de demanda que a sessão atende (aberta pelo "Lançar a produção" dele). */
+export interface DemandaDaSessao {
+  itemId: string
+  obraId: string
+  /** "TRO 22712026 · item 1" */
+  rotulo: string
+  /** "VEGETAÇÃO ALTA — ROÇAR" */
+  resumo: string | null
+  trechoId: string | null
+  posicaoInicioM: number | null
+  posicaoFimM: number | null
+  lado: LadoChave | null
+  /** os lançamentos feitos nesta sessão (ligados ao item ao finalizar) */
+  producaoIds: string[]
+}
+
+/** O item da programação semanal que a sessão vai executar (aberta pelo "Lançar aqui" dele). */
+export interface ProgramacaoDaSessao {
+  itemId: string
+  obraId: string
+  /** a semana do item (AAAA-MM-DD): os lançamentos dela contam no executado */
+  semanaInicio: string
+  semanaFim: string
+  /** "Roçada mecanizada · TP 03" */
+  rotulo: string
+  /** "BR-060 · km 393,6 → 385 · Sul / Norte" */
+  resumo: string
+  /** o item como estava ao abrir (a sessão usa o da programação guardada, mais novo, enquanto ela tiver o item) */
+  item: ItemProgramadoDto
+  /** o lado do primeiro lançamento (o primeiro do item) */
+  lado: LadoChave | null
+}
+
 export interface ProducaoSessionState {
   obraId: string | null
   obraCodigo: string
@@ -54,6 +94,10 @@ export interface ProducaoSessionState {
   encarregadoId: string | null
   encarregadoNome: string | null
   itens: ApontamentoDraft[]
+  /** o item de demanda que a sessão atende; null na sessão comum */
+  demanda: DemandaDaSessao | null
+  /** o item da programação semanal que a sessão executa; null na sessão comum */
+  programacao: ProgramacaoDaSessao | null
 }
 
 interface ProducaoStore extends ProducaoSessionState {
@@ -66,6 +110,8 @@ interface ProducaoStore extends ProducaoSessionState {
   setItens: (itens: ApontamentoDraft[]) => void
   addOrUpdateItem: (item: ApontamentoDraft) => void
   removeItem: (id: string) => void
+  setDemanda: (d: DemandaDaSessao | null) => void
+  setProgramacao: (p: ProgramacaoDaSessao | null) => void
   reset: () => void
 }
 
@@ -82,9 +128,14 @@ const initial = (): ProducaoSessionState => ({
   encarregadoId: null,
   encarregadoNome: null,
   itens: [],
+  demanda: null,
+  programacao: null,
 })
 
-/** O rascunho gravado pela versão 1 (antes das frentes) ganha frente e equipamento vazios; os itens ficam. */
+/**
+ * O rascunho gravado pela versão 1 (antes das frentes) ganha frente e equipamento vazios; o da versão 2 (antes das
+ * demandas), a demanda vazia; o da versão 3 (antes da programação semanal), a programação vazia. Os itens ficam.
+ */
 export function migrarRascunho(persistido: unknown, versao: number): Partial<ProducaoSessionState> {
   const s = (persistido ?? {}) as Partial<ProducaoSessionState>
   if (versao < 2)
@@ -95,7 +146,10 @@ export function migrarRascunho(persistido: unknown, versao: number): Partial<Pro
       equipamentoId: s.equipamentoId ?? null,
       equipamentoApelido: s.equipamentoApelido ?? null,
       itens: Array.isArray(s.itens) ? s.itens : [],
+      demanda: null,
+      programacao: null,
     }
+  if (versao < 4) return { ...s, demanda: s.demanda ?? null, programacao: s.programacao ?? null }
   return s
 }
 
@@ -134,18 +188,34 @@ export const useProducaoStore = create<ProducaoStore>()(
       addOrUpdateItem: (item) =>
         set((s) => {
           const i = s.itens.findIndex((x) => x.id === item.id)
-          if (i < 0) return { itens: [...s.itens, item] }
+          if (i < 0) {
+            // na sessão de uma demanda, o lançamento novo fica marcado para ser ligado ao item (o que já estava na
+            // sessão reaberta, não)
+            const demanda =
+              s.demanda && !s.demanda.producaoIds.includes(item.id)
+                ? { ...s.demanda, producaoIds: [...s.demanda.producaoIds, item.id] }
+                : s.demanda
+            return { itens: [...s.itens, item], demanda }
+          }
           const next = s.itens.slice()
           next[i] = item
           return { itens: next }
         }),
-      removeItem: (id) => set((s) => ({ itens: s.itens.filter((i) => i.id !== id) })),
+      removeItem: (id) =>
+        set((s) => ({
+          itens: s.itens.filter((i) => i.id !== id),
+          demanda: s.demanda
+            ? { ...s.demanda, producaoIds: s.demanda.producaoIds.filter((x) => x !== id) }
+            : null,
+        })),
+      setDemanda: (demanda) => set({ demanda }),
+      setProgramacao: (programacao) => set({ programacao }),
       reset: () => set(initial()),
     }),
     {
       name: CHAVE_RASCUNHO_PRODUCAO,
       storage: createJSONStorage(() => localStorage),
-      version: 2,
+      version: 4,
       migrate: (persistido, versao) => migrarRascunho(persistido, versao) as ProducaoStore,
       partialize: (s) => ({
         obraId: s.obraId,
@@ -160,6 +230,8 @@ export const useProducaoStore = create<ProducaoStore>()(
         encarregadoId: s.encarregadoId,
         encarregadoNome: s.encarregadoNome,
         itens: s.itens,
+        demanda: s.demanda,
+        programacao: s.programacao,
       }),
     },
   ),

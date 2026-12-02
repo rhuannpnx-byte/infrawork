@@ -27,6 +27,9 @@ import { ParteDiariaSigaSuccessRoute } from '@/routes/parte-diaria-siga/success'
 import { useParteDiariaSigaStore } from '@/features/parteDiariaSiga/parteDiariaSigaStore'
 import { bootstrapAutoSaveParteDiariaSiga } from '@/features/parteDiariaSiga/draftParteDiariaSigaRepo'
 import { FotosListRoute } from '@/routes/fotos/list'
+import { DemandasListRoute } from '@/routes/demandas/list'
+import { DemandaItemRoute } from '@/routes/demandas/item'
+import { ProgramacaoRoute } from '@/routes/programacao/index'
 import { FotosCaptureRoute } from '@/routes/fotos/capture'
 import { useIsAuthenticated, useSession, useTokenValid } from '@/core/auth/SessionStore'
 import { podeVerPainel } from '@/features/painel/papel'
@@ -182,6 +185,11 @@ export function App() {
         <Route path="/parte-diaria-siga/step1" element={<ParteDiariaSigaStep1Route />} />
         <Route path="/parte-diaria-siga/step2" element={<ParteDiariaSigaStep2Route />} />
         <Route path="/parte-diaria-siga/success" element={<ParteDiariaSigaSuccessRoute />} />
+        {/* Demandas do cliente: só nas obras que têm tipos de demanda ou itens (o cartão da tela inicial) */}
+        <Route path="/demandas" element={<DemandasListRoute />} />
+        <Route path="/demandas/:itemId" element={<DemandaItemRoute />} />
+        {/* Programação semanal: só nas obras com itens na semana atual ou na próxima (o cartão da tela inicial) */}
+        <Route path="/programacao" element={<ProgramacaoRoute />} />
         <Route path="/fotos" element={<FotosListRoute />} />
         <Route path="/fotos/capture" element={<FotosCaptureRoute />} />
         <Route

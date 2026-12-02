@@ -43,7 +43,7 @@ pode ser revogado). O banco guarda só o hash.
 
 ## Ferramentas
 
-36 ferramentas, agrupadas por área com o campo `acao` (cabe no limite de 40 de clientes como o Cursor):
+38 ferramentas, agrupadas por área com o campo `acao` (cabe no limite de 40 de clientes como o Cursor):
 
 - **Contexto:** `quem_sou`, `consultar` (leitura genérica de tabelas/views permitidas, paginando).
 - **Gerencial:** `obras`, `usuarios`, `trechos`.
@@ -53,20 +53,30 @@ pode ser revogado). O banco guarda só o hash.
 - **Planejamento:** `planos`, `tarefas`, `dependencias_marcos`, `cronograma`, `quantidades_locais`, `calendarios`,
   `equipes`.
 - **Acompanhamento:** `producao`, `parametros_servico`, `conserva` (obra de conserva: contratos, frentes de serviço,
-  serviços com a forma de medir e equipamentos com apelido), `demandas` (pedidos do cliente com prazo: tipos,
-  importação do lote, atendimento com foto e lançamento), `transporte`, `viagens`, `estoque`, `frota`, `alertas`,
-  `fotos`, `analises`.
+  serviços com a forma de medir e equipamentos com apelido; a memória de quantidades por km e lado, o mapa da rodovia
+  por faixa e lado — cobertura, ciclo, "serviço acabado" e reincidência —, os preços do contrato com vigência e a
+  medição do período, com fechamento que trava os lançamentos, e o boletim de medição em planilha), `demandas`
+  (pedidos do cliente com prazo: tipos,
+  importação do lote, atendimento com foto e lançamento, resposta em planilha no layout do fiscal), `programacao`
+  (a semana de cada frente: itens por executor, local, lados e km, envio, cópia, sugestão a partir de onde cada um
+  parou, o programado × executado e a planilha no formato do centro de operação),
+  `diario` (diário de obra: a proposta do dia a partir dos lançamentos e das fotos, rascunho com as fotos e
+  legendas, aprovação e reabertura; e o conector do sistema externo de diário de obra: status, obras de lá, vínculo,
+  relatórios de lá e envio, que ainda responde "gravação não confirmada"), `transporte`, `viagens`, `estoque`, `frota`,
+  `alertas`, `fotos`, `analises`.
 - **Integrações:** `integracoes` (SIGA: vínculo da obra, de-para, gravação, fila e documentos).
 
 Além das ferramentas: o recurso `infrawork://guia` (ordem das operações e regras do domínio, para a IA ler antes) e os
-prompts `montar_obra`, `importar_orcamento`, `planejar_quantidades`, `lancar_viagens`, `demandas_do_dia`, `situacao_obra`.
+prompts `montar_obra`, `importar_orcamento`, `planejar_quantidades`, `lancar_viagens`, `demandas_do_dia`, `diario_do_dia`,
+`situacao_obra`.
 
 - **Confirmação:** ações destrutivas ou em massa (excluir, importar, promover LB, aplicar aditivo/reajuste, sincronizar
   FleetHub…) devolvem `precisa_confirmar` com o impacto; só executam numa segunda chamada com `confirmar: true`.
 - **Cronograma:** depois de qualquer mudança de planejamento, a ferramenta roda o motor (o mesmo do web) e grava o
   cálculo. Em lote, passe `recalcular: false` e chame `cronograma.calcular` no fim.
 - **Arquivos:** planilhas entram em base64 ou URL; modelos e a medição (.xlsx) voltam em base64.
-- **Fora do MCP, de propósito:** a credencial da FleetHub (só pela tela do web) e a criação de tokens pessoais.
+- **Fora do MCP, de propósito:** a credencial da FleetHub e o token do sistema de diário de obra (só pela tela do
+  web) e a criação de tokens pessoais.
 
 ## Manutenção — toda mudança no sistema adapta o MCP
 

@@ -59,11 +59,13 @@ type Mode = 'live' | 'form'
 /**
  * Foto de um lançamento da sessão de produção: já sabe serviço, encarregado e equipe e fica ligada a ele. Com o
  * local (eixo), o km e o lado, a marca d'água ganha a linha "BR-060 km 388,200 Sul", como a câmera do campo carimba.
+ * Foto da correção de um item de demanda (`demanda`): a marca d'água ganha também a linha "TRO 22712026 · item 1" e
+ * a foto vai com o item e o papel `correcao`, na pasta `demanda/` do bucket.
  */
 export interface ContextoFoto {
-  producaoId: string
-  servicoId: string
-  servicoNome: string
+  producaoId: string | null
+  servicoId: string | null
+  servicoNome: string | null
   encarregadoId: string | null
   encarregadoNome: string | null
   equipeId: string | null
@@ -74,6 +76,8 @@ export interface ContextoFoto {
   posicaoM?: number | null
   /** o nome do lado ("Sul") */
   ladoNome?: string | null
+  /** o item de demanda que a foto responde e a linha dele na marca d'água */
+  demanda?: { itemId: string; linha: string } | null
 }
 
 export function FotosCaptureRoute() {
@@ -82,6 +86,8 @@ export function FotosCaptureRoute() {
   const navigate = useNavigate()
   const obra = useObra(session?.obraAtualId)
   const contexto = (useLocation().state as { foto?: ContextoFoto } | null)?.foto ?? null
+  // a foto da correção volta para o item de demanda; as outras, para a lista de fotos
+  const voltar = () => (contexto?.demanda ? navigate(-1) : navigate('/fotos'))
 
   const [mode, setMode] = useState<Mode>('live')
   const [rawBlob, setRawBlob] = useState<Blob | null>(null)
@@ -260,7 +266,7 @@ export function FotosCaptureRoute() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => navigate('/fotos')}
+            onClick={voltar}
             aria-label="Voltar"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -314,7 +320,7 @@ export function FotosCaptureRoute() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => navigate('/fotos')}
+            onClick={voltar}
             aria-label="Voltar"
             className="text-white hover:bg-white/10"
           >
@@ -467,6 +473,9 @@ function FormMode({
   const [erroAoSalvar, setErroAoSalvar] = useState(false)
   const renderSeqRef = useRef(0)
 
+  // a linha do item de demanda (foto da correção)
+  const linhaDemanda = contexto?.demanda?.linha ?? null
+
   // A linha do km (foto de lançamento com local): o km onde a foto foi tirada, pela posição do celular no eixo do
   // local (o que a câmera do campo carimba); sem GPS perto do eixo, o km do lançamento
   const localDaFoto = contexto?.localId
@@ -493,6 +502,7 @@ function FormMode({
           blob: rawBlob,
           data: formatBR(quando),
           quando,
+          demanda: linhaDemanda,
           local: linhaKm,
           servico: servicoNome,
           encarregado: encarregadoNome,
@@ -525,7 +535,7 @@ function FormMode({
     }, 300)
 
     return () => clearTimeout(handle)
-  }, [rawBlob, servicoNome, encarregadoNome, equipeNome, position, quando, linhaKm])
+  }, [rawBlob, servicoNome, encarregadoNome, equipeNome, position, quando, linhaKm, linhaDemanda])
 
   // Cleanup do URL ao desmontar
   useEffect(() => {
@@ -547,6 +557,8 @@ function FormMode({
         obraId,
         obraCodigo,
         producaoId: contexto?.producaoId ?? null,
+        demandaItemId: contexto?.demanda?.itemId ?? null,
+        demandaRotulo: linhaDemanda,
         servicoId,
         servicoNome,
         encarregadoId,
@@ -580,7 +592,9 @@ function FormMode({
           <Button variant="ghost" size="icon" onClick={onRetake} aria-label="Refazer">
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <h1 className="text-lg font-semibold text-on-surface">Conferir a foto</h1>
+          <h1 className="text-lg font-semibold text-on-surface">
+            {linhaDemanda ? 'Foto da correção' : 'Conferir a foto'}
+          </h1>
         </div>
       </header>
 
@@ -680,6 +694,11 @@ function FormMode({
             />
           </div>
 
+          {linhaDemanda && (
+            <p className="tabular text-xs text-on-surface-dim" data-testid="linha-demanda">
+              {linhaDemanda}
+            </p>
+          )}
           {linhaKm && (
             <p className="tabular text-xs text-on-surface-dim" data-testid="linha-km">
               {linhaKm}

@@ -108,3 +108,7 @@ verify_jwt = false
 # módulos do SIGA no app de campo (Carreteiro, Parte Diária): catálogos, conferência e envio
 [functions.siga-campo]
 verify_jwt = true
+
+# conector do sistema externo de diário de obra (diariodeobra.app): conexão, vínculo da obra, relatórios e envio
+[functions.diario-obra]
+verify_jwt = true

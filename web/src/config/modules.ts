@@ -324,9 +324,10 @@ export const MODULES: ModuleConfig[] = [
         ]
       },
       {
-        // obra de conserva (contrato recorrente): só com a capacidade da empresa e a obra nessa modalidade
+        // obra de conserva (contrato recorrente): só com a capacidade da empresa e a obra nessa modalidade. O cliente
+        // da obra entra na seção só pelo Diário e pela Medição (as outras entradas têm os papéis delas)
         title: 'CONSERVA',
-        requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+        requiredRoles: ['god', 'adm', 'engenheiro', 'apoio', 'cliente'],
         items: [
           {
             icon: 'tractor',
@@ -334,6 +335,55 @@ export const MODULES: ModuleConfig[] = [
             route: '/acompanhamento/conserva',
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
+            icon: 'clipboard-check',
+            label: 'Demandas',
+            route: '/acompanhamento/conserva/demandas',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
+            icon: 'calendar-range',
+            label: 'Programação',
+            route: '/acompanhamento/conserva/programacao',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
+            // o diário vale para qualquer obra; a entrada fica na conserva por enquanto (a rota abre também na obra
+            // que já tem diário). O cliente da obra lê os aprovados e baixa o PDF.
+            icon: 'notebook-pen',
+            label: 'Diário',
+            route: '/acompanhamento/conserva/diario',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio', 'cliente'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
+            // o local em faixas de km × lados: dias desde a última execução, % coberto, reincidência
+            icon: 'map',
+            label: 'Mapa da rodovia',
+            route: '/acompanhamento/conserva/mapa',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
+            // boletim por contrato e período; o cliente da obra lê as medições fechadas
+            icon: 'receipt-text',
+            label: 'Medição',
+            route: '/acompanhamento/conserva/medicao',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio', 'cliente'],
             requer: 'conserva',
             modalidade: ['conserva']
           },

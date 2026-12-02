@@ -25,6 +25,12 @@ export const CAPACIDADES = {
     descricao:
       'A empresa pode ter obras de conserva (contrato recorrente): frentes de serviço, lançamento por medida e por lado da rodovia, equipamentos com apelido.',
     padrao: false
+  },
+  diario_obra: {
+    rotulo: 'Sistema de diário de obra',
+    descricao:
+      'Os diários de obra aprovados no InfraWork podem ser enviados ao sistema externo de diário de obra (diariodeobra.app), com o token da empresa guardado no servidor. O diário em si vale para todas as empresas.',
+    padrao: false
   }
 } as const satisfies Record<string, DefinicaoCapacidade>
 

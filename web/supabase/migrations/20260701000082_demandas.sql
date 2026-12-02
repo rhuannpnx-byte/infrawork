@@ -15,6 +15,8 @@
 --   7. acompanhamento_alerta aceita o tipo demanda_prazo (a Edge Function de alertas gera um por item).
 --   8. As views da produção e das fotos ganham as colunas no fim; a galeria deixa de fora a foto de evidência (é a
 --      foto que o cliente mandou, não um registro da obra).
+--      O resumo da obra (vw_acompanhamento_obra_resumo) também a deixa fora do total de fotos, das fotos com
+--      posição e da cobertura fotográfica.
 --   9. obra_prontidao: a obra de conserva ganha a etapa "Tipos de demanda" (aviso sem tipo; nunca pendência).
 --  10. Storage: quem lança na obra lê as fotos da pasta <empresa>/<obra>/demanda/ (o apontador vê a evidência).
 --
@@ -1218,7 +1220,7 @@ begin
                'app_uuid', it.app_uuid,
                'evidencias', coalesce((
                  select jsonb_agg(jsonb_build_object('id', ft.id, 'storage_key', ft.storage_key, 'mime', ft.mime,
-                                                     'width', ft.width, 'height', ft.height)
+                                                     'width', ft.width, 'height', ft.height, 'size_bytes', ft.size_bytes)
                                   order by ft.created_at, ft.id)
                    from public.acompanhamento_foto ft
                   where ft.demanda_item_id = it.id and ft.papel = 'evidencia' and ft.excluida_em is null), '[]'::jsonb),
@@ -1248,6 +1250,19 @@ begin
   return v || jsonb_build_object('versao', v_versao, 'sem_mudanca', false, 'gerado_em', now());
 end
 $$;
+
+-- Registros de atendimento do app já aplicados (todos, não só o último do item): o reenvio atrasado de um registro
+-- antigo é aceito sem ser aplicado de novo. Só as funções do app gravam e leem.
+create table public.demanda_item_registro (
+  app_uuid uuid primary key,
+  item_id uuid not null references public.demanda_item(id) on delete cascade,
+  aplicado_em timestamptz not null default now()
+);
+create index idx_demanda_item_registro_item on public.demanda_item_registro (item_id);
+alter table public.demanda_item_registro enable row level security;
+revoke all on table public.demanda_item_registro from anon, authenticated;
+comment on table public.demanda_item_registro is
+  'Atendimentos do app já aplicados (app_uuid): o reenvio é aceito sem mudar nada. Só as funções do app usam.';
 
 -- Atendimentos vindos do app. Cada registro: { app_uuid, item_id, obra_id?, situacao? ('atendido' padrão |
 -- 'em_atendimento' | 'aberto'), atendido_em? (quando foi feito, para o envio que chega depois), obs?,
@@ -1288,8 +1303,9 @@ begin
         raise exception 'Item de outra obra';
       end if;
       perform public.campo_assert(v.obra_id);
-      if v.app_uuid is not distinct from v_uuid then
-        -- reenvio do registro já aplicado
+      if v.app_uuid is not distinct from v_uuid
+         or exists (select 1 from public.demanda_item_registro g where g.app_uuid = v_uuid) then
+        -- reenvio de um registro já aplicado (o último ou um anterior)
         aceitos := aceitos || to_jsonb(v_uuid::text);
         continue;
       end if;
@@ -1328,11 +1344,12 @@ begin
       update public.demanda_item set
         situacao = v_sit,
         atendido_em = case when v_sit = 'atendido' and situacao <> 'atendido'
-                           then coalesce(nullif(r->>'atendido_em', '')::timestamptz, now()) else atendido_em end,
+                           then least(coalesce(nullif(r->>'atendido_em', '')::timestamptz, now()), now()) else atendido_em end,
         atendido_por = case when v_sit <> 'aberto' and situacao <> v_sit then auth.uid() else atendido_por end,
         obs_atendimento = case when r ? 'obs' then r->>'obs' else obs_atendimento end,
         app_uuid = v_uuid
        where id = v_item;
+      insert into public.demanda_item_registro (app_uuid, item_id) values (v_uuid, v_item) on conflict (app_uuid) do nothing;
       aceitos := aceitos || to_jsonb(v_uuid::text);
     exception when others then
       get stacked diagnostics v_msg = message_text;
@@ -1923,3 +1940,71 @@ create policy demanda_item_delete on public.demanda_item for delete to authentic
 
 revoke all on table public.obra_demanda_tipo, public.demanda, public.demanda_item, public.vw_demanda_item,
   public.vw_demanda_resumo from anon;
+
+-- ── 15. Resumo da obra: sem a foto de evidência ──────────────────────────────────────────────────────────────
+-- A view da base com as fotos contadas sem a evidência das demandas (é a foto que o cliente mandou, não um registro
+-- da obra): total, com posição e os dias com foto da cobertura fotográfica. Mesmas colunas, na mesma ordem (nenhuma
+-- view depende desta).
+create or replace view public.vw_acompanhamento_obra_resumo with (security_invoker = 'true') as
+ select id as obra_id,
+    ( select round(coalesce((sum((coalesce(pr.qtd_real, (0)::numeric) * coalesce(io.venda_unitaria, (io.venda_total_calc / nullif(io.quantidade_referencia, (0)::numeric)), (0)::numeric))) / nullif(sum((coalesce(pr.qtd_plan, (0)::numeric) * coalesce(io.venda_unitaria, (io.venda_total_calc / nullif(io.quantidade_referencia, (0)::numeric)), (0)::numeric))), (0)::numeric)), (0)::numeric), 4) as round
+           from (public.vw_acompanhamento_previsto_x_realizado pr
+             join public.item_orcamentario io on ((io.id = pr.item_orcamentario_id)))
+          where ((pr.obra_id = o.id) and (io.indireto_id is null))) as avanco_pct,
+    ( select coalesce(sum((p.quantidade * p.fator_conversao)), (0)::numeric) as "coalesce"
+           from public.acompanhamento_producao p
+          where ((p.obra_id = o.id) and (p.data >= (current_date - '30 days'::interval)))) as producao_30d_qtd,
+    ( select count(*) as count
+           from public.acompanhamento_producao p
+          where ((p.obra_id = o.id) and (p.data >= (current_date - '30 days'::interval)))) as producao_30d_registros,
+    ( select count(distinct p.data) as count
+           from public.acompanhamento_producao p
+          where ((p.obra_id = o.id) and (p.data >= (current_date - '30 days'::interval)))) as dias_com_apontamento,
+    ( select count(distinct p.equipe_id) as count
+           from public.acompanhamento_producao p
+          where ((p.obra_id = o.id) and (p.data = current_date))) as equipes_ativas_hoje,
+    ( select count(distinct p.equipe_id) as count
+           from public.acompanhamento_producao p
+          where ((p.obra_id = o.id) and (p.data >= (current_date - '7 days'::interval)))) as equipes_ativas_semana,
+    ( select count(*) as count
+           from public.acompanhamento_foto f
+          where ((f.obra_id = o.id) and (f.excluida_em is null) and (f.papel is distinct from 'evidencia'))) as fotos_total,
+    ( select count(*) as count
+           from public.acompanhamento_foto f
+          where ((f.obra_id = o.id) and (f.lat is not null) and (f.excluida_em is null)
+                 and (f.papel is distinct from 'evidencia'))) as fotos_com_geo,
+    ( with dias_prod as (
+                 select distinct acompanhamento_producao.data
+                   from public.acompanhamento_producao
+                  where ((acompanhamento_producao.obra_id = o.id) and (acompanhamento_producao.data >= (current_date - '30 days'::interval)))
+                ), dias_foto as (
+                 select distinct ((acompanhamento_foto.captured_at at time zone 'America/Sao_Paulo'::text))::date as d
+                   from public.acompanhamento_foto
+                  where ((acompanhamento_foto.obra_id = o.id) and (acompanhamento_foto.captured_at >= (now() - '30 days'::interval))
+                         and (acompanhamento_foto.excluida_em is null) and (acompanhamento_foto.papel is distinct from 'evidencia'))
+                )
+         select
+                case
+                    when (( select count(*) as count
+                       from dias_prod) = 0) then null::numeric
+                    else round(((( select count(*) as count
+                       from dias_foto))::numeric / (( select count(*) as count
+                       from dias_prod))::numeric), 4)
+                end as round) as cobertura_fotografica_pct,
+    ( select count(*) as count
+           from public.acompanhamento_alerta a
+          where ((a.obra_id = o.id) and (a.status = 'aberto'::text) and (a.severidade = 'critical'::text))) as alertas_criticos,
+    ( select count(*) as count
+           from public.acompanhamento_alerta a
+          where ((a.obra_id = o.id) and (a.status = 'aberto'::text))) as alertas_abertos_total,
+    ( select max(p.created_at) as max
+           from public.acompanhamento_producao p
+          where (p.obra_id = o.id)) as ultimo_lancamento_em,
+    ( select max(p.data) as max
+           from public.acompanhamento_producao p
+          where (p.obra_id = o.id)) as data_ultima_producao,
+    ( select count(*) as count
+           from public.acompanhamento_producao p
+          where (p.obra_id = o.id)) as lancamentos_total
+   from public.obras o
+  where (ativa = true);

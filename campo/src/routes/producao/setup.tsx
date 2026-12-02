@@ -27,6 +27,8 @@ import {
   servicosLancaveis,
 } from '@/lib/frentes'
 import type { EncarregadoDto, EquipamentoDto, FrenteDto } from '@/types/dtos'
+import { BannerDaDemanda } from '@/features/demandas/BannerDaDemanda'
+import { BannerDaProgramacao } from '@/features/programacao/BannerDaProgramacao'
 
 /**
  * Nova sessão de produção: a obra (escolhida no Home), o dia (hoje ou ontem), o encarregado e depois uma das equipes
@@ -173,7 +175,13 @@ export function ProducaoSetupRoute() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => navigate('/producao')}
+            onClick={() =>
+              store.demanda
+                ? navigate(`/demandas/${store.demanda.itemId}`)
+                : store.programacao
+                  ? navigate('/programacao')
+                  : navigate('/producao')
+            }
             aria-label="Voltar"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -183,6 +191,10 @@ export function ProducaoSetupRoute() {
       </header>
 
       <div ref={corpoRef} className="mx-auto w-full max-w-2xl flex-1 space-y-3 p-4">
+        {store.demanda && <BannerDaDemanda demanda={store.demanda} />}
+        {!store.demanda && store.programacao && (
+          <BannerDaProgramacao programacao={store.programacao} />
+        )}
         <InfoRow label="Obra" value={obra ? `${obra.codigo} · ${obra.nome}` : '—'} />
         <div role="group" aria-label="Data">
           <p className="rotulo">Data</p>

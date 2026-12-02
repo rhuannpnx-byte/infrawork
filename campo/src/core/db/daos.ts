@@ -2,13 +2,16 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './dexie'
 import type {
   CatCatalogo,
+  CatDemandas,
   CatEixo,
   CatObra,
   CatPainel,
+  CatProgramacao,
   DraftCarreteiroSiga,
   DraftFicha,
   DraftParteDiariaSiga,
   OutCarreteiroSiga,
+  OutDemanda,
   OutFicha,
   OutFoto,
   OutParteDiariaSiga,
@@ -65,6 +68,139 @@ export function useEixosGuardados():
     )
     return out
   }, [])
+}
+
+// ─── demandas do cliente ──────────────────────────────────────────────────────
+
+/** A lista de demandas da obra guardada no aparelho (`null` = ainda não baixada). */
+export function useListaDemandas(obraId: string | null | undefined): CatDemandas | null | undefined {
+  return useLiveQuery(
+    async () => (obraId ? ((await db.cat_demandas.get(obraId)) ?? null) : null),
+    [obraId],
+  )
+}
+
+/** As listas de demandas de todas as obras (sem os itens: só o que a prontidão e "Dados no aparelho" contam). */
+export function useListasDemandasGuardadas():
+  | (Pick<CatDemandas, 'obraId' | 'fetchedAt' | 'semSuporte'> & {
+      tipos: number
+      itens: number
+      pendentes: number
+      evidencias: number
+    })[]
+  | undefined {
+  return useLiveQuery(async () => {
+    const listas = await db.cat_demandas.toArray()
+    return listas.map((l) => {
+      const pend = l.itens.filter((i) => i.situacao === 'aberto' || i.situacao === 'em_atendimento')
+      return {
+        obraId: l.obraId,
+        fetchedAt: l.fetchedAt,
+        semSuporte: l.semSuporte,
+        tipos: l.tipos.length,
+        itens: l.itens.length,
+        pendentes: pend.length,
+        evidencias: pend.reduce((s, i) => s + (i.evidencias?.length ?? 0), 0),
+      }
+    })
+  }, [])
+}
+
+/** Fotos de evidência guardadas (sem os arquivos): por obra, quantas e quanto espaço. */
+export function useEvidenciasGuardadas():
+  | { obraId: string; itemId: string; id: string; bytes: number }[]
+  | undefined {
+  return useLiveQuery(async () => {
+    const out: { obraId: string; itemId: string; id: string; bytes: number }[] = []
+    await db.cat_demanda_foto.each((f) =>
+      out.push({ obraId: f.obraId, itemId: f.itemId, id: f.id, bytes: f.bytes }),
+    )
+    return out
+  }, [])
+}
+
+/** Os atendimentos de demanda da obra gravados no aparelho (todos: pendentes, enviados e recusados). */
+export function useAtendimentosDaObra(obraId: string | null | undefined): OutDemanda[] | undefined {
+  return useLiveQuery(
+    async () => (obraId ? db.out_demanda.where('obraId').equals(obraId).sortBy('capturedAt') : []),
+    [obraId],
+  )
+}
+
+/** As fotos da correção da obra no aparelho (sem o arquivo). */
+export function useFotosDaCorrecao(
+  obraId: string | null | undefined,
+): Pick<OutFoto, 'id' | 'syncStatus' | 'demandaItemId' | 'capturedAt' | 'failureReason'>[] | undefined {
+  return useLiveQuery(async () => {
+    if (!obraId) return []
+    const out: Pick<OutFoto, 'id' | 'syncStatus' | 'demandaItemId' | 'capturedAt' | 'failureReason'>[] = []
+    // pelo índice do item: só as fotos da correção estão nele (as da produção, com o arquivo, nem são lidas)
+    await db.out_foto
+      .orderBy('demandaItemId')
+      .filter((f) => f.obraId === obraId)
+      .each((f) =>
+        out.push({
+          id: f.id,
+          syncStatus: f.syncStatus,
+          demandaItemId: f.demandaItemId,
+          capturedAt: f.capturedAt,
+          failureReason: f.failureReason ?? null,
+        }),
+      )
+    return out
+  }, [obraId])
+}
+
+// ─── programação semanal ──────────────────────────────────────────────────────
+
+/** A programação semanal da obra guardada no aparelho (`null` = ainda não baixada). */
+export function useProgramacao(obraId: string | null | undefined): CatProgramacao | null | undefined {
+  return useLiveQuery(
+    async () => (obraId ? ((await db.cat_programacao.get(obraId)) ?? null) : null),
+    [obraId],
+  )
+}
+
+/** As programações de todas as obras (sem os itens: só o que "Dados no aparelho" conta). */
+export function useProgramacoesGuardadas():
+  | (Pick<CatProgramacao, 'obraId' | 'fetchedAt' | 'semSuporte'> & {
+      itens: number
+      semanas: { inicio: string; itens: number }[]
+    })[]
+  | undefined {
+  return useLiveQuery(async () => {
+    const todas = await db.cat_programacao.toArray()
+    return todas.map((p) => ({
+      obraId: p.obraId,
+      fetchedAt: p.fetchedAt,
+      semSuporte: p.semSuporte,
+      itens: p.semanas.reduce((s, x) => s + x.itens.length, 0),
+      semanas: p.semanas.map((x) => ({ inicio: x.inicio, itens: x.itens.length })),
+    }))
+  }, [])
+}
+
+/**
+ * Os lançamentos de produção deste aparelho entre `de` e `ate` (AAAA-MM-DD), na obra: o que a programação mostra como
+ * "aguardando envio" e de onde o "Lançar aqui" tira até onde a execução já foi.
+ */
+export function useLancamentosDoPeriodo(
+  obraId: string | null | undefined,
+  de: string | null | undefined,
+  ate: string | null | undefined,
+): OutProducao[] | undefined {
+  return useLiveQuery(
+    async () =>
+      obraId && de && ate
+        ? (
+            await db.out_producao
+              .where('[obraId+dt]')
+              .between([obraId, de], [obraId, ate], true, true)
+              .toArray()
+          ).filter((r) => !r.excluir)
+        : [],
+    [obraId, de, ate],
+  )
 }
 
 export function servicosPorModo(
@@ -278,12 +414,15 @@ export interface OutboxCounts {
   carreteiroSiga: number
   /** partes diárias do SIGA */
   parteDiariaSiga: number
+  /** atendimentos de demanda */
+  demandas: number
   recusados: number
   /** recusados por módulo, para a tela inicial dizer onde corrigir */
   recusadosProducao: number
   recusadosFichas: number
   recusadosCarreteiroSiga: number
   recusadosParteDiariaSiga: number
+  recusadosDemandas: number
   total: number
 }
 
@@ -291,16 +430,18 @@ export interface OutboxCounts {
 export function useOutboxCounts(): OutboxCounts | undefined {
   return useLiveQuery(async () => {
     const fila = ['PENDING', 'SYNCING', 'FAILED']
-    const [p, f, fo, c, pd, rp, rf, rc, rpd] = await Promise.all([
+    const [p, f, fo, c, pd, d, rp, rf, rc, rpd, rd] = await Promise.all([
       db.out_producao.where('syncStatus').anyOf(fila).count(),
       db.out_ficha.where('syncStatus').anyOf(fila).count(),
       db.out_foto.where('syncStatus').anyOf(fila).count(),
       db.out_carreteiro_siga.where('syncStatus').anyOf(fila).count(),
       db.out_parte_diaria_siga.where('syncStatus').anyOf(fila).count(),
+      db.out_demanda.where('syncStatus').anyOf(fila).count(),
       db.out_producao.where('syncStatus').equals('REJEITADA').count(),
       db.out_ficha.where('syncStatus').equals('REJEITADA').count(),
       db.out_carreteiro_siga.where('syncStatus').equals('REJEITADA').count(),
       db.out_parte_diaria_siga.where('syncStatus').equals('REJEITADA').count(),
+      db.out_demanda.where('syncStatus').equals('REJEITADA').count(),
     ])
     return {
       producao: p,
@@ -308,23 +449,26 @@ export function useOutboxCounts(): OutboxCounts | undefined {
       fotos: fo,
       carreteiroSiga: c,
       parteDiariaSiga: pd,
-      recusados: rp + rf + rc + rpd,
+      demandas: d,
+      recusados: rp + rf + rc + rpd + rd,
       recusadosProducao: rp,
       recusadosFichas: rf,
       recusadosCarreteiroSiga: rc,
       recusadosParteDiariaSiga: rpd,
-      total: p + f + fo + c + pd,
+      recusadosDemandas: rd,
+      total: p + f + fo + c + pd + d,
     }
   }, [])
 }
 
 export async function contarNaoEnviados(): Promise<number> {
-  const [p, f, fo, c, pd] = await Promise.all([
+  const [p, f, fo, c, pd, d] = await Promise.all([
     db.out_producao.where('syncStatus').notEqual('SYNCED').count(),
     db.out_ficha.where('syncStatus').notEqual('SYNCED').count(),
     db.out_foto.where('syncStatus').notEqual('SYNCED').count(),
     db.out_carreteiro_siga.where('syncStatus').notEqual('SYNCED').count(),
     db.out_parte_diaria_siga.where('syncStatus').notEqual('SYNCED').count(),
+    db.out_demanda.where('syncStatus').notEqual('SYNCED').count(),
   ])
-  return p + f + fo + c + pd
+  return p + f + fo + c + pd + d
 }

@@ -305,6 +305,9 @@ export interface FotoMetaDto {
   width: number | null
   height: number | null
   obs: string | null
+  /** foto da correção de um item de demanda (migração 0082); só vai nessas fotos */
+  demanda_item_id?: string
+  papel?: 'correcao'
 }
 
 // ── Visão estratégica (campo_painel) — só god, adm e engenheiro ─────────────────────────────────────────────────

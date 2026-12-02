@@ -30,7 +30,8 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
 Obra de conserva (contrato recorrente) segue outra ordem: obras.criar → obras.definir_modalidade → trechos (as
 rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.equipamento_salvar → conserva
 (contratos, serviços com a forma de medir, frentes e os serviços de cada uma) → producao → demandas (os tipos de
-demanda do cliente e os pedidos com prazo).
+demanda do cliente e os pedidos com prazo) → programacao (a semana de cada frente, com o programado × executado) →
+conserva.memoria_salvar (a área de cada km e lado), conserva.mapa, conserva.precos_salvar e as medições do contrato.
 
 ## Regras do domínio
 - **Cadeia viva**: o custo de cada serviço do orçamento vem ao vivo da composição; mudar preço de recurso ou
@@ -142,7 +143,106 @@ demanda do cliente e os pedidos com prazo).
   recebe o lote já lido da planilha do cliente, mostra a prévia e grava tudo ou nada num lote (importacao_id);
   demanda que já existe recusa o lote, ou fica de fora com existentes "ignorar". demandas.desfazer_importacao
   exclui o lote se nenhum item foi atendido ou mexido depois. Fotos: a evidência (a foto do pedido) não aparece na
-  galeria; a correção sim. O apontador vê e atende no app; o cliente da obra não lê as demandas.
+  galeria nem conta no total e na cobertura de fotos da obra; a correção sim. O apontador vê e atende no app; o
+  cliente da obra não lê as demandas. Planilha do fiscal (o web lê e o MCP recebe já lida): uma aba por equipe (o
+  grupo do item), uma linha por item, o "Nº" agrupa os itens (o mesmo número em abas diferentes é uma demanda só),
+  SENTIDO LESTE/SUL = LD, OESTE/NORTE = LE, CC/CANTEIRO = CC e "NÃO CONSTA" fica sem lado (o texto em lado_texto),
+  DATA LIMITE = prazo do item, TIPO e DIMENSÃO vão para extras e detalhe. Item que já veio com a foto de correção
+  entra atendido na chegada da demanda, com a observação "Atendido antes da importação". A resposta ao cliente
+  (demandas.resposta_xlsx) devolve a planilha nesse layout, com as fotos de evidência e de correção nas células e
+  SITUAÇÃO e ATENDIDO EM no fim.
+- **Programação semanal** (ferramenta programacao; feita sobre as frentes da obra): o que cada frente vai fazer na
+  semana, o cronograma que vai ao centro de operação do cliente para ele avisar a sinalização. É indicativa: demanda
+  urgente muda a semana. A semana começa na segunda-feira (outro dia é recusado com a segunda a usar) e é única por
+  obra; rascunho → enviada (programacao.enviar exige itens; o banco grava quando e quem) → reabrir volta a rascunho
+  (enviada_em fica com o último envio). Semana enviada é travada: itens, início e observação só mudam depois de
+  reabrir, e ela não é excluída. Cada item: frente; executor coerente com a frente (frente por equipamento recebe o
+  equipamento_id, e a equipe vem dele; frente por equipe recebe a equipe_id; sem executor = a frente toda); local;
+  lados (ao menos um quando o local tem lados; aceita o código ou o nome do lado no local, "Sul"); km_inicial e
+  km_final na unidade do local na ordem do trabalho (km 393,6 → 385 é o sentido decrescente; sem o final = um
+  ponto); dias (1 = segunda … 7 = domingo; vazio = a semana toda); área (padrão "Conservação"), interdição e
+  observação; e o item de demanda que ele atende (sem local, o banco copia da demanda o local, o km e o lado).
+  **Executado** (programacao.execucao): lançamentos de produção da semana (de segunda a domingo, qualquer dia) da
+  mesma frente, do mesmo executor quando o item tem, no mesmo local, no lado do item (lançamento sem lado vale para
+  todos) e dentro da faixa do item. Em frente de extensão (roçada, limpeza, herbicida, cerca a cerca): programado =
+  extensão × nº de lados; executado = soma, por lado, da união das faixas lançadas recortadas à do item (o mesmo
+  trecho lançado duas vezes conta uma); % = executado ÷ programado. Nas frentes por contagem, dimensões ou ponto (e
+  no item num ponto), o executado é o número de lançamentos na faixa. **Sugestão** (programacao.sugerir, não grava):
+  por executor que lançou na frente nos últimos 60 dias, onde parou (o último lançamento de cada local e lado dos
+  dois últimos dias dele), o sentido (comparado com o dia anterior em que trabalhou perto, até o dobro da média e
+  no mínimo 2 km; sem ele, o GPS do último lançamento; sem ele, km crescente) e a produção média diária (a união das
+  faixas de cada dia nas 2 semanas antes da semana, até hoje, na média dos dias trabalhados); proposta = a partir de
+  onde parou, no mesmo sentido, média × dias de trabalho da semana no calendário padrão da obra, sem passar do fim do
+  local). Sem proposta, vem o motivo (sem produção recente, frente por ponto, semana sem dia de trabalho, fim do
+  local). Mostre as propostas ao usuário e grave só as que ele aceitar (programacao.salvar com os itens). O apontador
+  vê a semana atual e a próxima no app; o cliente da obra não lê a programação. A planilha que vai ao centro de
+  operação (programacao.planilha_xlsx) tem o título com a semana e uma seção por frente com RODOVIA (o número do
+  local), KM INICIAL e KM FINAL na ordem do trabalho, SENTIDO (os nomes dos lados), ÁREA, INTERDIÇÃO e OBS. (a
+  observação, a demanda ligada e os dias quando não é a semana toda), com o executor na coluna da esquerda. Marcar
+  como enviada (programacao.enviar) não manda nada ao cliente: só trava a semana e registra quem e quando; a
+  planilha segue pelo canal de sempre.
+- **Diário de obra** (ferramenta diario; o relatório diário, "RDO"; vale para qualquer obra): um por obra e dia, com
+  clima por período (manhã, tarde, noite: bom, nublado, chuva ou impraticável), índice de chuva em mm, expediente,
+  efetivo (função e número de pessoas), equipamentos (descrição, apelido, quantidade, horas), atividades,
+  ocorrências, comentários e as fotos escolhidas com legenda (da obra: de produção ou de correção de demanda; nunca a
+  evidência que veio do cliente; até 300). **Montar** (diario.montar, não grava) dá a proposta do dia: as atividades
+  agrupadas por frente, serviço, local, lado e unidade — a quantidade na unidade do serviço (unidades diferentes nunca
+  se somam) e as faixas de km juntadas ("190,4 a 191,2; 195 a 196") —, o clima pela chuva marcada nos lançamentos (na
+  hora do GPS; sem hora, manhã e tarde), os equipamentos e as equipes com lançamento, as demandas atendidas no dia e as
+  fotos candidatas (tiradas no dia, ligadas a um lançamento do dia ou de correção de item atendido no dia) com a
+  legenda sugerida. O efetivo e o expediente vêm do último diário; sem ele, as equipes do dia (quantidade a informar)
+  e o calendário padrão da obra. Mostre a proposta, ajuste com o usuário (o número de pessoas não existe no sistema:
+  pergunte) e grave com diario.salvar (rascunho; "fotos" troca a lista inteira). Aprovar trava conteúdo e fotos (o
+  banco grava quem e quando e o retrato — obra, contratos das frentes do dia, demandas atendidas e quem aprovou —, de
+  onde sai o PDF do aprovado para todos, sem mudar depois); reabrir volta a rascunho (o retrato fica até a próxima
+  aprovação). Diário aprovado não é excluído. O cliente da obra lê só os
+  aprovados. Montar é da equipe interna; salvar, aprovar e reabrir, de quem planeja a obra. O PDF do diário (um dia
+  ou o período, com sumário) sai do web, em Acompanhamento › Conserva › Diário (a tela abre também na obra que já
+  tem diário; o cliente da obra baixa ali o PDF dos aprovados). Empresa com a capacidade diario_obra tem o conector do sistema externo de diário de obra (diariodeobra.app):
+  o token é posto só na tela Gerencial › Integrações; a obra é ligada a uma obra de lá (diario.obras →
+  diario.vincular) e os relatórios de lá podem ser conferidos (diario.relatorios). O envio (diario.enviar, só
+  diário aprovado) ainda não grava: a API de lá só documenta leitura, e a resposta é enviado=false com o motivo
+  ("gravação ainda não confirmada"); a tentativa fica no histórico da integração. Diga isso ao usuário, sem insistir.
+- **Mapa da rodovia** (conserva.memoria*, conserva.mapa; vale para qualquer obra com frentes): a *memória de
+  quantidades* é a área (m²) de cada faixa de km em cada lado do local — a área roçável que as abas de memória da
+  planilha do cliente dão por km (canteiro, norte, sul). memoria_salvar recebe um km por linha (km = a faixa até o km
+  seguinte; ou km_inicial/km_final, ou a posição), o lado pelo código ou pelo nome no local, e a área (ou a largura:
+  área = extensão × largura); faixas do mesmo local, lado e serviço não se cruzam e área zero não é gravada. Sem
+  serviço é a memória geral do local (a que o mapa usa); com serviço, a de um serviço com área própria (cerca a
+  cerca). substituir (padrão) troca a memória do local nos serviços que vieram. A **meta diária** fica na frente, por
+  lado (frente_salvar meta_diaria {"LD":960,"CC":5694,"LE":1248}), na unidade da forma de medir (m² na área, m na
+  extensão). O **mapa** divide o local em faixas de 1.000, 500 ou 200 m alinhadas à numeração (km 164–165; local que
+  começa no km 189,5: a primeira vai até o 190) e dá, por faixa e lado: o executado = a união das faixas lançadas no
+  período (o mesmo trecho lançado duas vezes conta uma; com mais de uma frente no filtro — mecanizada + manual — a
+  cobertura é a união das duas: o "serviço acabado"), a área da memória e a área dela coberta, o % coberto (sem memória
+  na faixa, pela extensão), a última execução (olha o período todo, mesmo com ciclo), os lançamentos e a quantidade de
+  cada unidade repartida pela extensão (o ponto vai inteiro para a faixa em que cai) — nunca some unidades
+  diferentes. A largura lançada não entra na cobertura. ciclo_dias = só a última passada (os lançamentos dos últimos N
+  dias até "ate"). Por lado vêm os totais, a meta das frentes do filtro e os dias para completar (o que falta ÷ meta).
+  Lançamento sem frente (o que veio do SIGA) conta na frente única do serviço; sem lado, no grupo "sem lado". Para a
+  **reincidência dos remendos**, filtre a frente dos remendos e use ordem_faixas "lancamentos": os km com mais
+  lançamentos e toneladas. Em local longo, recorte com km_inicial/km_final ou peça faixas "com_lancamento".
+- **Preços e medição do contrato** (conserva.precos*, conserva.medicao*): preço unitário por serviço no contrato com
+  vigência (vazia = desde sempre; único por serviço e vigência; maior que zero). Na medição cada lançamento usa o preço
+  vigente na data dele (o de maior vigência até a data). Os lançamentos do contrato são os das frentes dele (sem frente,
+  os do serviço cujas frentes são todas do contrato), dentro da vigência do contrato; quantidade = a do lançamento na
+  unidade do serviço. conserva.medicao (não grava) dá, por serviço: quantidade, lançamentos e valor do período (com as
+  faixas de preço usadas), o anterior (tudo antes do período), o acumulado (anterior + período) e o aviso: sem_preco
+  (nenhum preço ativo) ou lancamentos_sem_preco (lançamento antes da primeira vigência) — a quantidade aparece, o valor
+  não; só os valores (R$) somam entre serviços. A medição gravada tem número sequencial por contrato, período que não
+  cruza o de outra do mesmo contrato e é aberta ou fechada. medicao_salvar sem periodo_inicio começa no dia seguinte à
+  última. **Fechar** (medicao_fechar, mostre a prévia antes) exige o período terminado e nenhuma medição aberta do
+  contrato antes dela; grava o retrato (itens, totais, contrato) e **trava**: incluir, alterar (até a observação) ou
+  excluir lançamento do contrato com data no período é recusado, assim como mudar o preço que ela usou, excluir ou
+  trocar o contrato de uma frente com lançamento nela, mudar a vigência do contrato de modo que mude o que entrou e
+  excluir o contrato. A leitura automática do SIGA não é recusada: a medição fica "alterada depois do fechamento"
+  (alterada_em e a lista do que mudou). **Reabrir** (só a última fechada do contrato) destrava; fechar de novo refaz o
+  retrato e limpa a marca. Lê preços e medição a equipe interna da obra (não o apontador); o cliente da obra vê só as
+  medições fechadas. Preços e medição são gravados por quem edita o orçamento; a memória, por quem planeja. O
+  **boletim de medição** em planilha sai por conserva.medicao_xlsx (aba Boletim + uma aba de memória por serviço com os
+  lançamentos do período, o preço da data e o valor; a fechada sai do retrato) — o mesmo arquivo de Conserva › Medição
+  no web, onde também sai o PDF. No web: Conserva › Mapa da rodovia (o mapa, os pontos com mais repetição e os itens
+  de demanda pendentes agrupados pela distância), Conserva › Medição e, no Cadastro, os preços, a memória e a meta.
 - **Estoque** (ferramenta estoque): tanques de material betuminoso e depósitos da obra, cada um num ponto do mapa.
   O saldo do tanque é em litros; o do depósito, na unidade do material. A leitura que ajusta é o ponto de partida:
   saldo = quantidade dessa leitura + entradas − saídas depois dela. A diferença de cada leitura (medido − o que os
@@ -167,6 +267,9 @@ demanda do cliente e os pedidos com prazo).
   serviço nos últimos 7 dias e ignora produção importada e de viagens (a evidência é a planilha/ficha).
   "Prazo de demanda" (demanda_prazo) é um por item pendente: vence em menos de 6 h (atenção) ou vencido
   (crítico); some sozinho quando o item é atendido ou cancelado.
+  "Diário de obra pendente" (diario_pendente), nas obras de conserva e nas que já têm diário, é um por dia dos 7
+  anteriores a hoje com lançamento e sem diário aprovado (o de ontem é informativo; os mais antigos, atenção); some
+  quando o diário do dia é aprovado.
   Não há hodômetro. A medição desses serviços sai como quadro de distribuição (origem → destino com as estacas,
   DMT, momento).
 - **Empresas com soluções diferentes**: o sistema é um só; o que muda por empresa está em empresa_capacidade

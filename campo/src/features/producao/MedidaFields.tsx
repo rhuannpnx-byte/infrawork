@@ -158,10 +158,7 @@ export function MedidaFields({
             rotulo="Lado *"
             opcoes={f.lados.map((l) => ({ valor: l.chave, nome: l.nome }))}
             valor={f.lado}
-            onChange={(v) => {
-              f.setLado(v as LadoChave)
-              f.limpar('lado')
-            }}
+            onChange={(v) => f.escolherLado(v as LadoChave)}
             erro={erros.lado}
             vazio={local ? `O local ${local.nome} não tem lados cadastrados.` : 'Escolha o local primeiro.'}
           />

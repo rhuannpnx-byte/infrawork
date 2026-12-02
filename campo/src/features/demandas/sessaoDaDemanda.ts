@@ -1,0 +1,74 @@
+import type { CatCatalogo, CatObra } from '@/core/db/entities'
+import type { DemandaDaSessao } from '@/features/producao/producaoStore'
+import { useProducaoStore } from '@/features/producao/producaoStore'
+import type { SugestaoDoLancamento } from '@/features/producao/ServicoFormSheet'
+import { apontaEncarregado, encarregadoDaEquipe, paraProducao } from '@/lib/equipes'
+import { rotuloLocal, textoDaPosicao } from '@/lib/estaca'
+import { nomeDoLado, obraComFrentes } from '@/lib/frentes'
+import type { LocalDto } from '@/types/dtos'
+import type { DemandaItemDto } from '@/types/demandas'
+import { oQueFazer, rotuloDoItem } from './regras'
+
+/**
+ * "Lançar a produção" de um item de demanda: abre a sessão de produção já com o que o item diz (a frente e a equipe,
+ * quando o item tem e o catálogo conhece) e marca a sessão como da demanda. O formulário do serviço vem com o local,
+ * o km e o lado do item (`sugestaoDaDemanda`), e os lançamentos feitos nela são ligados ao item ao finalizar
+ * (`ligarProducoesAoItem`).
+ */
+export function abrirSessaoDaDemanda(
+  obra: Pick<CatObra, 'id' | 'codigo'>,
+  item: DemandaItemDto,
+  catalogo: CatCatalogo | null | undefined,
+): void {
+  const store = useProducaoStore.getState()
+  store.reset()
+  store.setObra(obra.id, obra.codigo)
+  const demanda: DemandaDaSessao = {
+    itemId: item.id,
+    obraId: obra.id,
+    rotulo: rotuloDoItem(item),
+    resumo: oQueFazer(item),
+    trechoId: item.trecho_id,
+    posicaoInicioM: item.posicao_inicio_m,
+    posicaoFimM: item.posicao_fim_m,
+    lado: item.lado,
+    producaoIds: [],
+  }
+  const frente =
+    obraComFrentes(catalogo) && item.frente_id
+      ? (catalogo?.frentes ?? []).find((f) => f.id === item.frente_id)
+      : null
+  if (frente) store.setFrente(frente.id, frente.nome)
+  const equipe = item.equipe_id
+    ? paraProducao(catalogo, catalogo?.equipes ?? []).find((e) => e.id === item.equipe_id)
+    : null
+  // a frente por equipamento escolhe o equipamento (e a equipe vem dele): a equipe do item só vale na por equipe
+  if (equipe && frente?.executor !== 'equipamento') {
+    store.setEquipe(equipe.id, equipe.nome)
+    const enc = encarregadoDaEquipe(catalogo, equipe.id)
+    if (enc || !apontaEncarregado(catalogo)) store.setEncarregado(enc?.id ?? null, enc?.nome ?? null)
+  }
+  store.setDemanda(demanda)
+}
+
+/** O local, o km (o texto que o campo aceita) e o lado do item, para o lançamento novo da sessão da demanda. */
+export function sugestaoDaDemanda(
+  d: Pick<DemandaDaSessao, 'trechoId' | 'posicaoInicioM' | 'posicaoFimM' | 'lado'> | null,
+  locais: LocalDto[],
+): SugestaoDoLancamento | null {
+  if (!d?.trechoId) return null
+  const local = locais.find((l) => l.id === d.trechoId)
+  if (!local) return null
+  const noEixo = local.tipo === 'eixo'
+  const ini = noEixo && d.posicaoInicioM != null ? textoDaPosicao(local, d.posicaoInicioM) : null
+  const fim = noEixo && d.posicaoFimM != null ? textoDaPosicao(local, d.posicaoFimM) : null
+  const temLado = !!d.lado && !!local.lado_rotulos?.[d.lado]
+  return {
+    localId: local.id,
+    localNome: rotuloLocal(local),
+    estacaInicial: ini ?? '',
+    estacaFinal: fim ?? '',
+    lado: temLado ? d.lado : null,
+    ladoNome: temLado && d.lado ? nomeDoLado(local, d.lado) : null,
+  }
+}

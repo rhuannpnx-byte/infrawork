@@ -67,10 +67,46 @@ const CENARIOS = [
   ['/acompanhamento/conserva/cadastro', 'Novo equipamento'],
   ['/acompanhamento/conserva', 'Importar'],
   ['/acompanhamento/conserva', 'Lançar produção'],
+  // demandas do cliente: o item e o atender só aparecem com uma demanda pendente (a mais urgente abre sozinha)
+  ['/acompanhamento/conserva/cadastro', 'Novo tipo de demanda'],
+  ['/acompanhamento/conserva/demandas', 'Nova demanda'],
+  ['/acompanhamento/conserva/demandas', 'Importar planilha'],
+  ['/acompanhamento/conserva/demandas', 'Abrir o item', { exato: false }],
+  ['/acompanhamento/conserva/demandas', 'Atender o item', { exato: false }],
+  // programação semanal: editar e ver os lançamentos só aparecem com itens na semana que a tela abre
+  ['/acompanhamento/conserva/programacao', 'Novo item'],
+  [
+    '/acompanhamento/conserva/programacao',
+    'Sugerir a partir de onde cada um parou',
+    { menu: 'Montar a semana' }
+  ],
+  [
+    '/acompanhamento/conserva/programacao',
+    'Programar as demandas pendentes',
+    { menu: 'Montar a semana' }
+  ],
+  ['/acompanhamento/conserva/programacao', 'Editar ', { exato: false }],
+  ['/acompanhamento/conserva/programacao', 'Ver os lançamentos de ', { exato: false }],
+  // diário de obra: o PDF do período e, com a capacidade diario_obra, o sistema de diário (vínculo e relatórios)
+  ['/acompanhamento/conserva/diario', 'PDF do período'],
+  ['/acompanhamento/conserva/diario', 'Sistema de diário', { exato: false }],
+  // mapa da rodovia e medição: a importação da memória, o painel de uma faixa (célula do diagrama), os preços, a
+  // memória por km, a meta da frente, a medição nova e as alterações depois do fechamento (só com medição alterada)
+  ['/acompanhamento/conserva/mapa', 'Importar memória'],
+  ['/acompanhamento/conserva/mapa', 'última execução em', { exato: false }],
+  ['/acompanhamento/conserva/cadastro', 'Novo preço'],
+  ['/acompanhamento/conserva/cadastro', 'Novo preço de ', { exato: false }],
+  ['/acompanhamento/conserva/cadastro', 'Ver a memória de ', { exato: false }],
+  ['/acompanhamento/conserva/cadastro', 'Editar a meta por dia de ', { exato: false }],
+  ['/acompanhamento/conserva/medicao', 'Nova medição'],
+  ['/acompanhamento/conserva/medicao', 'Ver as alterações'],
   // lados e marcos de km de um eixo
   ['/planejamento/trechos', 'Lados e marcos de km de', { exato: false }],
   // só aparece em empresa com a integração do SIGA habilitada
   ['/gerencial/integracoes', 'Conectar SIGA'],
+  // só com a capacidade diario_obra: conectar (sem token) ou trocar o token (já conectado)
+  ['/gerencial/integracoes', 'Conectar sistema de diário'],
+  ['/gerencial/integracoes', 'Trocar o token'],
   ['/gerencial/usuarios', ' no SIGA', { exato: false }]
 ]
 

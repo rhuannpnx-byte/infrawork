@@ -1,0 +1,380 @@
+/**
+ * Diário de obra (relatório diário, "RDO"; migração 0084): o relatório de cada dia da obra — clima, expediente,
+ * efetivo, equipamentos, atividades, ocorrências, comentários e as fotos escolhidas com legenda —, montado a partir dos
+ * lançamentos do dia (`diario_montar`, não grava), salvo em rascunho (`diario_salvar`) e aprovado por quem planeja a
+ * obra (`diario_aprovar`; travado até `diario_reabrir`). Vale para qualquer obra.
+ *
+ * Leitura: quem lança produção na obra lê todos; o cliente da obra lê só os aprovados (e as fotos deles). Montar: a
+ * equipe interna (god, adm, engenheiro, apoio). Gravar, aprovar e reabrir: quem planeja a obra.
+ *
+ * O envio ao sistema externo de diário de obra (diariodeobra.app) é da Edge Function `diario-obra` (capacidade
+ * `diario_obra`); a tela nunca fala com a API de lá.
+ */
+import type { Lado } from '@/types/conserva'
+
+/** Situação do diário (`obra_diario.situacao`). */
+export type DiarioSituacao = 'rascunho' | 'aprovado'
+
+/** Condição do tempo num período. */
+export type DiarioClimaCondicao = 'bom' | 'nublado' | 'chuva' | 'impraticavel'
+export const DIARIO_CLIMA_CONDICOES: readonly DiarioClimaCondicao[] = [
+  'bom',
+  'nublado',
+  'chuva',
+  'impraticavel'
+]
+
+/** Período do dia no clima. */
+export type DiarioPeriodo = 'manha' | 'tarde' | 'noite'
+export const DIARIO_PERIODOS: readonly DiarioPeriodo[] = ['manha', 'tarde', 'noite']
+
+export type DiarioClima = Record<DiarioPeriodo, DiarioClimaCondicao | null>
+
+/** Uma linha do efetivo: a função e o número de pessoas (inteiro; null = a informar). */
+export interface DiarioEfetivo {
+  funcao: string
+  quantidade: number | null
+  /** na proposta: a equipe de onde a linha veio */
+  equipe_id?: string | null
+}
+
+/** Um equipamento do dia. `equipamento_id`, quando vem, é um obra_equipamento da obra. */
+export interface DiarioEquipamento {
+  descricao: string
+  apelido?: string | null
+  equipamento_id?: string | null
+  /** padrão 1 */
+  quantidade: number
+  horas?: number | null
+  /** na proposta: quantos lançamentos e em quais frentes */
+  lancamentos?: number
+  frentes?: string[]
+}
+
+/** Uma faixa de km (na numeração do local; km_inicial ≤ km_final). */
+export interface DiarioFaixa {
+  km_inicial: number
+  km_final: number
+}
+
+/**
+ * Uma atividade do dia: um grupo de lançamentos da mesma frente, serviço, local, lado e unidade (unidades diferentes
+ * nunca se somam). Ao salvar, basta ter serviço, frente ou observação; os ids, as faixas e as contagens que
+ * `diario_montar` devolve podem seguir junto.
+ */
+export interface DiarioAtividade {
+  frente?: string | null
+  frente_id?: string | null
+  servico?: string | null
+  item_orcamentario_id?: string | null
+  local?: string | null
+  trecho_id?: string | null
+  lado?: Lado | null
+  lado_rotulo?: string | null
+  faixas?: DiarioFaixa[]
+  /** "190,4 a 190,9; 195 a 196" (ou o texto das estacas, em obra sem posição no eixo) */
+  km_texto?: string | null
+  /** na unidade do serviço */
+  quantidade?: number | null
+  unidade?: string | null
+  /** apelidos dos equipamentos ou nomes das equipes, separados por vírgula */
+  executor?: string | null
+  lancamentos?: number
+  chuva?: boolean
+  obs?: string | null
+}
+
+/** O estado do diário no sistema externo (só o conector grava). */
+export interface DiarioExterno {
+  id?: string | null
+  situacao?: string | null
+  enviado_em?: string | null
+  obra_externa?: string | null
+  ultima_tentativa?: {
+    em: string
+    ok: boolean
+    /** GRAVACAO_NAO_CONFIRMADA, TOKEN_RECUSADO, SEM_CONEXAO, ERRO_EXTERNO… */
+    codigo?: string
+    erro?: string
+    execucao_id?: string | null
+  }
+}
+
+/** A linha de `obra_diario`. */
+export interface ObraDiario {
+  id: string
+  obra_id: string
+  /** AAAA-MM-DD */
+  data: string
+  situacao: DiarioSituacao
+  clima: DiarioClima
+  /** índice do pluviômetro (mm) */
+  chuva_mm: number | null
+  /** 'HH:MM:SS' */
+  expediente_inicio: string | null
+  expediente_fim: string | null
+  efetivo: DiarioEfetivo[]
+  equipamentos: DiarioEquipamento[]
+  atividades: DiarioAtividade[]
+  ocorrencias: string | null
+  comentarios: string | null
+  /** última aprovação (o banco grava); em rascunho com aprovado_em = reaberto depois de aprovado */
+  aprovado_em: string | null
+  aprovado_por: string | null
+  externo: DiarioExterno | null
+  /** gravado pelo banco na aprovação (o PDF do aprovado sai dele); fica com a última aprovação até a próxima */
+  retrato: DiarioRetrato | null
+  criado_por: string | null
+  atualizado_por: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** Um contrato no retrato do diário. */
+export interface DiarioRetratoContrato {
+  id: string
+  numero: string
+  nome: string | null
+  cliente: string | null
+}
+
+/**
+ * `obra_diario.retrato`: o que o PDF do diário aprovado precisa e o cliente da obra não lê, gravado pelo banco no
+ * momento da aprovação (o mesmo PDF para todos os papéis, e igual depois).
+ */
+export interface DiarioRetrato {
+  versao: 1
+  obra: { id: string; codigo: string | null; nome: string; empresa: string | null }
+  contratos: DiarioRetratoContrato[]
+  /**
+   * frentes = os contratos das frentes com atividade no dia; ativos = sem como saber, os ativos da obra (nenhum ativo:
+   * todos); null = a obra não tem contrato
+   */
+  contratos_origem: 'frentes' | 'ativos' | null
+  demandas: DiarioDemandaAtendida[]
+  aprovado_em: string
+  aprovado_por: string | null
+  aprovado_por_nome: string | null
+}
+
+/** `vw_obra_diario`: o diário com os totais e os nomes. */
+export interface ObraDiarioResumo extends ObraDiario {
+  /** 1 = segunda … 7 = domingo */
+  dia_semana: number
+  atividades_total: number
+  efetivo_total: number
+  equipamentos_total: number
+  fotos_total: number
+  aprovado_por_nome: string | null
+  externo_id: string | null
+  externo_situacao: string | null
+  criado_por_nome: string | null
+  atualizado_por_nome: string | null
+}
+
+/** Papel da foto no diário: de produção (ou avulsa da obra) ou de correção de demanda. */
+export type DiarioFotoPapel = 'producao' | 'correcao'
+
+/** `vw_obra_diario_foto`: uma foto escolhida, com o arquivo (o PDF e a tela assinam a URL pelo storage_key). */
+export interface ObraDiarioFoto {
+  diario_id: string
+  obra_id: string
+  data: string
+  diario_situacao: DiarioSituacao
+  foto_id: string
+  legenda: string | null
+  ordem: number
+  storage_bucket: string | null
+  storage_key: string | null
+  mime: string | null
+  width: number | null
+  height: number | null
+  captured_at: string | null
+  lat: number | null
+  lng: number | null
+  papel: DiarioFotoPapel
+  producao_id: string | null
+  demanda_item_id: string | null
+  servico_nome: string | null
+  /** a foto foi excluída da galeria depois de escolhida (o arquivo não existe mais) */
+  excluida: boolean
+}
+
+/** Uma foto candidata do dia (`diario_montar.fotos`). */
+export interface DiarioFotoCandidata {
+  foto_id: string
+  storage_bucket: string
+  storage_key: string
+  mime: string | null
+  width: number | null
+  height: number | null
+  captured_at: string | null
+  /** 'HH:MM' no fuso da obra */
+  hora: string | null
+  lat: number | null
+  lng: number | null
+  papel: DiarioFotoPapel
+  producao_id: string | null
+  demanda_item_id: string | null
+  servico: string | null
+  frente: string | null
+  local: string | null
+  km_texto: string | null
+  lado_rotulo: string | null
+  executor: string | null
+  /** "TRO 22712026", na foto de correção */
+  demanda: string | null
+  legenda_sugerida: string | null
+  /** já está no diário salvo do dia (com a legenda de lá) */
+  no_diario: boolean
+  legenda: string | null
+}
+
+/** Um item de demanda atendido no dia (`diario_montar.demandas` e `retrato.demandas`). */
+export interface DiarioDemandaAtendida {
+  demanda_item_id: string
+  demanda_id: string
+  tipo: string
+  numero: string
+  item: number
+  grupo: string | null
+  elemento: string | null
+  acao: string | null
+  detalhe: string | null
+  local: string | null
+  km_texto: string | null
+  lado: Lado | null
+  lado_rotulo: string | null
+  atendido_em: string
+  /** 'HH:MM' no fuso da obra */
+  hora?: string | null
+  atendido_por_nome: string | null
+  obs: string | null
+  fotos_correcao: number
+  lancamentos: number
+}
+
+/** De onde veio a proposta do efetivo ou do expediente. */
+export interface DiarioOrigem {
+  tipo: 'ultimo_diario' | 'equipes' | 'calendario'
+  /** ultimo_diario: o dia do diário copiado */
+  data?: string
+  /** calendario: as horas do dia no calendário padrão */
+  horas?: number
+}
+
+/** A proposta do dia (`diario_montar`, não grava). */
+export interface DiarioProposta {
+  obra: { id: string; nome: string; codigo: string | null; modalidade: string }
+  data: string
+  dia_semana: number
+  /** o diário já salvo do dia */
+  diario: { id: string; situacao: DiarioSituacao; aprovado_em: string | null; fotos: number } | null
+  lancamentos: number
+  clima: DiarioClima
+  chuva: { lancamentos: number; frentes: string[]; locais: string[] }
+  chuva_mm: number | null
+  /** 'HH:MM' */
+  expediente_inicio: string | null
+  expediente_fim: string | null
+  expediente_origem: DiarioOrigem | null
+  efetivo: DiarioEfetivo[]
+  efetivo_origem: DiarioOrigem | null
+  equipes: Array<{ equipe_id: string; nome: string; tipo: string; lancamentos: number }>
+  equipamentos: DiarioEquipamento[]
+  atividades: DiarioAtividade[]
+  demandas: DiarioDemandaAtendida[]
+  /** candidatas (até 500, na ordem da hora) */
+  fotos: DiarioFotoCandidata[]
+  fotos_total: number
+  avisos: string[]
+}
+
+/** O que `diario_salvar` recebe. Chave que não vem fica como está; nula limpa. `fotos` troca a lista inteira. */
+export interface DiarioSalvar {
+  id?: string
+  /** AAAA-MM-DD ou DD/MM/AAAA (obrigatória sem id) */
+  data?: string
+  clima?: Partial<DiarioClima> | null
+  chuva_mm?: number | null
+  /** 'HH:MM' */
+  expediente_inicio?: string | null
+  expediente_fim?: string | null
+  efetivo?: DiarioEfetivo[] | null
+  equipamentos?: DiarioEquipamento[] | null
+  atividades?: DiarioAtividade[] | null
+  ocorrencias?: string | null
+  comentarios?: string | null
+  /** até 300; a ordem padrão é a da lista */
+  fotos?: Array<{ foto_id: string; legenda?: string | null; ordem?: number }> | null
+}
+
+// ── Conector do sistema de diário de obra (Edge Function diario-obra) ──────────────────────────────────────────
+
+/** `diario_obra_vinculo`: a obra ligada à obra de lá (só o servidor grava). */
+export interface DiarioObraVinculo {
+  obra_id: string
+  integracao_id: string
+  externo_obra_id: string
+  externo_obra_nome: string | null
+  ativo: boolean
+  vinculado_por: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** Resposta de `diario-obra` { acao: 'status' }. */
+export interface DiarioObraStatus {
+  ok: true
+  habilitada: boolean
+  conectada: boolean
+  /** o servidor da API (host), para saber se é o oficial */
+  servidor: string
+  /** false enquanto a gravação no sistema de diário não for confirmada (o envio responde GRAVACAO_NAO_CONFIRMADA) */
+  gravacao_confirmada: boolean
+  conexao: {
+    empresa: string | null
+    empresa_id_externo: string | null
+    conectado_em: string
+  } | null
+  vinculo: Pick<
+    DiarioObraVinculo,
+    'externo_obra_id' | 'externo_obra_nome' | 'ativo' | 'updated_at'
+  > | null
+  execucoes: Array<{
+    id: string
+    acao: 'diagnostico' | 'envio'
+    ok: boolean | null
+    erro: string | null
+    obra_id: string | null
+    iniciado_em: string
+    terminado_em: string | null
+  }>
+}
+
+/** Uma obra de lá (`obras`). */
+export interface DiarioObraExterna {
+  id: string | null
+  nome: string | null
+  situacao: string | null
+  /** a obra do InfraWork já ligada a ela */
+  vinculada_a: { id: string; codigo?: string | null; nome?: string } | null
+}
+
+/** Um relatório de lá (`relatorios`). */
+export interface DiarioRelatorioExterno {
+  id: string | null
+  data: string | null
+  numero: unknown
+  situacao: string | null
+}
+
+/** Códigos de erro do conector (campo `codigo` da resposta). */
+export type DiarioObraCodigoErro =
+  | 'GRAVACAO_NAO_CONFIRMADA'
+  | 'TOKEN_RECUSADO'
+  | 'NAO_ENCONTRADO'
+  | 'LIMITE'
+  | 'SEM_CONEXAO'
+  | 'ERRO_EXTERNO'
+  | 'JA_ENVIADO'

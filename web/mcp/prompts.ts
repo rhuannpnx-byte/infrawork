@@ -64,7 +64,21 @@ export const PROMPTS: Prompt[] = [
       `Para ${obra(a)}: liste os itens de demanda vencidos ou que vencem nas próximas 6 horas ` +
       `(demandas.itens com vencendo=true), agrupados por equipe (grupo) e por demanda (tipo e número), com o local, ` +
       `o km, o elemento e a ação. Depois resuma as demandas em aberto (demandas.listar) e as atendidas sem foto de ` +
-      `correção. Para registrar um atendimento, use demandas.atender (com o lançamento e a foto, quando houver).`
+      `correção. Para registrar um atendimento, use demandas.atender (com o lançamento e a foto, quando houver). ` +
+      `Para devolver ao cliente, gere a planilha de resposta com demandas.resposta_xlsx (a demanda ou as do período).`
+  },
+  {
+    nome: 'diario_do_dia',
+    titulo: 'Diário de obra do dia',
+    descricao:
+      'Monta o relatório diário a partir dos lançamentos e das fotos, para revisar e aprovar.',
+    argumentos: ['obra', 'data'],
+    texto: (a) =>
+      `Para ${obra(a)}, no dia ${a.data ?? '(pergunte a data; o padrão é ontem)'}: monte a proposta do diário ` +
+      `(diario.montar) e mostre ao usuário o clima, o expediente, as atividades por frente (local, lado, km e ` +
+      `quantidade), os equipamentos, as demandas atendidas e as fotos candidatas com a legenda sugerida. Pergunte o ` +
+      `número de pessoas de cada função e as ocorrências do dia, e quais fotos entram. Grave com diario.salvar e só ` +
+      `aprove (diario.aprovar) quando o usuário confirmar.`
   },
   {
     nome: 'situacao_obra',

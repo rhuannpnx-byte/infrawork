@@ -4,6 +4,9 @@ import { pushFichaOutbox } from './fichaSync'
 import { pushFotoOutbox } from './fotoSync'
 import { pushCarreteiroSigaOutbox } from './carreteiroSigaSync'
 import { pushParteDiariaSigaOutbox } from './parteDiariaSigaSync'
+import { pushDemandaOutbox } from './demandaSync'
+import { sincronizarDemandas, sincronizarDemandasDaObraAtual } from './demandaListaSync'
+import { sincronizarProgramacao, sincronizarProgramacaoDaObraAtual } from './programacaoSync'
 import { refreshAllCatalogs } from './catalogSync'
 import { refreshPainelDaObraAtual } from './painelSync'
 import { sincronizarPacotes } from '@/core/offline/pacotesSync'
@@ -20,16 +23,25 @@ import { contar, listar } from '@/lib/texto'
  *  - heartbeat de 60s com o app visível (iOS não tem Background Sync)
  *
  * Cada ciclo: probe do servidor → envia produção, fichas (as de viagens e as do Carreteiro do SIGA), partes diárias
- * do SIGA e fotos → renova os catálogos em segundo plano e, depois deles, os pacotes do SIGA que venceram (as
+ * do SIGA e fotos → depois delas, os atendimentos das demandas (o atendimento liga o lançamento pelo app_uuid e a
+ * foto da correção vai antes) → renova a lista de demandas da obra atual (logo depois de um atendimento aceito, e a
+ * cada poucos minutos) e a programação semanal (logo depois de um lançamento de produção aceito, para o executado
+ * andar, e a cada poucos minutos), os catálogos em segundo plano e, depois deles, os pacotes do SIGA que venceram (as
  * listas que o Carreteiro e a Parte Diária usam sem sinal: `core/offline/pacotesSync.ts`, que decide o que baixar).
- * Mutex em cada `push*` evita corrida; cooldown de 20s entre ciclos.
+ * Mutex em cada `push*` evita corrida; cooldown de 20s entre ciclos. Um pedido "agora" (gravou algo) que chega com um
+ * ciclo rodando ganha mais um ciclo logo depois dele: o que acabou de ser gravado não espera o próximo minuto.
  */
 const HEARTBEAT_MS = 60_000
 const COOLDOWN_MS = 20_000
+/** a lista de demandas da obra atual é conferida no ciclo no máximo a cada 3 min (a versão evita baixar de novo) */
+const DEMANDAS_MS = 3 * 60_000
+/** a programação semanal da obra atual também (o executado anda com os lançamentos de todos os aparelhos) */
+const PROGRAMACAO_MS = 3 * 60_000
 const LAST_SYNC_KEY = 'campo.lastSyncAt'
 
 let lastRunAt = 0
 let runningPromise: Promise<void> | null = null
+let deNovo = false
 
 export function isSyncRunning(): boolean {
   return runningPromise != null
@@ -51,7 +63,10 @@ export interface TriggerOpts {
 
 export async function triggerForegroundSync(reason: string, opts: TriggerOpts = {}): Promise<void> {
   const now = Date.now()
-  if (runningPromise) return runningPromise
+  if (runningPromise) {
+    if (opts.ignoreCooldown) deNovo = true
+    return runningPromise
+  }
   if (!opts.ignoreCooldown && now - lastRunAt < COOLDOWN_MS) return
   if (!sessionStore.isAuthenticated()) return
   // o servidor recusou a sessão: espera o operador entrar de novo
@@ -70,13 +85,20 @@ export async function triggerForegroundSync(reason: string, opts: TriggerOpts = 
       /* storage cheio / modo privado */
     }
     window.dispatchEvent(new CustomEvent('monitor:sync:end', { detail: { reason } }))
+    if (deNovo) {
+      deNovo = false
+      setTimeout(() => void triggerForegroundSync('de-novo', { ignoreCooldown: true }), 0)
+    }
   })
   return runningPromise
 }
 
-async function doSync(reason: string): Promise<void> {
-  console.info('[fgSync] ciclo:', reason)
-  // produção antes das fotos (a foto de um lançamento liga pelo uuid dele)
+/**
+ * As filas na ordem que o servidor precisa: a produção primeiro (a foto e o atendimento de demanda ligam pelo uuid
+ * do lançamento); fichas, fotos e os módulos do SIGA juntos; os atendimentos de demanda por último (depois da produção
+ * ligada e das fotos da correção).
+ */
+export async function enviarFilas() {
   const prod = await pushProducaoOutbox().catch((e) => {
     console.warn('[fgSync] produção falhou:', e)
     return null
@@ -87,6 +109,16 @@ async function doSync(reason: string): Promise<void> {
     pushCarreteiroSigaOutbox(),
     pushParteDiariaSigaOutbox(),
   ])
+  const demandas = await pushDemandaOutbox().catch((e) => {
+    console.warn('[fgSync] demandas falharam:', e)
+    return null
+  })
+  return { prod, fichas, fotos, carreteiro, parteDiaria, demandas }
+}
+
+async function doSync(reason: string): Promise<void> {
+  console.info('[fgSync] ciclo:', reason)
+  const { prod, fichas, fotos, carreteiro, parteDiaria, demandas } = await enviarFilas()
   const nFichas = fichas.status === 'fulfilled' ? fichas.value.accepted : 0
   const nFotos = fotos.status === 'fulfilled' ? fotos.value.accepted : 0
   // Carreteiro do SIGA: a ficha de obra em simulação foi conferida, mas não gravada lá; o aviso diz qual é qual
@@ -107,19 +139,37 @@ async function doSync(reason: string): Promise<void> {
     nPd ? contar(nPd, 'parte diária', 'partes diárias') : null,
     nPdSimuladas ? contar(nPdSimuladas, 'parte diária simulada', 'partes diárias simuladas') : null,
     nFotos ? contar(nFotos, 'foto', 'fotos') : null,
+    demandas?.accepted
+      ? contar(demandas.accepted, 'atendimento de demanda', 'atendimentos de demanda')
+      : null,
   ].filter((x): x is string => x != null)
   if (aceitos.length) dispatchToast('ok', `Enviado: ${listar(aceitos)}.`)
   const recusados =
     (prod?.rejected ?? 0) +
     (fichas.status === 'fulfilled' ? fichas.value.rejected : 0) +
     (carr?.rejected ?? 0) +
-    (pd?.rejected ?? 0)
+    (pd?.rejected ?? 0) +
+    (demandas?.rejected ?? 0)
   if (recusados > 0)
     dispatchToast(
       'bad',
       `${contar(recusados, 'envio recusado', 'envios recusados')}. Abra, veja o motivo e corrija.`,
     )
   const forcar = reason === 'mount' || reason === 'online' || reason.startsWith('manual')
+  // a lista de demandas: a das obras com atendimento aceito agora (a tela passa a mostrar o que o servidor gravou) e a
+  // da obra atual a cada poucos minutos
+  for (const obraId of demandas?.obras ?? [])
+    void sincronizarDemandas(obraId).catch((e) => console.warn('[fgSync] demandas da obra:', e))
+  void sincronizarDemandasDaObraAtual(forcar ? 0 : DEMANDAS_MS).catch((e) =>
+    console.warn('[fgSync] lista de demandas falhou:', e),
+  )
+  // a programação semanal: a das obras com lançamento aceito agora (o executado anda) e a da obra atual a cada poucos
+  // minutos
+  for (const obraId of prod?.obras ?? [])
+    void sincronizarProgramacao(obraId).catch((e) => console.warn('[fgSync] programação da obra:', e))
+  void sincronizarProgramacaoDaObraAtual(forcar ? 0 : PROGRAMACAO_MS).catch((e) =>
+    console.warn('[fgSync] programação falhou:', e),
+  )
   // os catálogos dizem quais módulos do SIGA cada obra tem: os pacotes vêm depois deles (e só os que venceram)
   void refreshAllCatalogs({ seMaisAntigoQueMs: forcar ? 0 : 10 * 60_000 })
     .catch((e) => console.warn('[fgSync] catálogos falharam:', e))

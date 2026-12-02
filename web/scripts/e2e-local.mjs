@@ -1918,6 +1918,13 @@ const dem = {}
       fotosI1.length === 1 && fotosI1[0].storage_key === cor1 && fotosI1[0].papel === 'correcao',
     JSON.stringify({ at1: [at1.situacao, at1.atendido_por === godId, at1.fotos_correcao, at1.producoes], pLig, galeria: fotosI1.map((f) => f.papel) })
   )
+  const [resumoOC] = await q('vw_acompanhamento_obra_resumo', (t) => t.select('obra_id, fotos_total, fotos_com_geo').eq('obra_id', OC))
+  const fotosOC = await q('acompanhamento_foto', (t) => t.select('id, papel').eq('obra_id', OC).is('excluida_em', null))
+  check(
+    'resumo da obra: o total de fotos e a cobertura deixam de fora a evidência das demandas (é a foto que o cliente mandou)',
+    fotosOC.some((f) => f.papel === 'evidencia') && Number(resumoOC?.fotos_total) === fotosOC.filter((f) => f.papel !== 'evidencia').length,
+    JSON.stringify({ resumo: resumoOC, fotos: fotosOC.map((f) => f.papel) })
+  )
   const [prodAlheia] = await q('acompanhamento_producao', (t) => t.select('id').eq('obra_id', obraId).limit(1))
   const tentarA = (id, d) => sb.rpc('demanda_item_atender', { _item_id: id, _dados: d })
   const recusasA = {
@@ -2084,6 +2091,1062 @@ const dem = {}
   check('tipo com demandas não é excluído (desative); tipo desativado não recebe demanda nova', /desative-o/.test(motivo(exTipo)) && /desativado/.test(motivo(tipoInativo)), `${motivo(exTipo)} / ${motivo(tipoInativo)}`)
 
   Object.assign(dem, { evidencia: ev1, importacao: imp.importacao_id, itemAberto: itensImp[1], itemGod: i1.id, demanda: idTro })
+}
+
+// ── 16. Programação semanal (migração 0083): semana na segunda, itens validados, executado, sugestão, envio, cópia e app ─
+// Obra de conserva própria (a capacidade da empresa ainda está ligada pela seção 14): BR-070 do km 100 ao 120 com os
+// três lados, um acesso sem lados, três frentes e lançamentos com datas controladas. Fica antes da seção 11, que
+// confere o acesso às tabelas e funções daqui; a semana desta semana fica enviada para a exclusão da obra no fim.
+const obraProg = await fn('create-obra', { empresa_id: empresa.id, nome: `Obra programação ${STAMP}`, codigo: `PROG-${STAMP}` })
+const prog = { obra: obraProg.id }
+{
+  const OP = obraProg.id
+  const godId = auth.user.id
+  const motivo = (r) => r.error?.message ?? 'passou'
+  const somaDias = (s, n) => {
+    const d = new Date(`${s}T12:00:00Z`)
+    d.setUTCDate(d.getUTCDate() + n)
+    return d.toISOString().slice(0, 10)
+  }
+  const diaSemana = (s) => new Date(`${s}T12:00:00Z`).getUTCDay() || 7
+  const brData = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`
+  const T = iso(hoje)
+  const S = somaDias(T, 1 - diaSemana(T)) // a segunda desta semana
+  const N = somaDias(S, 7) // a da próxima
+  const [d1, d2, d3, velho] = [somaDias(T, -1), somaDias(T, -2), somaDias(T, -3), somaDias(T, -20)]
+
+  // cadastro: rodovia com três lados, acesso sem lados, equipes, tratores com apelido, serviços e frentes
+  await rpc('obra_definir_modalidade', { _obra_id: OP, _modalidade: 'conserva' })
+  const [br] = await q('obra_trecho', (t) => t.insert({ obra_id: OP, nome: 'BR-070', unidade_espaco_padrao: 'km', comprimento_m: 20000, marcador_valor_inicial: 100, lado_rotulos: { LD: 'Sul', CC: 'Canteiro', LE: 'Norte' } }).select())
+  const [acesso] = await q('obra_trecho', (t) => t.insert({ obra_id: OP, nome: 'Acesso', unidade_espaco_padrao: 'km', comprimento_m: 2000 }).select())
+  const [eRoc, eRocB, e1, e2, e3, eInativa] = await q('equipe', (t) => t.insert([
+    { obra_id: OP, nome: 'Roçada A', tipo: 'Conserva', ordem: 1 },
+    { obra_id: OP, nome: 'Roçada B', tipo: 'Conserva', ordem: 2 },
+    { obra_id: OP, nome: 'Drenagem 1', tipo: 'Conserva', ordem: 3 },
+    { obra_id: OP, nome: 'Remendo 1', tipo: 'Conserva', ordem: 4 },
+    { obra_id: OP, nome: 'Drenagem 3', tipo: 'Conserva', ordem: 5 },
+    { obra_id: OP, nome: 'Desativada', tipo: 'Conserva', ordem: 6, ativo: false }
+  ], { defaultToNull: false }).select().order('ordem'))
+  const letras = ['A', 'B', 'C', 'D', 'E', 'X']
+  const veics = await q('frota_veiculo', (t) => t.insert(letras.map((l) => ({ empresa_id: empresa.id, prefixo: `PG${l}-${STAMP}`, tipo: 'trator' }))).select().order('prefixo'))
+  prog.veiculos = veics.map((v) => v.id)
+  const tp = {}
+  for (const [i, l] of letras.entries()) {
+    const [e] = await q('obra_equipamento', (t) => t.insert({ obra_id: OP, veiculo_id: veics[i].id, apelido: `TP ${l}`, equipe_id: l === 'B' ? eRocB.id : eRoc.id, ativo: l !== 'X' }).select())
+    tp[l] = e
+  }
+  const sv = (s) => rpc('conserva_servico_salvar', { _obra_id: OP, _servico: s })
+  const sRoc = await sv({ descricao: 'Roçada mecanizada', unidade: 'ha', modo_medicao: 'extensao_largura', medida_fator: 0.0001, pede_lado: true })
+  const sDren = await sv({ descricao: 'Limpeza de drenagem', unidade: 'm', modo_medicao: 'extensao', pede_lado: true })
+  const sRem = await sv({ descricao: 'Remendo', unidade: 't', modo_medicao: 'dimensoes', medida_fator: 2.4, pede_lado: true })
+  const [fRoc, fDren, fRem] = await q('obra_frente', (t) => t.insert([
+    { obra_id: OP, nome: 'Roçada mecanizada', layout: 'area_lado', executor: 'equipamento', ordem: 1 },
+    { obra_id: OP, nome: 'Limpeza de drenagem', layout: 'extensao_lados', ordem: 2 },
+    { obra_id: OP, nome: 'Remendos', layout: 'dimensoes', ordem: 3 }
+  ], { defaultToNull: false }).select().order('ordem'))
+  for (const [f, s] of [[fRoc, sRoc], [fDren, sDren], [fRem, sRem]]) await rpc('conserva_frente_servicos_salvar', { _frente_id: f.id, _servicos: [s] })
+
+  // lançamentos: o histórico da sugestão (dias antes de hoje) e o executado desta semana (hoje)
+  const roc = (data, l, lado, a, b, extra = {}) => ({ data, item_orcamentario_id: sRoc, equipamento_id: tp[l].id, lado, posicao_inicio_m: a, posicao_fim_m: b, largura_m: 4, ...extra })
+  const dren = (data, equipe, lado, a, b) => ({ data, item_orcamentario_id: sDren, equipe_id: equipe.id, lado, posicao_inicio_m: a, posicao_fim_m: b })
+  const rem = (data, equipe, lado, a) => ({ data, item_orcamentario_id: sRem, equipe_id: equipe.id, lado, posicao_inicio_m: a, comprimento_m: 3, largura_m: 1, espessura_m: 0.05 })
+  await rpc('producao_salvar', { _origem: 'app', _importacao_id: null, _registros: [
+    // TP A avança no km nos dois lados (1.000 m por dia); TP B volta (1.250 m/dia, lançado de trás para a frente); TP C
+    // chega ao fim do local; TP D tem um lançamento só, com o GPS do fim para o começo; a Drenagem 3 parou há 20 dias
+    roc(d3, 'A', 'LD', 2000, 3000), roc(d2, 'A', 'LD', 3000, 4200), roc(d2, 'A', 'LE', 3000, 4200), roc(d1, 'A', 'LD', 4200, 5000), roc(d1, 'A', 'LE', 4200, 5000),
+    roc(d2, 'B', 'LE', 15000, 14000), roc(d1, 'B', 'LE', 14000, 12500),
+    roc(d2, 'C', 'LD', 18000, 18800), roc(d1, 'C', 'LD', 18800, 19500),
+    roc(d1, 'D', 'CC', 8000, 9000, { gps: { inicio: { lat: -16.7, lng: -49.3, posicao_m: 9000 }, fim: { lat: -16.7, lng: -49.31, posicao_m: 8000 } } }),
+    dren(velho, e3, 'LD', 1000, 1500), rem(d1, e2, 'LD', 15000),
+    // hoje: sobreposição parcial de km e de lados, outro executor e um dia fora da semana
+    dren(T, e1, 'LD', 1500, 2500), dren(T, e1, 'LD', 1800, 2200), dren(T, e1, 'CC', 1000, 2000), dren(T, e1, 'LE', 500, 1200),
+    dren(T, e2, 'LE', 900, 2000), dren(somaDias(S, -1), e1, 'LD', 1000, 2000),
+    rem(T, e2, 'LE', 1500), rem(T, e2, 'LE', 2900), rem(T, e2, 'LD', 2000), rem(T, e2, 'LE', 5000),
+    roc(T, 'E', 'LD', 0, 600)
+  ].map((r) => ({ obra_id: OP, trecho_id: br.id, ...r })) })
+
+  // a semana começa na segunda-feira
+  const salvarP = (d) => sb.rpc('programacao_salvar', { _obra_id: OP, _dados: d })
+  const terca = somaDias(S, 1)
+  const naTerca = await salvarP({ inicio: terca })
+  const diretoQuarta = await sb.from('programacao_semana').insert({ obra_id: OP, inicio: somaDias(S, 2) })
+  check(
+    'programação: a semana começa na segunda-feira (pela função e direto na tabela), e a recusa diz a segunda a usar',
+    motivo(naTerca).includes(`começa na segunda-feira: ${brData(terca)} é terça-feira; use ${brData(S)}`) && /segunda-feira/.test(motivo(diretoQuarta)),
+    `${motivo(naTerca)} / ${motivo(diretoQuarta)}`
+  )
+
+  // itens: lados, km e executor conferidos; erro num item desfaz a semana inteira e diz qual
+  const V = somaDias(S, 28)
+  const it = (x) => ({ frente_id: fDren.id, equipe_id: e1.id, trecho_id: br.id, lados: ['LD'], km_inicial: 101, km_final: 102, ...x })
+  const recP = {
+    ladoSemLados: await salvarP({ inicio: V, itens: [it({ trecho_id: acesso.id, lados: ['CC'], km_inicial: 0.5, km_final: 1 })] }),
+    semLado: await salvarP({ inicio: V, itens: [it({ lados: [] })] }),
+    ladoNome: await salvarP({ inicio: V, itens: [it({ lados: ['Oeste'] })] }),
+    fora: await salvarP({ inicio: V, itens: [it({ km_final: 130 })] }),
+    equipeNaFrenteDeEquip: await salvarP({ inicio: V, itens: [it({ frente_id: fRoc.id })] }),
+    equipNaFrenteDeEquipe: await salvarP({ inicio: V, itens: [it({ equipe_id: null, equipamento_id: tp.A.id })] }),
+    equipInativo: await salvarP({ inicio: V, itens: [it({ frente_id: fRoc.id, equipe_id: null, equipamento_id: tp.X.id })] }),
+    equipeInativa: await salvarP({ inicio: V, itens: [it({ equipe_id: eInativa.id })] }),
+    equipeAlheia: await salvarP({ inicio: V, itens: [it({ equipe_id: consv.ids.eqC })] }),
+    semFrente: await salvarP({ inicio: V, itens: [it({ frente_id: undefined })] }),
+    dia: await salvarP({ inicio: V, itens: [it({ dias: [8] })] }),
+    atomica: await salvarP({ inicio: V, itens: [it({}), it({ lados: ['CC', 'XX'] })] })
+  }
+  const semanaV = await q('programacao_semana', (t) => t.select('id').eq('obra_id', OP).eq('inicio', V))
+  check(
+    'itens da programação: lado em local sem lados, sem lado, lado que o local não tem, fora do local, executor que não é o da frente, equipamento ou equipe inativos, equipe de outra obra, sem frente e dia inválido são recusados; erro num item desfaz tudo e diz qual',
+    /não tem lados/.test(motivo(recP.ladoSemLados)) && /ao menos um lado do item: o local "BR-070" tem LD \(Sul\), CC \(Canteiro\), LE \(Norte\)/.test(motivo(recP.semLado)) &&
+      /não tem o lado "Oeste"/.test(motivo(recP.ladoNome)) && /Posição fora do local "BR-070"/.test(motivo(recP.fora)) &&
+      /executada por equipamento: escolha o equipamento/.test(motivo(recP.equipeNaFrenteDeEquip)) && /executada por equipe: escolha a equipe/.test(motivo(recP.equipNaFrenteDeEquipe)) &&
+      /"TP X" está inativo/.test(motivo(recP.equipInativo)) && /"Desativada" está inativa/.test(motivo(recP.equipeInativa)) && /Equipe de outra obra/.test(motivo(recP.equipeAlheia)) &&
+      /Informe a frente/.test(motivo(recP.semFrente)) && /Dia da semana inválido: 8/.test(motivo(recP.dia)) && /^Item 2: O local "BR-070" não tem o lado "XX"/.test(motivo(recP.atomica)) &&
+      semanaV.length === 0,
+    Object.entries(recP).map(([k, r]) => `${k}: ${motivo(r).slice(0, 50)}`).join(' | ')
+  )
+
+  // gravação: data DD/MM/AAAA, lados pelo nome do local, dias normalizados, ordem do km mantida, equipe do equipamento
+  // e o item feito para atender uma demanda (o local, o km, o lado, a frente e a equipe vêm dela)
+  await rpc('demanda_tipos_salvar', { _obra_id: OP, _tipos: [{ nome: 'TRO', prazo_horas: 24 }] })
+  const idDem = await rpc('demanda_salvar', { _obra_id: OP, _dados: { tipo: 'TRO', numero: 'P-1', itens: [{ trecho_id: br.id, km_inicial: 103.5, km_final: 103.8, lado: 'LE', frente_id: fDren.id, equipe_id: e1.id, elemento: 'CANALETA', acao: 'LIMPAR' }] } })
+  const [dItem] = await q('demanda_item', (t) => t.select('id').eq('demanda_id', idDem))
+  const idV = await rpc('programacao_salvar', { _obra_id: OP, _dados: { inicio: brData(V), obs: ' Semana de teste ', itens: [
+    it({ lados: ['Norte', 'sul', 'LD'], dias: [5, 1, 3, 3], km_inicial: 102, km_final: 101.5, interdicao: ' Acostamento ', area: '' }),
+    it({ frente_id: fRoc.id, equipe_id: undefined, equipamento_id: tp.A.id, lados: 'Sul / Canteiro', dias: [1, 2, 3, 4, 5, 6, 7] }),
+    { demanda_item_id: dItem.id, obs: 'Atende o TRO P-1' }
+  ] } })
+  const lerItens = (semanaId) => q('vw_programacao_item_execucao', (t) => t.select('*').eq('semana_id', semanaId).order('ordem'))
+  let [v1, v2, v3] = await lerItens(idV)
+  const [semV] = await q('programacao_semana', (t) => t.select('*').eq('id', idV))
+  check(
+    'programacao_salvar: início em DD/MM/AAAA; lados pelo nome do local, sem repetir e em ordem; dias em ordem (a semana toda vira vazio); km de/até na ordem do trabalho; área padrão; a equipe vem do equipamento; o item da demanda dá local, km, lado, frente e equipe',
+    semV.inicio === V && semV.situacao === 'rascunho' && semV.obs === 'Semana de teste' &&
+      v1.lados.join() === 'LD,LE' && v1.lados_texto === 'Sul / Norte' && v1.dias.join() === '1,3,5' && Number(v1.posicao_inicio_m) === 2000 && Number(v1.posicao_fim_m) === 1500 &&
+      Number(v1.km_inicial) === 102 && Number(v1.km_final) === 101.5 && v1.interdicao === 'Acostamento' && v1.area === 'Conservação' && v1.executor_nome === 'Drenagem 1' &&
+      v2.lados.join() === 'LD,CC' && v2.dias.length === 0 && v2.equipamento_id === tp.A.id && v2.equipe_id === eRoc.id && v2.executor_nome === 'TP A' &&
+      v3.trecho_id === br.id && Number(v3.posicao_inicio_m) === 3500 && Number(v3.posicao_fim_m) === 3800 && v3.lados.join() === 'LE' && v3.frente_id === fDren.id && v3.equipe_id === e1.id &&
+      v3.demanda_tipo === 'TRO' && v3.demanda_numero === 'P-1' && v3.demanda_situacao === 'aberto',
+    JSON.stringify([semV.inicio, semV.obs, [v1.lados, v1.dias, v1.posicao_inicio_m, v1.posicao_fim_m, v1.km_inicial, v1.area], [v2.lados, v2.dias, v2.equipe_id === eRoc.id], [v3.posicao_inicio_m, v3.lados, v3.demanda_numero]])
+  )
+  const idV2 = await rpc('programacao_salvar', { _obra_id: OP, _dados: { inicio: V, itens: [
+    { id: v1.id, obs: ' mudou ' }, { id: v2.id, equipamento_id: tp.B.id }, { id: v3.id, remover: true }, it({ km_inicial: 115, km_final: 116 })
+  ] } })
+  const itensV = await lerItens(idV)
+  ;[v1, v2] = itensV
+  check(
+    'programacao_salvar sem id usa a semana do mesmo início; no item com id só muda o que veio; trocar o equipamento refaz a equipe; remover exclui; o item novo entra no fim',
+    idV2 === idV && itensV.length === 3 && v1.obs === 'mudou' && v1.lados.join() === 'LD,LE' && Number(v1.posicao_fim_m) === 1500 && v2.equipamento_id === tp.B.id && v2.equipe_id === eRocB.id &&
+      Number(itensV[2].km_inicial) === 115 && itensV[2].ordem === 4,
+    JSON.stringify(itensV.map((i) => [i.ordem, i.obs, i.executor_nome, i.equipe_nome, i.km_inicial]))
+  )
+
+  // executado desta semana: X (extensão, dois lados), Y (remendo: contagem), Z (frente toda), W (um ponto)
+  const idS = await rpc('programacao_salvar', { _obra_id: OP, _dados: { inicio: S, itens: [
+    { frente_id: fDren.id, equipe_id: e1.id, trecho_id: br.id, lados: ['LD', 'LE'], km_inicial: 101, km_final: 102, obs: 'X' },
+    { frente_id: fRem.id, equipe_id: e2.id, trecho_id: br.id, lados: ['LE'], km_inicial: 101, km_final: 103, obs: 'Y' },
+    { frente_id: fRoc.id, trecho_id: br.id, lados: ['LD'], km_inicial: 100, km_final: 101, obs: 'Z' },
+    { frente_id: fDren.id, equipe_id: e1.id, trecho_id: br.id, lados: ['LD'], km_inicial: 101.6, obs: 'W' }
+  ] } })
+  const [X, Y, Z, W] = await lerItens(idS)
+  check(
+    'executado do item: extensão por lado (união das faixas recortadas, sobreposição parcial de km e de lados, sem o outro executor nem o dia fora da semana); remendo e ponto contam os lançamentos; sem executor vale a frente toda',
+    X.medida === 'extensao' && Number(X.extensao_programada_m) === 2000 && Number(X.extensao_executada_m) === 700 && Number(X.percentual_executado) === 35 && X.lancamentos === 3 && X.ultimo_lancamento === T &&
+      Y.medida === 'contagem' && Y.lancamentos === 2 && Y.percentual_executado === null && Y.extensao_programada_m === null &&
+      Z.medida === 'extensao' && Number(Z.extensao_executada_m) === 600 && Number(Z.percentual_executado) === 60 && Z.lancamentos === 1 && Z.executor_nome === null &&
+      W.medida === 'contagem' && W.lancamentos === 1 && W.posicao_fim_m === null && Number(W.km_inicial) === 101.6,
+    JSON.stringify([X, Y, Z, W].map((i) => [i.obs, i.medida, i.extensao_programada_m, i.extensao_executada_m, i.percentual_executado, i.lancamentos]))
+  )
+  const [rS] = await q('vw_programacao_semana_resumo', (t) => t.select('*').eq('id', idS))
+  check(
+    'resumo da semana: itens, com execução, concluídos, extensão programada × executada e o % (também por frente)',
+    rS.semana_atual === true && rS.fim === somaDias(S, 6) && rS.itens === 4 && rS.itens_com_execucao === 4 && rS.itens_concluidos === 2 && Number(rS.extensao_programada_m) === 3000 &&
+      Number(rS.extensao_executada_m) === 1300 && Number(rS.percentual_executado) === 43.3 && rS.lancamentos === 7 && rS.frentes.length === 3 &&
+      rS.frentes[0].frente_nome === 'Roçada mecanizada' && Number(rS.frentes[0].percentual_executado) === 60 && rS.frentes[2].itens_com_execucao === 1 && rS.frentes[2].percentual_executado === null,
+    JSON.stringify({ ...rS, frentes: rS.frentes.map((f) => [f.frente_nome, f.itens, f.percentual_executado]) })
+  )
+
+  // sugestão da próxima semana: onde parou, o sentido e a média de cada executor
+  const sugerir = () => rpc('programacao_sugerir', { _obra_id: OP, _inicio: N })
+  let sug = await sugerir()
+  const achar = (nome) => sug.sugestoes.find((s) => s.equipamento_apelido === nome || (s.executor === 'equipe' && s.equipe_nome === nome))
+  let sA = achar('TP A')
+  const sB = achar('TP B')
+  const sC = achar('TP C')
+  const sD = achar('TP D')
+  const s3 = achar('Drenagem 3')
+  const sR = sug.sugestoes.find((s) => s.frente_id === fRem.id)
+  const km = (s) => s?.proposta && `${s.proposta.km_inicial}>${s.proposta.km_final}`
+  check(
+    'sugestão: dias de trabalho do calendário e as 2 semanas antes até hoje; TP A segue no km crescente nos dois lados (média 1.000 m × 5 dias), TP B volta (1.250 m), TP C para no fim do local, TP D pelo GPS',
+    sug.inicio === N && sug.janela.ate === T && sug.janela.de === somaDias(T, -13) && sug.dias_uteis.join() === '1,2,3,4,5' &&
+      sA?.lados.join() === 'LD,LE' && sA?.sentido === 'crescente' && sA?.sentido_origem === 'historico' && Number(sA?.media_diaria_m) === 1000 && sA?.dias_trabalhados === 3 &&
+      Number(sA?.onde_parou.km) === 105 && km(sA) === '105>110' && sA?.proposta.extensao_m === 5000 && sA?.proposta.dias.join() === '1,2,3,4,5' && sA?.proposta.limitado_pelo_fim === false &&
+      sA?.proposta.equipamento_id === tp.A.id && sA?.ja_programado === false &&
+      sB?.lados.join() === 'LE' && sB?.sentido === 'decrescente' && sB?.sentido_origem === 'historico' && Number(sB?.media_diaria_m) === 1250 && km(sB) === '112.5>106.25' &&
+      sC?.sentido === 'crescente' && km(sC) === '119.5>120' && sC?.proposta.limitado_pelo_fim === true && sC?.proposta.extensao_m === 500 &&
+      sD?.lados.join() === 'CC' && sD?.sentido === 'decrescente' && sD?.sentido_origem === 'gps' && km(sD) === '108>103',
+    JSON.stringify([sA, sB, sC, sD].map((s) => s && [s.equipamento_apelido, s.lados, s.sentido, s.sentido_origem, s.media_diaria_m, s.dias_trabalhados, s.onde_parou?.km, km(s), s.motivo]))
+  )
+  check(
+    'sugestão: sem produção nas 2 semanas e frente por ponto vêm sem proposta, com o motivo e onde parou',
+    s3?.proposta === null && s3?.motivo === 'sem_producao_recente' && Number(s3?.onde_parou.km) === 101.5 && s3?.media_diaria_m === null &&
+      sR?.proposta === null && sR?.motivo === 'frente_por_ponto' && sR?.equipe_nome === 'Remendo 1',
+    JSON.stringify([s3, sR].map((s) => s && [s.equipe_nome, s.motivo, s.onde_parou, s.media_diaria_m]))
+  )
+  const [cal] = await q('calendario', (t) => t.select('id').eq('obra_id', OP).eq('padrao', true))
+  const [feriado] = await q('calendario_definicao', (t) => t.insert({ calendario_id: cal.id, tipo: 'feriado', nome: 'Feriado e2e', data_inicio: somaDias(N, 2), data_fim: somaDias(N, 2) }).select())
+  sug = await sugerir()
+  const sAFeriado = achar('TP A')
+  await q('calendario_definicao', (t) => t.delete().eq('id', feriado.id).select('id'))
+  check('sugestão: o feriado do calendário da obra tira o dia da semana (4 dias, 4.000 m)', sug.dias_uteis.join() === '1,2,4,5' && km(sAFeriado) === '105>109' && sAFeriado?.proposta.dias.join() === '1,2,4,5', `${sug.dias_uteis} / ${km(sAFeriado)}`)
+
+  // a proposta aceita entra na semana; a sugestão passa a dizer que o executor já está programado
+  const idN = await rpc('programacao_salvar', { _obra_id: OP, _dados: { inicio: N, itens: [{ ...sA.proposta, interdicao: 'Sem interdição' }] } })
+  const [nA] = await lerItens(idN)
+  sug = await sugerir()
+  sA = achar('TP A')
+  check(
+    'a proposta da sugestão entra direto em programacao_salvar; depois disso o executor aparece como já programado',
+    Number(nA.posicao_inicio_m) === 5000 && Number(nA.posicao_fim_m) === 10000 && nA.lados.join() === 'LD,LE' && nA.equipe_id === eRoc.id && nA.dias.join() === '1,2,3,4,5' &&
+      sA?.ja_programado === true && achar('TP B')?.ja_programado === false,
+    JSON.stringify([nA.posicao_inicio_m, nA.posicao_fim_m, nA.lados, sA?.ja_programado])
+  )
+
+  // app de campo: a semana atual e a próxima com o executado; a mesma versão volta sem o conteúdo
+  const cp1 = await rpc('campo_programacao', { _obra_id: OP })
+  const cpIgual = await rpc('campo_programacao', { _obra_id: OP, _versao: cp1.versao })
+  const cpX = cp1.semanas?.[0]?.itens?.find((i) => i.id === X.id)
+  const cpA = cp1.semanas?.[1]?.itens?.[0]
+  await rpc('programacao_salvar', { _obra_id: OP, _dados: { id: idN, itens: [{ id: nA.id, obs: 'TP. ROC. ARTICULADA' }] } })
+  const cp2 = await rpc('campo_programacao', { _obra_id: OP, _versao: cp1.versao })
+  check(
+    'campo_programacao: semana atual e próxima (não as outras), itens com frente, executor, lados com o nome, km do local, dias, interdição e o executado; versão igual volta sem o conteúdo e muda com a programação',
+    /^[0-9a-f]{32}$/.test(cp1.versao) && cp1.sem_mudanca === false && cp1.semanas.length === 2 && cp1.semanas[0].inicio === S && cp1.semanas[0].atual === true &&
+      cp1.semanas[1].inicio === N && cp1.semanas[1].atual === false && cp1.semanas[0].itens.length === 4 &&
+      cpX?.executor === 'equipe' && cpX?.equipe_nome === 'Drenagem 1' && cpX?.lados?.map((l) => l.rotulo).join() === 'Sul,Norte' && Number(cpX?.km_inicial) === 101 && Number(cpX?.km_final) === 102 &&
+      Number(cpX?.executado?.percentual) === 35 && cpX?.executado?.lancamentos === 3 && cpX?.frente_nome === 'Limpeza de drenagem' &&
+      cpA?.executor === 'equipamento' && cpA?.equipamento_apelido === 'TP A' && cpA?.interdicao === 'Sem interdição' && cpA?.dias?.join() === '1,2,3,4,5' &&
+      cpIgual.sem_mudanca === true && !('semanas' in cpIgual) && cp2.sem_mudanca === false && cp2.versao !== cp1.versao,
+    JSON.stringify({ n: cp1.semanas?.map((s) => [s.inicio, s.atual, s.itens.length]), cpX, igual: cpIgual, mudou: cp2.versao !== cp1.versao })
+  )
+
+  // envio: exige itens; travada até reabrir (pela função e direto nas tabelas); reabrir volta a rascunho
+  const vazia = await rpc('programacao_salvar', { _obra_id: OP, _dados: { inicio: somaDias(S, 35) } })
+  const envVazia = await sb.rpc('programacao_enviar', { _semana_id: vazia })
+  const env = await rpc('programacao_enviar', { _semana_id: idS })
+  const env2 = await rpc('programacao_enviar', { _semana_id: idS })
+  const travada = await salvarP({ id: idS, itens: [{ frente_id: fDren.id, equipe_id: e1.id, trecho_id: br.id, lados: ['LD'], km_inicial: 110 }] })
+  const obsTravada = await salvarP({ id: idS, obs: 'outra' })
+  const diretoIns = await sb.from('programacao_item').insert({ semana_id: idS, obra_id: OP, frente_id: fDren.id, trecho_id: br.id, lados: ['LD'], posicao_inicio_m: 100 })
+  const diretoUpd = await sb.from('programacao_item').update({ obs: 'x' }).eq('id', X.id).select('id')
+  const diretoDel = await sb.from('programacao_item').delete().eq('id', X.id).select('id')
+  const delSemana = await sb.from('programacao_semana').delete().eq('id', idS).select('id')
+  const aindaS = await q('programacao_item', (t) => t.select('id').eq('semana_id', idS))
+  check(
+    'enviar: semana sem itens é recusada; o banco grava quando e quem; reenviar não muda; enviada não aceita item, observação, alteração nem exclusão (pela função e direto)',
+    /não tem itens para enviar/.test(motivo(envVazia)) && env.situacao === 'enviada' && !!env.enviada_em && env.enviada_por === godId && !!env.enviada_por_nome &&
+      env2.enviada_em === env.enviada_em && /já foi enviada: reabra-a para alterar/.test(motivo(travada)) && /já foi enviada/.test(motivo(obsTravada)) &&
+      !!diretoIns.error && !!diretoUpd.error && !!diretoDel.error && /reabra-a antes de excluir/.test(motivo(delSemana)) && aindaS.length === 4,
+    [envVazia, travada, obsTravada, diretoIns, diretoUpd, diretoDel, delSemana].map((r) => motivo(r).slice(0, 40)).join(' | ')
+  )
+  const reab = await rpc('programacao_reabrir', { _semana_id: idS })
+  const depoisReabrir = await salvarP({ id: idS, obs: 'Reaberta para incluir o TRO' })
+  check(
+    'reabrir: volta a rascunho, guarda o último envio e a semana aceita alteração de novo',
+    reab.situacao === 'rascunho' && reab.enviada_em === env.enviada_em && !depoisReabrir.error,
+    `${reab.situacao} / ${reab.enviada_em} / ${motivo(depoisReabrir)}`
+  )
+
+  // cópia: a semana inteira para outra; destino com itens só com substituir; não copia para semana enviada
+  const C = somaDias(S, 14)
+  const idC = await rpc('programacao_copiar', { _obra_id: OP, _de: S, _para: C })
+  const itensC = await lerItens(idC)
+  const deNovo = await sb.rpc('programacao_copiar', { _obra_id: OP, _de: S, _para: C })
+  const subst = await rpc('programacao_copiar', { _obra_id: OP, _de: N, _para: C, _substituir: true })
+  const itensC2 = await lerItens(idC)
+  const naTercaC = await sb.rpc('programacao_copiar', { _obra_id: OP, _de: S, _para: somaDias(C, 1) })
+  const deVazia = await sb.rpc('programacao_copiar', { _obra_id: OP, _de: somaDias(S, 35), _para: somaDias(S, 42) })
+  await rpc('programacao_enviar', { _semana_id: idS })
+  const paraEnviada = await sb.rpc('programacao_copiar', { _obra_id: OP, _de: N, _para: S, _substituir: true })
+  check(
+    'copiar: cria o destino em rascunho com os itens da origem (lados, km, dias e executor); destino com itens só com substituir; dia que não é segunda, origem vazia e destino enviado são recusados',
+    !!idC && itensC.length === 4 && itensC.map((i) => i.obs).join() === 'X,Y,Z,W' && itensC[0].lados.join() === 'LD,LE' && Number(itensC[0].km_inicial) === 101 && itensC[0].semana_situacao === 'rascunho' &&
+      itensC[0].lancamentos === 0 && /já tem 4 itens: copie com substituir/.test(motivo(deNovo)) && subst === idC && itensC2.length === 1 && itensC2[0].equipamento_id === tp.A.id &&
+      /segunda-feira/.test(motivo(naTercaC)) && /não tem programação para copiar/.test(motivo(deVazia)) && /já foi enviada/.test(motivo(paraEnviada)),
+    [deNovo, naTercaC, deVazia, paraEnviada].map((r) => motivo(r).slice(0, 50)).join(' | ')
+  )
+
+  Object.assign(prog, { semana: idS, semanaN: idN, itemN: nA.id, inicioN: N, inicioLivre: somaDias(S, 49) })
+}
+
+// ── 17. Diário de obra (migração 0084): proposta do dia, rascunho com fotos e legendas, aprovação, alerta e conector ─
+// Obra de conserva própria (a capacidade `conserva` ainda está ligada pela seção 14): BR-070 do km 100 ao 105 com os
+// lados Sul e Norte, roçada por equipamento (TP 01 e TP 02) e drenagem por equipe. O diário é de anteontem (dentro da
+// janela do alerta). O conector fala com a API falsa (scripts/diario-local/api-falsa.mjs), que o roteiro sobe se ela não
+// estiver no ar; se a função apontar para outro servidor, as conferências do conector falham sem chamar nada lá. Fica
+// antes da seção 11, que confere o acesso às tabelas e funções daqui.
+const obraDia = await fn('create-obra', { empresa_id: empresa.id, nome: `Obra diário ${STAMP}`, codigo: `RDO-${STAMP}` })
+const rdo = { obra: obraDia.id, conectado: false }
+let apiDiario = null
+{
+  const OD = obraDia.id
+  const godId = auth.user.id
+  const motivo = (r) => r.error?.message ?? 'passou'
+  const somaDias = (s, n) => {
+    const d = new Date(`${s}T12:00:00Z`)
+    d.setUTCDate(d.getUTCDate() + n)
+    return d.toISOString().slice(0, 10)
+  }
+  const T = iso(hoje)
+  const D = somaDias(T, -2) // o dia do diário
+  const D1 = somaDias(T, -3) // o dia anterior: um lançamento que não entra no diário de D
+  const em = (dia, hhmm) => `${dia}T${hhmm}:00-03:00`
+  const JPEG = Uint8Array.from(Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64'))
+  const subir = async (pasta) => {
+    const key = `${empresa.id}/${OD}/${pasta}/${crypto.randomUUID()}.jpg`
+    const up = await sb.storage.from('acompanhamento-fotos').upload(key, new Blob([JPEG], { type: 'image/jpeg' }), { contentType: 'image/jpeg', upsert: false })
+    if (up.error) throw new Error(`upload da foto: ${up.error.message}`)
+    return key
+  }
+
+  // cadastro e lançamentos: roçada com chuva às 8h10 (GPS), trechos encostados (juntam) e separados (duas faixas)
+  await rpc('obra_definir_modalidade', { _obra_id: OD, _modalidade: 'conserva' })
+  const [br] = await q('obra_trecho', (t) => t.insert({ obra_id: OD, nome: 'BR-070', unidade_espaco_padrao: 'km', comprimento_m: 5000, marcador_valor_inicial: 100, lado_rotulos: { LD: 'Sul', LE: 'Norte' } }).select())
+  const [eRoc, eDren] = await q('equipe', (t) => t.insert([
+    { obra_id: OD, nome: 'Roçada A', tipo: 'Conserva', ordem: 1 },
+    { obra_id: OD, nome: 'Drenagem 1', tipo: 'Conserva', ordem: 2 }
+  ], { defaultToNull: false }).select().order('ordem'))
+  const veics = await q('frota_veiculo', (t) => t.insert([
+    { empresa_id: empresa.id, prefixo: `RDA-${STAMP}`, tipo: 'trator', modelo: 'Trator com roçadeira' },
+    { empresa_id: empresa.id, prefixo: `RDB-${STAMP}`, tipo: 'trator', modelo: 'Trator com roçadeira' }
+  ]).select().order('prefixo'))
+  rdo.veiculos = veics.map((v) => v.id)
+  const [tp1] = await q('obra_equipamento', (t) => t.insert({ obra_id: OD, veiculo_id: veics[0].id, apelido: 'TP 01', equipe_id: eRoc.id }).select())
+  const [tp2] = await q('obra_equipamento', (t) => t.insert({ obra_id: OD, veiculo_id: veics[1].id, apelido: 'TP 02', equipe_id: eRoc.id }).select())
+  const sv = (s) => rpc('conserva_servico_salvar', { _obra_id: OD, _servico: s })
+  const sRoc = await sv({ descricao: 'Roçada mecanizada', unidade: 'ha', modo_medicao: 'extensao_largura', medida_fator: 0.0001, pede_lado: true, pede_chuva: true })
+  const sDren = await sv({ descricao: 'Limpeza de drenagem', unidade: 'm', modo_medicao: 'extensao', pede_lado: true })
+  const [fRoc, fDren] = await q('obra_frente', (t) => t.insert([
+    { obra_id: OD, nome: 'Roçada mecanizada', layout: 'area_lado', executor: 'equipamento', ordem: 1 },
+    { obra_id: OD, nome: 'Limpeza de drenagem', layout: 'extensao_lados', ordem: 2 }
+  ], { defaultToNull: false }).select().order('ordem'))
+  await rpc('conserva_frente_servicos_salvar', { _frente_id: fRoc.id, _servicos: [sRoc] })
+  await rpc('conserva_frente_servicos_salvar', { _frente_id: fDren.id, _servicos: [sDren] })
+  const lanc = await rpc('producao_salvar', { _origem: 'app', _importacao_id: null, _registros: [
+    { data: D, item_orcamentario_id: sRoc, equipamento_id: tp1.id, lado: 'LD', posicao_inicio_m: 0, posicao_fim_m: 500, largura_m: 4, chuva: true, gps: { inicio: { lat: -16.7, lng: -49.3, em: em(D, '08:10') } } },
+    { data: D, item_orcamentario_id: sRoc, equipamento_id: tp1.id, lado: 'LD', posicao_inicio_m: 500, posicao_fim_m: 1200, largura_m: 4 },
+    { data: D, item_orcamentario_id: sRoc, equipamento_id: tp2.id, lado: 'LE', posicao_inicio_m: 4000, posicao_fim_m: 3000, largura_m: 4 },
+    { data: D, item_orcamentario_id: sRoc, equipamento_id: tp2.id, lado: 'LE', posicao_inicio_m: 4500, posicao_fim_m: 5000, largura_m: 4 },
+    { data: D, item_orcamentario_id: sDren, equipe_id: eDren.id, lado: 'LD', posicao_inicio_m: 2000, posicao_fim_m: 2300 },
+    { data: D1, item_orcamentario_id: sDren, equipe_id: eDren.id, lado: 'LD', posicao_inicio_m: 2300, posicao_fim_m: 2600 }
+  ].map((r) => ({ obra_id: OD, trecho_id: br.id, ...r })) })
+
+  // fotos: a do lançamento de roçada, uma geral do dia, uma da véspera (fica fora) e a demanda atendida no dia (a
+  // evidência do cliente fica fora; a correção entra)
+  const kProd = await subir('rdo')
+  const kGeral = await subir('rdo')
+  const kVelha = await subir('rdo')
+  await q('acompanhamento_foto', (t) => t.insert([
+    { obra_id: OD, producao_id: lanc.ids[0], storage_key: kProd, mime: 'image/jpeg', captured_at: em(D, '09:30'), lat: -16.7, lng: -49.301 },
+    { obra_id: OD, storage_key: kGeral, mime: 'image/jpeg', captured_at: em(D, '16:00'), servico_nome: 'Vista geral' },
+    { obra_id: OD, storage_key: kVelha, mime: 'image/jpeg', captured_at: em(D1, '10:00') }
+  ]).select('id'))
+  await rpc('demanda_tipos_salvar', { _obra_id: OD, _tipos: [{ nome: 'TRO', prazo_horas: 24 }] })
+  const kEvid = await subir('demanda')
+  const idDem = await rpc('demanda_salvar', { _obra_id: OD, _dados: {
+    tipo: 'TRO', numero: `RDO-${STAMP}`, recebida_em: D1,
+    itens: [{ trecho_id: br.id, lado: 'LD', km_inicial: 102, elemento: 'SARJETA', acao: 'LIMPAR', evidencias: [{ storage_key: kEvid, mime: 'image/jpeg' }] }]
+  } })
+  const [itemDem] = await q('demanda_item', (t) => t.select('id').eq('demanda_id', idDem))
+  const kCorr = await subir('demanda')
+  await rpc('demanda_item_atender', { _item_id: itemDem.id, _dados: {
+    situacao: 'atendido', atendido_em: em(D, '15:00'), producao_id: lanc.ids[4], obs: 'Sarjeta limpa',
+    fotos: [{ storage_key: kCorr, mime: 'image/jpeg', captured_at: em(D, '14:50') }]
+  } })
+  const fotosObra = await q('acompanhamento_foto', (t) => t.select('id, storage_key').eq('obra_id', OD))
+  const fid = (k) => fotosObra.find((f) => f.storage_key === k)?.id
+  const [fProd, fGeral, fVelha, fEvid, fCorr] = [kProd, kGeral, kVelha, kEvid, kCorr].map(fid)
+
+  // a proposta do dia
+  const [cal] = await q('calendario', (t) => t.select('semana').eq('obra_id', OD).eq('padrao', true))
+  const isoDow = (s) => new Date(`${s}T12:00:00Z`).getUTCDay() || 7
+  const diaCal = cal?.semana?.[isoDow(D) - 1]
+  const hm = (ini, horas) => {
+    const [h, m] = ini.split(':').map(Number)
+    const t = (h * 60 + m + Math.round(horas * 60)) % 1440
+    return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
+  }
+  const expIni = Number(diaCal?.horas) > 0 ? diaCal.inicio.slice(0, 5) : null
+  const expFim = Number(diaCal?.horas) > 0 ? hm(diaCal.inicio, Number(diaCal.horas)) : null
+  const m1 = await rpc('diario_montar', { _obra_id: OD, _data: D })
+  const [a1, a2, a3] = m1.atividades
+  check(
+    'diário/montar: atividades por frente, serviço, local e lado, com a quantidade na unidade do serviço e as faixas de km juntadas (encostadas viram uma; separadas, duas)',
+    m1.lancamentos === 5 && m1.diario === null && m1.atividades.length === 3 &&
+      a1.frente === 'Roçada mecanizada' && a1.lado === 'LD' && a1.lado_rotulo === 'Sul' && a1.km_texto === '100 a 101,2' && Number(a1.quantidade) === 0.48 &&
+      a1.unidade === 'ha' && a1.executor === 'TP 01' && a1.lancamentos === 2 && a1.chuva === true && a1.local === 'BR-070' && a1.frente_id === fRoc.id &&
+      a2.lado_rotulo === 'Norte' && a2.km_texto === '103 a 104; 104,5 a 105' && a2.faixas.length === 2 && Number(a2.quantidade) === 0.6 && a2.executor === 'TP 02' && a2.chuva === false &&
+      a3.frente === 'Limpeza de drenagem' && a3.km_texto === '102 a 102,3' && Number(a3.quantidade) === 300 && a3.unidade === 'm' && a3.executor === 'Drenagem 1',
+    JSON.stringify(m1.atividades.map((a) => [a.frente, a.lado_rotulo, a.km_texto, a.quantidade, a.unidade, a.executor, a.lancamentos]))
+  )
+  check(
+    'diário/montar: clima pela chuva marcada (8h10 = manhã), equipamentos e equipes do dia, efetivo a informar pelas equipes e expediente do calendário',
+    m1.clima.manha === 'chuva' && m1.clima.tarde === 'bom' && m1.clima.noite === null && m1.chuva.lancamentos === 1 && m1.chuva.frentes.join() === 'Roçada mecanizada' &&
+      m1.equipamentos.length === 2 && m1.equipamentos[0].apelido === 'TP 01' && m1.equipamentos[0].equipamento_id === tp1.id && m1.equipamentos[0].descricao === `Trator com roçadeira (RDA-${STAMP})` &&
+      m1.equipamentos[0].lancamentos === 2 && m1.equipes.length === 2 && m1.equipes[0].nome === 'Roçada A' && m1.equipes[0].lancamentos === 4 &&
+      m1.efetivo.length === 2 && m1.efetivo.every((e) => e.quantidade === null) && m1.efetivo_origem?.tipo === 'equipes' &&
+      m1.expediente_inicio === expIni && m1.expediente_fim === expFim && (expIni ? m1.expediente_origem?.tipo === 'calendario' : m1.expediente_origem === null),
+    JSON.stringify({ clima: m1.clima, chuva: m1.chuva, eq: m1.equipamentos.map((e) => [e.apelido, e.descricao, e.lancamentos]), equipes: m1.equipes.map((e) => [e.nome, e.lancamentos]), exp: [m1.expediente_inicio, m1.expediente_fim, expIni, expFim] })
+  )
+  const [dm] = m1.demandas
+  check(
+    'diário/montar: a demanda atendida no dia (tipo, número, o quê, onde, quem atendeu) e as fotos candidatas na ordem da hora, com a legenda sugerida, sem a evidência do cliente nem a foto da véspera',
+    m1.demandas.length === 1 && dm.tipo === 'TRO' && dm.numero === `RDO-${STAMP}` && dm.elemento === 'SARJETA' && dm.acao === 'LIMPAR' && dm.km_texto === '102' && dm.lado_rotulo === 'Sul' &&
+      dm.obs === 'Sarjeta limpa' && dm.fotos_correcao === 1 && dm.lancamentos === 1 && !!dm.atendido_por_nome &&
+      m1.fotos.map((f) => f.foto_id).join() === [fProd, fCorr, fGeral].join() && m1.fotos_total === 3 && m1.fotos.map((f) => f.papel).join() === 'producao,correcao,producao' &&
+      m1.fotos[0].hora === '09:30' && m1.fotos[0].legenda_sugerida === 'Roçada mecanizada · BR-070 km 100 a 100,5 · Sul' && m1.fotos[0].executor === 'TP 01' &&
+      m1.fotos[1].legenda_sugerida === `Correção TRO RDO-${STAMP}: SARJETA — LIMPAR · BR-070 km 102 · Sul` && m1.fotos[2].legenda_sugerida === 'Vista geral' &&
+      !m1.fotos.some((f) => f.foto_id === fEvid || f.foto_id === fVelha) && m1.fotos.every((f) => f.no_diario === false),
+    JSON.stringify({ dem: m1.demandas, fotos: m1.fotos.map((f) => [f.papel, f.hora, f.legenda_sugerida]) })
+  )
+  const futuro = await sb.rpc('diario_montar', { _obra_id: OD, _data: somaDias(T, 1) })
+  check('diário/montar: dia futuro é recusado', /data é futura/.test(motivo(futuro)), motivo(futuro))
+
+  // salvar: as recusas (nada fica gravado) e o rascunho com as fotos e legendas
+  const salvar = (d) => sb.rpc('diario_salvar', { _obra_id: OD, _dados: d })
+  const [fotoAlheia] = await q('acompanhamento_foto', (t) => t.select('id').eq('obra_id', obraCons.id).is('excluida_em', null).limit(1))
+  const [equipAlheio] = await q('obra_equipamento', (t) => t.select('id').eq('obra_id', obraCons.id).limit(1))
+  const recusas = {
+    clima: await salvar({ data: D, clima: { manha: 'sol' } }),
+    periodo: await salvar({ data: D, clima: { madrugada: 'bom' } }),
+    funcao: await salvar({ data: D, efetivo: [{ quantidade: 2 }] }),
+    pessoas: await salvar({ data: D, efetivo: [{ funcao: 'Ajudante', quantidade: 2.5 }] }),
+    atividade: await salvar({ data: D, atividades: [{ quantidade: 3 }] }),
+    evidencia: await salvar({ data: D, fotos: [{ foto_id: fEvid }] }),
+    alheia: await salvar({ data: D, fotos: [{ foto_id: fotoAlheia?.id ?? crypto.randomUUID() }] }),
+    repetida: await salvar({ data: D, fotos: [{ foto_id: fProd }, { foto_id: fProd }] }),
+    equipamento: await salvar({ data: D, equipamentos: [{ descricao: 'Trator', equipamento_id: equipAlheio?.id ?? crypto.randomUUID() }] }),
+    horario: await salvar({ data: D, expediente_inicio: '25h' }),
+    dataRuim: await salvar({ data: '31/02/2026' }),
+    futura: await salvar({ data: somaDias(T, 2) }),
+    semData: await salvar({ ocorrencias: 'x' })
+  }
+  const nadaGravado = await q('obra_diario', (t) => t.select('id').eq('obra_id', OD))
+  check(
+    'diário/salvar: clima, período, função, número de pessoas, atividade vazia, foto de evidência, de outra obra ou repetida, equipamento de outra obra, horário, data inválida, futura ou sem data são recusados, e nada fica gravado',
+    /Clima inválido de manha/.test(motivo(recusas.clima)) && /Período do clima inválido/.test(motivo(recusas.periodo)) && /Efetivo, linha 1: informe a função/.test(motivo(recusas.funcao)) &&
+      /número de pessoas/.test(motivo(recusas.pessoas)) && /Atividades, linha 1/.test(motivo(recusas.atividade)) && /Foto 1: A foto de evidência/.test(motivo(recusas.evidencia)) &&
+      /Foto 1: Foto de outra obra/.test(motivo(recusas.alheia)) && /Foto 2: foto repetida/.test(motivo(recusas.repetida)) && /Equipamentos, linha 1: equipamento de outra obra/.test(motivo(recusas.equipamento)) &&
+      /Horário inválido/.test(motivo(recusas.horario)) && /Data inválida/.test(motivo(recusas.dataRuim)) && /data é futura/.test(motivo(recusas.futura)) && /Informe o dia/.test(motivo(recusas.semData)) &&
+      nadaGravado.length === 0,
+    JSON.stringify(Object.fromEntries(Object.entries(recusas).map(([k, r]) => [k, motivo(r).slice(0, 60)])))
+  )
+  const idD = await rpc('diario_salvar', { _obra_id: OD, _dados: {
+    data: D, clima: { manha: 'Chuva', tarde: 'bom', noite: 'Impraticável' }, chuva_mm: '12,5', expediente_inicio: '07:00', expediente_fim: '17:00',
+    efetivo: [{ funcao: 'Operador de trator', quantidade: 2 }, { funcao: ' Ajudante ', quantidade: '3' }],
+    equipamentos: m1.equipamentos.map((e) => ({ ...e, horas: 8 })), atividades: m1.atividades,
+    ocorrencias: '  Chuva das 8h às 9h no km 100.  ',
+    fotos: [{ foto_id: fProd, legenda: m1.fotos[0].legenda_sugerida }, { foto_id: fCorr, legenda: 'Sarjeta limpa (TRO)' }]
+  } })
+  const lerD = async (id) => (await q('vw_obra_diario', (t) => t.select('*').eq('id', id)))[0]
+  const lerF = (id) => q('vw_obra_diario_foto', (t) => t.select('*').eq('diario_id', id).order('ordem'))
+  const d1 = await lerD(idD)
+  const f1 = await lerF(idD)
+  check(
+    'diário/salvar: cria o rascunho do dia com o clima normalizado, chuva em mm, expediente, efetivo, equipamentos, atividades, ocorrências sem espaços e as fotos com legenda, na ordem',
+    d1.situacao === 'rascunho' && d1.clima.manha === 'chuva' && d1.clima.tarde === 'bom' && d1.clima.noite === 'impraticavel' && Number(d1.chuva_mm) === 12.5 &&
+      d1.expediente_inicio === '07:00:00' && d1.expediente_fim === '17:00:00' && d1.efetivo[1].funcao === 'Ajudante' && d1.efetivo[1].quantidade === 3 && Number(d1.efetivo_total) === 5 &&
+      Number(d1.equipamentos_total) === 2 && d1.equipamentos[0].horas === 8 && d1.atividades_total === 3 && d1.ocorrencias === 'Chuva das 8h às 9h no km 100.' &&
+      d1.fotos_total === 2 && d1.criado_por === godId && !!d1.criado_por_nome && d1.aprovado_em === null && d1.externo === null && d1.dia_semana === isoDow(D) &&
+      f1.length === 2 && f1[0].foto_id === fProd && f1[0].legenda === m1.fotos[0].legenda_sugerida && f1[0].papel === 'producao' && f1[0].storage_key === kProd && f1[0].ordem === 1 &&
+      f1[1].foto_id === fCorr && f1[1].papel === 'correcao' && f1[1].excluida === false,
+    JSON.stringify({ d1: { clima: d1.clima, chuva: d1.chuva_mm, ef: d1.efetivo, exp: [d1.expediente_inicio, d1.expediente_fim], oc: d1.ocorrencias }, f1: f1.map((f) => [f.papel, f.ordem, f.legenda]) })
+  )
+  const idD2 = await rpc('diario_salvar', { _obra_id: OD, _dados: { data: D, fotos: [{ foto_id: fCorr, legenda: 'Sarjeta limpa' }, { foto_id: fGeral }] } })
+  const d2 = await lerD(idD)
+  const f2 = await lerF(idD)
+  const m2 = await rpc('diario_montar', { _obra_id: OD, _data: D })
+  check(
+    'diário/salvar: sem id usa o diário do dia; `fotos` troca a lista inteira (sai a que não veio) e o que não veio continua; montar mostra o diário e as fotos já escolhidas',
+    idD2 === idD && f2.map((f) => [f.foto_id, f.ordem, f.legenda]).join('|') === [[fCorr, 1, 'Sarjeta limpa'], [fGeral, 2, null]].join('|') &&
+      d2.ocorrencias === d1.ocorrencias && d2.efetivo.length === 2 && m2.diario?.id === idD && m2.diario?.situacao === 'rascunho' && m2.diario?.fotos === 2 &&
+      m2.fotos.find((f) => f.foto_id === fCorr)?.no_diario === true && m2.fotos.find((f) => f.foto_id === fCorr)?.legenda === 'Sarjeta limpa' && m2.fotos.find((f) => f.foto_id === fProd)?.no_diario === false,
+    JSON.stringify({ f2: f2.map((f) => [f.ordem, f.legenda]), m2: m2.diario })
+  )
+  const outroDoDia = await sb.from('obra_diario').insert({ obra_id: OD, data: D })
+  const jaAprovado = await sb.from('obra_diario').insert({ obra_id: OD, data: D1, situacao: 'aprovado' })
+  const externoTela = await q('obra_diario', (t) => t.update({ externo: { id: 'forjado' } }).eq('id', idD).select('externo'))
+  const outroDia = await sb.from('obra_diario').update({ data: D1 }).eq('id', idD).select('id')
+  check(
+    'diário: um por dia; nasce em rascunho; o dia não muda; o estado no sistema externo é do conector (o que a tela manda não vale)',
+    !!outroDoDia.error && /rascunho e aprove depois/.test(motivo(jaAprovado)) && externoTela[0]?.externo === null && /não muda de dia/.test(motivo(outroDia)),
+    [outroDoDia, jaAprovado, outroDia].map((r) => motivo(r).slice(0, 50)).join(' | ')
+  )
+
+  // alerta: o dia com rascunho e o dia sem diário; aprovar resolve o do dia
+  const alertasDia = async () => {
+    await fn('acompanhamento-alertas-recalcular', { obra_id: OD })
+    return q('acompanhamento_alerta', (t) => t.select('chave, severidade, status, titulo, contexto').eq('obra_id', OD).eq('tipo', 'diario_pendente'))
+  }
+  const al1 = await alertasDia()
+  const alD = al1.find((a) => a.chave === `diario_pendente|dia:${D}`)
+  const alD1 = al1.find((a) => a.chave === `diario_pendente|dia:${D1}`)
+  check(
+    'alerta diario_pendente: um por dia com lançamento sem diário aprovado (rascunho: falta aprovar; sem diário: não feito), atenção para os dias antes de ontem',
+    al1.length === 2 && alD?.status === 'aberto' && alD.severidade === 'warn' && /em rascunho: falta aprovar/.test(alD.titulo) && alD.contexto?.diario_id === idD &&
+      alD1?.status === 'aberto' && /não feito — 1 lançamento/.test(alD1.titulo),
+    JSON.stringify(al1.map((a) => [a.chave, a.severidade, a.status, a.titulo]))
+  )
+
+  // o retrato: a frente da roçada é do contrato 20; o 21 (ativo, sem frente com atividade no dia) não entra; a tela
+  // não grava o retrato (só o banco, na aprovação)
+  const [c20] = await q('obra_contrato', (t) => t.insert([
+    { obra_id: OD, numero: '20', nome: 'Conserva BR-070', cliente: 'DNIT', ordem: 1 },
+    { obra_id: OD, numero: '21', nome: 'Outro trecho', ordem: 2 }
+  ]).select().order('numero'))
+  await q('obra_frente', (t) => t.update({ contrato_id: c20.id }).eq('id', fRoc.id).select('id'))
+  const retratoForjado = await q('obra_diario', (t) => t.update({ retrato: { forjado: true } }).eq('id', idD).select('retrato'))
+
+  // aprovar trava (pela função e direto nas tabelas); reabrir volta a rascunho e guarda a última aprovação
+  const ap = await rpc('diario_aprovar', { _diario_id: idD })
+  const ap2 = await rpc('diario_aprovar', { _diario_id: idD })
+  const travas = {
+    funcao: await salvar({ id: idD, ocorrencias: 'outra' }),
+    fotos: await salvar({ data: D, fotos: [] }),
+    direto: await sb.from('obra_diario').update({ ocorrencias: 'x' }).eq('id', idD).select('id'),
+    fotoNova: await sb.from('obra_diario_foto').insert({ diario_id: idD, obra_id: OD, foto_id: fProd }),
+    fotoSai: await sb.from('obra_diario_foto').delete().eq('diario_id', idD).select('foto_id'),
+    legenda: await sb.from('obra_diario_foto').update({ legenda: 'x' }).eq('diario_id', idD).select('foto_id'),
+    exclusao: await sb.from('obra_diario').delete().eq('id', idD).select('id')
+  }
+  const fAprov = await lerF(idD)
+  check(
+    'diário/aprovar: o banco grava quando e quem; aprovar de novo não muda; aprovado não aceita conteúdo, foto nem legenda, nem é excluído (pela função e direto)',
+    ap.situacao === 'aprovado' && !!ap.aprovado_em && ap.aprovado_por === godId && !!ap.aprovado_por_nome && ap2.aprovado_em === ap.aprovado_em &&
+      /já foi aprovado: reabra-o para alterar/.test(motivo(travas.funcao)) && /já foi aprovado/.test(motivo(travas.fotos)) && /já foi aprovado/.test(motivo(travas.direto)) &&
+      /reabra-o para alterar as fotos/.test(motivo(travas.fotoNova)) && /reabra-o para alterar as fotos/.test(motivo(travas.fotoSai)) && /reabra-o/.test(motivo(travas.legenda)) &&
+      /reabra-o antes de excluir/.test(motivo(travas.exclusao)) && fAprov.length === 2,
+    JSON.stringify(Object.fromEntries(Object.entries(travas).map(([k, r]) => [k, motivo(r).slice(0, 50)])))
+  )
+  const rt = ap.retrato
+  await q('obra_contrato', (t) => t.update({ nome: 'Conserva BR-070 (renomeado)' }).eq('id', c20.id).select('id'))
+  const dDepois = await lerD(idD)
+  check(
+    'diário/aprovar: o banco grava o retrato (obra e empresa, o contrato da frente com atividade no dia, a demanda atendida com a hora e quem aprovou); a tela não o forja e ele não muda quando a obra muda depois',
+    retratoForjado[0]?.retrato === null && rt?.versao === 1 && rt.obra?.codigo === `RDO-${STAMP}` && rt.obra?.empresa === `E2E Construtora ${STAMP}` &&
+      rt.contratos_origem === 'frentes' && rt.contratos?.map((c) => `${c.numero}|${c.nome}|${c.cliente}`).join() === '20|Conserva BR-070|DNIT' &&
+      rt.demandas?.length === 1 && rt.demandas[0].numero === `RDO-${STAMP}` && rt.demandas[0].elemento === 'SARJETA' && rt.demandas[0].acao === 'LIMPAR' &&
+      rt.demandas[0].km_texto === '102' && rt.demandas[0].lado_rotulo === 'Sul' && rt.demandas[0].hora === '15:00' &&
+      rt.aprovado_em === ap.aprovado_em && rt.aprovado_por === godId && rt.aprovado_por_nome === ap.aprovado_por_nome &&
+      JSON.stringify(ap2.retrato) === JSON.stringify(rt) && JSON.stringify(dDepois.retrato) === JSON.stringify(rt),
+    JSON.stringify({ forjado: retratoForjado[0]?.retrato, rt })
+  )
+  const al2 = await alertasDia()
+  check(
+    'alerta diario_pendente: aprovado o diário, o alerta do dia é resolvido e o do dia sem diário continua',
+    al2.find((a) => a.chave === `diario_pendente|dia:${D}`)?.status === 'resolvido' && al2.find((a) => a.chave === `diario_pendente|dia:${D1}`)?.status === 'aberto',
+    JSON.stringify(al2.map((a) => [a.chave, a.status]))
+  )
+  const re = await rpc('diario_reabrir', { _diario_id: idD })
+  const depoisReabrir = await salvar({ id: idD, comentarios: 'Reaberto para incluir a foto geral' })
+  const ap3 = await rpc('diario_aprovar', { _diario_id: idD })
+  check(
+    'diário/reabrir: volta a rascunho com a última aprovação guardada e aceita alteração; aprovar de novo grava a nova aprovação',
+    re.situacao === 'rascunho' && re.aprovado_em === ap.aprovado_em && !depoisReabrir.error && ap3.situacao === 'aprovado' && ap3.comentarios === 'Reaberto para incluir a foto geral' &&
+      new Date(ap3.aprovado_em) >= new Date(ap.aprovado_em),
+    `${re.situacao} / ${motivo(depoisReabrir)} / ${ap3.situacao}`
+  )
+
+  // a proposta de um dia sem lançamento: efetivo e expediente do último diário
+  rdo.rascunho = await rpc('diario_salvar', { _obra_id: OD, _dados: { data: D1, ocorrencias: 'Rascunho da véspera' } })
+  const mOntem = await rpc('diario_montar', { _obra_id: OD, _data: somaDias(T, -1) })
+  check(
+    'diário/montar: dia sem lançamento vem vazio, com o efetivo e o expediente do último diário',
+    mOntem.lancamentos === 0 && mOntem.atividades.length === 0 && mOntem.clima.manha === null && mOntem.efetivo_origem?.tipo === 'ultimo_diario' && mOntem.efetivo_origem?.data === D &&
+      mOntem.efetivo.map((e) => `${e.funcao}:${e.quantidade}`).join() === 'Operador de trator:2,Ajudante:3' && mOntem.expediente_inicio === '07:00' && mOntem.expediente_fim === '17:00' &&
+      mOntem.expediente_origem?.tipo === 'ultimo_diario',
+    JSON.stringify({ ef: mOntem.efetivo, exp: [mOntem.expediente_inicio, mOntem.expediente_fim], o: mOntem.efetivo_origem })
+  )
+  const [rascD1] = await q('vw_obra_diario', (t) => t.select('retrato').eq('id', rdo.rascunho))
+  check(
+    'diário/retrato: o rascunho não tem retrato novo (o nunca aprovado não tem; o reaberto guarda o da última aprovação) e aprovar de novo refaz o retrato com a obra de agora',
+    rascD1?.retrato === null && JSON.stringify(re.retrato) === JSON.stringify(rt) && ap3.retrato?.aprovado_em === ap3.aprovado_em &&
+      ap3.retrato?.contratos?.map((c) => c.nome).join() === 'Conserva BR-070 (renomeado)' && ap3.retrato?.demandas?.length === 1,
+    JSON.stringify({ rasc: rascD1?.retrato, re: re.retrato?.aprovado_em, ap3: ap3.retrato?.aprovado_em, contratos: ap3.retrato?.contratos })
+  )
+  Object.assign(rdo, { aprovado: idD, dia: D, diaAnterior: D1, fotoGeral: fGeral })
+
+  // conector do sistema de diário de obra, contra a API falsa
+  const { iniciarApiFalsa, TOKEN_FALSO, PORTA_PADRAO } = await import('./diario-local/api-falsa.mjs')
+  try {
+    apiDiario = await iniciarApiFalsa(PORTA_PADRAO)
+  } catch (e) {
+    if (e?.code !== 'EADDRINUSE') throw e // já está no ar (à mão ou por outro roteiro)
+  }
+  const fnD = async (body, tk = token) => {
+    const r = await fetch(`${URL}/functions/v1/diario-obra`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tk}`, apikey: ANON, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    let j = null
+    try {
+      j = await r.json()
+    } catch {
+      /* corpo vazio */
+    }
+    return { status: r.status, j }
+  }
+  const st0 = await fnD({ acao: 'status', obra_id: OD })
+  const servidorLocal = /^(host\.docker\.internal|localhost|127\.0\.0\.1)(:\d+)?$/.test(st0.j?.servidor ?? '')
+  check('diário/conector: a função aponta para a API falsa do ambiente local (DIARIO_OBRA_API_URL)', st0.status === 200 && servidorLocal, `${st0.status} ${st0.j?.servidor ?? JSON.stringify(st0.j)}`)
+  if (servidorLocal) {
+    const semCap = await fnD({ acao: 'conectar', empresa_id: empresa.id, token: TOKEN_FALSO })
+    await q('empresa_capacidade', (t) => t.upsert({ empresa_id: empresa.id, chave: 'diario_obra', valor: true }).select())
+    const semConexao = await fnD({ acao: 'obras', obra_id: OD })
+    const errado = await fnD({ acao: 'conectar', empresa_id: empresa.id, token: 'token-errado' })
+    const comEspaco = await fnD({ acao: 'conectar', empresa_id: empresa.id, token: 'meio token' })
+    const integAntes = await q('integracao', (t) => t.select('id').eq('empresa_id', empresa.id).eq('tipo', 'diario_obra'))
+    const certo = await fnD({ acao: 'conectar', empresa_id: empresa.id, token: TOKEN_FALSO })
+    const [integ] = await q('integracao', (t) => t.select('id, tipo, config, ativa').eq('empresa_id', empresa.id).eq('tipo', 'diario_obra'))
+    const segredo = await sb.from('integracao').select('secret_id').eq('empresa_id', empresa.id).eq('tipo', 'diario_obra')
+    check(
+      'diário/conector: sem a capacidade é recusado; sem conexão as ações da obra pedem para conectar; token errado ou com espaço é recusado sem gravar; o certo é guardado (a referência ao Vault não é legível)',
+      semCap.status === 403 && /não está habilitado/.test(semCap.j?.error ?? '') && semConexao.status === 400 && /ainda não foi conectado/.test(semConexao.j?.error ?? '') &&
+        errado.status === 400 && errado.j?.codigo === 'TOKEN_RECUSADO' && comEspaco.status === 400 && integAntes.length === 0 &&
+        certo.status === 200 && certo.j?.empresa?.nome === 'Construtora de Teste (diário falso)' && integ?.ativa === true && integ?.config?.empresa === 'Construtora de Teste (diário falso)' &&
+        integ?.config?.empresa_id_externo === 'emp-teste-1' && !!segredo.error,
+      JSON.stringify({ semCap: semCap.j?.error, semConexao: semConexao.j?.error, errado: errado.j, certo: certo.j, config: integ?.config, segredo: segredo.error?.message ?? 'leu' })
+    )
+    const diag = await fnD({ acao: 'diagnostico', empresa_id: empresa.id })
+    const [execDiag] = await q('integracao_execucao', (t) => t.select('acao, ok, resumo').eq('id', diag.j?.execucao_id ?? crypto.randomUUID()))
+    check(
+      'diário/conector: o diagnóstico lê empresa, cadastros, obras e o desenho de um relatório de lá (sem os valores) e fica no histórico',
+      diag.status === 200 && diag.j?.resumo?.obras?.total === 2 && diag.j?.resumo?.cadastros?.funcoes === 3 && diag.j?.resumo?.relatorio_exemplo?.esqueleto?.maoDeObra?.[0]?.funcao === 'string' &&
+        execDiag?.acao === 'diagnostico' && execDiag?.ok === true,
+      JSON.stringify(diag.j?.resumo ?? diag.j).slice(0, 300)
+    )
+    const obras = await fnD({ acao: 'obras', obra_id: OD })
+    const vNao = await fnD({ acao: 'vincular', obra_id: OD, externo_obra_id: 'obra-999' })
+    const vOk = await fnD({ acao: 'vincular', obra_id: OD, externo_obra_id: 'obra-100' })
+    const [vinc] = await q('diario_obra_vinculo', (t) => t.select('*').eq('obra_id', OD))
+    const vOutra = await fnD({ acao: 'vincular', obra_id: obraProg.id, externo_obra_id: 'obra-100' })
+    const obras2 = await fnD({ acao: 'obras', obra_id: OD })
+    const vincDireto = await sb.from('diario_obra_vinculo').update({ externo_obra_id: 'obra-200' }).eq('obra_id', OD).select('obra_id')
+    check(
+      'diário/conector: lista as obras de lá; vincular confere a obra lá (a que não existe é recusada), grava o nome de lá e não deixa a mesma obra de lá em duas obras daqui; o vínculo não é gravado direto',
+      obras.status === 200 && obras.j?.obras?.map((o) => o.id).join() === 'obra-100,obra-200' && vNao.status === 404 && /não foi encontrada/.test(vNao.j?.error ?? '') &&
+        vOk.status === 200 && vinc?.externo_obra_id === 'obra-100' && vinc?.externo_obra_nome === 'Conserva BR-060 (teste)' && vinc?.ativo === true && vinc?.integracao_id === integ?.id &&
+        vOutra.status === 409 && new RegExp(`RDO-${STAMP}`).test(vOutra.j?.error ?? '') && obras2.j?.obras?.[0]?.vinculada_a?.id === OD && obras2.j?.vinculo_atual === 'obra-100' &&
+        (!!vincDireto.error || (vincDireto.data ?? []).length === 0),
+      JSON.stringify({ obras: obras.j?.obras, nao: vNao.j?.error, outra: vOutra.j?.error, direto: vincDireto.error?.message ?? vincDireto.data?.length })
+    )
+    const rels = await fnD({ acao: 'relatorios', obra_id: OD, limite: 2 })
+    const relsAsc = await fnD({ acao: 'relatorios', obra_id: OD, limite: 1, ordem: 'asc' })
+    const rel = await fnD({ acao: 'relatorios', obra_id: OD, relatorio_id: 'obra-100-rel-3' })
+    check(
+      'diário/conector: os relatórios de lá da obra ligada (limite e ordem) e um relatório com o conteúdo',
+      rels.status === 200 && rels.j?.relatorios?.map((r) => r.data).join() === '2026-08-30,2026-08-29' && relsAsc.j?.relatorios?.[0]?.data === '2026-08-28' &&
+        rel.status === 200 && rel.j?.relatorio?.id === 'obra-100-rel-3' && rel.j?.relatorio?.numero === 3 && rel.j?.conteudo?.maoDeObra?.length === 1,
+      JSON.stringify({ rels: rels.j?.relatorios, asc: relsAsc.j?.relatorios, rel: rel.j?.relatorio })
+    )
+    const envRasc = await fnD({ acao: 'enviar', diario_id: rdo.rascunho })
+    const env = await fnD({ acao: 'enviar', obra_id: OD, diario_id: idD })
+    const [execEnv] = await q('integracao_execucao', (t) => t.select('acao, ok, erro, obra_id, resumo').eq('id', env.j?.execucao_id ?? crypto.randomUUID()))
+    const [dEnv] = await q('obra_diario', (t) => t.select('situacao, externo').eq('id', idD))
+    const st1 = await fnD({ acao: 'status', obra_id: OD })
+    check(
+      'diário/conector: enviar exige o diário aprovado; o aprovado responde que a gravação lá ainda não foi confirmada, com o relatório que iria, e a tentativa fica no histórico e no diário',
+      envRasc.status === 400 && /Aprove o diário/.test(envRasc.j?.error ?? '') &&
+        env.status === 501 && env.j?.codigo === 'GRAVACAO_NAO_CONFIRMADA' && /ainda não foi confirmada/.test(env.j?.error ?? '') && env.j?.relatorio?.data === D &&
+        env.j?.relatorio?.atividades?.length === 3 && env.j?.relatorio?.maoDeObra?.length === 2 && env.j?.relatorio?.fotos?.length === 2 && env.j?.relatorio?.clima?.manha === 'Chuva' &&
+        execEnv?.acao === 'envio' && execEnv?.ok === false && execEnv?.obra_id === OD && /ainda não foi confirmada/.test(execEnv?.erro ?? '') && execEnv?.resumo?.relatorio?.data === D &&
+        dEnv?.situacao === 'aprovado' && dEnv?.externo?.ultima_tentativa?.ok === false && dEnv?.externo?.ultima_tentativa?.codigo === 'GRAVACAO_NAO_CONFIRMADA' && !dEnv?.externo?.id &&
+        st1.j?.conectada === true && st1.j?.habilitada === true && st1.j?.gravacao_confirmada === false && st1.j?.vinculo?.externo_obra_id === 'obra-100' &&
+        st1.j?.execucoes?.[0]?.acao === 'envio',
+      JSON.stringify({ rasc: envRasc.j?.error, env: { status: env.status, codigo: env.j?.codigo, ativ: env.j?.relatorio?.atividades?.[0] }, exec: execEnv?.erro, externo: dEnv?.externo })
+    )
+    if (apiDiario)
+      check(
+        'diário/conector: a API falsa recebeu só leituras, todas com o token (o envio não chamou a API)',
+        apiDiario.chamadas.length > 0 && apiDiario.chamadas.every((c) => c.metodo === 'GET' && c.com_token),
+        JSON.stringify(apiDiario.chamadas.map((c) => `${c.metodo} ${c.caminho}`))
+      )
+    rdo.conectado = certo.status === 200
+  }
+}
+
+// ── 18. Mapa da rodovia e medição por contrato (migração 0085): memória, mapa por faixa e lado, preços, medição e trava ─
+// Obra de conserva própria (a capacidade `conserva` ainda está ligada pela seção 14): BR-X do km 100 ao 110 com os três
+// lados, a BR-Y que começa no km 189,5 e um pátio; contratos 10 e 11, frentes por equipe e lançamentos em datas fixas
+// (outubro e novembro de 2026). A leitura do sistema externo é simulada pelo psql do container do banco (o mesmo
+// desvio que o conector usa); sem docker, essa conferência é pulada. Fica antes da seção 11, que confere o acesso.
+const obraMed = await fn('create-obra', { empresa_id: empresa.id, nome: `Obra medição ${STAMP}`, codigo: `MED-${STAMP}` })
+const med = { obra: obraMed.id }
+{
+  const OM = obraMed.id
+  const motivo = (r) => r.error?.message ?? 'passou'
+  await q('empresa_capacidade', (t) => t.upsert({ empresa_id: empresa.id, chave: 'conserva', valor: true }).select())
+  await rpc('obra_definir_modalidade', { _obra_id: OM, _modalidade: 'conserva' })
+  const [br] = await q('obra_trecho', (t) => t.insert({ obra_id: OM, nome: 'BR-X', unidade_espaco_padrao: 'km', comprimento_m: 10000, marcador_valor_inicial: 100, lado_rotulos: { LD: 'Sul', CC: 'Canteiro', LE: 'Norte' } }).select())
+  const [brY] = await q('obra_trecho', (t) => t.insert({ obra_id: OM, nome: 'BR-Y', unidade_espaco_padrao: 'km', comprimento_m: 2000, marcador_valor_inicial: 189.5, lado_rotulos: { LD: 'Leste', LE: 'Oeste' } }).select())
+  const [patio] = await q('obra_trecho', (t) => t.insert({ obra_id: OM, nome: 'Pátio', tipo: 'area' }).select())
+  const [e1, e2, e3, e4, e5] = await q('equipe', (t) => t.insert([
+    { obra_id: OM, nome: 'Mecanizada 1', tipo: 'Conserva', ordem: 1 },
+    { obra_id: OM, nome: 'Manual 1', tipo: 'Conserva', ordem: 2 },
+    { obra_id: OM, nome: 'Remendo 1', tipo: 'Conserva', ordem: 3 },
+    { obra_id: OM, nome: 'Limpa rodas 1', tipo: 'Conserva', ordem: 4 },
+    { obra_id: OM, nome: 'Herbicida 1', tipo: 'Conserva', ordem: 5 }
+  ], { defaultToNull: false }).select().order('ordem'))
+  const [c10, c11] = await q('obra_contrato', (t) => t.insert([
+    { obra_id: OM, numero: '10', nome: 'Conserva', ordem: 1 },
+    { obra_id: OM, numero: '11', nome: 'Emergencial', ordem: 2 }
+  ], { defaultToNull: false }).select().order('ordem'))
+  const sv = (s) => rpc('conserva_servico_salvar', { _obra_id: OM, _servico: s })
+  const sMec = await sv({ descricao: 'Roçada mecanizada', unidade: 'ha', modo_medicao: 'extensao_largura', medida_fator: 0.0001, pede_lado: true })
+  const sMan = await sv({ descricao: 'Roçada manual', unidade: 'ha', modo_medicao: 'extensao_largura', medida_fator: 0.0001, pede_lado: true })
+  const sRem = await sv({ descricao: 'Remendo', unidade: 't', modo_medicao: 'dimensoes', medida_fator: 2.4, pede_lado: true })
+  const sLimpa = await sv({ descricao: 'Limpa rodas', unidade: 'un', modo_medicao: 'contagem', exige_local: true, pede_lado: true })
+  const sHerb = await sv({ descricao: 'Herbicida', unidade: 'km', modo_medicao: 'extensao', medida_fator: 0.001, pede_lado: true })
+  const [fMec, fMan, fRem, fLimpa, fHerb] = await q('obra_frente', (t) => t.insert([
+    { obra_id: OM, contrato_id: c10.id, nome: 'Roçada mecanizada', layout: 'area_lado', ordem: 1 },
+    { obra_id: OM, contrato_id: c10.id, nome: 'Roçada manual', layout: 'area_tres_lados', ordem: 2 },
+    { obra_id: OM, contrato_id: c10.id, nome: 'Remendos', layout: 'dimensoes', ordem: 3 },
+    { obra_id: OM, contrato_id: c11.id, nome: 'Limpa rodas', layout: 'contagem', ordem: 4 },
+    { obra_id: OM, contrato_id: c10.id, nome: 'Herbicida', layout: 'extensao', ordem: 5 }
+  ], { defaultToNull: false }).select().order('ordem'))
+  for (const [f, s] of [[fMec, sMec], [fMan, sMan], [fRem, sRem], [fLimpa, sLimpa], [fHerb, sHerb]]) await rpc('conserva_frente_servicos_salvar', { _frente_id: f.id, _servicos: [s] })
+
+  // memória de quantidades: um km por linha (como as abas de memória), lados pelo nome ou pelo código, área ou largura
+  const linhas = []
+  for (let km = 100; km < 110; km++) {
+    linhas.push({ lado: 'Sul', km, area_m2: 4000, rotulo: 'SUL', origem: 'importacao' })
+    linhas.push({ lado: 'CC', km, area_m2: 10000, rotulo: 'Canteiro', origem: 'importacao' })
+    linhas.push({ lado: 'norte', km, largura_m: 4, rotulo: 'NORTE', origem: 'importacao' })
+  }
+  const nMem = await rpc('trecho_memoria_salvar', { _trecho_id: br.id, _linhas: [...linhas, { lado: 'LD', km: 100, area_m2: 0 }] })
+  const lerMem = () => q('obra_trecho_memoria', (t) => t.select('*').eq('trecho_id', br.id).order('lado').order('posicao_inicio_m'))
+  let mem = await lerMem()
+  const memLE = mem.filter((m) => m.lado === 'LE')
+  check(
+    'memória: um km por linha vira a faixa do km ao seguinte; lado pelo nome ("Sul", "norte"); largura vira área; área zero não é gravada; o banco põe a obra',
+    nMem === 30 && mem.length === 30 && mem.every((m) => m.obra_id === OM && m.origem === 'importacao' && m.item_orcamentario_id === null) &&
+      Number(mem.find((m) => m.lado === 'LD').posicao_inicio_m) === 0 && Number(mem.find((m) => m.lado === 'LD').posicao_fim_m) === 1000 &&
+      memLE.length === 10 && memLE.every((m) => Number(m.area_m2) === 4000 && Number(m.largura_m) === 4) && mem.filter((m) => m.lado === 'CC').every((m) => Number(m.area_m2) === 10000),
+    JSON.stringify({ nMem, n: mem.length, le: memLE[0] })
+  )
+  const memSalvar = (l, sub = true, trecho = br.id) => sb.rpc('trecho_memoria_salvar', { _trecho_id: trecho, _linhas: l, _substituir: sub })
+  const recM = {
+    ladoQueNaoTem: await memSalvar([{ lado: 'Oeste', km: 100, area_m2: 1 }]),
+    fora: await memSalvar([{ lado: 'LD', km: 110, area_m2: 1 }]),
+    cruza: await memSalvar([{ lado: 'LD', km_inicial: 100, km_final: 101, area_m2: 1 }, { lado: 'LD', km_inicial: 100.5, km_final: 101.5, area_m2: 1 }]),
+    cruzaGravada: await memSalvar([{ lado: 'LD', km: 105, area_m2: 1 }], false),
+    area: await memSalvar([{ lado: 'LD', km: 100, area_m2: 1 }], true, patio.id),
+    semArea: await memSalvar([{ lado: 'LD', km: 100 }]),
+    semLado: await memSalvar([{ km: 100, area_m2: 1 }])
+  }
+  mem = await lerMem()
+  check(
+    'memória: lado que o local não tem, faixa fora do local, faixas que se cruzam (na lista e com a gravada), local em área, sem área nem largura e sem lado são recusados; erro numa linha desfaz tudo e diz qual',
+    /não tem o lado "Oeste"/.test(motivo(recM.ladoQueNaoTem)) && /fora do local "BR-X"/.test(motivo(recM.fora)) &&
+      /^Linha 2: .*cruza a do km 100 a 101/.test(motivo(recM.cruza)) && /cruza a do km 105 a 106/.test(motivo(recM.cruzaGravada)) &&
+      /é uma área/.test(motivo(recM.area)) && /área \(area_m2\) ou a largura/.test(motivo(recM.semArea)) && /Informe o lado/.test(motivo(recM.semLado)) && mem.length === 30,
+    Object.entries(recM).map(([k, r]) => `${k}: ${motivo(r).slice(0, 60)}`).join(' | ')
+  )
+  await rpc('trecho_memoria_salvar', { _trecho_id: br.id, _linhas: [{ lado: 'LD', km: 100, area_m2: 999, item_orcamentario_id: sHerb }], _substituir: false })
+  const nTroca = await rpc('trecho_memoria_salvar', { _trecho_id: br.id, _linhas: [{ lado: 'LD', km: 100, area_m2: 888, item_orcamentario_id: sHerb }, { lado: 'LD', km: 101, area_m2: 777, item_orcamentario_id: sHerb }] })
+  mem = await lerMem()
+  check(
+    'memória: com _substituir troca só a memória dos serviços que vieram (a geral fica); sem ele, acrescenta',
+    nTroca === 2 && mem.length === 32 && mem.filter((m) => m.item_orcamentario_id === sHerb).map((m) => Number(m.area_m2)).sort().join() === '777,888' &&
+      mem.filter((m) => m.item_orcamentario_id === null).length === 30,
+    JSON.stringify(mem.filter((m) => m.item_orcamentario_id).map((m) => [m.lado, m.area_m2]))
+  )
+
+  // meta diária da frente, por lado (um número vira o total)
+  const metaRuim = await sb.from('obra_frente').update({ meta_diaria: { XX: 1 } }).eq('id', fMec.id).select('id')
+  const metaZero = await sb.from('obra_frente').update({ meta_diaria: { LD: 0 } }).eq('id', fMec.id).select('id')
+  const [fMecMeta] = await q('obra_frente', (t) => t.update({ meta_diaria: { LD: 960, CC: 5694, LE: 1248 } }).eq('id', fMec.id).select('meta_diaria'))
+  const [fManMeta] = await q('obra_frente', (t) => t.update({ meta_diaria: 500 }).eq('id', fMan.id).select('meta_diaria'))
+  check(
+    'meta diária da frente: por lado (LD, CC, LE ou total), números maiores que zero; um número vira {"total": n}',
+    /Lado inválido na meta diária/.test(motivo(metaRuim)) && /maior que zero/.test(motivo(metaZero)) && fMecMeta.meta_diaria.CC === 5694 && fManMeta.meta_diaria.total === 500,
+    `${motivo(metaRuim)} / ${motivo(metaZero)} / ${JSON.stringify(fManMeta.meta_diaria)}`
+  )
+
+  // lançamentos: roçada mecanizada e manual sobrepostas, remendos (pontos), limpa rodas (contrato 11) e herbicida sem preço
+  const reg = (data, item, equipe, lado, a, b, extra = {}) => ({ obra_id: OM, trecho_id: br.id, data, item_orcamentario_id: item, equipe_id: equipe.id, lado, posicao_inicio_m: a, posicao_fim_m: b, ...extra })
+  const [lOut5, , lNov10, lNov12, , , , , , , lLimpa] = (await rpc('producao_salvar', { _origem: 'app', _importacao_id: null, _registros: [
+    reg('2026-10-05', sMec, e1, 'LD', 0, 2500, { largura_m: 4 }), // 1,0 ha
+    reg('2026-10-06', sMec, e1, 'LD', 2000, 3000, { largura_m: 4 }), // 0,4 ha (500 m sobre o de ontem)
+    reg('2026-11-10', sMec, e1, 'LE', 0, 1000, { largura_m: 4 }), // 0,4 ha
+    reg('2026-11-12', sMec, e1, 'CC', 5000, 6000, { largura_m: 10 }), // 1,0 ha
+    reg('2026-11-11', sMan, e2, 'LD', 2800, 3500, { largura_m: 4 }), // 0,28 ha
+    reg('2026-11-13', sMan, e2, 'LE', 500, 1500, { largura_m: 4 }), // 0,4 ha
+    reg('2026-11-14', sRem, e3, 'LD', 4100, null, { comprimento_m: 2, largura_m: 1, espessura_m: 0.05 }), // 0,24 t
+    reg('2026-11-14', sRem, e3, 'LD', 4300, null, { comprimento_m: 3, largura_m: 1, espessura_m: 0.05 }), // 0,36 t
+    reg('2026-11-15', sRem, e3, 'LE', 4700, null, { comprimento_m: 4, largura_m: 1.5, espessura_m: 0.05 }), // 0,72 t
+    reg('2026-11-16', sRem, e3, 'LD', 7200, null, { comprimento_m: 2, largura_m: 1, espessura_m: 0.04 }), // 0,192 t
+    reg('2026-11-15', sLimpa, e4, 'LD', 1000, null, { quantidade: 5 }),
+    reg('2026-11-16', sHerb, e5, 'LD', 0, 5000) // 5 km
+  ] })).ids
+  check('lançamentos da medição gravados', [lOut5, lNov10, lNov12, lLimpa].every(Boolean))
+
+  // mapa: faixas de 1 km × lados, executado pela união das faixas, memória coberta, quantidades e meta
+  const mapa = (filtro, trecho = br.id) => rpc('conserva_mapa', { _obra_id: OM, _trecho_id: trecho, _filtro: filtro })
+  const tentarMapa = (filtro, trecho = br.id) => sb.rpc('conserva_mapa', { _obra_id: OM, _trecho_id: trecho, _filtro: filtro })
+  const cel = (m, km, lado) => m.faixas.find((x) => Number(x.km_inicial) === km)?.lados.find((l) => l.lado === lado)
+  const lado = (m, l) => m.lados.find((x) => x.lado === l)
+  const qtd = (arr, u) => Number((arr ?? []).find((x) => x.unidade === u)?.quantidade ?? 0)
+  const mMec = await mapa({ frentes: [fMec.id], ate: '2026-11-30' })
+  const k100 = cel(mMec, 100, 'LD')
+  const k102 = cel(mMec, 102, 'LD')
+  check(
+    'mapa: 10 faixas de 1 km alinhadas ao km; na faixa, o executado é a união das faixas lançadas (o trecho repetido conta uma vez), a área da memória coberta, a última execução e a quantidade repartida pela extensão',
+    mMec.faixas.length === 10 && Number(mMec.faixas[0].km_inicial) === 100 && Number(mMec.faixas[9].km_final) === 110 && mMec.faixas[0].lados.map((l) => l.lado).join() === 'LD,CC,LE' &&
+      Number(k100.extensao_executada_m) === 1000 && Number(k100.area_memoria_m2) === 4000 && Number(k100.area_coberta_m2) === 4000 && Number(k100.percentual_coberto) === 100 &&
+      k100.lancamentos === 1 && k100.ultima_execucao === '2026-10-05' && k100.dias_desde_ultima === 56 &&
+      Number(k102.extensao_executada_m) === 1000 && k102.lancamentos === 2 && Math.abs(qtd(k102.quantidades, 'ha') - 0.6) < 1e-9,
+    JSON.stringify({ k100, k102 })
+  )
+  const mLD = lado(mMec, 'LD')
+  const mCC = lado(mMec, 'CC')
+  const mLE = lado(mMec, 'LE')
+  check(
+    'mapa por lado: executado, memória, % coberto, lançamentos, meta da frente e dias para completar (o que falta da memória ÷ meta)',
+    Number(mLD.extensao_executada_m) === 3000 && Number(mLD.area_memoria_m2) === 40000 && Number(mLD.area_coberta_m2) === 12000 && Number(mLD.percentual_coberto) === 30 &&
+      mLD.lancamentos === 2 && Number(mLD.meta_diaria) === 960 && Number(mLD.dias_para_completar) === 30 &&
+      Number(mCC.percentual_coberto) === 10 && Number(mCC.dias_para_completar) === 16 && Number(mLE.area_coberta_m2) === 4000 && Number(mLE.dias_para_completar) === 29 &&
+      mMec.totais.lancamentos === 4 && Math.abs(qtd(mMec.totais.quantidades, 'ha') - 2.8) < 1e-9 && Number(mMec.totais.extensao_m) === 10000 && Number(mMec.totais.extensao_lados_m) === 30000,
+    JSON.stringify({ LD: mLD, totais: mMec.totais })
+  )
+  const mAcab = await mapa({ frentes: [fMec.id, fMan.id], ate: '2026-11-30' })
+  check(
+    'mapa "serviço acabado" (mecanizada + manual): a cobertura é a união das duas frentes, sem contar duas vezes o mesmo trecho; as quantidades ficam por serviço',
+    Number(lado(mAcab, 'LD').extensao_executada_m) === 3500 && Number(cel(mAcab, 103, 'LD').extensao_executada_m) === 500 && Number(cel(mAcab, 103, 'LD').percentual_coberto) === 50 &&
+      Number(lado(mAcab, 'LD').area_coberta_m2) === 14000 && Number(lado(mAcab, 'LE').extensao_executada_m) === 1500 && Number(cel(mAcab, 101, 'LE').extensao_executada_m) === 500 &&
+      Math.abs(qtd(mAcab.totais.quantidades, 'ha') - 3.48) < 1e-9 && mAcab.servicos.length === 2 && Number(lado(mAcab, 'LD').meta_diaria) === 960 && mAcab.frentes.length === 2,
+    JSON.stringify({ LD: lado(mAcab, 'LD'), LE: lado(mAcab, 'LE'), servicos: mAcab.servicos })
+  )
+  const mCiclo = await mapa({ frentes: [fMec.id, fMan.id], ate: '2026-11-30', ciclo_dias: 30 })
+  check(
+    'mapa com ciclo (30 dias até 30/11): só a última passada conta; a última execução continua olhando o período todo',
+    mCiclo.filtro.ciclo_de === '2026-11-01' && Number(lado(mCiclo, 'LD').extensao_executada_m) === 700 && Number(cel(mCiclo, 100, 'LD').extensao_executada_m) === 0 &&
+      cel(mCiclo, 100, 'LD').lancamentos === 0 && cel(mCiclo, 100, 'LD').ultima_execucao === '2026-10-05' && cel(mCiclo, 100, 'LD').dias_desde_ultima === 56,
+    JSON.stringify({ filtro: mCiclo.filtro, LD: lado(mCiclo, 'LD'), k100: cel(mCiclo, 100, 'LD') })
+  )
+  const mRem = await mapa({ frentes: [fRem.id], ate: '2026-11-30' })
+  const mRem500 = await mapa({ frentes: [fRem.id], ate: '2026-11-30', passo_m: 500 })
+  const mRem200 = await mapa({ servicos: [sRem], ate: '2026-11-30', passo_m: 200, km_inicial: 104, km_final: 105 })
+  const k104 = cel(mRem, 104, 'LD')
+  check(
+    'mapa dos remendos (reincidência): lançamentos e toneladas por km e lado; passo de 500 e de 200 m; trecho de km',
+    k104.lancamentos === 2 && Math.abs(qtd(k104.quantidades, 't') - 0.6) < 1e-9 && cel(mRem, 104, 'LE').lancamentos === 1 && Math.abs(qtd(cel(mRem, 104, 'LE').quantidades, 't') - 0.72) < 1e-9 &&
+      cel(mRem, 107, 'LD').lancamentos === 1 && mRem.totais.lancamentos === 4 && Math.abs(qtd(mRem.totais.quantidades, 't') - 1.512) < 1e-9 &&
+      mRem500.faixas.length === 20 && cel(mRem500, 104, 'LD').lancamentos === 2 && cel(mRem500, 104.5, 'LE').lancamentos === 1 &&
+      mRem200.faixas.length === 5 && cel(mRem200, 104, 'LD').lancamentos === 1 && cel(mRem200, 104.2, 'LD').lancamentos === 1 && mRem200.totais.lancamentos === 3,
+    JSON.stringify({ k104, r500: mRem500.faixas.length, r200: mRem200.faixas.map((x) => [x.km_inicial, x.lados.map((l) => l.lancamentos).join('/')]) })
+  )
+  const mY = await mapa({}, brY.id)
+  const mSul = await mapa({ lados: ['Sul'], frentes: [fMec.id], ate: '2026-11-30' })
+  const recMapa = {
+    passo: await tentarMapa({ passo_m: 300 }),
+    area: await tentarMapa({}, patio.id),
+    frenteAlheia: await tentarMapa({ frentes: [consv.frente] }),
+    soUmKm: await tentarMapa({ km_inicial: 104 })
+  }
+  check(
+    'mapa: faixas alinhadas à numeração (local do km 189,5: 189,5–190, 190–191, 191–191,5); filtro de lado pelo nome; passo fora de 1.000/500/200, local em área, frente de outra obra e km pela metade recusados',
+    mY.faixas.map((x) => `${x.km_inicial}-${x.km_final}`).join() === '189.5-190,190-191,191-191.5' && mY.faixas.map((x) => Number(x.extensao_m)).join() === '500,1000,500' &&
+      mSul.lados.length === 1 && mSul.lados[0].lado === 'LD' && mSul.faixas[0].lados.length === 1 &&
+      /passo_m/.test(motivo(recMapa.passo)) && /é uma área/.test(motivo(recMapa.area)) && /Frente de outra obra/.test(motivo(recMapa.frenteAlheia)) && /juntos/.test(motivo(recMapa.soUmKm)),
+    `${JSON.stringify(mY.faixas.map((x) => [x.km_inicial, x.km_final]))} / ${Object.entries(recMapa).map(([k, r]) => `${k}: ${motivo(r).slice(0, 50)}`).join(' | ')}`
+  )
+
+  // preços do contrato 10, com vigência (o da roçada mecanizada muda em 01/11)
+  const precos = (itens, contrato = c10.id) => sb.rpc('contrato_precos_salvar', { _contrato_id: contrato, _itens: itens })
+  const p1 = await rpc('contrato_precos_salvar', { _contrato_id: c10.id, _itens: [
+    { item_orcamentario_id: sMec, preco_unitario: 1000 },
+    { item_orcamentario_id: sMec, preco_unitario: 1200, vigencia_inicio: '01/11/2026' },
+    { item_orcamentario_id: sMan, preco_unitario: '1500,00' },
+    { item_orcamentario_id: sRem, preco_unitario: 800 }
+  ] })
+  const pAtualiza = await rpc('contrato_precos_salvar', { _contrato_id: c10.id, _itens: [{ item_orcamentario_id: sMec, preco_unitario: 1100 }] })
+  await rpc('contrato_precos_salvar', { _contrato_id: c10.id, _itens: [{ item_orcamentario_id: sMec, preco_unitario: 1000 }] })
+  const idNov = p1.find((p) => p.item_orcamentario_id === sMec && p.vigencia_inicio === '2026-11-01')?.id
+  const recP = {
+    zero: await precos([{ item_orcamentario_id: sMec, preco_unitario: 0, vigencia_inicio: '2026-12-15' }]),
+    alheio: await precos([{ item_orcamentario_id: consv.servico, preco_unitario: 10 }]),
+    data: await precos([{ item_orcamentario_id: sMec, preco_unitario: 10, vigencia_inicio: '31/02/2026' }]),
+    repetida: await precos([{ id: idNov, vigencia_inicio: null }]),
+    atomico: await precos([{ item_orcamentario_id: sRem, preco_unitario: 900, vigencia_inicio: '2027-01-01' }, { item_orcamentario_id: sRem, preco_unitario: -1, vigencia_inicio: '2027-02-01' }])
+  }
+  const pLidos = await q('obra_contrato_item', (t) => t.select('*').eq('contrato_id', c10.id))
+  check(
+    'preços do contrato: vigência em DD/MM/AAAA; o mesmo serviço e vigência é alterado, não duplicado; preço zero, serviço de outra obra, data inválida e vigência repetida são recusados; erro num preço desfaz tudo e diz qual',
+    p1.length === 4 && pAtualiza.length === 4 && Number(pAtualiza.find((p) => p.item_orcamentario_id === sMec && p.vigencia_inicio === null).preco_unitario) === 1100 &&
+      Number(p1.find((p) => p.item_orcamentario_id === sMan).preco_unitario) === 1500 && p1.every((p) => p.unidade && p.descricao) &&
+      /^Preço 1: O preço unitário deve ser maior que zero/.test(motivo(recP.zero)) && /não é um serviço desta obra/.test(motivo(recP.alheio)) && /Data inválida/.test(motivo(recP.data)) &&
+      /já tem preço desde sempre/.test(motivo(recP.repetida)) && /^Preço 2:/.test(motivo(recP.atomico)) && pLidos.length === 4 && pLidos.every((p) => p.obra_id === OM),
+    Object.entries(recP).map(([k, r]) => `${k}: ${motivo(r).slice(0, 60)}`).join(' | ')
+  )
+
+  // medição calculada: cada lançamento usa o preço vigente na sua data; unidades diferentes nunca se somam
+  const it = (m, s) => (m.itens ?? []).find((i) => i.item_orcamentario_id === s)
+  const medC = await rpc('conserva_medicao', { _obra_id: OM, _contrato_id: c10.id, _de: '2026-10-01', _ate: '2026-11-30' })
+  check(
+    'conserva_medicao: preço trocando no meio do período (1,4 ha a 1.000 e 1,4 ha a 1.200), valor por serviço e total só em R$; serviço sem preço aparece com aviso; o de outro contrato não entra',
+    Number(it(medC, sMec).quantidade_periodo) === 2.8 && Number(it(medC, sMec).valor_periodo) === 3080 && it(medC, sMec).precos_periodo.length === 2 &&
+      Number(it(medC, sMec).precos_periodo[0].valor) === 1400 && Number(it(medC, sMec).precos_periodo[1].preco_unitario) === 1200 && Number(it(medC, sMec).preco_unitario) === 1200 &&
+      Number(it(medC, sMan).valor_periodo) === 1020 && Number(it(medC, sRem).quantidade_periodo) === 1.512 && Number(it(medC, sRem).valor_periodo) === 1209.6 &&
+      it(medC, sHerb).aviso === 'sem_preco' && Number(it(medC, sHerb).quantidade_periodo) === 5 && Number(it(medC, sHerb).valor_periodo) === 0 && it(medC, sHerb).unidade === 'km' &&
+      !it(medC, sLimpa) && Number(medC.totais.valor_periodo) === 5309.6 && medC.totais.itens === 4 && medC.totais.itens_sem_preco === 1 && medC.avisos.some((a) => /"Herbicida"/.test(a)) &&
+      !('quantidade' in medC.totais),
+    JSON.stringify({ mec: it(medC, sMec), totais: medC.totais, avisos: medC.avisos })
+  )
+
+  // medições do contrato 10: outubro e novembro; o contrato 11 tem a de dezembro (aberta)
+  const salvarMed = (d) => sb.rpc('medicao_salvar', { _obra_id: OM, _dados: d })
+  const lerMed = async (id) => (await q('vw_obra_medicao', (t) => t.select('*').eq('id', id)))[0]
+  const semInicio = await salvarMed({ contrato_id: c11.id, periodo_fim: '2026-12-31' })
+  const m1 = await rpc('medicao_salvar', { _obra_id: OM, _dados: { contrato_id: c10.id, periodo_inicio: '2026-10-01', periodo_fim: '2026-10-31' } })
+  const m2 = await rpc('medicao_salvar', { _obra_id: OM, _dados: { contrato_id: c10.id, periodo_fim: '30/11/2026', obs: ' Novembro ' } })
+  const m3 = await rpc('medicao_salvar', { _obra_id: OM, _dados: { contrato_id: c11.id, periodo_inicio: '2026-12-01', periodo_fim: '2026-12-31' } })
+  const recMed = {
+    semInicio,
+    cruza: await salvarMed({ contrato_id: c10.id, periodo_inicio: '2026-11-15', periodo_fim: '2026-12-01' }),
+    semFim: await salvarMed({ contrato_id: c10.id }),
+    futuro: await sb.rpc('medicao_fechar', { _medicao_id: m3 }),
+    foraDeOrdem: await sb.rpc('medicao_fechar', { _medicao_id: m2 }),
+    diretoFechada: await sb.from('obra_medicao').update({ situacao: 'fechada' }).eq('id', m3).select('id'),
+    diretoInsere: await sb.from('obra_medicao').insert({ obra_id: OM, contrato_id: c11.id, numero: 9, periodo_inicio: '2027-03-01', periodo_fim: '2027-03-31', situacao: 'fechada' }).select('id')
+  }
+  const [vm1, vm2, vm3] = [await lerMed(m1), await lerMed(m2), await lerMed(m3)]
+  check(
+    'medições: número sequencial por contrato; sem início, começa no dia seguinte à última (a primeira, sem vigência no contrato, pede o início); período que cruza e sem fim são recusados',
+    vm1.numero === 1 && vm2.numero === 2 && vm2.periodo_inicio === '2026-11-01' && vm2.obs === 'Novembro' && vm3.numero === 1 && vm3.contrato_numero === '11' && vm1.situacao === 'aberta' &&
+      /cruza o da medição nº 2 do contrato 10 \(01\/11\/2026 a 30\/11\/2026\)/.test(motivo(recMed.cruza)) && /periodo_fim/.test(motivo(recMed.semFim)) &&
+      /primeira medição do contrato 11/.test(motivo(recMed.semInicio)),
+    Object.entries(recMed).map(([k, r]) => `${k}: ${motivo(r).slice(0, 70)}`).join(' | ')
+  )
+  check(
+    'medições: fechar antes do fim do período, fechar a de novembro com outubro aberta e fechar ou criar fechada direto na tabela são recusados',
+    /feche-a a partir desse dia/.test(motivo(recMed.futuro)) && /Feche antes a medição nº 1/.test(motivo(recMed.foraDeOrdem)) &&
+      /medicao_fechar/.test(motivo(recMed.diretoFechada)) && /Crie a medição aberta/.test(motivo(recMed.diretoInsere)),
+    Object.entries(recMed).map(([k, r]) => `${k}: ${motivo(r).slice(0, 70)}`).join(' | ')
+  )
+  const f1 = await rpc('medicao_fechar', { _medicao_id: m1 })
+  const f2 = await rpc('medicao_fechar', { _medicao_id: m2 })
+  check(
+    'fechar: grava o retrato (itens, contrato, totais e quem fechou); a de novembro tem o anterior (outubro) e o acumulado',
+    f1.situacao === 'fechada' && Number(f1.total) === 1400 && Number(it(f1, sMec).quantidade_periodo) === 1.4 && f1.contrato_numero === '10' && !!f1.fechada_em && f1.fechada_por === auth.user.id &&
+      f2.situacao === 'fechada' && Number(f2.total) === 3909.6 && Number(it(f2, sMec).valor_periodo) === 1680 && Number(it(f2, sMec).quantidade_anterior) === 1.4 &&
+      Number(it(f2, sMec).valor_anterior) === 1400 && Number(it(f2, sMec).quantidade_acumulada) === 2.8 && Number(it(f2, sMec).valor_acumulado) === 3080 &&
+      Number(f2.resumo.totais.valor_acumulado) === 5309.6 && it(f2, sHerb).aviso === 'sem_preco' && f2.resumo.contrato.numero === '10' &&
+      f2.pode_reabrir === true && (await lerMed(m1)).pode_reabrir === false && f2.alterada_depois_do_fechamento === false,
+    JSON.stringify({ f1: [f1.total, f1.situacao], f2: [f2.total, it(f2, sMec)], resumo: f2.resumo?.totais })
+  )
+
+  // a trava: lançamento do contrato 10 em novembro não entra, não muda e não sai; o do contrato 11 e o de dezembro, sim
+  const editarL = (id, r) => sb.rpc('producao_salvar', { _registros: [{ ...r, id }], _origem: 'app', _importacao_id: null })
+  const dezembro = await sb.rpc('producao_salvar', { _origem: 'app', _importacao_id: null, _registros: [reg('2026-12-01', sMec, e1, 'LD', 8000, 9000, { largura_m: 4 })] })
+  const idDez = dezembro.data?.ids?.[0]
+  const trava = {
+    incluir: await sb.rpc('producao_salvar', { _origem: 'app', _importacao_id: null, _registros: [reg('2026-11-20', sMec, e1, 'LD', 8000, 9000, { largura_m: 4 })] }),
+    alterar: await editarL(lNov10, reg('2026-11-10', sMec, e1, 'LE', 0, 1000, { largura_m: 5 })),
+    obs: await sb.from('acompanhamento_producao').update({ obs: 'conferido' }).eq('id', lNov10).select('id'),
+    moverPara: await editarL(idDez, reg('2026-11-05', sMec, e1, 'LD', 8000, 9000, { largura_m: 4 })),
+    excluir: await sb.from('acompanhamento_producao').delete().eq('id', lNov12).select('id'),
+    app: await rpc('campo_sync_producao', { _registros: [{ app_uuid: crypto.randomUUID(), obra_id: OM, data: '2026-11-21', item_orcamentario_id: sMec, quantidade: 1, trecho_id: br.id, posicao_inicio_m: 0, posicao_fim_m: 100, equipe_id: e1.id, medida: { lado: 'LD', largura_m: 4 } }] })
+  }
+  const outroContrato = await sb.rpc('producao_salvar', { _origem: 'app', _importacao_id: null, _registros: [reg('2026-11-20', sLimpa, e4, 'LE', 2000, null, { quantidade: 2 })] })
+  const apagaDez = idDez ? await sb.from('acompanhamento_producao').delete().eq('id', idDez).select('id') : { error: { message: 'sem lançamento' } }
+  const [aindaNov12] = await q('acompanhamento_producao', (t) => t.select('id, quantidade').eq('id', lNov12))
+  check(
+    'trava da medição fechada: incluir, alterar (até a observação), mover para o período e excluir lançamento do contrato com data nela são recusados com a medição e o período; o app recebe o motivo',
+    /cai na medição nº 2 do contrato 10 \(01\/11\/2026 a 30\/11\/2026\), que está fechada: reabra a medição para lançar nesse período/.test(motivo(trava.incluir)) &&
+      /O lançamento de 10\/11\/2026 cai na medição nº 2 .* para alterá-lo/.test(motivo(trava.alterar)) && /alterá-lo/.test(motivo(trava.obs)) &&
+      /O lançamento de 05\/11\/2026 cai na medição nº 2/.test(motivo(trava.moverPara)) && /excluí-lo/.test(motivo(trava.excluir)) && !!aindaNov12 &&
+      trava.app.rejeitados.length === 1 && /que está fechada/.test(trava.app.rejeitados[0].motivo),
+    Object.entries(trava).map(([k, r]) => `${k}: ${(r.error?.message ?? JSON.stringify(r.rejeitados ?? r.data ?? '')).slice(0, 70)}`).join(' | ')
+  )
+  check(
+    'trava: o lançamento de outro contrato no mesmo período e o de depois do período passam',
+    !outroContrato.error && !dezembro.error && !apagaDez.error && (apagaDez.data ?? []).length === 1,
+    `${motivo(outroContrato)} / ${motivo(dezembro)} / ${motivo(apagaDez)}`
+  )
+  const travaPreco = {
+    novembro: await precos([{ item_orcamentario_id: sMec, preco_unitario: 1300, vigencia_inicio: '2026-11-01' }]),
+    semPrecoUsado: await precos([{ item_orcamentario_id: sHerb, preco_unitario: 50 }]),
+    dezembro: await precos([{ item_orcamentario_id: sHerb, preco_unitario: 50, vigencia_inicio: '2026-12-01' }]),
+    frenteExcluir: await sb.from('obra_frente').delete().eq('id', fMan.id).select('id'),
+    frenteContrato: await sb.from('obra_frente').update({ contrato_id: c11.id }).eq('id', fMan.id).select('id'),
+    contratoExcluir: await sb.from('obra_contrato').delete().eq('id', c10.id).select('id'),
+    vigenciaMuda: await sb.from('obra_contrato').update({ vigencia_inicio: '2026-11-15' }).eq('id', c10.id).select('id'),
+    vigenciaFora: await sb.from('obra_contrato').update({ vigencia_inicio: '2026-01-01', vigencia_fim: '2027-12-31' }).eq('id', c10.id).select('id'),
+    medicaoDireta: await sb.from('obra_medicao').update({ obs: 'mudou' }).eq('id', m2).select('id'),
+    medicaoExcluir: await sb.from('obra_medicao').delete().eq('id', m2).select('id'),
+    reabrirFora: await sb.rpc('medicao_reabrir', { _medicao_id: m1 })
+  }
+  check(
+    'medição fechada também trava: o preço que ela usou (até o do serviço que estava sem preço), excluir a frente ou trocar o contrato dela, excluir o contrato, a vigência que muda o que entrou, a medição direto na tabela e reabrir fora de ordem; preço depois do período e vigência que não muda o que entrou passam',
+    /medição nº 2 do contrato 10 .* usa o preço de "Roçada mecanizada"/.test(motivo(travaPreco.novembro)) && /usa o preço de "Herbicida"/.test(motivo(travaPreco.semPrecoUsado)) &&
+      !travaPreco.dezembro.error && /tem lançamentos na medição nº 2 .* excluir a frente/.test(motivo(travaPreco.frenteExcluir)) && /mudar o contrato da frente/.test(motivo(travaPreco.frenteContrato)) &&
+      /tem a medição nº 1 .* fechada/.test(motivo(travaPreco.contratoExcluir)) && /vigência nova muda o que entra na medição nº 1/.test(motivo(travaPreco.vigenciaMuda)) &&
+      !travaPreco.vigenciaFora.error && (travaPreco.vigenciaFora.data ?? []).length === 1 &&
+      /está fechada: reabra-a para alterar/.test(motivo(travaPreco.medicaoDireta)) && /reabra-a antes de excluir/.test(motivo(travaPreco.medicaoExcluir)) &&
+      /Reabra antes a medição nº 2/.test(motivo(travaPreco.reabrirFora)),
+    Object.entries(travaPreco).map(([k, r]) => `${k}: ${motivo(r).slice(0, 70)}`).join(' | ')
+  )
+  await q('obra_contrato', (t) => t.update({ vigencia_inicio: null, vigencia_fim: null }).eq('id', c10.id).select('id'))
+
+  // a leitura automática do sistema externo não é recusada e marca a medição (o psql do container faz o que o conector
+  // faz: grava com infrawork.siga_sync = '1')
+  const idSiga = crypto.randomUUID()
+  let leitura = 'pulada'
+  try {
+    const { execSync } = await import('node:child_process')
+    const sql = `begin;
+select set_config('infrawork.siga_sync', '1', true);
+insert into public.acompanhamento_producao (id, obra_id, data, item_orcamentario_id, servico_nome, quantidade, origem, trecho_id, posicao_inicio_m, posicao_fim_m)
+values ('${idSiga}', '${OM}', '2026-11-18', '${sMec}', 'Roçada (lida do SIGA)', 0.5, 'siga', '${br.id}', 6000, 7000);
+update public.acompanhamento_producao set quantidade = 0.55 where id = '${idSiga}';
+commit;`
+    execSync(`docker exec -i ${process.env.E2E_DB_CONTAINER ?? 'supabase_db_infrawork-web'} psql -U postgres -v ON_ERROR_STOP=1 -q`, { input: sql, stdio: ['pipe', 'pipe', 'pipe'] })
+    leitura = 'ok'
+  } catch (e) {
+    leitura = String(e.message ?? e).slice(0, 120)
+  }
+  if (leitura === 'ok') {
+    const vm2b = await lerMed(m2)
+    const mSiga = await mapa({ frentes: [fMec.id], ate: '2026-11-30' })
+    const semLado = mSiga.lados.find((l) => l.lado === null)
+    check(
+      'leitura do sistema externo: entra no período fechado sem recusa e a medição fica marcada como alterada depois do fechamento, com o que mudou',
+      vm2b.situacao === 'fechada' && vm2b.alterada_depois_do_fechamento === true && vm2b.alteracoes_qtd === 2 &&
+        vm2b.alteracoes.map((a) => a.op).join() === 'incluido,alterado' && vm2b.alteracoes[1].lancamento_id === idSiga && Number(vm2b.alteracoes[1].quantidade_depois) === 0.55 &&
+        Number(vm2b.total) === 3909.6,
+      JSON.stringify({ alterada: vm2b.alterada_em, alteracoes: vm2b.alteracoes })
+    )
+    check(
+      'mapa: o lançamento sem frente (lido do SIGA) entra na frente única do serviço, no grupo "sem lado"',
+      semLado?.rotulo === 'Sem lado' && semLado?.lancamentos === 1 && Number(semLado?.extensao_executada_m) === 1000 && cel(mSiga, 106, null)?.lancamentos === 1,
+      JSON.stringify(semLado)
+    )
+  } else console.log(`· leitura do sistema externo pulada (sem docker: ${leitura})`)
+
+  // reabrir destrava; fechar de novo refaz o retrato e limpa a marca
+  const r2 = await rpc('medicao_reabrir', { _medicao_id: m2 })
+  const altera = await editarL(lNov10, reg('2026-11-10', sMec, e1, 'LE', 0, 1000, { largura_m: 5 }))
+  const f2b = await rpc('medicao_fechar', { _medicao_id: m2 })
+  const comSiga = leitura === 'ok' ? 0.55 : 0
+  check(
+    'reabrir destrava os lançamentos do período (o retrato e o último fechamento ficam até fechar de novo); fechar de novo refaz o retrato e limpa a marca',
+    r2.situacao === 'aberta' && !!r2.fechada_em && Number(r2.total) === 3909.6 && !altera.error && f2b.situacao === 'fechada' && f2b.alterada_depois_do_fechamento === false && f2b.alteracoes_qtd === 0 &&
+      Math.abs(Number(it(f2b, sMec).quantidade_periodo) - (1.5 + comSiga)) < 1e-9 && Math.abs(Number(f2b.total) - ((1.5 + comSiga) * 1200 + 1020 + 1209.6)) < 0.005,
+    JSON.stringify({ r2: [r2.situacao, r2.fechada_em], altera: motivo(altera), f2b: [f2b.total, it(f2b, sMec)?.quantidade_periodo] })
+  )
+  Object.assign(med, { trecho: br.id, contrato: c10.id, fechada: m2, aberta: m3 })
 }
 
 // ── 11. Segurança e papéis (migração 0035): duas empresas, um usuário de cada papel ───────────────────────────
@@ -2406,6 +3469,239 @@ const dem = {}
       `${engTipos.error?.message ?? engTipos.data?.length} / ${internasEngD.join(',')} / ${gravaCliD.error?.code ?? 'gravou'} / ${apagaBD.data?.length}`
     )
     await fn('revoke-obra-permissao', { obra_id: OC, user_id: apt.id })
+  }
+
+  // 0083: programação semanal. Quem lança na obra lê (o apontador também, e recebe a semana pelo app); o cliente da
+  // obra, a outra empresa e quem não entrou, não. Só quem planeja grava, envia, reabre, copia e pede a sugestão.
+  {
+    const OP = prog.obra
+    for (const p of [eng, cli, apt]) await fn('grant-obra-permissao', { obra_id: OP, user_id: p.id })
+    const tabelasP = ['programacao_semana', 'programacao_item', 'vw_programacao_item_execucao', 'vw_programacao_semana_resumo']
+    const leituraP = {}
+    for (const t of tabelasP) {
+      const le = async (c) => {
+        const r = await c.from(t).select('obra_id').eq('obra_id', OP)
+        return r.error ? `erro ${r.error.code}` : r.data.length
+      }
+      leituraP[t] = { eng: await le(u.eng.c), admA: await le(u.admA.c), apt: await le(u.apt.c), cli: await le(u.cli.c), admB: await le(u.admB.c), anon: await le(novoCliente()) }
+    }
+    // as views juntam o cadastro e a produção, que o apontador não lê pela RLS: ele recebe a semana por campo_programacao
+    check(
+      'programação: semanas e itens são lidos por quem lança na obra (engenheiro, adm e apontador) e as views pela equipe do escritório; o cliente da obra, a outra empresa e quem não entrou não leem',
+      tabelasP.every((t) => leituraP[t].eng > 0 && leituraP[t].admA > 0 && (t.startsWith('vw_') || leituraP[t].apt > 0) && leituraP[t].cli === 0 && leituraP[t].admB === 0 && String(leituraP[t].anon).startsWith('erro')),
+      JSON.stringify(leituraP)
+    )
+    const fnsP = [
+      ['programacao_salvar', { _obra_id: OP, _dados: { id: prog.semanaN, obs: 'Invasor' } }],
+      ['programacao_enviar', { _semana_id: prog.semanaN }],
+      ['programacao_reabrir', { _semana_id: prog.semana }],
+      ['programacao_copiar', { _obra_id: OP, _de: prog.inicioN, _para: prog.inicioLivre }],
+      ['programacao_sugerir', { _obra_id: OP, _inicio: prog.inicioN }],
+      ['campo_programacao', { _obra_id: OP }]
+    ]
+    for (const [f, a] of fnsP) {
+      const an = await novoCliente().rpc(f, a)
+      const ou = await u.admB.c.rpc(f, a)
+      const cl = await u.cli.c.rpc(f, a)
+      check(`${f}: recusa quem não entrou, o adm de outra empresa e o cliente da obra`, !!an.error && !!ou.error && !!cl.error, `${an.error?.code ?? 'passou'} / ${ou.error?.code ?? 'passou'} / ${cl.error?.code ?? 'passou'}`)
+    }
+    const aptP = {}
+    for (const [f, a] of fnsP.slice(0, 5)) aptP[f] = (await u.apt.c.rpc(f, a)).error?.code ?? 'passou'
+    const aptDireto = await u.apt.c.from('programacao_item').update({ obs: 'apontador' }).eq('id', prog.itemN).select('id')
+    const aptApp = await u.apt.c.rpc('campo_programacao', { _obra_id: OP })
+    check(
+      'programação: o apontador não grava, não envia, não reabre, não copia nem pede sugestão, e não grava direto; recebe a semana atual e a próxima pelo app',
+      Object.values(aptP).every((c) => c === '42501') && (aptDireto.data ?? []).length === 0 && aptApp.data?.semanas?.length === 2 && aptApp.data.semanas[0].itens.length === 4,
+      JSON.stringify({ aptP, direto: aptDireto.data?.length ?? aptDireto.error?.code, app: aptApp.data?.semanas?.map((s) => s.itens.length) ?? aptApp.error?.message })
+    )
+    const engSalva = await u.eng.c.rpc('programacao_salvar', { _obra_id: OP, _dados: { id: prog.semanaN, obs: 'Programada pelo engenheiro' } })
+    const engSug = await u.eng.c.rpc('programacao_sugerir', { _obra_id: OP, _inicio: prog.inicioN })
+    const internasP = []
+    for (const [f, a] of [
+      ['fn_calendario_dias_trabalho', { _obra_id: OP, _de: prog.inicioN, _ate: prog.inicioN }],
+      ['fn_programacao_segunda_msg', { _d: prog.inicioN }]
+    ]) internasP.push((await u.eng.c.rpc(f, a)).error?.code ?? 'passou')
+    const cliGrava = await u.cli.c.from('programacao_semana').insert({ obra_id: OP, inicio: prog.inicioLivre })
+    const bApaga = await u.admB.c.from('programacao_item').delete().eq('obra_id', OP).select('id')
+    check(
+      'programação: o engenheiro da obra grava e pede a sugestão; as funções internas são recusadas até para ele; o cliente não grava e a outra empresa não apaga',
+      engSalva.data === prog.semanaN && engSug.data?.sugestoes?.length > 0 && internasP.every((c) => c !== 'passou') && !!cliGrava.error && (bApaga.data ?? []).length === 0,
+      `${engSalva.error?.message ?? engSalva.data} / ${engSug.error?.message ?? engSug.data?.sugestoes?.length} / ${internasP.join(',')} / ${cliGrava.error?.code ?? 'gravou'} / ${bApaga.data?.length}`
+    )
+    for (const p of [eng, cli, apt]) await fn('revoke-obra-permissao', { obra_id: OP, user_id: p.id })
+  }
+
+  // 0084: diário de obra. Quem lança na obra lê todos (o apontador também); o cliente da obra só os aprovados, com as
+  // fotos deles; a outra empresa e quem não entrou, nada. Montar: a equipe interna; salvar, aprovar e reabrir: quem
+  // planeja. O conector: quem planeja a obra (a conexão, god e adm).
+  {
+    const OD = rdo.obra
+    for (const p of [eng, cli, apt]) await fn('grant-obra-permissao', { obra_id: OD, user_id: p.id })
+    const tabelasR = ['obra_diario', 'obra_diario_foto', 'vw_obra_diario', 'vw_obra_diario_foto', 'diario_obra_vinculo']
+    const leituraR = {}
+    for (const t of tabelasR) {
+      const le = async (c) => {
+        const r = await c.from(t).select('obra_id').eq('obra_id', OD)
+        return r.error ? `erro ${r.error.code}` : r.data.length
+      }
+      leituraR[t] = { eng: await le(u.eng.c), admA: await le(u.admA.c), apt: await le(u.apt.c), cli: await le(u.cli.c), admB: await le(u.admB.c), anon: await le(novoCliente()) }
+    }
+    const cliDiarios = await u.cli.c.from('vw_obra_diario').select('id, situacao, atividades_total').eq('obra_id', OD)
+    const cliFotos = await u.cli.c.from('vw_obra_diario_foto').select('diario_id, storage_key').eq('obra_id', OD)
+    const cliArquivo = await u.cli.c.storage.from('acompanhamento-fotos').download(cliFotos.data?.find((f) => f.storage_key)?.storage_key ?? 'x')
+    check(
+      'diário: quem lança na obra lê os dois diários; o cliente da obra lê só o aprovado, com as fotos e o arquivo; a outra empresa e quem não entrou não leem; o vínculo com o sistema de diário não é do cliente',
+      leituraR.obra_diario.eng === 2 && leituraR.obra_diario.admA === 2 && leituraR.obra_diario.apt === 2 && leituraR.obra_diario.cli === 1 &&
+        leituraR.obra_diario_foto.eng === 2 && leituraR.obra_diario_foto.cli === 2 && leituraR.vw_obra_diario.cli === 1 && leituraR.vw_obra_diario_foto.cli === 2 &&
+        tabelasR.every((t) => leituraR[t].admB === 0 && String(leituraR[t].anon).startsWith('erro')) && leituraR.diario_obra_vinculo.cli === 0 &&
+        (cliDiarios.data ?? []).every((d) => d.id === rdo.aprovado && d.situacao === 'aprovado' && d.atividades_total === 3) && !cliArquivo.error,
+      JSON.stringify({ leituraR, cli: cliDiarios.data, arquivo: cliArquivo.error?.message ?? 'baixou' })
+    )
+    const cliRetrato = await u.cli.c.from('vw_obra_diario').select('retrato').eq('id', rdo.aprovado).maybeSingle()
+    const cliContratos = await u.cli.c.from('obra_contrato').select('id').eq('obra_id', OD)
+    const rtCli = cliRetrato.data?.retrato
+    check(
+      'diário: o cliente da obra lê o retrato do aprovado (contrato, demanda atendida e quem aprovou), o que ele não lê direto (os contratos e a montagem do dia)',
+      rtCli?.contratos?.map((c) => c.numero).join() === '20' && rtCli?.demandas?.length === 1 && rtCli?.demandas?.[0]?.elemento === 'SARJETA' &&
+        !!rtCli?.aprovado_por_nome && !!rtCli?.obra?.empresa && !cliContratos.error && (cliContratos.data ?? []).length === 0,
+      JSON.stringify({ retrato: rtCli ?? cliRetrato.error?.message, contratos: cliContratos.data?.length ?? cliContratos.error?.message })
+    )
+    const fnsR = [
+      ['diario_montar', { _obra_id: OD, _data: rdo.dia }],
+      ['diario_salvar', { _obra_id: OD, _dados: { data: rdo.diaAnterior, ocorrencias: 'Invasor' } }],
+      ['diario_aprovar', { _diario_id: rdo.rascunho }],
+      ['diario_reabrir', { _diario_id: rdo.aprovado }]
+    ]
+    for (const [f, a] of fnsR) {
+      const an = await novoCliente().rpc(f, a)
+      const ou = await u.admB.c.rpc(f, a)
+      const cl = await u.cli.c.rpc(f, a)
+      const ap = await u.apt.c.rpc(f, a)
+      check(`${f}: recusa quem não entrou, o adm de outra empresa, o cliente e o apontador da obra`, !!an.error && !!ou.error && !!cl.error && ap.error?.code === '42501', `${an.error?.code ?? 'passou'} / ${ou.error?.code ?? 'passou'} / ${cl.error?.code ?? 'passou'} / ${ap.error?.code ?? 'passou'}`)
+    }
+    const engMonta = await u.eng.c.rpc('diario_montar', { _obra_id: OD, _data: rdo.dia })
+    const engSalva = await u.eng.c.rpc('diario_salvar', { _obra_id: OD, _dados: { data: rdo.diaAnterior, ocorrencias: 'Revisado pelo engenheiro' } })
+    const internasR = []
+    for (const [f, a] of [
+      ['fn_diario_numero', { _v: 1, _onde: 'x' }],
+      ['fn_diario_num_texto', { _n: 1.5 }],
+      ['fn_diario_hora_local', { _txt: '2026-11-25T08:10:00-03:00' }],
+      ['fn_diario_demandas', { _obra_id: OD, _data: rdo.dia }],
+      ['fn_diario_retrato', { _obra_id: OD, _data: rdo.dia, _atividades: [], _aprovado_em: new Date().toISOString(), _aprovado_por: null }]
+    ]) internasR.push((await u.eng.c.rpc(f, a)).error?.code ?? 'passou')
+    const cliGrava = await u.cli.c.from('obra_diario').insert({ obra_id: OD, data: '2026-01-05' })
+    const aptGrava = await u.apt.c.from('obra_diario').update({ ocorrencias: 'apontador' }).eq('id', rdo.rascunho).select('id')
+    const bApaga = await u.admB.c.from('obra_diario').delete().eq('obra_id', OD).select('id')
+    const engVinculo = await u.eng.c.from('diario_obra_vinculo').insert({ obra_id: OD, integracao_id: crypto.randomUUID(), externo_obra_id: 'x' })
+    check(
+      'diário: o engenheiro da obra monta e salva; as funções internas são recusadas até para ele; o cliente e o apontador não gravam, a outra empresa não apaga e ninguém grava o vínculo direto',
+      engMonta.data?.lancamentos === 5 && engSalva.data === rdo.rascunho && internasR.every((c) => c !== 'passou') && !!cliGrava.error && (aptGrava.data ?? []).length === 0 &&
+        (bApaga.data ?? []).length === 0 && !!engVinculo.error,
+      `${engMonta.error?.message ?? engMonta.data?.lancamentos} / ${engSalva.error?.message ?? 'salvou'} / ${internasR.join(',')} / ${cliGrava.error?.code ?? 'gravou'} / ${aptGrava.data?.length} / ${bApaga.data?.length} / ${engVinculo.error?.code ?? 'gravou'}`
+    )
+    if (rdo.conectado) {
+      const comoR = {
+        cliObras: await fnComo(u.cli.token, 'diario-obra', { acao: 'obras', obra_id: OD }),
+        aptEnviar: await fnComo(u.apt.token, 'diario-obra', { acao: 'enviar', diario_id: rdo.aprovado }),
+        bObras: await fnComo(u.admB.token, 'diario-obra', { acao: 'obras', obra_id: OD }),
+        bStatus: await fnComo(u.admB.token, 'diario-obra', { acao: 'status', obra_id: OD }),
+        engConecta: await fnComo(u.eng.token, 'diario-obra', { acao: 'conectar', token: 'x' }),
+        engStatus: await fnComo(u.eng.token, 'diario-obra', { acao: 'status', obra_id: OD }),
+        engRelatorios: await fnComo(u.eng.token, 'diario-obra', { acao: 'relatorios', obra_id: OD, limite: 1 })
+      }
+      check(
+        'diario-obra: o cliente, o apontador e a outra empresa são recusados; o engenheiro da obra vê o status e os relatórios de lá, mas não conecta',
+        comoR.cliObras.status === 403 && comoR.aptEnviar.status === 403 && comoR.bObras.status === 403 && comoR.bStatus.status === 403 && comoR.engConecta.status === 403 &&
+          comoR.engStatus.status === 200 && comoR.engStatus.j?.vinculo?.externo_obra_id === 'obra-100' && comoR.engRelatorios.status === 200 && comoR.engRelatorios.j?.relatorios?.length === 1,
+        JSON.stringify(Object.fromEntries(Object.entries(comoR).map(([k, r]) => [k, r.status])))
+      )
+      const desv = await fn('diario-obra', { acao: 'desvincular', obra_id: OD })
+      const [vincDesl] = await q('diario_obra_vinculo', (t) => t.select('ativo').eq('obra_id', OD))
+      const relSemVinculo = await fnComo(token, 'diario-obra', { acao: 'relatorios', obra_id: OD })
+      const desc = await fn('diario-obra', { acao: 'desconectar', empresa_id: empresa.id })
+      const semInteg = await q('integracao', (t) => t.select('id').eq('empresa_id', empresa.id).eq('tipo', 'diario_obra'))
+      const semVinc = await q('diario_obra_vinculo', (t) => t.select('obra_id').eq('obra_id', OD))
+      check(
+        'diario-obra: desvincular desliga a obra (as ações da obra pedem o vínculo); desconectar apaga o token e os vínculos',
+        desv.vinculada === false && vincDesl?.ativo === false && relSemVinculo.status === 400 && /ainda não está ligada/.test(relSemVinculo.j?.error ?? '') &&
+          desc.conectada === false && semInteg.length === 0 && semVinc.length === 0,
+        `${JSON.stringify(desv)} / ${relSemVinculo.status} / ${semInteg.length} / ${semVinc.length}`
+      )
+    }
+    await sb.from('empresa_capacidade').delete().eq('empresa_id', empresa.id).eq('chave', 'diario_obra')
+    await apiDiario?.fechar()
+    for (const p of [eng, cli, apt]) await fn('revoke-obra-permissao', { obra_id: OD, user_id: p.id })
+  }
+
+  // 0085: mapa da rodovia e medição. Memória e mapa: quem lança na obra (o apontador também). Preços e medição
+  // calculada: a equipe interna (o apontador não). Medições gravadas: a equipe interna lê todas e o cliente da obra só
+  // as fechadas. A outra empresa e quem não entrou, nada. Gravação: memória por quem planeja; preços e medição por
+  // quem edita o orçamento.
+  {
+    const OM = med.obra
+    for (const p of [eng, cli, apt]) await fn('grant-obra-permissao', { obra_id: OM, user_id: p.id })
+    const tabelasM = ['obra_trecho_memoria', 'obra_contrato_item', 'obra_medicao', 'vw_obra_medicao']
+    const leituraM = {}
+    for (const t of tabelasM) {
+      const le = async (c) => {
+        const r = await c.from(t).select('obra_id').eq('obra_id', OM)
+        return r.error ? `erro ${r.error.code}` : r.data.length
+      }
+      leituraM[t] = { eng: await le(u.eng.c), admA: await le(u.admA.c), apt: await le(u.apt.c), cli: await le(u.cli.c), admB: await le(u.admB.c), anon: await le(novoCliente()) }
+    }
+    const cliMed = await u.cli.c.from('vw_obra_medicao').select('situacao, contrato_numero, total, itens').eq('obra_id', OM)
+    check(
+      'mapa e medição: a memória é lida por quem lança (o apontador também); os preços pela equipe interna (o apontador e o cliente não); o cliente lê só as medições fechadas, com o contrato do retrato; a outra empresa e quem não entrou não leem',
+      tabelasM.every((t) => leituraM[t].admB === 0 && String(leituraM[t].anon).startsWith('erro') && leituraM[t].eng > 0 && leituraM[t].admA > 0) &&
+        leituraM.obra_trecho_memoria.apt > 0 && leituraM.obra_trecho_memoria.cli === 0 &&
+        leituraM.obra_contrato_item.apt === 0 && leituraM.obra_contrato_item.cli === 0 &&
+        leituraM.obra_medicao.apt === 0 && leituraM.obra_medicao.eng === 3 && leituraM.obra_medicao.cli === 2 && leituraM.vw_obra_medicao.cli === 2 &&
+        (cliMed.data ?? []).every((m) => m.situacao === 'fechada' && m.contrato_numero === '10' && Array.isArray(m.itens) && Number(m.total) > 0),
+      JSON.stringify({ leituraM, cli: cliMed.data?.map((m) => [m.situacao, m.contrato_numero, m.total]) })
+    )
+    const fnsM = [
+      ['trecho_memoria_salvar', { _trecho_id: med.trecho, _linhas: [], _substituir: false }],
+      ['contrato_precos_salvar', { _contrato_id: med.contrato, _itens: [] }],
+      ['conserva_medicao', { _obra_id: OM, _contrato_id: med.contrato, _de: '2026-11-01', _ate: '2026-11-30' }],
+      ['medicao_salvar', { _obra_id: OM, _dados: { id: med.aberta, obs: 'Invasor' } }],
+      ['medicao_fechar', { _medicao_id: med.aberta }],
+      ['medicao_reabrir', { _medicao_id: med.fechada }],
+      ['conserva_mapa', { _obra_id: OM, _trecho_id: med.trecho, _filtro: {} }]
+    ]
+    for (const [f, a] of fnsM) {
+      const an = await novoCliente().rpc(f, a)
+      const ou = await u.admB.c.rpc(f, a)
+      const cl = await u.cli.c.rpc(f, a)
+      check(`${f}: recusa quem não entrou, o adm de outra empresa e o cliente da obra`, !!an.error && !!ou.error && !!cl.error, `${an.error?.code ?? 'passou'} / ${ou.error?.code ?? 'passou'} / ${cl.error?.code ?? 'passou'}`)
+    }
+    const aptM = {}
+    for (const [f, a] of fnsM.slice(0, 6)) aptM[f] = (await u.apt.c.rpc(f, a)).error?.code ?? 'passou'
+    const aptMapa = await u.apt.c.rpc('conserva_mapa', { _obra_id: OM, _trecho_id: med.trecho, _filtro: { ate: '2026-11-30' } })
+    const aptPrecoDireto = await u.apt.c.from('obra_contrato_item').insert({ obra_id: OM, contrato_id: med.contrato, item_orcamentario_id: med.contrato, preco_unitario: 1 })
+    check(
+      'mapa e medição: o apontador vê o mapa (com as faixas e os lançamentos), mas não grava a memória, não lê nem grava preço e não calcula, grava, fecha ou reabre medição',
+      Object.values(aptM).every((c) => c === '42501') && aptMapa.data?.faixas?.length === 10 && aptMapa.data?.totais?.lancamentos > 0 && !!aptPrecoDireto.error,
+      JSON.stringify({ aptM, mapa: aptMapa.error?.message ?? aptMapa.data?.faixas?.length, direto: aptPrecoDireto.error?.code ?? 'gravou' })
+    )
+    const engCalc = await u.eng.c.rpc('conserva_medicao', { _obra_id: OM, _contrato_id: med.contrato, _de: '2026-11-01', _ate: '2026-11-30' })
+    const engSalva = await u.eng.c.rpc('medicao_salvar', { _obra_id: OM, _dados: { id: med.aberta, obs: 'Conferida pelo engenheiro' } })
+    const engPrecos = await u.eng.c.rpc('contrato_precos_salvar', { _contrato_id: med.contrato, _itens: [] })
+    const engMem = await u.eng.c.rpc('trecho_memoria_salvar', { _trecho_id: med.trecho, _linhas: [], _substituir: false })
+    const internasM = []
+    for (const [f, a] of [
+      ['fn_data_texto', { _txt: '2026-11-01', _campo: 'x' }],
+      ['fn_producao_contrato', { _frente_id: null, _item_id: med.contrato }],
+      ['fn_medicao_calcular', { _contrato_id: med.contrato, _de: '2026-11-01', _ate: '2026-11-30' }]
+    ]) internasM.push((await u.eng.c.rpc(f, a)).error?.code ?? 'passou')
+    const cliGrava = await u.cli.c.from('obra_medicao').insert({ obra_id: OM, contrato_id: med.contrato, numero: 9, periodo_inicio: '2027-05-01', periodo_fim: '2027-05-31' })
+    const bApaga = await u.admB.c.from('obra_trecho_memoria').delete().eq('obra_id', OM).select('id')
+    check(
+      'mapa e medição: o engenheiro da obra calcula, grava a medição aberta, os preços e a memória; as funções internas são recusadas até para ele; o cliente não grava e a outra empresa não apaga',
+      Number(engCalc.data?.totais?.valor_periodo) > 0 && engSalva.data === med.aberta && Array.isArray(engPrecos.data) && engPrecos.data.length > 0 && engMem.data === 0 &&
+        internasM.every((c) => c !== 'passou') && !!cliGrava.error && (bApaga.data ?? []).length === 0,
+      `${engCalc.error?.message ?? engCalc.data?.totais?.valor_periodo} / ${engSalva.error?.message ?? 'salvou'} / ${engPrecos.error?.message ?? engPrecos.data?.length} / ${engMem.error?.message ?? engMem.data} / ${internasM.join(',')} / ${cliGrava.error?.code ?? 'gravou'} / ${bApaga.data?.length}`
+    )
+    for (const p of [eng, cli, apt]) await fn('revoke-obra-permissao', { obra_id: OM, user_id: p.id })
   }
 
   // 0069: estoque. O saldo segue a leitura que ajusta; quem é de outra empresa não lê nem lança; o cliente não vê.
@@ -2907,7 +4203,7 @@ const dem = {}
 // ── 9. Excluir obra inteira: as travas de exclusão (aditivo aplicado, linha de base, cadeia) não impedem ────────
 const recDireto = await sb.from('recurso').delete().eq('obra_id', obraTr.id)
 check('fora da exclusão da obra, recurso usado em composição continua protegido', !!recDireto.error, recDireto.error?.message?.slice(0, 90))
-for (const o of [obraRev, obraTr, obraCampo, obraInd, obraCons]) {
+for (const o of [obraRev, obraTr, obraCampo, obraInd, obraCons, obraProg, obraDia, obraMed]) {
   const del = await fn('delete-obra', { obra_id: o.id })
   const resto = await q('obras', (t) => t.select('id').eq('id', o.id))
   check(`excluir obra ${o.codigo} (composições, orçamento, planos)`, del.ok === true && resto.length === 0, JSON.stringify(del).slice(0, 120))
@@ -2916,6 +4212,10 @@ for (const o of [obraRev, obraTr, obraCampo, obraInd, obraCons]) {
 // os tratores da conserva só saem da frota depois das obras em que tinham apelido
 const tratores = await sb.from('frota_veiculo').delete().in('id', consv.veiculos ?? []).select('id')
 check('veículo que foi equipamento de obra sai da frota depois que a obra é excluída', (tratores.data ?? []).length === 3, tratores.error?.message ?? String(tratores.data?.length))
+// os da programação (a obra saiu com a semana enviada)
+await sb.from('frota_veiculo').delete().in('id', prog.veiculos ?? [])
+// os do diário de obra (a obra saiu com o diário aprovado)
+await sb.from('frota_veiculo').delete().in('id', rdo.veiculos ?? [])
 
 console.log(`\n${falhas === 0 ? 'TUDO OK' : `${falhas} falha(s)`} — obra ${obra.codigo} (${obraId}) mantida no stack local para inspeção.`)
 process.exit(falhas === 0 ? 0 : 1)

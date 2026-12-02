@@ -70,6 +70,8 @@ export type AlertaTipo =
   | 'lancamento_sem_equipe'
   /** migração 0082: item de demanda do cliente vencendo (< 6 h, atenção) ou vencido (crítico), um por item */
   | 'demanda_prazo'
+  /** migração 0084: dia dos 7 anteriores com lançamento e sem diário de obra aprovado, um por dia */
+  | 'diario_pendente'
 
 export type AlertaSeveridade = 'info' | 'warn' | 'critical'
 export type AlertaStatus = 'aberto' | 'silenciado' | 'resolvido'
@@ -97,7 +99,8 @@ export const ALERTA_TIPO_LABEL: Record<AlertaTipo, string> = {
   sem_foto_periodo: 'Sem evidência fotográfica',
   produtividade_baixa: 'Produtividade abaixo da meta',
   lancamento_sem_equipe: 'Lançamentos sem equipe',
-  demanda_prazo: 'Prazo de demanda'
+  demanda_prazo: 'Prazo de demanda',
+  diario_pendente: 'Diário de obra pendente'
 }
 
 // ─── Views enriquecidas ──────────────────────────────────────────────────

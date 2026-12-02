@@ -2,27 +2,36 @@ import { db } from '@/core/db/dexie'
 import { catalogEndpoints } from '@/core/api/endpoints'
 import { sessionStore } from '@/core/auth/SessionStore'
 import { apagarEixosDasObras, sincronizarEixos } from './eixoSync'
+import { apagarDemandasDasObras, sincronizarDemandas } from './demandaListaSync'
+import { apagarProgramacaoDasObras, sincronizarProgramacao } from './programacaoSync'
 
 /**
  * Catálogos do InfraWork Web: as obras liberadas ao usuário e, por obra, o snapshot de `campo_catalogo` (serviços
  * parametrizados, equipes, encarregados, locais, frota, origens/destinos, rotas). O snapshot só é regravado quando a
  * `versao` (hash do conteúdo) muda. Erro de rede não apaga nada: o app segue com o que tem guardado.
- * Depois do catálogo, os eixos dos locais (o km pela posição do celular, `eixoSync.ts`): só quando a versão muda.
+ * Depois do catálogo, os eixos dos locais (o km pela posição do celular, `eixoSync.ts`), a lista de demandas do
+ * cliente da obra (`demandaListaSync.ts`) e a programação semanal (`programacaoSync.ts`): só quando a versão muda.
  */
 let running: Promise<void> | null = null
 
 export async function refreshObras(): Promise<void> {
   const obras = await catalogEndpoints.obras()
-  await db.transaction('rw', db.cat_obra, db.cat_catalogo, db.cat_eixo, async () => {
-    const ids = new Set(obras.map((o) => o.id))
-    const antigas = (await db.cat_obra.toArray()).filter((o) => !ids.has(o.id)).map((o) => o.id)
-    if (antigas.length) {
-      await db.cat_obra.bulkDelete(antigas)
-      await db.cat_catalogo.bulkDelete(antigas)
-      await apagarEixosDasObras(antigas)
-    }
-    await db.cat_obra.bulkPut(obras)
-  })
+  await db.transaction(
+    'rw',
+    [db.cat_obra, db.cat_catalogo, db.cat_eixo, db.cat_demandas, db.cat_demanda_foto, db.cat_programacao],
+    async () => {
+      const ids = new Set(obras.map((o) => o.id))
+      const antigas = (await db.cat_obra.toArray()).filter((o) => !ids.has(o.id)).map((o) => o.id)
+      if (antigas.length) {
+        await db.cat_obra.bulkDelete(antigas)
+        await db.cat_catalogo.bulkDelete(antigas)
+        await apagarEixosDasObras(antigas)
+        await apagarDemandasDasObras(antigas)
+        await apagarProgramacaoDasObras(antigas)
+      }
+      await db.cat_obra.bulkPut(obras)
+    },
+  )
 }
 
 export async function refreshCatalogo(obraId: string): Promise<boolean> {
@@ -36,6 +45,18 @@ export async function refreshCatalogo(obraId: string): Promise<boolean> {
     await sincronizarEixos(obraId, c)
   } catch (e) {
     console.warn('[catalogSync] eixos da obra', obraId, 'falharam:', e)
+  }
+  // a lista de demandas do cliente (o cartão Demandas e o que ele lê sem sinal)
+  try {
+    await sincronizarDemandas(obraId)
+  } catch (e) {
+    console.warn('[catalogSync] demandas da obra', obraId, 'falharam:', e)
+  }
+  // a programação semanal (o cartão Programação e a semana sem sinal)
+  try {
+    await sincronizarProgramacao(obraId)
+  } catch (e) {
+    console.warn('[catalogSync] programação da obra', obraId, 'falhou:', e)
   }
   return mudou
 }

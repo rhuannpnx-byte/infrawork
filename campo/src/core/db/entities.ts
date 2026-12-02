@@ -16,6 +16,8 @@ import type {
   LancamentoEppDto,
   LancamentoMveDto,
 } from '@/features/parteDiariaSiga/tipos'
+import type { DemandaItemDto, SituacaoAtendimento, TipoDemandaDto } from '@/types/demandas'
+import type { SemanaProgramadaDto } from '@/types/programacao'
 
 /**
  * Entidades do banco local (IndexedDB via Dexie).
@@ -36,6 +38,14 @@ import type {
  *  - out_parte_diaria_siga    partes diárias do SIGA na fila de envio (um envio = um dia ou um período)
  *  - cat_eixo       o eixo de cada local com traçado (`campo_eixos`): pontos a cada 50 m e marcos de km, para dar o km
  *                   pela posição do celular sem internet. Sem prazo: trocado quando a versão muda no catálogo
+ *  - cat_demandas   a lista de demandas do cliente por obra (`campo_demandas`): tipos e itens pendentes e encerrados
+ *                   nos últimos 7 dias. Sem prazo: trocada quando a versão muda
+ *  - cat_demanda_foto  as fotos de evidência dos itens pendentes (a foto que o cliente mandou), para abrir sem sinal;
+ *                   com limite de espaço, e apagadas quando o item sai da lista ou deixa de estar pendente
+ *  - out_demanda    atendimentos dos itens de demanda (iniciar, atender, ligar o lançamento), idempotentes pelo id
+ *                   (= app_uuid no servidor); vão depois da produção e das fotos
+ *  - cat_programacao  a programação semanal por obra (`campo_programacao`): a semana atual e a próxima, com o
+ *                   executado de cada item. Sem prazo: trocada quando a versão muda (o executado muda a versão)
  */
 
 export type SyncStatus = 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
@@ -189,6 +199,13 @@ export interface OutFoto {
   empresaId: string
   /** lançamento do app a que a foto pertence (app_uuid da produção), se houver */
   producaoId: string | null
+  /**
+   * foto da correção de um item de demanda (vai com `demanda_item_id` e `papel: 'correcao'`, na pasta `demanda/`).
+   * Ausente nas fotos gravadas antes da versão 7 do banco.
+   */
+  demandaItemId?: string | null
+  /** "TRO 22712026 · item 1": o item da foto, para as listas */
+  demandaRotulo?: string | null
   servicoId: string | null
   servicoNome: string | null
   encarregadoId: string | null
@@ -208,6 +225,84 @@ export interface OutFoto {
   width: number | null
   height: number | null
   obs: string | null
+  cadastradorNome: string
+  syncStatus: SyncStatus
+  lastSyncAttempt?: number | null
+  failureReason?: string | null
+  retryCount?: number
+}
+
+// ─── Demandas do cliente (migração 0082) ─────────────────────────────────────────────────────────────────────
+
+/** A lista de demandas de uma obra, como `campo_demandas` devolveu. */
+export interface CatDemandas {
+  obraId: string
+  /** md5 do conteúdo (null = o servidor não tem as demandas) */
+  versao: string | null
+  tipos: TipoDemandaDto[]
+  itens: DemandaItemDto[]
+  /** quando o servidor montou a lista (relógio do servidor) */
+  geradoEm: string | null
+  /**
+   * quando o aparelho pediu a lista guardada (relógio do aparelho): um atendimento enviado antes disso já está nela,
+   * e a situação que o servidor diz vale sobre a do aparelho
+   */
+  pedidoEm: number
+  /** quando a lista foi conferida por último (com ou sem mudança) */
+  fetchedAt: number
+  /** o servidor ainda não tem as demandas (anterior à migração 0082): sem cartão e fora da prontidão */
+  semSuporte?: boolean
+}
+
+/** A programação semanal de uma obra (a semana atual e a próxima), como `campo_programacao` devolveu. */
+export interface CatProgramacao {
+  obraId: string
+  /** md5 do conteúdo (null = o servidor não tem a programação) */
+  versao: string | null
+  semanas: SemanaProgramadaDto[]
+  /** quando o servidor montou a resposta (relógio do servidor) */
+  geradoEm: string | null
+  /** quando foi conferida por último (com ou sem mudança) */
+  fetchedAt: number
+  /** o servidor ainda não tem a programação (anterior à migração 0083): sem cartão e fora da prontidão */
+  semSuporte?: boolean
+}
+
+/** Foto de evidência de um item pendente, guardada para abrir sem sinal (o arquivo em bytes, como em `OutFoto`). */
+export interface CatDemandaFoto {
+  /** o id da foto no servidor */
+  id: string
+  obraId: string
+  itemId: string
+  storageKey: string
+  mime: string
+  bytes: number
+  fileData: ArrayBuffer
+  fetchedAt: number
+}
+
+/**
+ * Um atendimento de item de demanda na fila de envio (`campo_sync_demanda`). Cada toque grava um registro novo (o
+ * banco guarda o último app_uuid aplicado e reconhece o reenvio). O registro que só liga um lançamento ao item repete
+ * a situação que o item tem no aparelho (nunca volta um atendido para "em atendimento").
+ */
+export interface OutDemanda {
+  id: string // uuid (vira app_uuid)
+  obraId: string
+  itemId: string
+  situacao: SituacaoAtendimento
+  /** quando o item foi atendido no aparelho (só no atendido) */
+  atendidoEm: string | null
+  /** a observação (vai só quando há texto: sem ela o banco guarda a que já tinha) */
+  obs: string | null
+  /** atendido sem foto da correção (o motivo está na observação) */
+  semFoto?: boolean
+  /** o lançamento do app ligado ao item (app_uuid da produção) */
+  producaoAppUuid: string | null
+  /** "TRO 22712026 · item 1" e o que fazer: para mostrar a recusa mesmo depois que o item sair da lista */
+  rotulo: string
+  resumo: string | null
+  capturedAt: string
   cadastradorNome: string
   syncStatus: SyncStatus
   lastSyncAttempt?: number | null

@@ -1,0 +1,216 @@
+/**
+ * Programação semanal no web (migração 0083): a semana com os totais (`vw_programacao_semana_resumo`), os itens com
+ * o executado (`vw_programacao_item_execucao`), a sugestão (`programacao_sugerir`, não grava) e a gravação pelas
+ * funções do banco (`programacao_salvar`, `programacao_enviar`, `programacao_reabrir`, `programacao_copiar`).
+ */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '@/lib/supabase/client'
+import { lerTodas } from '@/lib/supabase/paginar'
+import type { DemandaItemVista } from '@/types/demandas'
+import type {
+  ProgramacaoEntrada,
+  ProgramacaoFrenteResumo,
+  ProgramacaoItemExecucao,
+  ProgramacaoSemanaResumo,
+  ProgramacaoSugestoes
+} from '@/types/programacao'
+
+const CHAVE = ['conserva', 'programacao'] as const
+
+function invalidar(qc: ReturnType<typeof useQueryClient>): void {
+  void qc.invalidateQueries({ queryKey: CHAVE })
+}
+
+const num = (v: unknown): number | null => (v == null ? null : Number(v))
+
+const numerosResumo = (s: ProgramacaoSemanaResumo): ProgramacaoSemanaResumo => ({
+  ...s,
+  itens: Number(s.itens ?? 0),
+  itens_com_execucao: Number(s.itens_com_execucao ?? 0),
+  itens_concluidos: Number(s.itens_concluidos ?? 0),
+  extensao_programada_m: num(s.extensao_programada_m),
+  extensao_executada_m: num(s.extensao_executada_m),
+  percentual_executado: num(s.percentual_executado),
+  lancamentos: Number(s.lancamentos ?? 0),
+  frentes: ((s.frentes ?? []) as ProgramacaoFrenteResumo[]).map((f) => ({
+    ...f,
+    itens: Number(f.itens ?? 0),
+    itens_com_execucao: Number(f.itens_com_execucao ?? 0),
+    extensao_programada_m: num(f.extensao_programada_m),
+    extensao_executada_m: num(f.extensao_executada_m),
+    percentual_executado: num(f.percentual_executado),
+    lancamentos: Number(f.lancamentos ?? 0)
+  }))
+})
+
+const numerosItem = (i: ProgramacaoItemExecucao): ProgramacaoItemExecucao => ({
+  ...i,
+  posicao_inicio_m: num(i.posicao_inicio_m),
+  posicao_fim_m: num(i.posicao_fim_m),
+  km_inicial: num(i.km_inicial),
+  km_final: num(i.km_final),
+  extensao_programada_m: num(i.extensao_programada_m),
+  extensao_executada_m: num(i.extensao_executada_m),
+  percentual_executado: num(i.percentual_executado),
+  lancamentos: Number(i.lancamentos ?? 0),
+  lados: i.lados ?? [],
+  dias: (i.dias ?? []).map(Number) as ProgramacaoItemExecucao['dias'],
+  lados_rotulos: i.lados_rotulos ?? []
+})
+
+/** A semana da obra que começa em `inicio` (null quando ainda não existe). */
+export function useSemanaProgramacao(
+  obraId: string | null | undefined,
+  inicio: string
+): ReturnType<typeof useQuery<ProgramacaoSemanaResumo | null>> {
+  return useQuery({
+    queryKey: [...CHAVE, 'semana', obraId, inicio],
+    enabled: !!obraId && !!inicio,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('vw_programacao_semana_resumo')
+        .select('*')
+        .eq('obra_id', obraId!)
+        .eq('inicio', inicio)
+        .maybeSingle()
+      if (error) throw error
+      return data ? numerosResumo(data as ProgramacaoSemanaResumo) : null
+    }
+  })
+}
+
+/** Os itens da semana com o executado, na ordem da frente e do item. */
+export async function carregarItensSemana(semanaId: string): Promise<ProgramacaoItemExecucao[]> {
+  const r = await lerTodas<ProgramacaoItemExecucao>((a, b) =>
+    supabase
+      .from('vw_programacao_item_execucao')
+      .select('*')
+      .eq('semana_id', semanaId)
+      .order('frente_ordem')
+      .order('frente_nome')
+      .order('ordem')
+      .order('id')
+      .range(a, b)
+  )
+  return r.map(numerosItem)
+}
+
+export function useItensSemana(
+  semanaId: string | null | undefined
+): ReturnType<typeof useQuery<ProgramacaoItemExecucao[]>> {
+  return useQuery({
+    queryKey: [...CHAVE, 'itens', semanaId],
+    enabled: !!semanaId,
+    queryFn: () => carregarItensSemana(semanaId!)
+  })
+}
+
+/** A sugestão de onde cada executor parou (não grava). */
+export function useSugestoes(
+  obraId: string | null | undefined,
+  inicio: string,
+  ativo: boolean
+): ReturnType<typeof useQuery<ProgramacaoSugestoes>> {
+  return useQuery({
+    queryKey: [...CHAVE, 'sugestoes', obraId, inicio],
+    enabled: !!obraId && !!inicio && ativo,
+    staleTime: 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('programacao_sugerir', {
+        _obra_id: obraId!,
+        _inicio: inicio
+      })
+      if (error) throw new Error(error.message)
+      return data as ProgramacaoSugestoes
+    }
+  })
+}
+
+/** Os itens de demanda pendentes (aberto e em atendimento) da obra, na ordem do prazo. */
+export function useDemandasPendentes(
+  obraId: string | null | undefined
+): ReturnType<typeof useQuery<DemandaItemVista[]>> {
+  return useQuery({
+    queryKey: [...CHAVE, 'demandas-pendentes', obraId],
+    enabled: !!obraId,
+    queryFn: async () => {
+      const r = await lerTodas<DemandaItemVista>((a, b) =>
+        supabase
+          .from('vw_demanda_item')
+          .select('*')
+          .eq('obra_id', obraId!)
+          .in('situacao', ['aberto', 'em_atendimento'])
+          .order('prazo_efetivo', { nullsFirst: false })
+          .order('id')
+          .range(a, b)
+      )
+      return r.map((i) => ({
+        ...i,
+        posicao_inicio_m: num(i.posicao_inicio_m),
+        posicao_fim_m: num(i.posicao_fim_m)
+      }))
+    }
+  })
+}
+
+// ── Gravação ───────────────────────────────────────────────────────────────────────────────────────────────
+
+export function useSalvarProgramacao(): ReturnType<
+  typeof useMutation<string, Error, { obra_id: string; dados: ProgramacaoEntrada }>
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ obra_id, dados }) => {
+      const { data, error } = await supabase.rpc('programacao_salvar', {
+        _obra_id: obra_id,
+        _dados: dados
+      })
+      if (error) throw new Error(error.message)
+      return data as string
+    },
+    onError: () => undefined,
+    onSuccess: () => invalidar(qc)
+  })
+}
+
+export function useEnviarProgramacao(): ReturnType<
+  typeof useMutation<ProgramacaoSemanaResumo, Error, { semana_id: string; reabrir?: boolean }>
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ semana_id, reabrir }) => {
+      const { data, error } = await supabase.rpc(
+        reabrir ? 'programacao_reabrir' : 'programacao_enviar',
+        { _semana_id: semana_id }
+      )
+      if (error) throw new Error(error.message)
+      return numerosResumo(data as ProgramacaoSemanaResumo)
+    },
+    onError: () => undefined,
+    onSuccess: () => invalidar(qc)
+  })
+}
+
+export function useCopiarProgramacao(): ReturnType<
+  typeof useMutation<
+    string,
+    Error,
+    { obra_id: string; de: string; para: string; substituir: boolean }
+  >
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ obra_id, de, para, substituir }) => {
+      const { data, error } = await supabase.rpc('programacao_copiar', {
+        _obra_id: obra_id,
+        _de: de,
+        _para: para,
+        _substituir: substituir
+      })
+      if (error) throw new Error(error.message)
+      return data as string
+    },
+    onError: () => undefined,
+    onSuccess: () => invalidar(qc)
+  })
+}

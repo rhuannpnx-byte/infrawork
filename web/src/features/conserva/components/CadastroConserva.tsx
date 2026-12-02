@@ -1,6 +1,8 @@
 /**
  * Cadastro da obra de conserva: contratos, frentes de serviço (com o layout da aba e os serviços), serviços com a
- * forma de medir e os equipamentos da obra com o apelido do campo. A prontidão da obra diz o que falta.
+ * forma de medir, os equipamentos da obra com o apelido do campo, os preços do contrato (a medição), a memória de
+ * quantidades e a meta por dia das frentes (o mapa da rodovia) e os tipos de demanda do cliente. A prontidão da obra
+ * diz o que falta.
  */
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -22,6 +24,9 @@ import { LAYOUTS } from '@/lib/xlsx/conserva/layouts'
 import { contar, rotuloFrenteExecutor, rotuloFrenteLayout, rotuloModoMedicao } from '@/lib/rotulos'
 import { useAuthStore } from '@/stores/auth-store'
 import type { ObraContrato } from '@/types/conserva'
+import { SecaoTiposDemanda } from '../demandas/components/TiposDemanda'
+import { SecaoMemoria } from '../mapa/components/SecaoMemoria'
+import { SecaoPrecosContrato } from '../medicao/components/PrecosContrato'
 import {
   useContratos,
   useEquipamentosObra,
@@ -107,7 +112,7 @@ export function CadastroConserva(): ReactNode {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Cadastro da conserva"
-        subtitle="Contratos, frentes de serviço, serviços e equipamentos da obra."
+        subtitle="Contratos e preços, frentes de serviço, serviços, equipamentos, memória de quantidades e tipos de demanda."
         actions={
           <Button
             size="sm"
@@ -208,6 +213,13 @@ export function CadastroConserva(): ReactNode {
                 </div>
               </EstadoConsulta>
             </Secao>
+
+            {/* Preços do contrato (a medição) */}
+            <SecaoPrecosContrato
+              contratos={contratos.data ?? []}
+              servicos={servicos.data ?? []}
+              podeGravar={role === 'god' || role === 'adm' || role === 'engenheiro'}
+            />
 
             {/* Frentes */}
             <Secao
@@ -523,6 +535,19 @@ export function CadastroConserva(): ReactNode {
                 ) : null}
               </EstadoConsulta>
             </Secao>
+
+            {/* Memória de quantidades e meta por dia das frentes (o mapa da rodovia) */}
+            {obraId ? (
+              <SecaoMemoria
+                obraId={obraId}
+                frentes={frentes.data ?? []}
+                servicos={servicos.data ?? []}
+                podePlanejar={!ro}
+              />
+            ) : null}
+
+            {/* Tipos de demanda do cliente */}
+            {obraId ? <SecaoTiposDemanda obraId={obraId} ro={ro} /> : null}
           </div>
           <aside className="min-w-0">
             {obraId ? <ProntidaoObra obraId={obraId} titulo="O que falta para lançar" /> : null}

@@ -9,6 +9,8 @@ import type {
   ProducaoBatchResponse,
   ProducaoRegistroDto,
 } from '@/types/dtos'
+import type { CampoDemandasDto, DemandaRegistroDto } from '@/types/demandas'
+import type { CampoProgramacaoDto } from '@/types/programacao'
 import type {
   EnvioCarreteiroResposta,
   FichaCarreteiroSigaDto,
@@ -193,6 +195,26 @@ export const catalogEndpoints = {
   eixos: (obraId: string) => rpc<EixoDto[]>('campo_eixos', { _obra_id: obraId }, PRAZO_LEITURA),
   /** Visão estratégica da obra (só god, adm e engenheiro — o servidor confere). */
   painel: (obraId: string) => rpc<PainelDto>('campo_painel', { _obra_id: obraId }, PRAZO_LEITURA),
+  /**
+   * Demandas do cliente na obra (migração 0082): os tipos e os itens pendentes e encerrados nos últimos 7 dias. Com a
+   * versão guardada, o servidor responde só `sem_mudanca` quando nada mudou.
+   */
+  demandas: (obraId: string, versao: string | null) =>
+    rpc<CampoDemandasDto>(
+      'campo_demandas',
+      { _obra_id: obraId, _versao: versao },
+      PRAZO_LEITURA,
+    ),
+  /**
+   * Programação semanal da obra (migração 0083): a semana atual e a próxima, com o executado de cada item. Com a
+   * versão guardada, o servidor responde só `sem_mudanca` quando nada mudou.
+   */
+  programacao: (obraId: string, versao: string | null) =>
+    rpc<CampoProgramacaoDto>(
+      'campo_programacao',
+      { _obra_id: obraId, _versao: versao },
+      PRAZO_LEITURA,
+    ),
 }
 
 export const syncEndpoints = {
@@ -223,6 +245,28 @@ export const syncEndpoints = {
       throw paraApiError(e)
     }
     return rpc('campo_registrar_foto', { _meta: meta }, PRAZO_ENVIO)
+  },
+
+  /** Atendimentos dos itens de demanda (idempotente pelo app_uuid; a produção ligada vai antes). */
+  demandas: (registros: DemandaRegistroDto[]) =>
+    rpc<ProducaoBatchResponse>('campo_sync_demanda', { _registros: registros }, PRAZO_ENVIO),
+
+  /**
+   * O arquivo de uma foto do bucket (a evidência que o cliente mandou, guardada para abrir sem sinal; a correção de
+   * outro colega, para compartilhar). Quem lança na obra lê a pasta `demanda/` (migração 0082).
+   */
+  async baixarFoto(storageKey: string): Promise<Blob> {
+    try {
+      await sessaoParaChamar()
+      const { data, error } = await comPrazo(
+        supabase.storage.from(BUCKET_FOTOS).download(storageKey),
+        PRAZO_PACOTE,
+      )
+      if (error || !data) throw error ?? new Error('Foto sem conteúdo')
+      return data
+    } catch (e) {
+      throw paraApiError(e)
+    }
   },
 
   /** URL assinada (15 min) de uma foto já enviada — quando o blob local foi descartado pelo navegador. */

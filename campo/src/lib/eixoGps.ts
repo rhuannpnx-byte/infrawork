@@ -107,6 +107,58 @@ export function posicaoPelaDistancia(eixo: EixoGeo, dist: number): number {
   return Math.min(Math.max(pos, 0), comprimento)
 }
 
+/**
+ * A conta de `posicaoPelaDistancia` ao contrário: posição em metros internos do local → distância no traçado. Pelos
+ * mesmos pares de marcos (entre eles interpola; fora deles, o par mais perto), por um marco só com a escala do local,
+ * ou sem marcos pela escala. A posição fica dentro do local e a distância dentro do traçado.
+ */
+export function distanciaPelaPosicao(eixo: EixoGeo, posicao: number): number {
+  const comprimento = comprimentoDoEixo(eixo)
+  const ultimo = eixo.pontos[eixo.pontos.length - 1]?.[2] ?? 0
+  const escala = ultimo > 0 && comprimento > 0 ? comprimento / ultimo : 1
+  const pos = Math.min(Math.max(posicao, 0), comprimento)
+  const m = [...(eixo.marcos ?? [])]
+    .filter((x) => Number.isFinite(x.dist_m) && Number.isFinite(x.posicao_m))
+    .sort((a, b) => a.dist_m - b.dist_m)
+  let dist: number
+  if (m.length >= 2) {
+    let i = 0
+    // o mesmo par de marcos da ida: a posição cresce com a distância no traçado (ver o topo do arquivo)
+    while (i < m.length - 2 && pos > m[i + 1]!.posicao_m) i++
+    const a = m[i]!
+    const b = m[i + 1]!
+    const dp = b.posicao_m - a.posicao_m
+    dist = dp !== 0 ? a.dist_m + ((pos - a.posicao_m) * (b.dist_m - a.dist_m)) / dp : a.dist_m
+  } else if (m.length === 1) dist = m[0]!.dist_m + (pos - m[0]!.posicao_m) / escala
+  else dist = pos / escala
+  return Math.min(Math.max(dist, 0), ultimo)
+}
+
+/**
+ * Onde fica no mapa uma posição do local (metros internos): a distância no traçado (`distanciaPelaPosicao`) e o
+ * ponto do eixo nessa distância, entre os dois pontos vizinhos (a cada 50 m). `null` = eixo sem traçado. Serve ao
+ * "Abrir no mapa" do item de demanda, sem internet.
+ */
+export function latLngDaPosicao(
+  eixo: EixoGeo,
+  posicao: number,
+): { lat: number; lng: number } | null {
+  const p = eixo.pontos
+  if (!p || p.length < 2 || !Number.isFinite(posicao)) return null
+  const dist = distanciaPelaPosicao(eixo, posicao)
+  let lo = 0
+  let hi = p.length - 1
+  while (hi - lo > 1) {
+    const meio = (lo + hi) >> 1
+    if (p[meio]![2] <= dist) lo = meio
+    else hi = meio
+  }
+  const [lat1, lng1, d1] = p[lo]!
+  const [lat2, lng2, d2] = p[hi]!
+  const t = d2 > d1 ? Math.min(Math.max((dist - d1) / (d2 - d1), 0), 1) : 0
+  return { lat: lat1 + t * (lat2 - lat1), lng: lng1 + t * (lng2 - lng1) }
+}
+
 /** Onde o celular está no eixo do local. `null` = eixo sem traçado. */
 export function projetarNoEixo(eixo: EixoGeo, lat: number, lng: number): ProjecaoNoEixo | null {
   const p = projetarNoTracado(eixo, lat, lng)

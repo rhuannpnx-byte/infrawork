@@ -289,6 +289,44 @@ async function recalcOneObra(
     })
   }
 
+  // ── 7) Diário de obra (migração 0084): um alerta por dia dos 7 anteriores a hoje com lançamento e sem diário aprovado ──
+  // Só nas obras que usam o diário (as de conserva e as que já têm algum). O de ontem é informativo; os mais antigos,
+  // atenção. Aprovado o diário do dia, o alerta é resolvido sozinho na rodada seguinte.
+  const lancPorDia = new Map<string, number>()
+  for (const p of prods) {
+    const d = String(p.data ?? '')
+    if (d >= seteDiasAtrasIso && d < hojeIso) lancPorDia.set(d, (lancPorDia.get(d) ?? 0) + 1)
+  }
+  if (lancPorDia.size > 0) {
+    const [obraResp, diariosResp] = await Promise.all([
+      admin.from('obras').select('modalidade').eq('id', obraId).maybeSingle(),
+      admin.from('obra_diario').select('id, data, situacao').eq('obra_id', obraId).order('data', { ascending: false }).limit(60)
+    ])
+    if (obraResp.error) erros.push(`obra: ${obraResp.error.message}`)
+    if (diariosResp.error) erros.push(`diarios: ${diariosResp.error.message}`)
+    const diarios = (diariosResp.data ?? []) as Array<{ id: string; data: string; situacao: string }>
+    if ((obraResp.data as { modalidade?: string } | null)?.modalidade === 'conserva' || diarios.length > 0) {
+      const porDia = new Map(diarios.map((d) => [String(d.data), d]))
+      const ontemIso = addDiasIso(hojeIso, -1)
+      for (const [dia, n] of [...lancPorDia].sort()) {
+        const d = porDia.get(dia)
+        if (d?.situacao === 'aprovado') continue
+        const dm = `${dia.slice(8, 10)}/${dia.slice(5, 7)}`
+        novos.push({
+          obra_id: obraId,
+          chave: `diario_pendente|dia:${dia}`,
+          tipo: 'diario_pendente',
+          severidade: dia === ontemIso ? 'info' : 'warn',
+          titulo: d ? `Diário de ${dm} em rascunho: falta aprovar` : `Diário de ${dm} não feito — ${n} lançamento(s) no dia`,
+          descricao: d
+            ? 'O diário do dia foi começado e ainda não foi aprovado.'
+            : 'Monte o diário do dia a partir dos lançamentos, escolha as fotos e aprove.',
+          contexto: { data: dia, lancamentos: n, diario_id: d?.id ?? null, situacao: d?.situacao ?? null }
+        })
+      }
+    }
+  }
+
   if (erros.length > 0) return { inseridos: 0, atualizados: 0, reabertos: 0, resolvidos: 0, abertos: 0, total: novos.length, erros }
 
   const { data: sinc, error: sincErr } = await admin.rpc('acompanhamento_alertas_sincronizar', {

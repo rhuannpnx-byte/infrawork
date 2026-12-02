@@ -16,7 +16,7 @@ import {
   tecladoPosicao,
 } from '@/lib/estaca'
 import { nomeNaFrente, temFormaDeMedir } from '@/lib/frentes'
-import type { FrenteDto, LocalDto, ModoMedicao, ServicoDto } from '@/types/dtos'
+import type { FrenteDto, LadoChave, LocalDto, ModoMedicao, ServicoDto } from '@/types/dtos'
 import { novoApontamento, type ApontamentoDraft } from './producaoStore'
 import { MedidaFields, QuantidadeCalculada } from './MedidaFields'
 import { useFormularioMedida } from './useFormularioMedida'
@@ -29,12 +29,41 @@ interface Props {
   frente?: FrenteDto | null
   /** os eixos guardados da obra ("Usar minha posição") */
   eixos?: CatEixo[]
+  /**
+   * o lançamento novo já vem com isto preenchido (o local, o km e o lado do item de demanda que a sessão atende, ou o
+   * local, o lado e o km onde a execução parou no item da programação); o operador confere e muda o que precisar. Não
+   * vale para o lançamento reaberto (`initial`).
+   */
+  sugestao?: SugestaoDoLancamento | null
   /** um lançamento, ou um por lado (roçada manual em três lados) */
   onSave: (drafts: ApontamentoDraft[]) => void
   onDismiss: () => void
 }
 
 type Erros = Partial<Record<'qtd' | 'material' | 'local' | 'estIni' | 'estFim', string>>
+
+const CAMPOS_DA_SUGESTAO = ['localId', 'localNome', 'estacaInicial', 'estacaFinal', 'lado', 'ladoNome'] as const
+
+/** O que o lançamento novo pode trazer preenchido. */
+export type SugestaoDoLancamento = Partial<Pick<ApontamentoDraft, (typeof CAMPOS_DA_SUGESTAO)[number]>> & {
+  /**
+   * o km inicial sugerido em cada lado (o item da programação com mais de um lado): trocar o lado no formulário troca
+   * o km, enquanto o operador não mexeu nele
+   */
+  kmPorLado?: Partial<Record<LadoChave, string>>
+}
+
+/** O lançamento novo do serviço, com a sugestão (sem ela, vazio como sempre). */
+const novoComSugestao = (servico: ServicoDto, sugestao?: SugestaoDoLancamento | null): ApontamentoDraft => {
+  const novo = novoApontamento(servico)
+  if (!sugestao) return novo
+  return {
+    ...novo,
+    ...Object.fromEntries(
+      CAMPOS_DA_SUGESTAO.filter((k) => sugestao[k] !== undefined).map((k) => [k, sugestao[k]]),
+    ),
+  }
+}
 
 const maiuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -132,9 +161,16 @@ function Folha({
   )
 }
 
-function FormularioMedida({ servico, locais, initial, frente, eixos, onSave, onDismiss }: Props) {
-  const [base] = useState(() => initial ?? novoApontamento(servico))
-  const f = useFormularioMedida({ servico, locais, frente: frente ?? null, initial, base })
+function FormularioMedida({ servico, locais, initial, frente, eixos, sugestao, onSave, onDismiss }: Props) {
+  const [base] = useState(() => initial ?? novoComSugestao(servico, sugestao))
+  const f = useFormularioMedida({
+    servico,
+    locais,
+    frente: frente ?? null,
+    initial,
+    base,
+    kmPorLado: initial ? null : (sugestao?.kmPorLado ?? null),
+  })
   const folhaRef = useFolha<HTMLFormElement>(true, onDismiss)
 
   function salvar() {
@@ -168,8 +204,8 @@ function FormularioMedida({ servico, locais, initial, frente, eixos, onSave, onD
   )
 }
 
-function FormularioQuantidade({ servico, locais, initial, frente, onSave, onDismiss }: Props) {
-  const base = initial ?? novoApontamento(servico)
+function FormularioQuantidade({ servico, locais, initial, frente, sugestao, onSave, onDismiss }: Props) {
+  const base = initial ?? novoComSugestao(servico, sugestao)
   const [qtd, setQtd] = useState(base.qtd != null ? String(base.qtd) : '')
   const [materialQtd, setMaterialQtd] = useState(
     base.materialQtd != null ? String(base.materialQtd) : '',

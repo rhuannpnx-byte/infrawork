@@ -19,6 +19,8 @@ export interface WatermarkInput {
   data: string // ex: "23/05/2026 14:32"
   /** momento da foto para o EXIF (galeria: o do arquivo); sem valor = agora */
   quando?: Date
+  /** "TRO 22712026 · item 1": a demanda do cliente que a foto da correção responde */
+  demanda?: string | null
   /** "BR-060 km 388,200 Sul": o local, o km e o lado da foto de um lançamento (foto avulsa não tem) */
   local?: string | null
   servico?: string | null
@@ -176,6 +178,7 @@ function drawWatermarkOverlay(
 export function buildLines(input: WatermarkInput): string[] {
   const lines: string[] = []
   lines.push(input.data)
+  if (input.demanda) lines.push(input.demanda)
   if (input.local) lines.push(input.local)
   if (input.servico) lines.push(input.servico)
   // Encarregado e equipe na mesma linha quando os dois estão presentes (economiza pixel)

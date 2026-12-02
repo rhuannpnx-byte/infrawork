@@ -3,11 +3,14 @@
  * o período (mês), os indicadores por unidade, o selo "conferir" (lançamento do campo sem GPS ou com o km longe da
  * posição do celular) e "alterado no SIGA", o lançamento pelo diálogo da Produção e a planilha (exportar e
  * importar). A coluna Situação vem logo depois da data, para o selo aparecer sem rolar a grade; as demais seguem a
- * ordem da planilha.
+ * ordem da planilha. O lançamento dentro de uma medição fechada do contrato fica travado (selo e editar/excluir
+ * desligados, com o motivo do banco). Quem chega pelo mapa da rodovia traz o local, o km e o lado: a grade mostra só
+ * os lançamentos que tocam esse trecho, até "Mostrar todos".
  */
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronDown, Download, MoreHorizontal, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, Download, Lock, MoreHorizontal, Pencil, Plus, Trash2, Upload, X } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -37,7 +40,12 @@ import {
   valorDaColuna,
   type LinhaAba
 } from '@/lib/xlsx/conserva/exportar'
-import { colunasDoLayout, type ColunaLayout, type Lado } from '@/lib/xlsx/conserva/layouts'
+import {
+  colunasDoLayout,
+  posicaoDoKm,
+  type ColunaLayout,
+  type Lado
+} from '@/lib/xlsx/conserva/layouts'
 import { contar, rotuloLado } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -49,6 +57,8 @@ import {
   useServicosConserva,
   type LancamentoConserva
 } from '../hooks'
+import { useMedicoesFechadas } from '../medicao/hooks'
+import { medicaoQueTrava, motivoTrava, type MedicaoFechada } from '../medicao/regras'
 import { ImportarConservaDialog } from './ImportarConservaDialog'
 
 /** Desvio entre o km lançado e o km pela posição do celular a partir do qual o lançamento pede conferência. */
@@ -120,9 +130,62 @@ export function LancamentosConserva(): ReactNode {
   const [exportando, setExportando] = useState(false)
   const confirm = useConfirm()
   const excluir = useDeleteLancamento()
+  const fechadas = useMedicoesFechadas(obraId)
+
+  // quem chega por um atalho (a programação semanal) traz a frente e o mês no endereço: aplica uma vez e limpa
+  const navigate = useNavigate()
+  const busca = useSearch({ strict: false }) as {
+    frente?: string
+    mes?: string
+    trecho?: string
+    km_de?: string | number
+    km_ate?: string | number
+    lado?: string
+  }
+  const pedido =
+    busca.frente || busca.mes
+      ? [busca.frente, busca.mes, busca.trecho, busca.km_de, busca.km_ate, busca.lado].map((x) => x ?? '').join('|')
+      : null
+  const [atendido, setAtendido] = useState<string | null>(null)
+  // o trecho que veio do mapa da rodovia (o local, os km e o lado)
+  const [recorte, setRecorte] = useState<{
+    trechoId: string
+    kmDe: number
+    kmAte: number
+    lado: Lado | null
+  } | null>(null)
+  if (pedido !== atendido) {
+    setAtendido(pedido)
+    if (busca.mes && /^\d{4}-\d{2}$/.test(busca.mes)) setMes(busca.mes)
+    if (busca.frente) {
+      setContrato(null)
+      setFrente(busca.frente)
+    }
+    const a = Number(busca.km_de)
+    const b = Number(busca.km_ate)
+    if (pedido)
+      setRecorte(
+        busca.trecho && Number.isFinite(a) && Number.isFinite(b) && busca.km_de !== '' && busca.km_ate !== ''
+          ? {
+              trechoId: busca.trecho,
+              kmDe: Math.min(a, b),
+              kmAte: Math.max(a, b),
+              lado: busca.lado === 'LD' || busca.lado === 'CC' || busca.lado === 'LE' ? busca.lado : null
+            }
+          : null
+      )
+  }
+  useEffect(() => {
+    if (pedido)
+      void navigate({ to: '/acompanhamento/conserva', search: {} as never, replace: true })
+  }, [pedido, navigate])
 
   const contratoId =
-    contratoEscolhido ?? contratos.data?.find((c) => c.ativo)?.id ?? contratos.data?.[0]?.id ?? null
+    contratoEscolhido ??
+    frentes.data?.find((f) => f.id === frenteEscolhida)?.contrato_id ??
+    contratos.data?.find((c) => c.ativo)?.id ??
+    contratos.data?.[0]?.id ??
+    null
   const contrato = contratos.data?.find((c) => c.id === contratoId) ?? null
   const frentesDoContrato = useMemo(
     () => (frentes.data ?? []).filter((f) => (contratoId ? f.contrato_id === contratoId : true)),
@@ -151,7 +214,19 @@ export function LancamentosConserva(): ReactNode {
   // a grade da frente: as linhas e as colunas da aba da planilha
   const grade = useMemo(() => {
     if (!frente) return null
-    const daFrente = doContrato.filter((l) => l.frente_id === frente.id)
+    const localRecorte = recorte ? locais.find((x) => x.id === recorte.trechoId) : null
+    const pa = localRecorte && recorte ? posicaoDoKm(recorte.kmDe, localRecorte) : 0
+    const pb = localRecorte && recorte ? posicaoDoKm(recorte.kmAte, localRecorte) : 0
+    const daFrente = doContrato.filter(
+      (l) =>
+        l.frente_id === frente.id &&
+        (!recorte ||
+          (l.trecho_id === recorte.trechoId &&
+            (!recorte.lado || l.lado === recorte.lado) &&
+            l.posicao_inicio_m != null &&
+            Math.max(l.posicao_inicio_m, l.posicao_fim_m ?? l.posicao_inicio_m) >= Math.min(pa, pb) &&
+            Math.min(l.posicao_inicio_m, l.posicao_fim_m ?? l.posicao_inicio_m) <= Math.max(pa, pb)))
+    )
     const planilha = daFrente.map((l) => lancamentoDaView(l, frentes.data ?? [], servicosBanco))
     const usados = locais.filter((x) => daFrente.some((l) => l.trecho_id === x.id))
     const colunas = colunasDoLayout(
@@ -164,7 +239,7 @@ export function LancamentosConserva(): ReactNode {
       linhas,
       ctx: { layout: frente.layout, colunas, larguraLinha2: largurasDaLinha2(linhas) }
     }
-  }, [frente, doContrato, frentes.data, servicosBanco, locais])
+  }, [frente, doContrato, frentes.data, servicosBanco, locais, recorte])
 
   // indicadores: soma por unidade do serviço (nunca unidades diferentes juntas)
   const porUnidade = useMemo(() => {
@@ -177,6 +252,7 @@ export function LancamentosConserva(): ReactNode {
   }, [doContrato])
   const aConferir = doContrato.filter((l) => motivoConferir(l)).length
   const alterados = doContrato.filter((l) => l.alterado_siga).length
+  const travados = doContrato.filter((l) => medicaoQueTrava(l, fechadas.data ?? [])).length
 
   const editar = (l: LancamentoConserva): void => setLancar({ editarId: l.id, data: l.data })
   const apagar = async (l: LancamentoConserva): Promise<void> => {
@@ -330,6 +406,14 @@ export function LancamentosConserva(): ReactNode {
             tom={aConferir ? 'warn' : 'neutro'}
             tamanho="sm"
           />
+          {travados ? (
+            <Indicador
+              rotulo="Em medição fechada"
+              valor={<span className="tabular">{travados.toLocaleString('pt-BR')}</span>}
+              tamanho="sm"
+              titulo="Lançamentos dentro de uma medição fechada do contrato: reabra a medição para alterá-los"
+            />
+          ) : null}
           {alterados ? (
             <Indicador
               rotulo="Alterados no SIGA"
@@ -339,6 +423,28 @@ export function LancamentosConserva(): ReactNode {
             />
           ) : null}
         </FaixaIndicadores>
+
+        {recorte ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border border-accent-line bg-accent-glow px-3 py-2 text-sm text-text"
+          >
+            <span>
+              Só os lançamentos que tocam{' '}
+              <strong>
+                {locais.find((x) => x.id === recorte.trechoId)?.nome ?? 'o local'}, km{' '}
+                {formatNumber(recorte.kmDe, 3)} a {formatNumber(recorte.kmAte, 3)}
+                {recorte.lado
+                  ? `, ${rotuloLado(recorte.lado, locais.find((x) => x.id === recorte.trechoId)?.lado_rotulos ?? null)}`
+                  : ''}
+              </strong>{' '}
+              (vindo do mapa da rodovia).
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => setRecorte(null)}>
+              <X size={12} /> Mostrar todos
+            </Button>
+          </div>
+        ) : null}
 
         {semFrentes ? (
           <EstadoConsulta
@@ -428,6 +534,7 @@ export function LancamentosConserva(): ReactNode {
                           colunas={grade.colunas}
                           ctx={grade.ctx}
                           porId={porId}
+                          fechadas={fechadas.data ?? []}
                           ro={ro}
                           aoEditar={editar}
                           aoExcluir={(l) => void apagar(l)}
@@ -467,6 +574,7 @@ function LinhaGrade({
   colunas,
   ctx,
   porId,
+  fechadas,
   ro,
   aoEditar,
   aoExcluir
@@ -475,6 +583,7 @@ function LinhaGrade({
   colunas: ColunaLayout[]
   ctx: Parameters<typeof valorDaColuna>[2]
   porId: Map<string, LancamentoConserva>
+  fechadas: readonly MedicaoFechada[]
   ro: boolean
   aoEditar: (l: LancamentoConserva) => void
   aoExcluir: (l: LancamentoConserva) => void
@@ -484,6 +593,12 @@ function LinhaGrade({
     .filter((x): x is LancamentoConserva => !!x)
   const conferir = doBanco.map(motivoConferir).filter((x): x is string => !!x)
   const siga = doBanco.some((l) => l.alterado_siga)
+  const trava = (l: LancamentoConserva): MedicaoFechada | null => medicaoQueTrava(l, fechadas)
+  const travas = [...new Set(doBanco.map(trava).filter((m): m is MedicaoFechada => !!m))]
+  const motivo = (l: LancamentoConserva, acao: 'alterá-lo' | 'excluí-lo'): string | undefined => {
+    const m = trava(l)
+    return m ? motivoTrava(m, l.data, acao) : undefined
+  }
   const rotulo = (l: LancamentoConserva): string =>
     l.lado ? rotuloLado(l.lado, l.lado_rotulo ? { [l.lado]: l.lado_rotulo } : null) : 'lançamento'
   // serviço por contagem numa aba de extensão: a coluna de produção traz a quantidade, na unidade do serviço
@@ -531,6 +646,14 @@ function LinhaGrade({
                     Alterado no SIGA
                   </Badge>
                 ) : null}
+                {travas.map((m) => (
+                  <Badge
+                    key={m.id}
+                    title={`Na medição nº ${m.numero} do contrato ${m.contrato_numero ?? ''}, que está fechada: reabra a medição para alterar`}
+                  >
+                    <Lock size={10} aria-hidden /> Medição nº {m.numero}
+                  </Badge>
+                ))}
               </span>
             </td>
           ) : null}
@@ -543,6 +666,8 @@ function LinhaGrade({
               size="sm"
               variant="accent"
               aria-label="Editar o lançamento"
+              disabled={!!trava(doBanco[0]!)}
+              title={motivo(doBanco[0]!, 'alterá-lo')}
               onClick={() => aoEditar(doBanco[0]!)}
             >
               <Pencil size={14} />
@@ -551,6 +676,8 @@ function LinhaGrade({
               size="sm"
               variant="danger"
               aria-label="Excluir o lançamento"
+              disabled={!!trava(doBanco[0]!)}
+              title={motivo(doBanco[0]!, 'excluí-lo')}
               onClick={() => aoExcluir(doBanco[0]!)}
             >
               <Trash2 size={14} />
@@ -569,13 +696,24 @@ function LinhaGrade({
               {contar(doBanco.length, 'lançamento', 'lançamentos')} nesta linha
             </DropdownLabel>
             {doBanco.map((l) => (
-              <DropdownItem key={`e${l.id}`} onClick={() => aoEditar(l)}>
+              <DropdownItem
+                key={`e${l.id}`}
+                disabled={!!trava(l)}
+                title={motivo(l, 'alterá-lo')}
+                onClick={() => aoEditar(l)}
+              >
                 Editar {rotulo(l)}
               </DropdownItem>
             ))}
             <DropdownSeparator />
             {doBanco.map((l) => (
-              <DropdownItem key={`x${l.id}`} variant="danger" onClick={() => aoExcluir(l)}>
+              <DropdownItem
+                key={`x${l.id}`}
+                variant="danger"
+                disabled={!!trava(l)}
+                title={motivo(l, 'excluí-lo')}
+                onClick={() => aoExcluir(l)}
+              >
                 Excluir {rotulo(l)}
               </DropdownItem>
             ))}

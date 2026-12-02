@@ -201,6 +201,26 @@ const AcompanhamentoConservaCadastroPage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/conserva'),
   'AcompanhamentoConservaCadastroPage'
 )
+const AcompanhamentoConservaDemandasPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/conserva'),
+  'AcompanhamentoConservaDemandasPage'
+)
+const AcompanhamentoConservaProgramacaoPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/conserva'),
+  'AcompanhamentoConservaProgramacaoPage'
+)
+const AcompanhamentoConservaDiarioPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/diario'),
+  'AcompanhamentoConservaDiarioPage'
+)
+const AcompanhamentoConservaMapaPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/conserva-mapa-medicao'),
+  'AcompanhamentoConservaMapaPage'
+)
+const AcompanhamentoConservaMedicaoPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/conserva-mapa-medicao'),
+  'AcompanhamentoConservaMedicaoPage'
+)
 const AcompanhamentoTransportePage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/transporte'),
   'AcompanhamentoTransportePage'
@@ -538,6 +558,31 @@ function buildRouteTree() {
       getParentRoute: () => acompanhamentoLayout,
       path: 'conserva/cadastro',
       component: AcompanhamentoConservaCadastroPage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'conserva/demandas',
+      component: AcompanhamentoConservaDemandasPage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'conserva/programacao',
+      component: AcompanhamentoConservaProgramacaoPage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'conserva/diario',
+      component: AcompanhamentoConservaDiarioPage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'conserva/mapa',
+      component: AcompanhamentoConservaMapaPage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'conserva/medicao',
+      component: AcompanhamentoConservaMedicaoPage
     })
   ])
 

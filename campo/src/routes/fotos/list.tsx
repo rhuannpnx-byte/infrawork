@@ -139,7 +139,9 @@ function PendingFotoCard({ foto }: { foto: OutFoto }) {
           <span className="tabular text-xs text-on-surface-dim">{time}</span>
         </div>
         <p className="mt-1 truncate text-sm font-medium text-on-surface">
-          {foto.servicoNome ?? 'Sem serviço'}
+          {foto.demandaRotulo
+            ? `Correção · ${foto.demandaRotulo}`
+            : (foto.servicoNome ?? 'Sem serviço')}
         </p>
         <p className="truncate text-xs text-on-surface-dim">
           {[foto.encarregadoNome, foto.equipeNome].filter(Boolean).join(' · ') || '—'}

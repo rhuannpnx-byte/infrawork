@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import {
+  CalendarRange,
   Camera,
   ChevronRight,
+  ClipboardCheck,
   ClipboardList,
   HardHat,
   LineChart,
@@ -38,6 +40,16 @@ import { contar, listar, plural } from '@/lib/texto'
 import { producaoLancadaFora } from '@/lib/equipes'
 import { podeVerPainel } from '@/features/painel/papel'
 import { PARTE_DIARIA_NAO_LIGADA } from '@/features/parteDiariaSiga/avisos'
+import { resumoDasDemandas } from '@/features/demandas/regras'
+import { useAgora, useDemandasDaObra } from '@/features/demandas/useDemandas'
+import { useProgramacaoDaObra } from '@/features/programacao/useProgramacao'
+import {
+  chaveDoExecutor,
+  nomeDoExecutor,
+  resumoDaSemana,
+  resumoTexto,
+  semanaPadrao,
+} from '@/features/programacao/regras'
 
 /**
  * Home — hub do app de campo.
@@ -47,7 +59,9 @@ import { PARTE_DIARIA_NAO_LIGADA } from '@/features/parteDiariaSiga/avisos'
  *     da obra precisam guardado no aparelho (o catálogo, na conserva o eixo de cada rodovia e, na obra do SIGA, as
  *     listas do Carreteiro e da Parte Diária); baixando, mostra o andamento; faltando, diz o que falta. Tocar abre
  *     "Dados no aparelho"
- *  4. Módulos: Visão estratégica (só engenheiro, adm e god), Produção, Viagens, Fotos. Na obra ligada ao SIGA, no
+ *  4. Módulos: Visão estratégica (só engenheiro, adm e god), Produção, Demandas (só na obra que tem tipos de demanda
+ *     ou itens: os pendentes e um selo para vencidos ou vencendo), Programação (só na obra com itens na semana atual
+ *     ou na próxima: quantos trechos e o % executado, já com o filtro que o apontador escolheu), Viagens, Fotos. Na obra ligada ao SIGA, no
  *     lugar de Viagens entra o Carreteiro (as viagens do caminhão, de terceiro ou próprio, vão para o SIGA) e aparece a Parte
  *     Diária (máquinas, veículos e equipamentos de pequeno porte, também gravada no SIGA)
  *  5. Tema (claro, escuro ou o do sistema)
@@ -65,6 +79,9 @@ export function HomeRoute() {
   const estados = useEstadosDosPacotes()
   const eixos = useEixosGuardados()
   const andamento = usePacotesAndamento()
+  const demandas = useDemandasDaObra(session?.obraAtualId)
+  const programacao = useProgramacaoDaObra(session?.obraAtualId)
+  const agora = useAgora(60_000)
   const [showPicker, setShowPicker] = useState(false)
   const [showDados, setShowDados] = useState(false)
   const [baixandoCatalogo, setBaixandoCatalogo] = useState(false)
@@ -136,6 +153,19 @@ export function HomeRoute() {
   // a Parte Diária só existe na obra ligada ao SIGA; desligada, o cartão aparece apagado, com o motivo
   const modoParteDiaria = catalogo?.obra?.parte_diaria_externa
   const parteDiariaLigada = modoParteDiaria === 'simulacao' || modoParteDiaria === 'ligada'
+  // demandas do cliente: o cartão só aparece na obra que tem tipos de demanda ou itens
+  const listaDemandas = demandas.lista
+  const temDemandas =
+    !!listaDemandas &&
+    !listaDemandas.semSuporte &&
+    (listaDemandas.tipos.length > 0 || listaDemandas.itens.length > 0)
+  const resumoDemandas = resumoDasDemandas(demandas.itens, agora)
+  // programação semanal: a semana que a tela abre (a atual, ou a próxima quando a atual não tem itens), com o filtro
+  const qualSemana = semanaPadrao(programacao.semanas)
+  const itensDaSemana = programacao.itensDe(programacao.semanas[qualSemana])
+  const executorFiltrado = programacao.filtro.executor
+    ? programacao.semanas[qualSemana]?.itens.find((i) => chaveDoExecutor(i) === programacao.filtro.executor)
+    : null
   // o que a obra precisa para trabalhar sem sinal, e o que já está guardado
   const prontidao = prontidaoDaObra({
     catalogo,
@@ -145,6 +175,8 @@ export function HomeRoute() {
       andamento.rodando &&
       andamento.fila.some((a) => a.obraId === session?.obraAtualId && a.modulo === modulo),
     eixos: eixos ?? [],
+    demandas: listaDemandas,
+    programacao: programacao.guardada,
   })
 
   return (
@@ -207,6 +239,9 @@ export function HomeRoute() {
                   ? contar(outbox.parteDiariaSiga, 'parte diária', 'partes diárias')
                   : null,
                 outbox.fotos > 0 ? contar(outbox.fotos, 'foto', 'fotos') : null,
+                outbox.demandas > 0
+                  ? contar(outbox.demandas, 'atendimento de demanda', 'atendimentos de demanda')
+                  : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -221,6 +256,7 @@ export function HomeRoute() {
                       outbox.recusadosFichas > 0 ? 'Viagens' : null,
                       outbox.recusadosCarreteiroSiga > 0 ? 'Carreteiro' : null,
                       outbox.recusadosParteDiariaSiga > 0 ? 'Parte Diária' : null,
+                      outbox.recusadosDemandas > 0 ? 'Demandas' : null,
                     ].filter((x): x is string => x != null),
                   )}
                   : abra e corrija
@@ -230,7 +266,12 @@ export function HomeRoute() {
           </div>
         )}
 
-        {temObra && catalogo !== undefined && estados !== undefined && eixos !== undefined && (
+        {temObra &&
+          catalogo !== undefined &&
+          estados !== undefined &&
+          eixos !== undefined &&
+          listaDemandas !== undefined &&
+          programacao.guardada !== undefined && (
           <SituacaoSemSinal
             prontidao={prontidao}
             online={sync.online}
@@ -265,6 +306,46 @@ export function HomeRoute() {
             motivo={pronto ? 'A produção desta obra é lançada no SIGA' : motivo}
             onClick={() => navigate('/producao')}
           />
+          {temObra && temDemandas && (
+            <ModuleCard
+              icon={<ClipboardCheck className="h-5 w-5" strokeWidth={1.8} />}
+              title="Demandas"
+              subtitle={
+                resumoDemandas.pendentes > 0
+                  ? `${contar(resumoDemandas.pendentes, 'item pendente', 'itens pendentes')} do cliente`
+                  : 'Nenhum item pendente'
+              }
+              badge={outbox?.demandas ?? 0}
+              recusados={outbox?.recusadosDemandas ?? 0}
+              selo={
+                resumoDemandas.vencidos > 0
+                  ? { texto: contar(resumoDemandas.vencidos, 'vencido', 'vencidos'), tom: 'bad' }
+                  : resumoDemandas.vencendo > 0
+                    ? { texto: `${resumoDemandas.vencendo} vencendo`, tom: 'warn' }
+                    : null
+              }
+              enabled
+              onClick={() => navigate('/demandas')}
+              testId="card-demandas"
+            />
+          )}
+          {temObra && programacao.tem && (
+            <ModuleCard
+              icon={<CalendarRange className="h-5 w-5" strokeWidth={1.8} />}
+              title="Programação"
+              subtitle={[
+                qualSemana === 'proxima' ? 'Próxima semana' : null,
+                executorFiltrado ? nomeDoExecutor(executorFiltrado) : null,
+                resumoTexto(resumoDaSemana(itensDaSemana)),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              badge={0}
+              enabled
+              onClick={() => navigate('/programacao')}
+              testId="card-programacao"
+            />
+          )}
           {obraDoSiga ? (
             <ModuleCard
               icon={<Truck className="h-5 w-5" strokeWidth={1.8} />}

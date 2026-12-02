@@ -19,6 +19,7 @@ export const LEGIVEIS: string[] = [
   'comentario_item',
   'demanda',
   'demanda_item',
+  'diario_obra_vinculo',
   'cpu',
   'cpu_item',
   'empresas',
@@ -41,15 +42,20 @@ export const LEGIVEIS: string[] = [
   'item_orcamentario',
   'memoria_calculo_item',
   'obra_contrato',
+  'obra_contrato_item',
   'obra_demanda_tipo',
+  'obra_diario',
+  'obra_diario_foto',
   'obra_equipamento',
   'obra_fleet_obra',
   'obra_frente',
   'obra_frente_servico',
+  'obra_medicao',
   'obra_permissoes',
   'obra_produtividade_mes',
   'obra_trecho',
   'obra_trecho_marco',
+  'obra_trecho_memoria',
   'obras',
   'orcamento_aditivo',
   'orcamento_aditivo_item',
@@ -71,6 +77,8 @@ export const LEGIVEIS: string[] = [
   'planejamento_tarefa_perfil_semana',
   'planejamento_tarefa_wp',
   'profiles',
+  'programacao_item',
+  'programacao_semana',
   'recurso',
   'recurso_preco',
   'servico',
@@ -98,6 +106,11 @@ export const LEGIVEIS: string[] = [
   'vw_acompanhamento_produtividade_equipe',
   'vw_demanda_item',
   'vw_demanda_resumo',
+  'vw_programacao_item_execucao',
+  'vw_programacao_semana_resumo',
+  'vw_obra_diario',
+  'vw_obra_diario_foto',
+  'vw_obra_medicao',
   'vw_estoque_extrato',
   'vw_estoque_saldo',
   'vw_siga_pendencias',
@@ -110,6 +123,7 @@ export const LEGIVEIS: string[] = [
 
 /** Tabelas/views fora da `consultar`, com o motivo. */
 export const NAO_LEGIVEIS: Record<string, string> = {
+  demanda_item_registro: 'controle interno do envio do app (só app_uuid e item): não tem leitura para o usuário',
   estoque_ativo:
     'traz a tabela de arqueação do tanque (centenas de números por linha): os ativos são lidos por vw_estoque_saldo e a tabela, em resumo, pela ferramenta estoque',
   fleethub_config: 'credencial da FleetHub (só o status de conexão aparece pela ferramenta frota)',
@@ -127,6 +141,8 @@ export const NAO_LEGIVEIS: Record<string, string> = {
 
 /** Tabelas que nenhuma ferramenta grava, com o motivo. */
 export const TABELAS_IGNORADAS: Record<string, string> = {
+  demanda_item_registro:
+    'controle interno do envio do app (app_uuid já aplicado): só campo_sync_demanda grava; o atendimento passa pela ferramenta demandas',
   fleethub_config: 'credencial da FleetHub: só pela tela do web (nunca passa pela IA)',
   empresa_capacidade:
     'o que a empresa tem habilitado é o que foi contratado: só o suporte altera, na tela Integrações (a IA lê, não muda)',
@@ -246,6 +262,30 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'interna: converte a data informada (só a data vale o fim do dia no prazo e o começo na chegada, -03:00)',
   fn_trecho_posicao_km:
     'interna: a posição (metros internos) de um km na numeração do local, para os itens de demanda informados por km',
+  campo_programacao:
+    'API do app de campo: a programação da semana atual e da próxima com o executado, para a equipe ver o que fazer; a IA lê por programacao.detalhe e programacao.execucao',
+  fn_posicao_para_km:
+    'auxiliar das views da programação: converte a posição (metros internos) no km da numeração do local (só conta, não lê tabela)',
+  fn_calendario_dias_trabalho:
+    'interna: os dias de trabalho do calendário padrão da obra numa faixa de datas (usada por programacao_sugerir)',
+  fn_programacao_segunda_msg:
+    'interna: a mensagem de recusa da semana que não começa na segunda-feira (diz a segunda a usar)',
+  fn_diario_numero:
+    'interna: lê o número de um campo do diário de obra (número ou texto "1234,5") e recusa o inválido com o lugar dele (gatilho de obra_diario e diario_salvar)',
+  fn_diario_num_texto:
+    'interna: o número em texto com vírgula (km e quantidades da proposta do diário de obra)',
+  fn_diario_hora_local:
+    'interna: a hora (fuso -03:00) do GPS de um lançamento, para a proposta do clima do diário de obra',
+  fn_diario_demandas:
+    'interna: as demandas atendidas no dia, para diario_montar e o retrato da aprovação (não confere permissão; a IA lê por diario.montar e diario.detalhe)',
+  fn_diario_retrato:
+    'interna: o retrato do diário na aprovação (obra, contratos, demandas e quem aprovou), gravado pelo gatilho de obra_diario; a IA lê em diario.detalhe',
+  fn_data_texto:
+    'interna: lê a data informada em texto (AAAA-MM-DD ou DD/MM/AAAA) nas funções da medição, dos preços e do mapa',
+  fn_producao_contrato:
+    'interna: o contrato de um lançamento (o da frente; sem frente, o das frentes que têm o serviço), usado pela trava da medição fechada',
+  fn_medicao_calcular:
+    'interna: a conta da medição do contrato num período, sem conferir permissão; a IA usa conserva.medicao (conserva_medicao), que confere',
   registrar_acesso: 'presença no web (contagem de acessos)',
   registrar_presenca: 'presença no web (último visto)',
   diagnostico_cron: 'diagnóstico de administração do banco',
@@ -253,9 +293,11 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fleethub_credencial: 'credencial da FleetHub: só a Edge Function lê',
   fleethub_remover_credencial: 'credencial da FleetHub: só pela tela do web',
   integracao_gravar:
-    'credencial de sistema externo (SIGA): só a Edge Function, depois de testar a conexão',
-  integracao_remover: 'credencial de sistema externo (SIGA): só pela tela Integrações',
-  integracao_segredo: 'credencial de sistema externo (SIGA): só a Edge Function lê',
+    'credencial de sistema externo (SIGA, sistema de diário de obra): só a Edge Function, depois de testar a conexão',
+  integracao_remover:
+    'credencial de sistema externo (SIGA, sistema de diário de obra): só pela tela Integrações',
+  integracao_segredo:
+    'credencial de sistema externo (SIGA, sistema de diário de obra): só a Edge Function lê',
   empresa_tem:
     'capacidade da empresa conferida por funções do banco e do servidor; a IA lê empresa_capacidade',
   siga_reaplicar:

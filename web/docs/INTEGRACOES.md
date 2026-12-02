@@ -436,3 +436,35 @@ Regras que valem sempre:
 
 A empresa precisa ter a capacidade `integracao_siga`. No ambiente local, o MySQL de teste fica na rede do Docker
 (`SIGA_PERMITIR_REDE_LOCAL=1` libera endereços internos, se for preciso).
+
+## Sistema de diário de obra (diariodeobra.app)
+
+O diário de obra (relatório diário, "RDO"; migração 0084) é do InfraWork e vale para todas as empresas: montado a
+partir dos lançamentos e das fotos do dia, aprovado por quem planeja a obra e impresso em PDF pelo web. A empresa com
+a capacidade `diario_obra` pode, além disso, mandar o diário aprovado para o sistema externo de diário de obra que ela
+já usa. Só a função `diario-obra` fala com ele.
+
+| Parte | O que é |
+|---|---|
+| Credencial | O token gerado lá, guardado no Vault por `integracao_gravar` (integração do tipo `diario_obra`) depois de testado com `GET v1/empresa` |
+| Vínculo | `diario_obra_vinculo`: a obra daqui ↔ a obra de lá (gravado só pela função, que confere a obra lá); uma obra de lá só fica ligada a uma obra daqui |
+| Histórico | Cada diagnóstico e cada tentativa de envio em `integracao_execucao` (ação `diagnostico` ou `envio`); a última tentativa também fica em `obra_diario.externo.ultima_tentativa` |
+| Gravação | **Ainda não confirmada.** A API de lá só documenta leitura (`v1/empresa`, `v1/cadastros`, `v1/obras`, `v1/obras/{id}`, `lista-de-tarefas`, `relatorios`). O envio monta o relatório na forma prevista, registra a tentativa e responde 501 `GRAVACAO_NAO_CONFIRMADA`. O ponto único onde a gravação entra, e o que falta confirmar, está no quadro de `supabase/functions/diario-obra/api.ts` |
+
+### Função `diario-obra`
+
+`POST /functions/v1/diario-obra`, com `acao`:
+
+- `conectar` (`token`), `desconectar`, `diagnostico`: god ou adm da empresa (o god informa `empresa_id`). O
+  diagnóstico lê a empresa, os cadastros, as obras e o desenho (chaves e tipos, sem os valores) de um relatório que
+  já existe lá — é por ele que a gravação vai ser ajustada.
+- `status` (com `obra_id`, quem planeja a obra; sem ela, god ou adm): habilitada, conectada, o servidor, se a gravação
+  está confirmada, o vínculo da obra e as últimas execuções. Responde sem a capacidade.
+- `obras`, `vincular` (`externo_obra_id`), `desvincular`, `relatorios` (`limite`, `ordem` asc ou desc,
+  `relatorio_id`), `enviar` (`diario_id`, diário aprovado): quem planeja a obra.
+- Erros com `codigo`: `TOKEN_RECUSADO` (400), `NAO_ENCONTRADO` (404), `LIMITE` (429), `SEM_CONEXAO` e
+  `ERRO_EXTERNO` (502), `JA_ENVIADO` (409), `GRAVACAO_NAO_CONFIRMADA` (501, com o relatório que iria).
+- A URL base vem de `DIARIO_OBRA_API_URL` (padrão `https://apiexterna.diariodeobra.app/`). No ambiente local,
+  `DIARIO_OBRA_API_URL=http://host.docker.internal:5598/` e `node scripts/diario-local/api-falsa.mjs 5598` (token
+  `token-de-teste-diario`); o `scripts/e2e-local.mjs` (seção 17) sobe a API falsa sozinho e não chama o conector se
+  a função apontar para outro servidor.

@@ -204,6 +204,9 @@ describe('obra de conserva: o eixo de cada local entra no "funciona sem sinal"',
       ],
     }) as unknown as CatCatalogo
   const eixo = (trechoId: string, fetchedAt: number, obraId = 'obra-1') => ({ obraId, trechoId, fetchedAt })
+  // a lista de demandas e a programação da obra guardadas (vazias: a conserva sem nada também precisa delas)
+  const demandas = { fetchedAt: 6_000, tipos: [], itens: [] }
+  const programacao = { fetchedAt: 6_500, semanas: [] }
 
   it('com os eixos dos dois locais com traçado guardados: pronto, com a data do mais antigo', () => {
     const r = prontidaoDaObra({
@@ -212,15 +215,17 @@ describe('obra de conserva: o eixo de cada local entra no "funciona sem sinal"',
       baixandoCatalogo: false,
       baixando: ninguem,
       eixos: [eixo('br060', 3_000), eixo('br452', 4_000)],
+      demandas,
+      programacao,
     })
     expect(r.situacao).toBe('pronto')
-    expect(r.pecas.map((p) => p.chave)).toEqual(['catalogo', 'eixos'])
+    expect(r.pecas.map((p) => p.chave)).toEqual(['catalogo', 'eixos', 'demandas', 'programacao'])
     expect(r.desde).toBe(3_000)
   })
 
   it('falta o eixo de um local (ou é de outra obra): não está pronto, e diz o que falta', () => {
     for (const eixos of [[eixo('br060', 3_000)], [eixo('br060', 3_000), eixo('br452', 4_000, 'obra-2')]]) {
-      const r = prontidaoDaObra({ catalogo: conserva(), estados: [], baixandoCatalogo: false, baixando: ninguem, eixos })
+      const r = prontidaoDaObra({ catalogo: conserva(), estados: [], baixandoCatalogo: false, baixando: ninguem, eixos, demandas, programacao })
       expect(r.situacao).toBe('faltando')
       expect(r.pecas.filter((p) => p.guardadoEm == null).map((p) => p.nome)).toEqual(['os eixos das rodovias'])
     }
@@ -236,3 +241,71 @@ describe('obra de conserva: o eixo de cada local entra no "funciona sem sinal"',
   })
 })
 
+describe('demandas do cliente no "funciona sem sinal"', () => {
+  const conserva = { ...catalogo({ producao_externa: null, modalidade: 'conserva' }, 5_000), locais: [] } as unknown as CatCatalogo
+  const comum = { ...catalogo({ producao_externa: null, modalidade: 'obra' }, 5_000), locais: [] } as unknown as CatCatalogo
+  const base = { estados: [], baixandoCatalogo: false, baixando: ninguem, eixos: [], programacao: { fetchedAt: 6_000, semanas: [] } }
+  const item = { id: 'i1' } as unknown as CatCatalogo['servicos'][number]
+
+  it('obra de conserva: a lista de demandas é uma peça (mesmo vazia); sem ela, falta "a lista de demandas"', () => {
+    const sem = prontidaoDaObra({ ...base, catalogo: conserva, demandas: null })
+    expect(sem.situacao).toBe('faltando')
+    expect(sem.pecas.filter((p) => p.guardadoEm == null).map((p) => p.nome)).toEqual(['a lista de demandas'])
+    const com = prontidaoDaObra({ ...base, catalogo: conserva, demandas: { fetchedAt: 7_000, tipos: [], itens: [] } })
+    expect(com.situacao).toBe('pronto')
+    expect(com.desde).toBe(5_000)
+  })
+
+  it('obra comum: só conta quando tem tipos ou itens de demanda; servidor sem as demandas não cobra nada', () => {
+    const vazia = prontidaoDaObra({ ...base, catalogo: comum, demandas: { fetchedAt: 7_000, tipos: [], itens: [] } })
+    expect(vazia.pecas.map((p) => p.chave)).toEqual(['catalogo'])
+    const comItens = prontidaoDaObra({
+      ...base,
+      catalogo: comum,
+      demandas: { fetchedAt: 7_000, tipos: [], itens: [item as never] },
+    })
+    expect(comItens.pecas.map((p) => p.chave)).toEqual(['catalogo', 'demandas'])
+    const semSuporte = prontidaoDaObra({
+      ...base,
+      catalogo: conserva,
+      demandas: { fetchedAt: 7_000, tipos: [], itens: [], semSuporte: true },
+    })
+    // a conserva continua pedindo a programação (a base do teste a tem guardada)
+    expect(semSuporte.pecas.map((p) => p.chave)).toEqual(['catalogo', 'programacao'])
+    expect(semSuporte.situacao).toBe('pronto')
+  })
+})
+
+
+describe('programação semanal no "funciona sem sinal"', () => {
+  const conserva = { ...catalogo({ producao_externa: null, modalidade: 'conserva' }, 5_000), locais: [] } as unknown as CatCatalogo
+  const comum = { ...catalogo({ producao_externa: null, modalidade: 'obra' }, 5_000), locais: [] } as unknown as CatCatalogo
+  const base = { estados: [], baixandoCatalogo: false, baixando: ninguem, eixos: [], demandas: { fetchedAt: 6_000, tipos: [], itens: [] } }
+  const semana = (itens: number) =>
+    ({ id: 's', inicio: '2026-11-30', fim: '2026-12-06', itens: Array.from({ length: itens }, (_, i) => ({ id: `i${i}` })) }) as never
+
+  it('obra de conserva: a programação é uma peça (mesmo sem itens); sem ela, falta "a programação da semana"', () => {
+    const sem = prontidaoDaObra({ ...base, catalogo: conserva, programacao: null })
+    expect(sem.situacao).toBe('faltando')
+    expect(sem.pecas.filter((p) => p.guardadoEm == null).map((p) => p.nome)).toEqual(['a programação da semana'])
+    const com = prontidaoDaObra({ ...base, catalogo: conserva, programacao: { fetchedAt: 4_000, semanas: [] } })
+    expect(com.situacao).toBe('pronto')
+    expect(com.pecas.map((p) => p.chave)).toEqual(['catalogo', 'demandas', 'programacao'])
+    // os dados são da peça mais antiga
+    expect(com.desde).toBe(4_000)
+  })
+
+  it('obra comum: só conta com itens programados; servidor sem a programação não cobra nada', () => {
+    const vazia = prontidaoDaObra({ ...base, catalogo: comum, programacao: { fetchedAt: 7_000, semanas: [semana(0)] } })
+    expect(vazia.pecas.map((p) => p.chave)).toEqual(['catalogo'])
+    const comItens = prontidaoDaObra({ ...base, catalogo: comum, programacao: { fetchedAt: 7_000, semanas: [semana(2)] } })
+    expect(comItens.pecas.map((p) => p.chave)).toEqual(['catalogo', 'programacao'])
+    const semSuporte = prontidaoDaObra({
+      ...base,
+      catalogo: conserva,
+      programacao: { fetchedAt: 7_000, semanas: [], semSuporte: true },
+    })
+    expect(semSuporte.pecas.map((p) => p.chave)).toEqual(['catalogo', 'demandas'])
+    expect(semSuporte.situacao).toBe('pronto')
+  })
+})

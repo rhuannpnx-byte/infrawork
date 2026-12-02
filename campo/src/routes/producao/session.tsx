@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Camera, CloudRain, Plus, X } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated } from '@/core/auth/SessionStore'
 import { PickerSheet } from '@/features/common/PickerSheet'
-import { useCatalogo, useEixos } from '@/core/db/daos'
+import { useCatalogo, useEixos, useLancamentosDoPeriodo, useProgramacao } from '@/core/db/daos'
 import { refreshAllCatalogs } from '@/core/sync/catalogSync'
 import { SeloEnvio } from '@/features/common/SyncStatusIndicator'
 import { useProducaoStore, type ApontamentoDraft } from '@/features/producao/producaoStore'
@@ -23,6 +23,15 @@ import { formatarQuantidade } from '@/lib/medida'
 import { contar } from '@/lib/texto'
 import { paraProducao } from '@/lib/equipes'
 import type { ContextoFoto } from '@/routes/fotos/capture'
+import { ligarProducoesAoItem } from '@/features/demandas/demandaRepo'
+import { sugestaoDaDemanda } from '@/features/demandas/sessaoDaDemanda'
+import { BannerDaDemanda } from '@/features/demandas/BannerDaDemanda'
+import { BannerDaProgramacao } from '@/features/programacao/BannerDaProgramacao'
+import {
+  juntarLancamentos,
+  lancamentosDaSessao,
+  sugestaoDaProgramacao,
+} from '@/features/programacao/sessaoDaProgramacao'
 
 const FORMA_CURTA: Record<ModoMedicao, string | null> = {
   quantidade: null,
@@ -39,6 +48,10 @@ const FORMA_CURTA: Record<ModoMedicao, string | null> = {
  *   frentes, só os da frente da sessão
  * - Cada lançamento abre o `ServicoFormSheet` (guiado pela parametrização e pela forma de medir do serviço)
  * - "Finalizar sessão" grava na fila e tenta enviar na hora
+ * - sessão aberta pelo "Lançar a produção" de um item de demanda: o formulário vem com o local, o km e o lado do item,
+ *   e ao finalizar os lançamentos ficam ligados ao item (e a tela volta para ele)
+ * - sessão aberta pelo "Lançar aqui" de um item da programação semanal: o formulário vem com o local, o lado e o km
+ *   onde a execução parou (contando os lançamentos desta sessão), e ao finalizar a tela volta para a semana
  */
 export function ProducaoSessionRoute() {
   const authed = useIsAuthenticated()
@@ -51,26 +64,46 @@ export function ProducaoSessionRoute() {
   const comFrentes = obraComFrentes(catalogo)
   const servicos = servicosLancaveis(catalogo, comFrentes ? frente : null)
   const locais = paraProducao(catalogo, catalogo?.locais ?? [])
+  // sessão da programação: o item como está na programação guardada (o executado mais novo) e os lançamentos da semana
+  const prog = store.programacao
+  const programacaoGuardada = useProgramacao(prog?.obraId)
+  const doPeriodo = useLancamentosDoPeriodo(prog?.obraId, prog?.semanaInicio, prog?.semanaFim)
+  const itemProgramado =
+    programacaoGuardada?.semanas.flatMap((x) => x.itens).find((i) => i.id === prog?.itemId) ??
+    prog?.item ??
+    null
 
   const [showServicoPicker, setShowServicoPicker] = useState(false)
   const [editingServico, setEditingServico] = useState<ServicoDto | null>(null)
   const [editingDraft, setEditingDraft] = useState<ApontamentoDraft | null>(null)
   const [finalizing, setFinalizing] = useState(false)
   const [finalizeError, setFinalizeError] = useState<string | null>(null)
+  // finalizou e está saindo: o rascunho já foi limpo, e a tela não pode mandar para a lista por cima da navegação
+  // para o item da demanda
+  const saindo = useRef(false)
 
   if (!authed) return <Navigate to="/login" replace />
   // Se o usuário entrou direto em /producao/session sem store, manda pra LISTA
   // (que é o ponto canônico). De lá ele pode criar nova OU continuar uma existente.
-  if (store.obraId == null) return <Navigate to="/producao" replace />
+  if (store.obraId == null) return saindo.current ? null : <Navigate to="/producao" replace />
 
   async function handleFinalize() {
     setFinalizing(true)
     setFinalizeError(null)
     try {
+      const demanda = store.demanda
       await saveProducaoSession(store)
+      // sessão de uma demanda: os lançamentos dela ficam ligados ao item (vão depois da produção)
+      if (demanda) await ligarProducoesAoItem(demanda.obraId, demanda.itemId, demanda.producaoIds)
+      const daProgramacao = !!store.programacao
+      saindo.current = true
       store.reset()
-      // Volta pra lista; o usuário vê a sessão dele já listada (sincronizada ou pendente).
-      navigate('/producao', { replace: true })
+      // Volta pra lista (ou para o item da demanda, ou para a semana da programação); o usuário vê a sessão dele já
+      // listada.
+      navigate(
+        demanda ? `/demandas/${demanda.itemId}` : daProgramacao ? '/programacao' : '/producao',
+        { replace: true },
+      )
     } catch (e) {
       setFinalizeError(
         e instanceof Error ? e.message : 'Não foi possível gravar a sessão. Tente de novo.',
@@ -114,6 +147,17 @@ export function ProducaoSessionRoute() {
           </div>
         </div>
       </header>
+
+      {store.demanda && (
+        <div className="mx-auto w-full max-w-2xl px-4 pt-3">
+          <BannerDaDemanda demanda={store.demanda} />
+        </div>
+      )}
+      {!store.demanda && store.programacao && (
+        <div className="mx-auto w-full max-w-2xl px-4 pt-3">
+          <BannerDaProgramacao programacao={store.programacao} />
+        </div>
+      )}
 
       {/* Lista de itens (ou estado vazio) */}
       <div className="flex flex-1 flex-col overflow-y-auto">
@@ -254,6 +298,20 @@ export function ProducaoSessionRoute() {
           initial={editingDraft}
           frente={frente}
           eixos={eixos ?? []}
+          sugestao={
+            editingDraft
+              ? null
+              : store.demanda
+                ? sugestaoDaDemanda(store.demanda, locais)
+                : prog && itemProgramado
+                  ? sugestaoDaProgramacao(
+                      prog,
+                      itemProgramado,
+                      locais,
+                      juntarLancamentos(doPeriodo ?? [], lancamentosDaSessao(store, store.itens)),
+                    )
+                  : null
+          }
           onSave={(drafts) => {
             for (const d of drafts)
               store.addOrUpdateItem({ ...d, syncStatus: undefined, failureReason: null })

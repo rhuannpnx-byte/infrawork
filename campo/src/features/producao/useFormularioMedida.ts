@@ -48,12 +48,15 @@ export function useFormularioMedida({
   frente,
   initial,
   base,
+  kmPorLado = null,
 }: {
   servico: ServicoDto
   locais: LocalDto[]
   frente: FrenteDto | null
   initial: ApontamentoDraft | null
   base: ApontamentoDraft
+  /** o km inicial sugerido em cada lado (item da programação com mais de um lado) */
+  kmPorLado?: Partial<Record<LadoChave, string>> | null
 }) {
   const modo = modoDoServico(servico)
   const campos = CAMPOS_DA_MEDIDA[modo]
@@ -88,6 +91,21 @@ export function useFormularioMedida({
   const tresLados =
     !initial && frente?.layout === 'area_tres_lados' && modo === 'extensao_largura' && lados.length > 0
   const mat = servico.controla_material ? servico.material : null
+
+  /**
+   * Escolher o lado. Com o km sugerido por lado (item da programação), o km inicial acompanha o lado enquanto ainda é o
+   * sugerido para o lado anterior (o que o operador digitou ou pegou pela posição fica).
+   */
+  function escolherLado(novo: LadoChave) {
+    const sugeridoAntes = lado ? kmPorLado?.[lado] : undefined
+    const sugeridoAgora = kmPorLado?.[novo]
+    if (sugeridoAgora != null && sugeridoAntes != null && kmIni === sugeridoAntes && !gpsIni) {
+      setKmIni(sugeridoAgora)
+      limpar('kmIni', 'km')
+    }
+    setLado(novo)
+    limpar('lado')
+  }
 
   /** Trocar de local apaga o que era do outro (km, lado, posição do celular). */
   function setLocalId(id: string | null) {
@@ -218,6 +236,7 @@ export function useFormularioMedida({
     setGpsFim,
     lado,
     setLado,
+    escolherLado,
     lados,
     faixa,
     setFaixa,

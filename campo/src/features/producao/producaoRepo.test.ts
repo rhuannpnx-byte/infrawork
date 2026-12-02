@@ -48,6 +48,8 @@ const sessao = (itens: ApontamentoDraft[], extra: Partial<ProducaoSessionState> 
   encarregadoId: null,
   encarregadoNome: null,
   itens,
+  demanda: null,
+  programacao: null,
   ...extra,
 })
 
@@ -138,9 +140,23 @@ describe('lançamento com medida (conserva)', () => {
     expect((await db.out_producao.get('m1'))?.syncStatus).toBe('PENDING')
   })
 
-  it('o rascunho da versão 1 (antes das frentes) sobe para a 2 sem perder os lançamentos', () => {
+  it('o rascunho da versão 1 (antes das frentes) sobe para a atual sem perder os lançamentos', () => {
     const v1 = { obraId: 'o1', obraCodigo: 'CO.081', dt: '2026-11-03', equipeId: 'e', equipeNome: 'E', encarregadoId: null, encarregadoNome: null, itens: [item('a', 3)] }
-    expect(migrarRascunho(v1, 1)).toEqual({ ...v1, frenteId: null, frenteNome: null, equipamentoId: null, equipamentoApelido: null })
+    expect(migrarRascunho(v1, 1)).toEqual({ ...v1, frenteId: null, frenteNome: null, equipamentoId: null, equipamentoApelido: null, demanda: null, programacao: null })
+  })
+
+  it('o rascunho da versão 2 (antes das demandas) ganha a demanda vazia e mantém frente e lançamentos', () => {
+    const v2 = { ...sessao([item('a', 3)], { frenteId: 'f1', frenteNome: 'Roçada' }) } as Partial<ProducaoSessionState>
+    delete v2.demanda
+    delete v2.programacao
+    expect(migrarRascunho(v2, 2)).toEqual({ ...v2, demanda: null, programacao: null })
+  })
+
+  it('o rascunho da versão 3 (antes da programação) ganha a programação vazia e mantém a demanda e os lançamentos', () => {
+    const demanda = { itemId: 'i', obraId: 'o1', rotulo: 'TRO 1 · item 1', resumo: null, trechoId: null, posicaoInicioM: null, posicaoFimM: null, lado: null, producaoIds: ['a'] }
+    const v3 = { ...sessao([item('a', 3)], { demanda }) } as Partial<ProducaoSessionState>
+    delete v3.programacao
+    expect(migrarRascunho(v3, 3)).toEqual({ ...v3, demanda, programacao: null })
   })
 })
 

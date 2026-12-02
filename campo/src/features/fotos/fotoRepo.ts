@@ -11,6 +11,10 @@ export interface SaveFotoInput {
   obraCodigo: string
   /** lançamento do app a que a foto pertence (uuid), se houver */
   producaoId: string | null
+  /** foto da correção de um item de demanda (vai na pasta `demanda/`, com o item e o papel) */
+  demandaItemId?: string | null
+  /** "TRO 22712026 · item 1" */
+  demandaRotulo?: string | null
   servicoId: string | null
   servicoNome: string | null
   encarregadoId: string | null
@@ -45,6 +49,9 @@ export async function saveFoto(
     obraCodigo: input.obraCodigo,
     empresaId,
     producaoId: input.producaoId,
+    ...(input.demandaItemId
+      ? { demandaItemId: input.demandaItemId, demandaRotulo: input.demandaRotulo ?? null }
+      : {}),
     servicoId: input.servicoId,
     servicoNome: input.servicoNome,
     encarregadoId: input.encarregadoId,
