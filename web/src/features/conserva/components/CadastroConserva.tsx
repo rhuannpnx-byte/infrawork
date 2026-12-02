@@ -212,7 +212,7 @@ export function CadastroConserva(): ReactNode {
             {/* Frentes */}
             <Secao
               titulo="Frentes de serviço"
-              nota="Cada frente é uma aba da planilha do cliente."
+              nota="Cada frente é uma aba da planilha de produção do contrato."
               semRecuo
               acoes={
                 <Button
@@ -259,7 +259,7 @@ export function CadastroConserva(): ReactNode {
                           </td>
                           <td
                             className="px-2 py-1.5 text-text-muted"
-                            title={`Como a aba ${LAYOUTS[f.layout].exemplo}`}
+                            title={`Uso típico: ${LAYOUTS[f.layout].exemplo}`}
                           >
                             {rotuloFrenteLayout(f.layout)}
                           </td>

@@ -1478,7 +1478,48 @@ try {
           chaves.join(', ')
         )
 
-        // planilha do cliente: exporta o contrato e importa o mesmo arquivo (prévia, gravação e desfazer)
+        // serviço por contagem numa frente de extensão (a poda numa aba de limpeza de drenagem): a quantidade vai
+        // digitada na coluna de produção da planilha e volta na importação
+        const poda = await chamar('conserva', {
+          acao: 'servico_salvar',
+          obra_id: OC,
+          servico: {
+            descricao: 'Poda de árvores',
+            unidade: 'un',
+            modo_medicao: 'contagem',
+            medida_fator: 1,
+            pede_lado: true
+          }
+        })
+        const fLimpeza = await chamar('conserva', {
+          acao: 'frente_salvar',
+          obra_id: OC,
+          nome: 'Limpeza de drenagem',
+          layout: 'extensao',
+          contrato_id: contrato.id
+        })
+        await chamar('conserva', {
+          acao: 'frente_servicos',
+          obra_id: OC,
+          id: fLimpeza.id,
+          servicos: [poda.id]
+        })
+        await chamar('producao', {
+          acao: 'lancar',
+          obra_id: OC,
+          lancamento: {
+            data: hojeC,
+            item_orcamentario_id: poda.id,
+            quantidade: 3,
+            trecho_id: br.id,
+            posicao_inicio_m: 800,
+            posicao_fim_m: 800,
+            lado: 'LE',
+            equipe_id: eqC.id
+          }
+        })
+
+        // planilha de produção do contrato: exporta e importa o mesmo arquivo (prévia, gravação e desfazer)
         const planilha = await chamar('conserva', {
           acao: 'planilha_exportar',
           obra_id: OC,
@@ -1491,6 +1532,7 @@ try {
           arquivo_base64: planilha.base64
         })
         const totalRocada = previaPl.impacto?.totais?.find((t) => t.aba === 'Roçada mecanizada')
+        const totalLimpeza = previaPl.impacto?.totais?.find((t) => t.aba === 'Limpeza de drenagem')
         const gravadoPl = await chamar('conserva', {
           acao: 'planilha_importar',
           obra_id: OC,
@@ -1498,6 +1540,13 @@ try {
           arquivo_base64: planilha.base64,
           confirmar: true
         })
+        const podaImportada = (
+          await chamar('producao', {
+            acao: 'listar',
+            obra_id: OC,
+            item_orcamentario_id: poda.id
+          })
+        ).find((l) => l.importacao_id === gravadoPl.importacao_id)
         const desfeitoPl = await chamar('producao', {
           acao: 'desfazer_importacao',
           obra_id: OC,
@@ -1505,23 +1554,29 @@ try {
           confirmar: true
         })
         check(
-          'conserva: planilha do contrato no formato do cliente; importar mostra a prévia, grava e desfaz',
-          /^PROD\. DIARIA .+ 10\.xlsx$/.test(planilha.arquivo) &&
+          'conserva: planilha de produção do contrato; a contagem na aba de extensão volta com a quantidade; importar mostra a prévia, grava e desfaz',
+          /^Produção diária .+ contrato 10\.xlsx$/.test(planilha.arquivo) &&
             planilha.abas.some((a) => a.aba === 'Roçada mecanizada' && a.linhas === 1) &&
+            planilha.abas.some((a) => a.aba === 'Limpeza de drenagem' && a.linhas === 1) &&
             planilha.base64.length > 1000 &&
             previaPl.precisa_confirmar === true &&
-            previaPl.impacto.lancamentos_para_gravar === 1 &&
+            previaPl.impacto.lancamentos_para_gravar === 2 &&
             previaPl.impacto.recusados === 0 &&
             Math.abs(Number(totalRocada?.totalPlanilha) - 0.28) < 1e-6 &&
             Math.abs(Number(totalRocada?.totalInfraWork) - 0.28) < 1e-6 &&
-            gravadoPl.inseridos === 1 &&
-            desfeitoPl.removidos === 1,
+            Math.abs(Number(totalLimpeza?.totalPlanilha) - Number(totalLimpeza?.totalInfraWork)) <
+              1e-6 &&
+            gravadoPl.inseridos === 2 &&
+            Number(podaImportada?.qtd) === 3 &&
+            desfeitoPl.removidos === 2,
           JSON.stringify({
             arquivo: planilha.arquivo,
             abas: planilha.abas,
             previa: previaPl.impacto?.lancamentos_para_gravar,
             erros: previaPl.impacto?.erros?.slice(0, 2),
             total: totalRocada,
+            limpeza: totalLimpeza,
+            poda: podaImportada?.qtd,
             gravado: gravadoPl.inseridos,
             desfeito: desfeitoPl.removidos
           })

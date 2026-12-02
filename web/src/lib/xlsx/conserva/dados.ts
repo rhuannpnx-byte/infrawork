@@ -106,7 +106,8 @@ export function lancamentoDaView(
   frentes: readonly FrenteBanco[],
   servicos: readonly ServicoBanco[]
 ): LancamentoPlanilha {
-  const fator = servicos.find((s) => s.id === l.item_orcamentario_id)?.medida_fator ?? null
+  const servico = servicos.find((s) => s.id === l.item_orcamentario_id)
+  const fator = servico?.medida_fator ?? null
   return {
     id: l.id,
     data: l.data,
@@ -133,7 +134,8 @@ export function lancamentoDaView(
     equipe: l.equipe_id ? (l.equipe_display_nome ?? null) : null,
     equipamento: l.equipamento_apelido ?? null,
     toneladas_reais: l.toneladas ?? null,
-    medida_fator: fator
+    medida_fator: fator,
+    modo_medicao: servico?.modo_medicao ?? null
   }
 }
 

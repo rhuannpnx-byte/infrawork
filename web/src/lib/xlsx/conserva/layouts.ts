@@ -1,18 +1,18 @@
 /**
- * Layouts da planilha de produção da conserva ("PROD. DIARIA"): uma aba por frente de serviço, com as colunas, a
- * linha de totais, os formatos, as larguras e o congelamento da planilha do cliente. É a mesma definição para a
- * grade da tela (Acompanhamento › Conserva), a exportação e a importação.
+ * Layouts da planilha de produção do contrato de conserva: uma aba por frente de serviço, com as colunas, a linha de
+ * totais, os formatos, as larguras e o congelamento de cada layout. É a mesma definição para a grade da tela
+ * (Acompanhamento › Conserva), a exportação e a importação.
  *
- *   area_lado         ROC. MEC.                    área por lado; largura do lado na linha 2, a do canteiro na linha
- *   area_tres_lados   ROÇADA MANUAL                largura e área de cada lado (os três numa linha)
- *   extensao          LIMPEZA DE DRENAGEM, HERBICIDA   km inicial e final, produção em km
- *   dimensoes         CORREÇÃO DE PATOLOGIAS       comprimento × largura × espessura, volume e toneladas
- *   ponto             RECUP. DRENAG. SUPERFICIAL   ponto, km e o dispositivo
- *   extensao_lados    APROPRIAÇÃO CERCA A CERCA    metragem numa coluna por lado (com o nome da rodovia)
- *   contagem          LIMPA RODAS                  km e quantidade
+ *   area_lado         roçada mecanizada            área por lado; largura do lado na linha 2, a do canteiro na linha
+ *   area_tres_lados   roçada manual                largura e área de cada lado (os três numa linha)
+ *   extensao          limpeza de drenagem          km inicial e final, produção em km
+ *   dimensoes         remendos                     comprimento × largura × espessura, volume e toneladas
+ *   ponto             reparos em drenagem          ponto, km e o dispositivo
+ *   extensao_lados    roçada entre as cercas       metragem numa coluna por lado (com o nome do lado)
+ *   contagem          serviços contados num km     km e quantidade
  *
- * As colunas de lado saem dos nomes dos lados dos locais (`obra_trecho.lado_rotulos`): Sul/Norte na BR-060,
- * Leste/Oeste na BR-452. Sem React nem Supabase: o MCP usa este arquivo.
+ * As colunas de lado saem dos nomes dos lados dos locais (`obra_trecho.lado_rotulos`, ex.: Sul/Norte numa rodovia,
+ * Leste/Oeste noutra). Sem React nem Supabase: o MCP usa este arquivo.
  */
 import type { FrenteLayout, Lado, LadoRotulos } from '@/types/conserva'
 
@@ -62,7 +62,7 @@ export interface ColunaLayout {
 
 export interface LayoutPlanilha {
   layout: FrenteLayout
-  /** o que a planilha do cliente chama assim (para a tela e as mensagens) */
+  /** o uso típico do layout (para a tela e as mensagens) */
   exemplo: string
   /** 1 = coluna A, 2 = coluna B */
   colunaInicial: number
@@ -84,7 +84,7 @@ const NUM2 = '#,##0.00'
 export const LAYOUTS: Record<FrenteLayout, LayoutPlanilha> = {
   area_lado: {
     layout: 'area_lado',
-    exemplo: 'ROC. MEC.',
+    exemplo: 'roçada mecanizada',
     colunaInicial: 1,
     linhaCabecalho: 1,
     linhaDados: 3,
@@ -94,7 +94,7 @@ export const LAYOUTS: Record<FrenteLayout, LayoutPlanilha> = {
   },
   area_tres_lados: {
     layout: 'area_tres_lados',
-    exemplo: 'ROÇADA MANUAL',
+    exemplo: 'roçada manual',
     colunaInicial: 1,
     linhaCabecalho: 1,
     linhaDados: 3,
@@ -104,7 +104,7 @@ export const LAYOUTS: Record<FrenteLayout, LayoutPlanilha> = {
   },
   extensao: {
     layout: 'extensao',
-    exemplo: 'LIMPEZA DE DRENAGEM',
+    exemplo: 'limpeza de drenagem',
     colunaInicial: 2,
     linhaCabecalho: 2,
     linhaDados: 3,
@@ -114,7 +114,7 @@ export const LAYOUTS: Record<FrenteLayout, LayoutPlanilha> = {
   },
   dimensoes: {
     layout: 'dimensoes',
-    exemplo: 'CORREÇÃO DE PATOLOGIAS',
+    exemplo: 'remendos',
     colunaInicial: 1,
     linhaCabecalho: 1,
     linhaDados: 3,
@@ -124,7 +124,7 @@ export const LAYOUTS: Record<FrenteLayout, LayoutPlanilha> = {
   },
   ponto: {
     layout: 'ponto',
-    exemplo: 'RECUP. DRENAG. SUPERFICIAL',
+    exemplo: 'reparos em dispositivos de drenagem',
     colunaInicial: 2,
     linhaCabecalho: 2,
     linhaDados: 3,
@@ -134,7 +134,7 @@ export const LAYOUTS: Record<FrenteLayout, LayoutPlanilha> = {
   },
   extensao_lados: {
     layout: 'extensao_lados',
-    exemplo: 'APROPRIAÇÃO CERCA A CERCA',
+    exemplo: 'roçada entre as cercas',
     colunaInicial: 1,
     linhaCabecalho: 1,
     linhaDados: 3,
@@ -144,7 +144,7 @@ export const LAYOUTS: Record<FrenteLayout, LayoutPlanilha> = {
   },
   contagem: {
     layout: 'contagem',
-    exemplo: 'LIMPA RODAS',
+    exemplo: 'serviços contados num km',
     colunaInicial: 1,
     linhaCabecalho: 1,
     linhaDados: 3,
@@ -220,7 +220,7 @@ export function brDoLocal(nome: string): number | string {
 
 // ── Colunas ────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** As colunas da aba, na ordem da planilha do cliente. */
+/** As colunas da aba, na ordem da planilha de produção. */
 export function colunasDoLayout(
   layout: FrenteLayout,
   locais: readonly LocalPlanilha[]
@@ -420,7 +420,7 @@ export const UNIDADE_DO_TOTAL: Record<FrenteLayout, 'ha' | 'km' | 'm' | 't' | 'u
 
 // ── Nome do sentido ────────────────────────────────────────────────────────────────────────────────────────
 
-/** Sinônimos do lado quando o local não tem o nome (e a regra da Rota Verde: Sul/Leste = LD, Norte/Oeste = LE). */
+/** Sinônimos do lado quando o local não tem o nome (e a regra geral Sul/Leste = LD, Norte/Oeste = LE). */
 const SINONIMOS: { termo: string; lado: Lado }[] = [
   { termo: 'canteiro central', lado: 'CC' },
   { termo: 'canteiro c', lado: 'CC' },

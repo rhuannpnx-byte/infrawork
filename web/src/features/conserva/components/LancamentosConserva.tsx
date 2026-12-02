@@ -1,9 +1,11 @@
 /**
- * Lançamentos da conserva: uma aba por frente do contrato, a grade com as colunas da planilha do cliente, o período
- * (mês), os indicadores por unidade, o selo "conferir" (lançamento do campo sem GPS ou com o km longe da posição do
- * celular) e "alterado no SIGA", o lançamento pelo diálogo da Produção e a planilha (exportar e importar).
+ * Lançamentos da conserva: uma aba por frente do contrato, a grade com as colunas da planilha de produção do contrato,
+ * o período (mês), os indicadores por unidade, o selo "conferir" (lançamento do campo sem GPS ou com o km longe da
+ * posição do celular) e "alterado no SIGA", o lançamento pelo diálogo da Produção e a planilha (exportar e
+ * importar). A coluna Situação vem logo depois da data, para o selo aparecer sem rolar a grade; as demais seguem a
+ * ordem da planilha.
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { ChevronDown, Download, MoreHorizontal, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -31,10 +33,11 @@ import {
   gerarPlanilhaConserva,
   largurasDaLinha2,
   linhasDaAba,
+  quantidadeContada,
   valorDaColuna,
   type LinhaAba
 } from '@/lib/xlsx/conserva/exportar'
-import { colunasDoLayout, type ColunaLayout } from '@/lib/xlsx/conserva/layouts'
+import { colunasDoLayout, type ColunaLayout, type Lado } from '@/lib/xlsx/conserva/layouts'
 import { contar, rotuloLado } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -72,6 +75,21 @@ const casasDoFormato = (f?: string): number => {
   if (!f) return 2
   const m = /0\.(0+)/.exec(f)
   return m ? m[1]!.length : 0
+}
+
+/** Na ordem do sentido ("SUL/NORTE/CANTEIRO C."). */
+const ORDEM_SENTIDO: Lado[] = ['LD', 'LE', 'CC']
+
+/**
+ * A largura da linha na tela: a de cada lado lançado. A exportação põe na coluna Largura só a do canteiro (a dos lados
+ * vai na linha 2 da aba); a tela mostra a real. Lados com larguras diferentes saem na ordem do sentido.
+ */
+function larguraNaTela(li: LinhaAba): number[] {
+  const ws = ORDEM_SENTIDO.filter((x) => li.lados.includes(x))
+    .map((x) => li.porLado[x]?.largura_m)
+    .filter((w): w is number => w != null)
+    .map(Number)
+  return ws.length && ws.every((w) => w === ws[0]) ? [ws[0]!] : ws
 }
 
 function celula(v: string | number | null, c: ColunaLayout): ReactNode {
@@ -130,7 +148,7 @@ export function LancamentosConserva(): ReactNode {
   )
   const porId = useMemo(() => new Map(doContrato.map((l) => [l.id, l])), [doContrato])
 
-  // a grade da frente: as linhas e as colunas da aba do cliente
+  // a grade da frente: as linhas e as colunas da aba da planilha
   const grade = useMemo(() => {
     if (!frente) return null
     const daFrente = doContrato.filter((l) => l.frente_id === frente.id)
@@ -212,7 +230,7 @@ export function LancamentosConserva(): ReactNode {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Lançamentos da conserva"
-        subtitle="Produção por frente, nas colunas da planilha do cliente."
+        subtitle="Produção por frente, nas colunas da planilha de produção do contrato."
         actions={
           <>
             <Dropdown
@@ -333,7 +351,8 @@ export function LancamentosConserva(): ReactNode {
         ) : (
           <section
             aria-label="Frentes do contrato"
-            className="flex min-h-0 flex-col rounded border border-border bg-bg-panel"
+            // no celular a grade não encolhe até sumir sob os indicadores: a página rola e a grade tem altura própria
+            className="flex min-h-0 shrink-0 flex-col rounded border border-border bg-bg-panel sm:shrink"
           >
             <div
               role="tablist"
@@ -373,7 +392,7 @@ export function LancamentosConserva(): ReactNode {
             >
               {grade ? (
                 <div
-                  className="min-h-0 overflow-auto"
+                  className="max-h-[70vh] min-h-0 overflow-auto sm:max-h-none"
                   tabIndex={0}
                   role="region"
                   aria-label={`Lançamentos de ${frente?.nome}`}
@@ -382,19 +401,22 @@ export function LancamentosConserva(): ReactNode {
                     <thead className="sticky top-0 z-10 bg-bg-elevated">
                       <tr className="text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim">
                         {grade.colunas.map((c, i) => (
-                          <th
-                            key={i}
-                            className={cn(
-                              'whitespace-nowrap border-b border-border px-2 py-2 font-semibold',
-                              c.numero ? 'text-right' : 'text-left'
-                            )}
-                          >
-                            {c.titulo.trim()}
-                          </th>
+                          <Fragment key={i}>
+                            <th
+                              className={cn(
+                                'whitespace-nowrap border-b border-border px-2 py-2 font-semibold',
+                                c.numero ? 'text-right' : 'text-left'
+                              )}
+                            >
+                              {c.titulo.trim()}
+                            </th>
+                            {i === 0 ? (
+                              <th className="whitespace-nowrap border-b border-border px-2 py-2 text-left font-semibold">
+                                Situação
+                              </th>
+                            ) : null}
+                          </Fragment>
                         ))}
-                        <th className="border-b border-border px-2 py-2 text-left font-semibold">
-                          Situação
-                        </th>
                         <th className="w-20 border-b border-border px-2 py-2" aria-label="Ações" />
                       </tr>
                     </thead>
@@ -464,37 +486,56 @@ function LinhaGrade({
   const siga = doBanco.some((l) => l.alterado_siga)
   const rotulo = (l: LancamentoConserva): string =>
     l.lado ? rotuloLado(l.lado, l.lado_rotulo ? { [l.lado]: l.lado_rotulo } : null) : 'lançamento'
+  // serviço por contagem numa aba de extensão: a coluna de produção traz a quantidade, na unidade do serviço
+  const contada = quantidadeContada(linha, ctx.layout)
+  const unidade = (doBanco[0]?.unidade_plano ?? doBanco[0]?.unidade ?? 'un').trim() || 'un'
+  const conteudo = (c: ColunaLayout): ReactNode => {
+    if (c.campo === 'largura' && ctx.layout === 'area_lado') {
+      const ws = larguraNaTela(linha)
+      return ws.length ? (
+        ws.map((w) => formatNumber(w, casasDoFormato(c.numFmt))).join(' / ')
+      ) : (
+        <span className="text-text-faint">—</span>
+      )
+    }
+    if (c.campo === 'producao_km' && contada != null)
+      return `${formatNumber(contada, casasDoFormato(c.numFmt))} ${unidade}`
+    return celula(valorDaColuna(linha, c, ctx), c)
+  }
   return (
     <tr className="border-b border-border last:border-b-0 hover:bg-bg-hover">
       {colunas.map((c, i) => (
-        <td
-          key={i}
-          className={cn(
-            'whitespace-nowrap px-2 py-1.5',
-            c.numero ? 'text-right tabular' : 'text-left',
-            c.campo === 'obs' && 'max-w-[18rem] truncate whitespace-normal'
-          )}
-        >
-          {celula(valorDaColuna(linha, c, ctx), c)}
-        </td>
+        <Fragment key={i}>
+          <td
+            className={cn(
+              'whitespace-nowrap px-2 py-1.5',
+              c.numero ? 'text-right tabular' : 'text-left',
+              c.campo === 'obs' && 'max-w-[18rem] truncate whitespace-normal'
+            )}
+          >
+            {conteudo(c)}
+          </td>
+          {i === 0 ? (
+            <td className="px-2 py-1.5">
+              <span className="flex max-w-[9.5rem] flex-wrap gap-1">
+                {conferir.length ? (
+                  <Badge variant="warn" title={[...new Set(conferir)].join('. ')}>
+                    Conferir
+                  </Badge>
+                ) : null}
+                {siga ? (
+                  <Badge
+                    variant="danger"
+                    title="O lançamento foi alterado no SIGA depois de enviado: confira"
+                  >
+                    Alterado no SIGA
+                  </Badge>
+                ) : null}
+              </span>
+            </td>
+          ) : null}
+        </Fragment>
       ))}
-      <td className="whitespace-nowrap px-2 py-1.5">
-        <span className="inline-flex flex-wrap gap-1">
-          {conferir.length ? (
-            <Badge variant="warn" title={[...new Set(conferir)].join('. ')}>
-              Conferir
-            </Badge>
-          ) : null}
-          {siga ? (
-            <Badge
-              variant="danger"
-              title="O lançamento foi alterado no SIGA depois de enviado: confira"
-            >
-              Alterado no SIGA
-            </Badge>
-          ) : null}
-        </span>
-      </td>
       <td className="whitespace-nowrap px-2 py-1.5 text-right">
         {ro || doBanco.length === 0 ? null : doBanco.length === 1 ? (
           <>

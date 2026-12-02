@@ -1,5 +1,5 @@
 /**
- * Abre a planilha do cliente sem estourar a memória. A do contrato 10 tem 3 MB de nomes definidos (quase todos
+ * Abre a planilha de produção sem estourar a memória. A do contrato 10 tem 3 MB de nomes definidos (quase todos
  * #REF!) e formata as colunas até o fim da folha (`<col min="14" max="16384" style=…>`); o ExcelJS expande os
  * dois célula a célula e a leitura passa de 3 GB. Antes de entregar ao ExcelJS, os nomes definidos e os vínculos
  * externos saem e as faixas de coluna são cortadas em 60 colunas. Os dados e as fórmulas ficam como estão.

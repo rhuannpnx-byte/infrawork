@@ -258,7 +258,7 @@ export function FrenteDialog({
           <DialogTitle>{frente ? `Frente ${frente.nome}` : 'Nova frente de serviço'}</DialogTitle>
           <DialogDescription>
             A frente agrupa os serviços lançados juntos e é uma aba da planilha de produção do
-            cliente.
+            contrato.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="min-h-0 space-y-3 overflow-y-auto">
@@ -273,7 +273,7 @@ export function FrenteDialog({
               <Input
                 value={nome}
                 onChange={(e) => setNome(e.target.value)}
-                placeholder="Ex.: ROC. MEC."
+                placeholder="Ex.: Roçada mecanizada"
                 data-foco-inicial=""
               />
             </Campo>
@@ -299,7 +299,7 @@ export function FrenteDialog({
           </div>
           <Campo
             rotulo="Layout da aba"
-            dica={`Como a planilha do cliente: ${LAYOUTS[layout].exemplo}.`}
+            dica={`As colunas da aba na planilha de produção. Uso típico: ${LAYOUTS[layout].exemplo}.`}
           >
             <Select value={layout} onChange={(e) => setLayout(e.target.value as FrenteLayout)}>
               {FRENTE_LAYOUTS.map((l) => (

@@ -1,15 +1,20 @@
 /**
- * Planilha de produção da conserva no formato do cliente ("PROD. DIARIA <obra> <contrato>.xlsx"): uma aba por
- * frente, com as colunas, a linha de totais, as fórmulas (com o valor calculado gravado), os formatos, as larguras,
- * o cabeçalho em negrito e o congelamento da planilha original de cada layout (`layouts.ts`).
+ * Planilha de produção do contrato ("Produção diária <obra> contrato <número>.xlsx"): uma aba por frente, com as
+ * colunas, a linha de totais, as fórmulas (com o valor calculado gravado), os formatos, as larguras, o cabeçalho em
+ * negrito e o congelamento de cada layout (`layouts.ts`).
  *
  * Um lançamento por lado vira uma linha só quando data, executor, serviço, local, km e observação coincidem (a
  * roçada manual com três lados é uma linha). A ordem do km digitado (crescente ou decrescente) vem das estacas
  * guardadas no lançamento; o banco guarda a faixa em ordem crescente.
  *
+ * Serviço por contagem numa aba de extensão (poda, sepultamento de animais numa aba de limpeza de drenagem): a
+ * quantidade vai digitada (sem fórmula) na coluna de produção da linha, e a importação a lê de volta; o total da
+ * aba continua em km (a soma das extensões, sem as contagens).
+ *
  * `linhasDaAba` é a mesma montagem para a grade da tela. Sem React nem Supabase (o MCP usa).
  */
 import ExcelJS from 'exceljs'
+import type { ModoMedicao } from '@/lib/medida/calculo'
 import {
   LAYOUTS,
   brDoLocal,
@@ -56,6 +61,8 @@ export interface LancamentoPlanilha {
   toneladas_reais?: number | null
   /** fator do serviço (toneladas = volume × fator na correção de patologias) */
   medida_fator?: number | null
+  /** forma de medir do serviço: o de contagem numa aba de extensão leva a quantidade na coluna de produção */
+  modo_medicao?: ModoMedicao | null
 }
 
 export interface LocalExport extends LocalPlanilha, NumeracaoLocal {}
@@ -113,6 +120,20 @@ function obsDoLancamento(l: LancamentoPlanilha): string {
 
 const ORDEM_LADO: Record<Lado, number> = { LD: 0, CC: 1, LE: 2 }
 
+/** Serviço por contagem numa aba de extensão: a quantidade vai na coluna de produção da linha. */
+const contadoNaExtensao = (layout: FrenteLayout, l: LancamentoPlanilha): boolean =>
+  layout === 'extensao' && l.modo_medicao === 'contagem'
+
+/** A quantidade da linha de serviço por contagem numa aba de extensão (a mesma em cada lado); null nas demais. */
+export function quantidadeContada(li: LinhaAba, layout: FrenteLayout): number | null {
+  const um = li.lancamentos[0]
+  return um && contadoNaExtensao(layout, um) ? Number(um.qtd) : null
+}
+
+/** A extensão da linha em km (o que a coluna de produção da aba de extensão soma). */
+const extensaoKm = (li: LinhaAba): number | null =>
+  li.kmIni != null && li.kmFim != null ? arred(Math.abs(li.kmFim - li.kmIni), 6) : null
+
 /** As linhas da aba de uma frente, na ordem (data, local, km). */
 export function linhasDaAba(
   frente: FrenteExport,
@@ -142,9 +163,18 @@ export function linhasDaAba(
     const { ini, fim } = kmsDoLancamento(l, local)
     const executor = (l.equipamento ?? l.equipe ?? '').trim()
     const obs = obsDoLancamento(l)
-    const chave = [l.data, executor, l.servico, l.trecho_id ?? '', ini ?? '', fim ?? '', obs].join(
-      '|'
-    )
+    // a linha de contagem leva uma quantidade só: lados com quantidades diferentes ficam em linhas separadas
+    const qtd = contadoNaExtensao(frente.layout, l) ? Number(l.qtd) : ''
+    const chave = [
+      l.data,
+      executor,
+      l.servico,
+      l.trecho_id ?? '',
+      ini ?? '',
+      fim ?? '',
+      obs,
+      qtd
+    ].join('|')
     const existente = spec.reagrupa ? porChave.get(chave) : undefined
     if (existente && l.lado && !existente.porLado[l.lado]) {
       existente.lados.push(l.lado)
@@ -304,7 +334,7 @@ export function valorDaColuna(
     case 'producao':
       return um.comprimento_m ?? null
     case 'producao_km':
-      return li.kmIni != null && li.kmFim != null ? arred(Math.abs(li.kmFim - li.kmIni), 6) : null
+      return quantidadeContada(li, ctx.layout) ?? extensaoKm(li)
   }
 }
 
@@ -320,9 +350,12 @@ export interface EntradaPlanilhaConserva {
   locais: LocalExport[]
 }
 
-/** "PROD. DIARIA <obra> <contrato>.xlsx", sem os caracteres que o sistema de arquivos recusa. */
+/** "Produção diária <obra> contrato <número>.xlsx", sem os caracteres que o sistema de arquivos recusa. */
 export function nomeArquivoConserva(obraCodigo: string, contratoNumero: string): string {
-  return `PROD. DIARIA ${obraCodigo} ${contratoNumero}.xlsx`.replace(/[\\/:*?"<>|]+/g, '-')
+  return `Produção diária ${obraCodigo} contrato ${contratoNumero}.xlsx`.replace(
+    /[\\/:*?"<>|]+/g,
+    '-'
+  )
 }
 
 /** Nome da aba: o da frente, até 31 caracteres e sem os que o Excel recusa; sem repetir. */
@@ -431,6 +464,8 @@ export function escreverAba(
       case 'metragem':
         return li.kmIni == null ? null : desc ? `(${kmI}-${kmF})*1000` : `(${kmF}-${kmI})*1000`
       case 'producao_km':
+        // serviço por contagem: a quantidade digitada, sem fórmula
+        if (quantidadeContada(li, frente.layout) != null) return null
         return li.kmIni == null ? null : desc ? `${kmI}-${kmF}` : `${kmF}-${kmI}`
       case 'km_fim':
         return frente.layout === 'dimensoes' && li.kmIni != null
@@ -499,10 +534,21 @@ export function escreverAba(
         )
     } else if (frente.layout === 'extensao') {
       const c = achar('producao_km')
+      const ki = achar('km_ini')
+      const kf = achar('km_fim')
+      // com linha de contagem a coluna de produção mistura unidades: o total soma as extensões pelos km
+      const comContagem = linhas.some((li) => quantidadeContada(li, frente.layout) != null)
+      const km = linhas.reduce((s, li) => s + (extensaoKm(li) ?? 0), 0)
       if (c)
         marcar(
           c,
-          { formula: `SUM(${faixa(c)})`, result: numero(soma(c)) } as ExcelJS.CellFormulaValue,
+          {
+            formula:
+              comContagem && ki && kf
+                ? `SUMPRODUCT(ABS(${faixa(kf)}-${faixa(ki)}))`
+                : `SUM(${faixa(c)})`,
+            result: numero(km)
+          } as ExcelJS.CellFormulaValue,
           '#,##0.000'
         )
     } else if (frente.layout === 'extensao_lados') {

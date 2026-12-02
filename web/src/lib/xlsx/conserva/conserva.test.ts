@@ -110,11 +110,22 @@ const frente = (
   ]
 })
 
+/** Serviço por contagem numa frente de extensão (a poda na limpeza de drenagem). */
+const contado = (id: string, descricao: string): FrenteCadastro['servicos'][number] => ({
+  item_orcamentario_id: id,
+  descricao,
+  unidade: 'un',
+  modo_medicao: 'contagem',
+  medida_fator: 1
+})
+const LIMPEZA = frente('f3', 'LIMPEZA DE DRENAGEM', 'extensao', 'extensao', 0.001)
+LIMPEZA.servicos.push(contado('s-poda', 'Poda de árvores'))
+
 const CAD: CadastroImportacao = {
   frentes: [
     frente('f1', 'ROC. MEC.', 'area_lado', 'extensao_largura', 0.0001, 'equipamento'),
     frente('f2', 'ROÇADA MANUAL', 'area_tres_lados', 'extensao_largura', 0.0001),
-    frente('f3', 'LIMPEZA DE DRENAGEM', 'extensao', 'extensao', 0.001),
+    LIMPEZA,
     frente('f4', 'CORREÇÃO DE PATOLOGIAS', 'dimensoes', 'dimensoes', 2.4),
     frente('f5', 'RECUP. DRENAG. SUPERFICIAL', 'ponto', 'contagem', 1),
     frente('f6', 'APROPRIAÇÃO CERCA A CERCA', 'extensao_lados', 'extensao', 1),
@@ -209,6 +220,34 @@ const LANCS: LancamentoPlanilha[] = [
     lado: 'CC',
     chuva: true
   }),
+  // poda (serviço por contagem na aba de extensão): 3 árvores nos dois lados no mesmo km (uma linha só, a mesma
+  // quantidade em cada lado) e 2 no canteiro, num trecho de 600 m
+  ...(['LD', 'LE'] as const).map((lado) =>
+    lanc({
+      frente_id: 'f3',
+      item_orcamentario_id: 's-poda',
+      servico: 'Poda de árvores',
+      modo_medicao: 'contagem',
+      data: '2026-11-21',
+      equipe: 'EQ.05',
+      posicao_inicio_m: 8000,
+      posicao_fim_m: 8000,
+      lado,
+      qtd: 3
+    })
+  ),
+  lanc({
+    frente_id: 'f3',
+    item_orcamentario_id: 's-poda',
+    servico: 'Poda de árvores',
+    modo_medicao: 'contagem',
+    data: '2026-11-22',
+    equipe: 'EQ.05',
+    posicao_inicio_m: 9000,
+    posicao_fim_m: 9600,
+    lado: 'CC',
+    qtd: 2
+  }),
   // remendo com toneladas reais
   lanc({
     frente_id: 'f4',
@@ -260,7 +299,7 @@ async function exportar(): Promise<ExcelJS.Workbook> {
     lancamentos: LANCS,
     locais: [BR060, BR452]
   })
-  expect(r.nomeArquivo).toBe('PROD. DIARIA DEMO 010-26.xlsx')
+  expect(r.nomeArquivo).toBe('Produção diária DEMO contrato 010-26.xlsx')
   return abrirPlanilhaConserva(new Uint8Array(await r.blob.arrayBuffer()))
 }
 
@@ -298,7 +337,30 @@ describe('exportar', () => {
     expect(pat.getCell('M3').value).toBe(14.82)
     const limp = wb.getWorksheet('LIMPEZA DE DRENAGEM')!
     expect(limp.getCell('J3').value).toBe('CHUVA')
-    expect((limp.getCell('H1').value as { formula: string }).formula).toBe('SUM(H3:H3)')
+    expect(limp.getCell('H3').formula).toBe('G3-F3')
+    // poda: a quantidade digitada na coluna de produção, sem fórmula; os dois lados numa linha
+    expect(limp.getCell('C4').value).toBe('Poda de árvores')
+    expect(limp.getCell('H4').value).toBe(3)
+    expect(limp.getCell('H4').formula).toBeUndefined()
+    expect(limp.getCell('I4').value).toBe('SUL/NORTE')
+    expect(limp.getCell('H5').value).toBe(2)
+    // o total da aba continua em km: a soma das extensões, sem as contagens
+    const tot = limp.getCell('H1').value as { formula: string; result: number }
+    expect(tot.formula).toBe('SUMPRODUCT(ABS(G3:G5-F3:F5))')
+    expect(tot.result).toBeCloseTo(0.4 + 0.6, 6)
+  })
+
+  it('a aba de extensão sem serviço por contagem soma a coluna de produção', async () => {
+    const r = await gerarPlanilhaConserva({
+      obraCodigo: 'DEMO',
+      contrato: { numero: '010-26' },
+      frentes: [{ id: 'f3', nome: 'LIMPEZA DE DRENAGEM', layout: 'extensao' }],
+      lancamentos: LANCS.filter((l) => l.frente_id === 'f3' && !l.modo_medicao),
+      locais: [BR060, BR452]
+    })
+    const wb = await abrirPlanilhaConserva(new Uint8Array(await r.blob.arrayBuffer()))
+    const tot = wb.getWorksheet('LIMPEZA DE DRENAGEM')!.getCell('H1').value as { formula: string }
+    expect(tot.formula).toBe('SUM(H3:H3)')
   })
 
   it('ida e volta: o arquivo exportado importa os mesmos lançamentos', async () => {
@@ -338,7 +400,20 @@ describe('exportar', () => {
       lado: 'LE'
     })
     expect((remendo.materiais as { quantidade: number }[])[0]!.quantidade).toBe(14.82)
-    expect(regs.find((x) => x.frente_id === 'f3')!.chuva).toBe(true)
+    expect(regs.find((x) => x.frente_id === 'f3' && x.lado === 'CC')!.chuva).toBe(true)
+    // poda: a quantidade volta da coluna de produção (3 em cada lado, 2 no canteiro), sem o aviso de 1 un
+    expect(
+      regs
+        .filter((x) => x.item_orcamentario_id === 's-poda')
+        .map((x) => [x.lado, x.quantidade, x.posicao_inicio_m, x.posicao_fim_m])
+    ).toEqual([
+      ['LD', 3, 8000, 8000],
+      ['LE', 3, 8000, 8000],
+      ['CC', 2, 9000, 9600]
+    ])
+    const podas = r.lancamentos.filter((l) => l.servico === 'Poda de árvores')
+    expect(podas.flatMap((l) => l.avisos).join(' ')).not.toMatch(/uma ocorrência por linha/)
+    expect(podas[0]!.medida).toBe('3 un')
     expect(regs.find((x) => x.frente_id === 'f7')!.quantidade).toBe(4)
     expect(regs.find((x) => x.frente_id === 'f5')).toMatchObject({
       quantidade: 1,
@@ -349,7 +424,7 @@ describe('exportar', () => {
   })
 })
 
-// ── problemas da planilha do cliente ─────────────────────────────────────────────────────────────────────────
+// ── problemas da planilha de produção ────────────────────────────────────────────────────────────────────────
 
 async function planilhaCliente(): Promise<ExcelJS.Workbook> {
   const wb = new ExcelJS.Workbook()
@@ -439,7 +514,7 @@ async function planilhaCliente(): Promise<ExcelJS.Workbook> {
   return abrirPlanilhaConserva(new Uint8Array(buf as ArrayBuffer))
 }
 
-describe('importar a planilha do cliente', () => {
+describe('importar a planilha de produção', () => {
   it('mostra cada problema conhecido na prévia', async () => {
     const wb = await planilhaCliente()
     const abas = lerPlanilhaConserva(wb)
@@ -492,5 +567,70 @@ describe('importar a planilha do cliente', () => {
     expect(r.avisosGerais.join(' ')).toMatch(
       /o nome fala em EQ\.04, mas os lançamentos são de EQ\.01/
     )
+  })
+})
+
+describe('serviço por contagem na aba de extensão', () => {
+  it('sem a quantidade digitada (a coluna de produção com a fórmula do km), uma ocorrência por linha', async () => {
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet('LIMPEZA DE DRENAGEM')
+    ws.getCell('H1').value = { formula: 'SUM(H3:H4)', result: 0.6 }
+    ws.getRow(2).values = [
+      null,
+      'Data',
+      'DESCRIÇÃO',
+      'EQUIPE',
+      'BR',
+      'KM INICIAL',
+      'KM FINAL',
+      'PRODUÇÃO KM',
+      'SENTIDO',
+      'OBS:'
+    ]
+    ws.getRow(3).values = [
+      null,
+      new Date(Date.UTC(2026, 9, 6)),
+      'Reparo na drenagem',
+      'EQ.05',
+      60,
+      179.5,
+      180.1,
+      { formula: 'G3-F3', result: 0.6 },
+      'SUL',
+      'TRO'
+    ]
+    ws.getRow(4).values = [
+      null,
+      new Date(Date.UTC(2026, 9, 7)),
+      'Poda de árvores',
+      'EQ.05',
+      60,
+      201,
+      201,
+      { formula: 'G4-F4', result: 0 },
+      'SUL/NORTE'
+    ]
+    const buf = await wb.xlsx.writeBuffer()
+    const abas = lerPlanilhaConserva(
+      await abrirPlanilhaConserva(new Uint8Array(buf as ArrayBuffer))
+    )
+    expect(abas[0]!.linhas.map((l) => l.producaoDigitada)).toEqual([null, null])
+    const f3: FrenteCadastro = {
+      ...LIMPEZA,
+      servicos: [...LIMPEZA.servicos, contado('s-reparo', 'Reparo na drenagem')]
+    }
+    const cad: CadastroImportacao = { ...CAD, frentes: [f3] }
+    const r = montarImportacao(abas, cad, sugerirMapeamento(abas, cad), { hojeISO: '2026-12-01' })
+    expect(r.lancamentos.flatMap((l) => l.erros)).toEqual([])
+    const reparo = r.lancamentos.filter((l) => l.linha === 3)
+    expect(reparo.map((l) => l.registro!.quantidade)).toEqual([1])
+    expect(reparo[0]!.avisos.join(' ')).toMatch(/uma ocorrência por linha \(1 un\)/)
+    const poda = r.lancamentos.filter((l) => l.linha === 4)
+    expect(poda.map((l) => [l.lado, l.registro!.quantidade])).toEqual([
+      ['LD', 1],
+      ['LE', 1]
+    ])
+    // o total da aba é o da planilha (a extensão dos km), não muda pela contagem
+    expect(r.totais[0]).toMatchObject({ totalPlanilha: 0.6, totalInfraWork: 0.6 })
   })
 })

@@ -96,17 +96,18 @@ export const conserva = ferramenta({
     'forma de medir e as frentes) | servico_salvar (servico: cria ou altera o serviço lançável sem passar pelo ' +
     'orçamento: descricao, unidade e a forma de medir; preço de venda não entra aqui) | equipamentos | ' +
     'equipamento_salvar (sem id cria: veiculo_id da frota + apelido do campo, ex. "TP 01", e a equipe) | ' +
-    'equipamento_excluir | planilha_exportar (a planilha de produção do contrato no formato do cliente, ' +
-    '"PROD. DIARIA <obra> <contrato>.xlsx" em base64: uma aba por frente, com as colunas, fórmulas e totais da ' +
-    'planilha original; contrato pelo id ou pelo numero; de/ate opcionais) | planilha_importar (o arquivo do ' +
-    'cliente em arquivo_base64 ou url, para um contrato: sem confirmar devolve a prévia, com as associações ' +
+    'equipamento_excluir | planilha_exportar (a planilha de produção do contrato, "Produção diária <obra> ' +
+    'contrato <número>.xlsx" em base64: uma aba por frente, com as colunas, fórmulas e totais do layout de cada ' +
+    'frente; contrato pelo id ou pelo numero; de/ate opcionais) | planilha_importar (a planilha de produção do ' +
+    'contrato em arquivo_base64 ou url: sem confirmar devolve a prévia, com as associações ' +
     'sugeridas aba → frente, BR → local, descrição → serviço e nome → equipe/equipamento, os totais da planilha ao ' +
     'lado dos recalculados e os problemas de cada linha; corrija as associações em mapeamento e confirme; grava ' +
     'por producao_salvar com origem importacao e devolve importacao_id, que producao.desfazer_importacao desfaz). ' +
     'Forma de medir (modo_medicao): quantidade (digitada), extensao (posição final − ' +
     'inicial), extensao_largura (× largura), dimensoes (comprimento × largura × espessura), contagem (digitada, ' +
     'com posição e lado); medida_fator leva metros, m² ou m³ à unidade do serviço (ha 0.0001, km 0.001, t 2.4). ' +
-    'layout é o desenho da aba da planilha do cliente. O lançamento é em producao.',
+    'layout é o desenho da aba na planilha de produção; serviço por contagem numa aba de extensão leva a ' +
+    'quantidade na coluna de produção (sem ela, a importação conta 1 por linha). O lançamento é em producao.',
   entrada: {
     acao: z.enum([
       'contratos',
@@ -364,7 +365,7 @@ export const conserva = ferramenta({
         return { excluido: id() }
       }
 
-      // ── planilha de produção do cliente ──
+      // ── planilha de produção do contrato ──
       case 'planilha_exportar': {
         const c = await dadosDoContrato(a.obra_id, a.id, a.numero)
         const linhas = c.frentes.length

@@ -7,7 +7,7 @@ import { RequireConserva } from '@/features/conserva/components/RequireConserva'
 
 const PAPEIS = ['god', 'adm', 'engenheiro', 'apoio'] as const
 
-/** Lançamentos da obra de conserva: por frente, no layout da planilha do cliente. */
+/** Lançamentos da obra de conserva: por frente, no layout da planilha de produção do contrato. */
 export function AcompanhamentoConservaPage(): ReactNode {
   return (
     <RequireRole allow={[...PAPEIS]} pageTitle="Lançamentos da conserva">

@@ -103,8 +103,8 @@ rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.e
 - **Obra de conserva** (contrato recorrente de manutenção de rodovia): obras.definir_modalidade "conserva" (só god
   e adm; a empresa precisa da capacidade conserva em empresa_capacidade). Não tem planilha de venda com
   composição, cronograma nem linha de base; obras.prontidao responde com as etapas dela. Cadastro pela ferramenta
-  **conserva**: contratos (a obra pode ter mais de um), frentes de serviço (cada uma com o layout da aba da
-  planilha do cliente e o executor: equipe ou equipamento), os serviços de cada frente, o serviço lançável
+  **conserva**: contratos (a obra pode ter mais de um), frentes de serviço (cada uma com o layout da aba na
+  planilha de produção e o executor: equipe ou equipamento), os serviços de cada frente, o serviço lançável
   (servico_salvar cria o serviço do orçamento sem composição já com a forma de medir; preço de venda não entra) e
   os equipamentos da obra (veículo da frota com o apelido do campo, ex. "TP 01", e a equipe dele). No lançamento
   (producao): frente_id é exigida quando o serviço está em mais de uma frente ativa (numa só, o banco preenche);
@@ -113,11 +113,14 @@ rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.e
   calcula o km pela posição do celular com o traçado do eixo (trechos.geometria) e os marcos de km
   (trechos.marcos_salvar, [{km, lat, lng}]); o lançamento guarda a posição do celular e gps_desvio_m é a maior
   diferença, em metros, entre o km lançado e o km pelo celular (null = lançado sem GPS): mais de 300 m merece
-  conferência. Planilha de produção do cliente ("PROD. DIARIA <obra> <contrato>"), uma aba por frente:
-  conserva.planilha_exportar gera o arquivo do contrato com as colunas, fórmulas e totais da original;
-  conserva.planilha_importar lê o arquivo do cliente (prévia sem confirmar: associações sugeridas, totais da
+  conferência. Planilha de produção do contrato ("Produção diária <obra> contrato <número>"), uma aba por frente:
+  conserva.planilha_exportar gera o arquivo do contrato com as colunas, fórmulas e totais do layout de cada frente;
+  conserva.planilha_importar lê a planilha de produção (prévia sem confirmar: associações sugeridas, totais da
   planilha × recalculados e os problemas de cada linha, como km em texto, data só na primeira linha do dia, ano
-  errado, equipe sem padrão e fórmula errada da planilha). Um lançamento por lado: "NORTE/SUL" vira dois. O
+  errado, equipe sem padrão e fórmula errada da planilha). Serviço por contagem numa aba de extensão (poda numa
+  aba de limpeza de drenagem): a exportação põe a quantidade digitada na coluna de produção da linha e a
+  importação a lê de volta; sem número digitado ali (só a fórmula do km), conta 1 por linha. O total da aba
+  continua em km. Um lançamento por lado: "NORTE/SUL" vira dois. O
   InfraWork recalcula as quantidades pelas medidas e não copia o total da planilha; mostre ao usuário as
   diferenças antes de confirmar. Desfaz com producao.desfazer_importacao.
 - **Estoque** (ferramenta estoque): tanques de material betuminoso e depósitos da obra, cada um num ponto do mapa.

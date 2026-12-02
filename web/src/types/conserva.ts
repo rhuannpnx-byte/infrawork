@@ -29,7 +29,7 @@ export interface ObraContrato {
   updated_at: string
 }
 
-/** O desenho da aba da planilha do cliente (e do formulário do lançamento). */
+/** O desenho da aba na planilha de produção (e do formulário do lançamento). */
 export type FrenteLayout =
   | 'area_lado'
   | 'area_tres_lados'
@@ -68,7 +68,7 @@ export interface ObraFrenteServico {
   frente_id: string
   item_orcamentario_id: string
   obra_id: string
-  /** o nome do serviço dentro da frente, quando a planilha do cliente usa outro */
+  /** o nome do serviço dentro da frente, quando a planilha de produção usa outro */
   rotulo: string | null
   ordem: number
 }

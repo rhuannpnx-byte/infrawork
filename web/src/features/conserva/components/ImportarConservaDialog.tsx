@@ -1,5 +1,5 @@
 /**
- * Importação da planilha de produção do cliente ("PROD. DIARIA …"), com prévia: cada aba vira uma frente, a BR vira
+ * Importação da planilha de produção do contrato, com prévia: cada aba vira uma frente, a BR vira
  * o local, a descrição vira o serviço e o nome da equipe ou do trator vira o cadastro. A prévia mostra cada
  * problema da planilha (km em texto, data só na primeira linha do dia, ano errado, nome fora do padrão, fórmula
  * errada) e os totais da planilha ao lado dos recalculados. Grava por `producao_salvar` com origem importação.
@@ -209,7 +209,7 @@ export function ImportarConservaDialog({
         <DialogTitle>Importar a planilha de produção · contrato {contrato.numero}</DialogTitle>
         <DialogDescription>
           {passo === 'arquivo'
-            ? 'Envie o arquivo do cliente ("PROD. DIARIA …"): cada aba vira uma frente de serviço.'
+            ? 'Envie a planilha de produção do contrato (.xlsx): cada aba vira uma frente de serviço.'
             : passo === 'previa'
               ? 'Confira as associações e os problemas de cada linha. Nada é gravado antes de importar.'
               : passo === 'gravando'
@@ -224,7 +224,7 @@ export function ImportarConservaDialog({
         {passo === 'arquivo' ? (
           <div className="space-y-3 rounded border border-border bg-bg-panel p-3">
             <p className="text-sm text-text-muted">
-              As abas de memória de roçada (MemRoc) ficam de fora. As frentes do contrato{' '}
+              As abas de memória de quantidades ficam de fora. As frentes do contrato{' '}
               {contrato.numero} são associadas pelo nome da aba; você confirma ou troca na prévia.
             </p>
             <div className="flex items-center gap-2">
@@ -243,7 +243,7 @@ export function ImportarConservaDialog({
               type="file"
               accept=".xlsx,.xlsm"
               className="hidden"
-              aria-label="Planilha de produção do cliente (.xlsx)"
+              aria-label="Planilha de produção do contrato (.xlsx)"
               onChange={(e) => {
                 const f = e.target.files?.[0]
                 if (f) void escolher(f)

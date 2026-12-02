@@ -1,16 +1,18 @@
 /**
- * Importação da planilha de produção da conserva do cliente ("PROD. DIARIA …"), com prévia. Em duas etapas:
+ * Importação da planilha de produção do contrato, com prévia. Em duas etapas:
  *
  *   1. `lerPlanilhaConserva(wb)`: lê cada aba pelo cabeçalho (não pela posição), reconhece o layout e devolve as
  *      linhas cruas, com os problemas de leitura (data só na primeira linha do dia, km em texto com vírgula, totais
- *      na linha 2, cabeçalho em várias linhas). As abas de memória de roçada (MemRoc) ficam de fora (etapa 5).
+ *      na linha 2, cabeçalho em várias linhas). As abas de memória de quantidades ficam de fora (etapa 5).
  *   2. `montarImportacao(abas, cadastro, mapeamento)`: com a associação aba → frente, BR → local, descrição →
  *      serviço e nome → equipe ou equipamento (sugerida por `sugerirMapeamento`, confirmada na prévia), monta um
  *      lançamento por lado, recalcula a quantidade como o banco e compara com a planilha.
  *
  * Os lançamentos vão ao banco por `producao_salvar` com origem `importacao` (desfaz pela importação). Sentido →
  * lado: os nomes dos lados do local e, sem eles, Sul/Leste = LD, Norte/Oeste = LE, Canteiro = CC. "CHUVA" na
- * observação marca a chuva. Sem React nem Supabase: o MCP usa este arquivo.
+ * observação marca a chuva. Serviço por contagem numa aba de extensão: a quantidade digitada (sem fórmula) na coluna
+ * de produção, como a exportação escreve; sem ela (a fórmula do km), uma ocorrência por linha. Sem React nem
+ * Supabase: o MCP usa este arquivo.
  */
 import type ExcelJS from 'exceljs'
 import { calcularMedida, type ModoMedicao } from '@/lib/medida/calculo'
@@ -93,6 +95,12 @@ function numeroCel(cell: ExcelJS.Cell | undefined): { v: number | null; texto: s
   else if ((n.match(/\./g) ?? []).length > 1) n = n.replace(/\./g, '')
   const x = Number(n)
   return { v: Number.isFinite(x) ? x : null, texto: s }
+}
+
+/** A célula tem fórmula (própria ou compartilhada). */
+function ehFormula(cell: ExcelJS.Cell): boolean {
+  const v = cell.value
+  return v != null && typeof v === 'object' && ('formula' in v || 'sharedFormula' in v)
 }
 
 /** A célula faz parte de uma mesclagem e não é a primeira (o ExcelJS devolve nela o valor da primeira). */
@@ -181,6 +189,8 @@ export interface LinhaLida {
   ponto: number | null
   producao: number | null
   producaoTexto: string | null
+  /** o número digitado (sem fórmula) na coluna de produção da aba de extensão: a quantidade do serviço por contagem */
+  producaoDigitada: number | null
   qtd: number | null
   obs: string | null
   toneladasReal: number | null
@@ -263,7 +273,7 @@ function detectarLayout(
   return null
 }
 
-/** Lê as abas da planilha do cliente (etapa 1). */
+/** Lê as abas da planilha de produção (etapa 1). */
 export function lerPlanilhaConserva(wb: ExcelJS.Workbook): AbaLida[] {
   const out: AbaLida[] = []
   wb.eachSheet((ws) => out.push(lerAba(ws)))
@@ -285,7 +295,8 @@ function lerAba(ws: ExcelJS.Worksheet): AbaLida {
     anoComum: 0,
     periodo: null
   }
-  if (/^memroc/i.test(ws.name.replace(/\s+/g, ''))) {
+  // aba de memória de quantidades ("Memória de quantidades", "Mem. roçada 2")
+  if (/^mem(oria|roc)/.test(normalizar(ws.name).replace(/\s+/g, ''))) {
     base.ignorada = 'Memória de quantidades da roçada: fica para a etapa do mapa da rodovia.'
     return base
   }
@@ -472,6 +483,7 @@ function lerAba(ws: ExcelJS.Worksheet): AbaLida {
     }
     const totalCol = campos.get('total')
     const prod = numeroCel(col('producao'))
+    const celProdKm = col('producao_km')
     const linha: LinhaLida = {
       linha: r,
       data,
@@ -494,6 +506,7 @@ function lerAba(ws: ExcelJS.Worksheet): AbaLida {
       ponto: numeroCel(col('ponto')).v,
       producao: prod.v,
       producaoTexto: prod.texto,
+      producaoDigitada: celProdKm && !ehFormula(celProdKm) ? numeroCel(celProdKm).v : null,
       qtd: numeroCel(col('qtd')).v,
       obs: texto(col('obs')),
       // célula mesclada com a de cima (as toneladas de um grupo de remendos): conta uma vez, na primeira linha
@@ -834,10 +847,10 @@ export function montarImportacao(
         )
     }
     for (const l of a.linhas) {
-      total.totalPlanilha += Number(l.totalOriginal ?? 0)
-      const doLinha = montarLinha(a, l, frente, cad, mapa, opcoes)
+      const { lancamentos: doLinha, totalLinha } = montarLinha(a, l, frente, cad, mapa, opcoes)
+      total.totalPlanilha += Number(totalLinha ?? 0)
       let recusada = doLinha.length === 0
-      if (recusada) total.totalRecusado += Number(l.totalOriginal ?? 0)
+      if (recusada) total.totalRecusado += Number(totalLinha ?? 0)
       for (const x of doLinha) {
         lancamentos.push(x)
         if (x.erros.length || x.pular) {
@@ -858,6 +871,7 @@ export function montarImportacao(
   return { lancamentos, totais, avisosGerais }
 }
 
+/** Os lançamentos de uma linha da planilha e o total dela na unidade da aba (o que a planilha conta na linha). */
 function montarLinha(
   a: AbaLida,
   l: LinhaLida,
@@ -865,7 +879,7 @@ function montarLinha(
   cad: CadastroImportacao,
   mapa: Mapeamento,
   opcoes: OpcoesMontagem
-): LancamentoImportado[] {
+): { lancamentos: LancamentoImportado[]; totalLinha: number | null } {
   const layout = a.layout!
   const erros: string[] = []
   const avisos: string[] = []
@@ -1037,6 +1051,18 @@ function montarLinha(
   }
   const ladosParaMontar: (Lado | null)[] = lados.length ? lados : [null]
   const modo: ModoMedicao = servico?.modo_medicao ?? 'quantidade'
+  // serviço por contagem numa aba de extensão com a quantidade digitada na coluna de produção (a exportação do
+  // InfraWork escreve assim): a quantidade vem dali e o total da linha, em km, é a extensão dos km
+  const contagemNaProducao =
+    layout === 'extensao' &&
+    modo === 'contagem' &&
+    l.producaoDigitada != null &&
+    l.producaoDigitada > 0
+  const totalLinha = contagemNaProducao
+    ? l.kmIni != null && l.kmFim != null
+      ? arred(Math.abs(l.kmFim - l.kmIni), 6)
+      : 0
+    : l.totalOriginal
   const res = ladosParaMontar.map((lado, i) => {
     const errosLado = [...erros]
     const avisosLado =
@@ -1067,8 +1093,9 @@ function montarLinha(
     let quantidadeDigitada: number | null = null
     if (layout === 'contagem') quantidadeDigitada = l.qtd
     else if (layout === 'ponto') quantidadeDigitada = l.ponto ?? 1
+    else if (contagemNaProducao) quantidadeDigitada = l.producaoDigitada
     else if (modo === 'contagem') {
-      // serviço por contagem numa aba de extensão (poda, sepultamento): uma ocorrência por linha
+      // serviço por contagem numa aba de extensão (poda, sepultamento) sem a quantidade: uma ocorrência por linha
       quantidadeDigitada = 1
       if (i === 0) avisosLado.push('Serviço por contagem: uma ocorrência por linha (1 un).')
     }
@@ -1131,7 +1158,7 @@ function montarLinha(
         quantidadeAba = quantidadeDigitada
         break
     }
-    const original = originalLado !== undefined ? originalLado : i === 0 ? l.totalOriginal : 0
+    const original = originalLado !== undefined ? originalLado : i === 0 ? totalLinha : 0
     if (!errosLado.length && !pular && originalLado != null && quantidadeAba != null)
       compararComPlanilha(avisosLado, a, l, lado, originalLado, quantidadeAba)
     if (!errosLado.length && !pular && l.toneladasReal != null && l.toneladasReal > 200)
@@ -1144,7 +1171,9 @@ function montarLinha(
         ? `${fmt(l.comprimento ?? 0)} × ${fmt(l.largura ?? 0)} × ${fmt(l.espessura ?? 0, 3)} m`
         : layout === 'contagem' || layout === 'ponto'
           ? `${fmt(quantidadeDigitada ?? 0)}${l.producao != null ? ` · ${fmt(l.producao)} m` : ''}`
-          : `${metragem != null ? fmt(metragem, 1) : '—'} m${largura ? ` × ${fmt(largura)} m` : ''}`
+          : contagemNaProducao
+            ? `${fmt(quantidadeDigitada ?? 0)} ${servico?.unidade ?? 'un'}${metragem ? ` · ${fmt(metragem, 1)} m` : ''}`
+            : `${metragem != null ? fmt(metragem, 1) : '—'} m${largura ? ` × ${fmt(largura)} m` : ''}`
 
     const ok = !errosLado.length && !pular && servico && local && l.data && posIni != null
     const registro: Record<string, unknown> | null = ok
@@ -1208,7 +1237,7 @@ function montarLinha(
   if (
     todosOk &&
     !res.some((x) => x.porLado) &&
-    l.totalOriginal != null &&
+    totalLinha != null &&
     !(layout === 'extensao' && res.length > 1)
   )
     compararComPlanilha(
@@ -1216,10 +1245,10 @@ function montarLinha(
       a,
       l,
       null,
-      l.totalOriginal,
+      totalLinha,
       res.reduce((s0, x) => s0 + Number(x.quantidadeAba ?? 0), 0)
     )
-  return res.map(({ porLado: _porLado, ...x }) => x)
+  return { lancamentos: res.map(({ porLado: _porLado, ...x }) => x), totalLinha }
 }
 
 function compararComPlanilha(
