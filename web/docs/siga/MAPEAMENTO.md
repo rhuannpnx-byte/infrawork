@@ -257,14 +257,17 @@ equipamento e a mesma data.
 Todo item de contrato pertence a um projeto (`cdt_contrato_item.contrato_item_projeto_id`). O equipamento que
 trabalha em obras de projetos diferentes tem um item por projeto, e os preços podem ser diferentes. O conector
 escolhe o item de **cada linha**, pela obra e pelo serviço dela, entre os itens do equipamento ativos, não
-excluídos, do tipo do módulo e vigentes na data. É a regra com que o SIGA acerta o item das linhas (as procedures
-`proc_mvt_mve_transferir_id_contrato_2` e `proc_mvt_epp_transferir_id_contrato_2`):
+excluídos, do tipo do módulo e vigentes na data. A regra é a da área de equipamentos da empresa (2026-12-02): **o
+item do projeto da obra do lançamento; sem ele, o do projeto 0.034 - NFT** (`projeto_id` 52, o preço padrão da
+empresa). As procedures com que o SIGA acerta o item das linhas (`proc_mvt_mve_transferir_id_contrato_2` e
+`proc_mvt_epp_transferir_id_contrato_2`) também põem o projeto da obra primeiro, mas a da máquina cai em qualquer
+projeto da central de máquinas (`cdt_projeto.projeto_cmve = 'S'`) e a do pequeno porte não tem alternativa.
 
 | Módulo | Regra |
 |---|---|
-| Máquina e veículo (`MVE`) | Só entre os itens sem serviço ou com o serviço da linha. Obra de projeto normal (`cdt_projeto.projeto_cmve = 'N'`): o item do mesmo projeto da obra. Obra de projeto da central de máquinas (`'S'`): o item de projeto da central. Obra de projeto normal sem item próprio: o item de projeto da central (frota própria). No grupo escolhido: primeiro o item com o serviço da linha, depois o de início de vigência mais recente, depois o de maior número |
-| Pequeno porte (`EPP`) | Só o item do mesmo projeto da obra (sem a regra da central de máquinas e sem olhar o serviço); havendo mais de um, o de maior número. Tem de ser o mesmo nas duas pontas do período |
-| Os dois | Um item só que sirva, é ele. Nenhum que case com o projeto: o de menor número entre os vigentes (o que o SIGA web grava ao inserir, por não ordenar a consulta), com aviso na resposta de que o contrato é de outro projeto |
+| Máquina e veículo (`MVE`) | Só entre os itens sem serviço ou com o serviço da linha. O item do mesmo projeto da obra; sem ele, o do 0.034. No grupo escolhido: primeiro o item com o serviço da linha, depois o de início de vigência mais recente, depois o de maior número |
+| Pequeno porte (`EPP`) | O item do mesmo projeto da obra; sem ele, o do 0.034 (o serviço não tira ninguém); havendo mais de um no grupo, o de maior número. Tem de ser o mesmo nas duas pontas do período |
+| Os dois | Um item só que sirva, é ele. Nenhum do projeto da obra nem do 0.034: o de menor número entre os vigentes (o que o SIGA web grava ao inserir, por não ordenar a consulta), com aviso na resposta de que o contrato é de outro projeto |
 
 Com mais de um item vigente, o registro do envio (`integracao_documento.enviado.linhas[].contrato`) guarda o
 critério e os candidatos. O SIGA troca o item de linhas já gravadas (edição da linha, "Corrigir movimentações",

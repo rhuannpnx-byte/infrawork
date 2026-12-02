@@ -300,22 +300,23 @@ módulos do app de campo que só aparecem em obra ligada ao SIGA, com as mesmas 
   - **item de contrato pelo projeto da obra, por linha**. Todo item de contrato é de um projeto
     (`cdt_contrato_item.contrato_item_projeto_id`), e o equipamento que trabalha em obras de projetos diferentes
     tem um item por projeto, com preços que podem ser diferentes. Entre os itens do equipamento ativos, não
-    excluídos, do tipo do módulo e vigentes na data (`escolherItemDeContrato`, nas regras; é a regra com que o
-    SIGA acerta o item das linhas):
-    - máquina e veículo, só entre os itens sem serviço ou com o serviço da linha: obra de projeto normal leva o
-      item do mesmo projeto; obra de projeto da central de máquinas (`cdt_projeto.projeto_cmve = 'S'`), o item
-      de projeto da central; obra de projeto normal sem item próprio, o item de projeto da central (frota
-      própria). No grupo escolhido vem primeiro o item com o serviço da linha, depois o de início de vigência
-      mais recente, depois o de maior número;
-    - pequeno porte: só o item do mesmo projeto da obra (sem a regra da central de máquinas e sem olhar o
-      serviço) e, havendo mais de um, o de maior número. O item tem de ser o mesmo nas duas pontas do período;
-    - um item só que sirva, é ele; nenhum que case com o projeto, vale o de menor número entre os vigentes (o
-      que era feito antes) e a resposta leva `avisos` dizendo que o contrato usado é de outro projeto (o app
-      mostra na tela final);
+    excluídos, do tipo do módulo e vigentes na data (`escolherItemDeContrato`, nas regras). A regra é a da área
+    de equipamentos da empresa (2026-12-02): **o item do projeto da obra do lançamento; sem ele, o do projeto
+    0.034 - NFT** (`PROJETO_CONTRATO_PADRAO = 52`, o preço padrão da empresa). As procedures com que o SIGA
+    acerta o item das linhas também põem o projeto da obra primeiro, mas a da máquina cai em qualquer projeto da
+    central de máquinas (`cdt_projeto.projeto_cmve = 'S'`, mais de dez) e a do pequeno porte não tem alternativa:
+    - máquina e veículo, só entre os itens sem serviço ou com o serviço da linha. No grupo escolhido vem
+      primeiro o item com o serviço da linha, depois o de início de vigência mais recente, depois o de maior
+      número;
+    - pequeno porte: o serviço não tira ninguém e, havendo mais de um no grupo, vale o de maior número. O item
+      tem de ser o mesmo nas duas pontas do período;
+    - um item só que sirva, é ele; nenhum do projeto da obra nem do 0.034, vale o de menor número entre os
+      vigentes (o que era feito antes) e a resposta leva `avisos` dizendo que o contrato usado é de outro
+      projeto (o app mostra na tela final);
     - com mais de um item vigente, o registro do envio guarda, em cada linha de `enviado.linhas`, `contrato`
-      com o critério (`UNICO`, `PROJETO_DA_OBRA`, `PROJETO_CMVE`, `ALTERNATIVA_CMVE` ou `MENOR_ID`) e os
-      candidatos (número, projeto, se é da central, serviço, vigência e preço): é por ele que a simulação é
-      conferida;
+      com o critério (`UNICO`, `PROJETO_DA_OBRA`, `PROJETO_PADRAO` ou `MENOR_ID`; os envios de antes de
+      2026-12-02 podem trazer `PROJETO_CMVE` e `ALTERNATIVA_CMVE`, da regra anterior) e os candidatos (número,
+      projeto, se é da central, serviço, vigência e preço): é por ele que a simulação é conferida;
     - `parte_diaria_contexto` continua trazendo o contrato "do mês" e "do dia" de antes de a obra ser escolhida
       (o de menor número) e passa a trazer `contratos`, os itens do mês com o projeto de cada um: a prévia do
       valor do pequeno porte no app usa o do projeto da obra escolhida;

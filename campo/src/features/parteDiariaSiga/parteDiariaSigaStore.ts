@@ -574,7 +574,8 @@ export function errosEpp(s: ParteDiariaSigaState): ErroEpp[] {
 }
 
 /**
- * Preço do item de contrato que o período levaria: o do projeto da obra escolhida, pela mesma regra do servidor
+ * Preço do item de contrato que o período levaria: o do projeto da obra escolhida (sem ele, o do 0.034), pela mesma
+ * regra do servidor
  * (`escolherItemDeContrato`). Sem os itens do mês (contexto guardado por uma versão anterior do app) ou sem a obra,
  * vale o preço do contrato do mês.
  */
@@ -586,7 +587,6 @@ export function precoDoPeriodoEpp(c: ContextoEpp, epp: EppDraft): number {
       itensVigentesNaData(c.contratos ?? [], epp.dtInicial),
       {
         projetoId: obra.projetoId,
-        projetoCmve: obra.projetoCmve,
         servicoId: epp.servico?.id ?? null,
       },
     )

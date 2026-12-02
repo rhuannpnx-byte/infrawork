@@ -683,10 +683,9 @@ export async function avaliarInsercaoMve(
     }
     chefeLinha = chefe
 
-    // Item de contrato da linha: o do projeto da obra (ou o da central de máquinas), entre os vigentes no dia
+    // Item de contrato da linha: o do projeto da obra (ou, sem ele, o do 0.034), entre os vigentes no dia
     const escolha = escolherItemDeContrato('MVE', itensDoDia, {
       projetoId: obra.projetoId,
-      projetoCmve: obra.projetoCmve,
       servicoId: l.servicoExecutadoId,
     })
     if (!escolha) return recusa(422, 'SEM_CONTRATO_NA_DATA', `Não existe nenhum contrato vigente na data ${dataBR(dt)}`, extra)
@@ -793,9 +792,9 @@ export async function avaliarInsercaoEpp(
   if (erro) return recusa(422, erro.code, erro.mensagem, { campo: erro.campo })
   if (!servicoRow) return recusa(422, 'SERVICO_NAO_PERMITIDO', 'O serviço não está disponível para esta MVE e obra.', { campo: 'servico' })
 
-  // §4.5 #2/#3 — contrato EPP vigente nas duas datas e mesmo item. O item é o do projeto da obra do período,
-  // escolhido em cada ponta entre os vigentes nela.
-  const linhaDoContrato = { projetoId: obra.projetoId, projetoCmve: obra.projetoCmve, servicoId: p.servicoExecutadoId }
+  // §4.5 #2/#3 — contrato EPP vigente nas duas datas e mesmo item. O item é o do projeto da obra do período (ou,
+  // sem ele, o do 0.034), escolhido em cada ponta entre os vigentes nela.
+  const linhaDoContrato = { projetoId: obra.projetoId, servicoId: p.servicoExecutadoId }
   const cIni = escolherItemDeContrato('EPP', itensVigentesNaData(ctx.contratos, p.dtInicial), linhaDoContrato)
   const cFim = escolherItemDeContrato('EPP', itensVigentesNaData(ctx.contratos, p.dtFinal), linhaDoContrato)
   if (!cIni) return recusa(422, 'SEM_CONTRATO_NA_DATA', `Não existe nenhum contrato vigente na data ${dataBR(p.dtInicial)}`, { campo: 'dtInicial' })

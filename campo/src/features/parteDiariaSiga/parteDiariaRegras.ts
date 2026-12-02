@@ -391,14 +391,21 @@ export interface ItemContratoRegra {
 }
 
 /**
+ * Projeto do SIGA cujo item de contrato vale quando o equipamento não tem item no projeto da obra do lançamento: o
+ * 0.034 - NFT, o preço padrão da empresa. Um item fora dele é o preço daquela obra.
+ */
+export const PROJETO_CONTRATO_PADRAO = 52
+
+/**
  * Por que o item foi o escolhido:
  *  - UNICO: só havia um que servisse;
  *  - PROJETO_DA_OBRA: é do mesmo projeto da obra da linha;
- *  - PROJETO_CMVE: a obra é de projeto da central de máquinas e o item também;
- *  - ALTERNATIVA_CMVE: a obra é de projeto normal sem item próprio, e o item é da central de máquinas;
- *  - MENOR_ID: nenhum item é do projeto da obra; vale o de menor número, com aviso.
+ *  - PROJETO_PADRAO: o equipamento não tem item no projeto da obra, e o item é do 0.034 (`PROJETO_CONTRATO_PADRAO`);
+ *  - MENOR_ID: nenhum item é do projeto da obra nem do 0.034; vale o de menor número, com aviso.
+ * Envios gravados antes de 2026-12-02 podem trazer PROJETO_CMVE e ALTERNATIVA_CMVE: a regra anterior caía em qualquer
+ * projeto da central de máquinas.
  */
-export type CriterioContrato = 'UNICO' | 'PROJETO_DA_OBRA' | 'PROJETO_CMVE' | 'ALTERNATIVA_CMVE' | 'MENOR_ID'
+export type CriterioContrato = 'UNICO' | 'PROJETO_DA_OBRA' | 'PROJETO_PADRAO' | 'MENOR_ID'
 
 export interface EscolhaContrato<T extends ItemContratoRegra> {
   item: T
@@ -413,8 +420,6 @@ export interface EscolhaContrato<T extends ItemContratoRegra> {
 export interface LinhaDoContrato {
   /** cdt_obra.obra_projeto_id */
   projetoId: number | null
-  /** cdt_projeto.projeto_cmve do projeto da obra */
-  projetoCmve: boolean
   servicoId: number | null
 }
 
@@ -428,21 +433,20 @@ export function itensVigentesNaData<T extends ItemContratoRegra>(itens: T[], dt:
 
 /**
  * O item de contrato de uma linha, entre os itens do equipamento ativos, não excluídos, do tipo do módulo e
- * vigentes na data (`vigentes`). É a regra com que o SIGA acerta o item das linhas
- * (proc_mvt_mve_transferir_id_contrato_2 e proc_mvt_epp_transferir_id_contrato_2):
+ * vigentes na data (`vigentes`). Na máquina e no veículo (`MVE`) só contam os itens sem serviço ou com o serviço da
+ * linha; no pequeno porte (`EPP`) o serviço não tira ninguém.
+ *  a. o item do mesmo projeto da obra do lançamento;
+ *  b. não havendo, o item do projeto 0.034 - NFT (`PROJETO_CONTRATO_PADRAO`), o preço padrão da empresa;
+ *  c. dentro do grupo, na máquina e no veículo: primeiro o item com o serviço da linha, depois o de início de
+ *     vigência mais recente, depois o de maior número; no pequeno porte, o de maior número (lá vale o último lido).
  *
- * Máquina e veículo (`MVE`), só entre os itens sem serviço ou com o serviço da linha:
- *  a. obra de projeto normal: o item do mesmo projeto da obra; obra de projeto da central de máquinas (CMVE): o item
- *     de projeto CMVE;
- *  b. não havendo, e a obra sendo de projeto normal: o item de projeto CMVE (frota própria sem item no projeto);
- *  c. dentro do grupo: primeiro o item com o serviço da linha, depois o de início de vigência mais recente, depois
- *     o de maior número.
+ * É a regra da área de equipamentos da empresa (2026-12-02). As procedures com que o SIGA acerta o item das linhas
+ * (proc_mvt_mve_transferir_id_contrato_2 e proc_mvt_epp_transferir_id_contrato_2) também põem o projeto da obra
+ * primeiro, mas a da máquina cai em qualquer projeto da central de máquinas (`projeto_cmve`, mais de dez na empresa)
+ * e a do pequeno porte não tem alternativa.
  *
- * Pequeno porte (`EPP`): só o item do mesmo projeto da obra (a procedure dele não tem a regra da central de máquinas
- * nem olha o serviço) e, havendo mais de um, o de maior número (lá vale o último lido).
- *
- * Nos dois: havendo um item só que sirva, é ele; e, se nenhum casar com o projeto, vale o de menor número entre os
- * vigentes (o que o SIGA web grava ao inserir, por não ordenar a consulta), com um aviso.
+ * Havendo um item só que sirva, é ele; e, se nenhum casar com a regra, vale o de menor número entre os vigentes (o
+ * que o SIGA web grava ao inserir, por não ordenar a consulta), com um aviso.
  * null = nenhum item vigente na data.
  */
 export function escolherItemDeContrato<T extends ItemContratoRegra>(
@@ -467,22 +471,9 @@ export function escolherItemDeContrato<T extends ItemContratoRegra>(
   if (unico) return feito(unico, 'UNICO')
 
   const doProjeto = candidatos.filter((i) => i.projetoId != null && i.projetoId === linha.projetoId)
-  const daCentral = candidatos.filter((i) => i.projetoCmve)
-  let grupo: T[]
-  let criterio: CriterioContrato
-  if (modulo === 'EPP') {
-    grupo = doProjeto
-    criterio = 'PROJETO_DA_OBRA'
-  } else if (linha.projetoCmve) {
-    grupo = daCentral
-    criterio = 'PROJETO_CMVE'
-  } else if (doProjeto.length > 0) {
-    grupo = doProjeto
-    criterio = 'PROJETO_DA_OBRA'
-  } else {
-    grupo = daCentral
-    criterio = 'ALTERNATIVA_CMVE'
-  }
+  const doPadrao = candidatos.filter((i) => i.projetoId === PROJETO_CONTRATO_PADRAO)
+  const [grupo, criterio]: [T[], CriterioContrato] =
+    doProjeto.length > 0 ? [doProjeto, 'PROJETO_DA_OBRA'] : [doPadrao, 'PROJETO_PADRAO']
   if (grupo.length > 0) {
     const comServico = (i: T): number => (i.servicoId != null && i.servicoId === linha.servicoId ? 0 : 1)
     const ordenados = [...grupo].sort((a, b) =>
@@ -498,8 +489,8 @@ export function escolherItemDeContrato<T extends ItemContratoRegra>(
   const deOutro = menor.projetoId != null && menor.projetoId === linha.projetoId ? 'outro serviço' : 'outro projeto'
   const faltou =
     modulo === 'MVE'
-      ? 'do projeto desta obra nem da central de máquinas que sirva a este serviço'
-      : 'do projeto desta obra'
+      ? 'do projeto desta obra nem do projeto 0.034 que sirva a este serviço'
+      : 'do projeto desta obra nem do projeto 0.034'
   return feito(
     menor,
     'MENOR_ID',

@@ -440,7 +440,8 @@ values (452, 174, 'A');
 -- ── Parte Diária igual ao SIGA web: o item de contrato é o do projeto da obra ──
 -- Todo item de contrato é de um projeto (contrato_item_projeto_id). O equipamento que trabalha em obras de projetos
 -- diferentes tem um item por projeto, com preços que podem ser diferentes. O 52 é projeto da central de máquinas
--- (projeto_cmve = 'S': frota própria); o 175 é outro projeto normal.
+-- (projeto_cmve = 'S': frota própria) e o 0.034, o preço padrão da empresa: sem item no projeto da obra, vale o dele;
+-- o 175 é outro projeto normal.
 insert ignore into cdt_projeto (projeto_id, projeto_codigo, projeto_cmve) values (52, '034 - CMVE', 'S');
 update cdt_projeto set projeto_cmve = 'S' where projeto_id = 52;
 -- 706 ES-16: item do projeto 175 (1111, o de menor número) e do projeto 174 (1112): a linha em obra do 174 usa o

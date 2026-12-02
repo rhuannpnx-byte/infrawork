@@ -335,9 +335,9 @@ conserva.memoria_salvar (a área de cada km e lado), conserva.mapa, conserva.pre
   linha; só hoje e ontem), e equipamento de pequeno porte, por período dentro do mês (o valor de todos os
   períodos do mês é recalculado a cada inserção). O item de contrato é o de cada linha, pelo projeto da obra dela
   (o equipamento que trabalha em obras de projetos diferentes tem um item por projeto, com preços que podem ser
-  diferentes): o do mesmo projeto; sem ele, na máquina e no veículo, o de projeto da central de máquinas; se
-  nenhum servir, o de menor número, e a resposta do envio leva avisos dizendo que o contrato usado é de outro
-  projeto. Com mais de um item vigente, cada linha de enviado.linhas guarda contrato (o critério e os
+  diferentes): o do mesmo projeto; sem ele, o do projeto 0.034 - NFT (o preço padrão da empresa), na máquina,
+  no veículo e no pequeno porte; se nenhum servir, o de menor número, e a resposta do envio leva avisos dizendo
+  que o contrato usado é de outro projeto. Com mais de um item vigente, cada linha de enviado.linhas guarda contrato (o critério e os
   candidatos), que é por onde a simulação é conferida. O chefe da linha é o do projeto da obra na data ou, se o
   projeto não tem chefe na data, o do cadastro do equipamento.
   Os equipamentos são os do chefe de equipe de quem lança, e as obras, só as do projeto do SIGA ligado à obra do

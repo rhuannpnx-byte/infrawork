@@ -97,9 +97,9 @@ const ROLO = 703 // RC-03, medida por produção (formulário P)
 const COM_MEDICAO = 704 // ES-14, o roteiro gera a medição do mês nela
 const TRANSFERIDA = 705 // ES-15, hoje com outro chefe
 const PLACA = 801 // PV-30, pequeno porte; R$ 3.000,00 por mês
-// item de contrato por projeto (a obra do roteiro é do projeto 174; o 52 é da central de máquinas)
+// item de contrato por projeto (a obra do roteiro é do projeto 174; o 52 é o 0.034, o preço padrão da empresa)
 const DOIS_PROJETOS = 706 // ES-16: itens 1111 (projeto 175), 1112 (174) e 1119 (174, só do serviço 912)
-const SO_NA_CENTRAL = 707 // ES-17: itens 1113 (projeto 175) e 1114 (projeto 52, da central de máquinas)
+const SO_NA_CENTRAL = 707 // ES-17: itens 1113 (projeto 175) e 1114 (projeto 52, o 0.034)
 const SEM_PROJETO = 708 // ES-18: itens 1115 (projeto 175) e 1116 (projeto 999)
 const PLACA_DOIS_PROJETOS = 802 // PV-31, pequeno porte: itens 1117 (projeto 175, R$ 2.400) e 1118 (174, R$ 3.000)
 
@@ -190,7 +190,7 @@ const reporCadastro = () => {
      insert into sys_usuario_tem_usuario (usuario_tem_usuario_usuario_id, usuario_tem_usuario_chefe_equipe_id) values (1, 2);
      update sys_usuario_tem_projeto_historico set usuario_tem_projeto_historico_dt_inicial = '2026-01-01' where usuario_tem_projeto_historico_id = 1;
      update cdt_mve set mve_chefe_equipe_id = 2 where mve_id in (${SEM_PROJETO}, ${PLACA_DOIS_PROJETOS});
-     update cdt_projeto set projeto_cmve = 'N' where projeto_id = 174`
+     update cdt_projeto set projeto_cmve = 'N' where projeto_id in (174, 999)`
   )
   for (const p of [191, 346]) tirar(p)
   for (const p of [190, 211]) dar(p)
@@ -966,14 +966,14 @@ async function roteiro() {
   const envCentral = await enviarMve(apt, eCentral)
   criadas.mve.push(...(envCentral.j.sigaMveIds ?? []))
   check(
-    'equipamento sem item no projeto da obra: vale o item de projeto da central de máquinas (1114), sem aviso',
+    'equipamento sem item no projeto da obra: vale o item do projeto 0.034 (1114), sem aviso',
     envCentral.status === 200 &&
       contratoDaLinha(envCentral.j.sigaMveIds?.[0]) === '1114' &&
       envCentral.j.avisos === undefined &&
-      escolhaNoDoc(eCentral.id) === '1114|ALTERNATIVA_CMVE|1113,1114|175,52',
+      escolhaNoDoc(eCentral.id) === '1114|PROJETO_PADRAO|1113,1114|175,52',
     `${envCentral.status} ${curto(envCentral.j, 200)} | ${escolhaNoDoc(eCentral.id)}`
   )
-  // a obra passa a ser de projeto da central de máquinas (CMVE): vale o item de projeto CMVE
+  // a obra passa a ser de projeto da central de máquinas (CMVE): sem item no projeto dela, também vale o do 0.034
   mysql("update cdt_projeto set projeto_cmve = 'S' where projeto_id = 174")
   const eCmve = lancMve(
     SO_NA_CENTRAL,
@@ -984,19 +984,22 @@ async function roteiro() {
   mysql("update cdt_projeto set projeto_cmve = 'N' where projeto_id = 174")
   criadas.mve.push(...(envCmve.j.sigaMveIds ?? []))
   check(
-    'obra de projeto da central de máquinas: o item é o de projeto CMVE (1114)',
+    'obra de projeto da central de máquinas sem item no projeto dela: também o do 0.034 (1114)',
     envCmve.status === 200 &&
       contratoDaLinha(envCmve.j.sigaMveIds?.[0]) === '1114' &&
-      escolhaNoDoc(eCmve.id) === '1114|PROJETO_CMVE|1113,1114|175,52',
+      escolhaNoDoc(eCmve.id) === '1114|PROJETO_PADRAO|1113,1114|175,52',
     `${envCmve.status} ${curto(envCmve.j, 200)} | ${escolhaNoDoc(eCmve.id)}`
   )
+  // o 999 passa a ser de outra central de máquinas: não vale de alternativa (só o 0.034 vale)
+  mysql("update cdt_projeto set projeto_cmve = 'S' where projeto_id = 999")
   const eSem = lancMve(SEM_PROJETO, [linha({ medicaoTermino: 958 })], {
     horimetroInicialEsperado: 950
   })
   const envSem = await enviarMve(apt, eSem)
+  mysql("update cdt_projeto set projeto_cmve = 'N' where projeto_id = 999")
   criadas.mve.push(...(envSem.j.sigaMveIds ?? []))
   check(
-    'nenhum item do projeto da obra nem da central de máquinas: vale o de menor número (1115), como antes, e a resposta avisa que o contrato é de outro projeto',
+    'nenhum item do projeto da obra nem do 0.034 (o outro é de outra central de máquinas): vale o de menor número (1115), como antes, e a resposta avisa que o contrato é de outro projeto',
     envSem.status === 200 &&
       contratoDaLinha(envSem.j.sigaMveIds?.[0]) === '1115' &&
       envSem.j.avisos?.length === 1 &&
