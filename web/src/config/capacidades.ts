@@ -26,6 +26,12 @@ export const CAPACIDADES = {
       'A empresa pode ter obras de conserva (contrato recorrente): frentes de serviço, lançamento por medida e por lado da rodovia, equipamentos com apelido.',
     padrao: false
   },
+  conserva_disponibilidade: {
+    rotulo: 'Conserva medida por disponibilidade',
+    descricao:
+      'O contrato de conserva pode ser medido pela presença diária das equipes (boletim no desenho do cliente, extras, materiais e rateios). A obra de conserva ganha o painel do contrato no Dashboard e o medido do contrato no Início, e as telas do plano saem do menu dela.',
+    padrao: false
+  },
   diario_obra: {
     rotulo: 'Sistema de diário de obra',
     descricao:

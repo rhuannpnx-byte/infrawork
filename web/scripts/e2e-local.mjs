@@ -3174,6 +3174,125 @@ commit;`
   Object.assign(med, { trecho: br.id, contrato: c10.id, fechada: m2, aberta: m3 })
 }
 
+// ── 18b. Medição por disponibilidade (migração 0087): presença ponderada ÷ dias úteis, extras, materiais, número inicial ─
+// Na mesma obra de conserva: o contrato 12 mede por disponibilidade. Novembro de 2026 com Finados e Consciência Negra
+// no calendário dá 19 dias úteis (como o boletim do cliente); sábado pesa 1,5, domingo e feriado 2.
+{
+  const OM = obraMed.id
+  const motivo = (r) => r.error?.message ?? 'passou'
+  const [cal] = await q('calendario', (t) => t.select('id').eq('obra_id', OM).eq('padrao', true))
+  await q('calendario_definicao', (t) => t.insert([
+    { calendario_id: cal.id, tipo: 'feriado', nome: 'Finados', data_inicio: '2026-11-02', data_fim: '2026-11-02', todo_ano: false, ordem: 0 },
+    { calendario_id: cal.id, tipo: 'feriado', nome: 'Consciência Negra', data_inicio: '2026-11-20', data_fim: '2026-11-20', todo_ano: false, ordem: 1 }
+  ]).select())
+  // é uma capacidade da empresa: sem ela o contrato não vira "por disponibilidade" e o de produção não recebe grupos
+  const semCapDisp = await sb.from('obra_contrato').insert({ obra_id: OM, numero: '12', nome: 'x', forma_medicao: 'disponibilidade' }).select()
+  const [c10m] = await q('obra_contrato', (t) => t.select('id').eq('obra_id', OM).eq('numero', '10'))
+  const grupoProd = await sb.rpc('contrato_medicao_itens_salvar', { _contrato_id: c10m.id, _dados: { grupos: [{ nome: 'Equipe', itens: [] }] } })
+  const virarDisp = await sb.from('obra_contrato').update({ forma_medicao: 'disponibilidade' }).eq('id', c10m.id).select()
+  check(
+    'disponibilidade: sem a capacidade da empresa o contrato não vira "por disponibilidade" (nem novo nem alterado) e o de produção não recebe grupos',
+    !!semCapDisp.error && /habilitada/.test(semCapDisp.error.message) && !!virarDisp.error && /habilitada/.test(virarDisp.error.message) &&
+      !!grupoProd.error && /disponibilidade/.test(grupoProd.error.message),
+    `${motivo(semCapDisp)} / ${motivo(virarDisp)} / ${motivo(grupoProd)}`
+  )
+  await q('empresa_capacidade', (t) => t.upsert({ empresa_id: empresa.id, chave: 'conserva_disponibilidade', valor: true }).select())
+  const [c12] = await q('obra_contrato', (t) => t.insert({
+    obra_id: OM, numero: '12', nome: 'Conserva por disponibilidade', ordem: 3, forma_medicao: 'disponibilidade', bdi_materiais: 0.6523,
+    medicao_numero_inicial: 7, vigencia_inicio: '2026-05-18', vigencia_fim: '2031-05-17'
+  }).select())
+  const itensR = await rpc('contrato_medicao_itens_salvar', { _contrato_id: c12.id, _dados: { grupos: [
+    { nome: 'Roçada manual', codigo: '1', apropriacao: 'CON.MAN.01', itens: [
+      { codigo: '1.1', descricao: 'Encarregado', unidade: 'vb/mês', mobilizada: 1, preco_unitario: '13768,8257', quantidade_contratada: 60, acumulado_inicial: 5.5 },
+      { codigo: '1.2', descricao: 'Roçador', unidade: 'vb/mês', mobilizada: 6, preco_unitario: 9281.239767, quantidade_contratada: 360 }
+    ] },
+    { nome: 'Acionamento', codigo: '2', apropriacao: 'CON.DIV.01', itens: [
+      { codigo: '2.1', descricao: 'Carreta prancha', unidade: 'km', modo: 'quantidade', preco_unitario: 20.06, quantidade_contratada: 15000 }
+    ] },
+    { nome: 'Limpa rodas', extra: true, itens: [{ descricao: 'Pá carregadeira', unidade: 'vb/mês', mobilizada: 2, preco_unitario: 46902.53 }] }
+  ] } })
+  const itensD = await q('contrato_medicao_item', (t) => t.select('id, codigo, descricao, preco_unitario').eq('contrato_id', c12.id))
+  const iD = (d) => itensD.find((x) => x.descricao === d)
+  const [enc, roc, pra, pa] = ['Encarregado', 'Roçador', 'Carreta prancha', 'Pá carregadeira'].map(iD)
+  const prench = await rpc('contrato_presenca_preencher', { _contrato_id: c12.id, _de: '2026-11-01', _ate: '2026-11-30' })
+  await rpc('contrato_presenca_salvar', { _contrato_id: c12.id, _linhas: [
+    { item_id: enc.id, dia: '2026-11-20', quantidade: 1 },
+    { item_id: roc.id, dia: '2026-11-07', quantidade: 3 },
+    { item_id: roc.id, dia: '2026-11-14', quantidade: 2, peso: 1.54 },
+    { item_id: roc.id, dia: '2026-11-03', quantidade: 0 },
+    { item_id: pra.id, dia: '2026-11-05', quantidade: 410 },
+    { item_id: pra.id, dia: '2026-11-17', quantidade: 410 },
+    { item_id: pa.id, dia: '2026-11-29', quantidade: 0.83525, peso: 1 }
+  ] })
+  await rpc('contrato_material_salvar', { _contrato_id: c12.id, _itens: [
+    { data: '2026-11-10', descricao: 'Tubo redondo 2"', quantidade: 4, custo_unitario: 126.35, documento: '16246', fornecedor: 'Gofer' },
+    { data: '2026-11-16', descricao: 'Pulverizador', unidade: 'un', quantidade: 1, custo_unitario: 8500, documento: '4652' }
+  ] })
+  await rpc('contrato_rateio_salvar', { _contrato_id: c12.id, _dados: { modo: 'percentual', linhas: [
+    { municipio: 'Goiânia', rodovia: 'BR-060', centro_custo: '0602003000102', percentual: 0.6 },
+    { municipio: 'Itumbiara', rodovia: 'BR-452', centro_custo: '0702003000102', percentual: 0.4 }
+  ] } })
+  const calc = await rpc('conserva_medicao', { _obra_id: OM, _contrato_id: c12.id, _de: '2026-11-01', _ate: '2026-11-30' })
+  const itc = (id) => calc.itens.find((x) => x.item_id === id)
+  const dia = (d) => calc.dias.find((x) => x.dia === d)
+  const vEnc = (21 / 19) * 13768.8257
+  const vRoc = ((6 * 19 - 6 + 3 * 1.5 + 2 * 1.54) / 19) * 9281.239767
+  const vPra = 820 * 20.06
+  const vPa = ((2 * 19 + 0.83525) / 19) * 46902.53
+  const vMat = (4 * 126.35 + 8500) * 1.6523
+  const perto = (a, b, tol = 0.011) => Math.abs(Number(a) - b) <= tol
+  check(
+    'disponibilidade: 19 dias úteis em novembro (feriados do calendário); sábado 1,5, feriado 2, peso próprio 1,54 e fração de dia; item por km soma; preço exato de 6 casas',
+    itensR.grupos === 3 && itensR.itens === 4 && Number(enc.preco_unitario) === 13768.8257 && prench.gravados === 57 &&
+      Number(calc.dias_uteis) === 19 && dia('2026-11-02')?.tipo === 'feriado' && dia('2026-11-07')?.tipo === 'sabado' && Number(dia('2026-11-07')?.peso) === 1.5 &&
+      dia('2026-11-29')?.tipo === 'domingo' && perto(itc(enc.id)?.valor_periodo, vEnc) && perto(itc(roc.id)?.valor_periodo, vRoc) &&
+      Number(itc(pra.id)?.quantidade_periodo) === 820 && perto(itc(pra.id)?.valor_periodo, vPra) && perto(itc(pa.id)?.valor_periodo, vPa) &&
+      perto(itc(enc.id)?.valor_anterior, 5.5 * 13768.8257) && perto(calc.totais.valor_periodo, vEnc + vRoc + vPra, 0.03),
+    JSON.stringify({ du: calc.dias_uteis, gravados: prench.gravados, enc: itc(enc.id)?.valor_periodo, roc: itc(roc.id)?.valor_periodo, pa: itc(pa.id)?.valor_periodo, totais: calc.totais })
+  )
+  const rp = (a) => calc.rateio_projetos.find((x) => x.apropriacao === a)
+  const rm = (m) => calc.rateio_municipios.find((x) => x.municipio === m)
+  check(
+    'disponibilidade: extras (equipe à parte) e materiais com o BDI fora do contrato; rateio por projeto pela apropriação do grupo e por município pelo percentual',
+    perto(calc.totais.extras_periodo, vPa) && perto(calc.totais.materiais_custo, 9005.4) && perto(calc.totais.materiais_periodo, vMat) &&
+      perto(calc.totais.extra_periodo, vPa + vMat, 0.02) && perto(calc.totais.total_periodo, vEnc + vRoc + vPra + vPa + vMat, 0.05) &&
+      perto(rp('CON.MAN.01')?.valor, vEnc + vRoc, 0.02) && perto(rp('CON.DIV.01')?.valor, vPra) &&
+      perto(rm('Goiânia')?.valor, 0.6 * Number(calc.totais.valor_periodo), 0.02) && Number(rm('Itumbiara')?.percentual) === 0.4,
+    JSON.stringify({ totais: calc.totais, projetos: calc.rateio_projetos, municipios: calc.rateio_municipios })
+  )
+  // dias úteis informados na medição (o cliente contou outro número) substituem os do calendário
+  const mD = await rpc('medicao_salvar', { _obra_id: OM, _dados: { contrato_id: c12.id, periodo_inicio: '2026-11-01', periodo_fim: '2026-11-30', dias_uteis: 20 } })
+  const calc20 = await rpc('conserva_medicao', { _obra_id: OM, _contrato_id: c12.id, _de: '2026-11-01', _ate: '2026-11-30' })
+  await rpc('medicao_salvar', { _obra_id: OM, _dados: { id: mD, dias_uteis: null } })
+  const fD = await rpc('medicao_fechar', { _medicao_id: mD })
+  const travas = {
+    presenca: await sb.rpc('contrato_presenca_salvar', { _contrato_id: c12.id, _linhas: [{ item_id: enc.id, dia: '2026-11-04', quantidade: 0 }] }),
+    material: await sb.rpc('contrato_material_salvar', { _contrato_id: c12.id, _itens: [{ data: '2026-11-25', descricao: 'Depois', quantidade: 1, custo_unitario: 1 }] }),
+    preco: await sb.rpc('contrato_medicao_itens_salvar', { _contrato_id: c12.id, _dados: { grupos: [{ nome: 'Roçada manual', itens: [{ id: enc.id, preco_unitario: 1 }] }] } }),
+    dezembro: await sb.rpc('contrato_presenca_salvar', { _contrato_id: c12.id, _linhas: [{ item_id: enc.id, dia: '2026-12-01', quantidade: 1 }] })
+  }
+  const [resumo] = await q('vw_contrato_resumo', (t) => t.select('*').eq('contrato_id', c12.id))
+  const painel = await rpc('conserva_painel', { _obra_id: OM, _ate: '2026-12-03' })
+  const p12 = painel.contratos.find((c) => c.contrato.id === c12.id)
+  check(
+    'disponibilidade: dias úteis informados substituem os do calendário; a primeira medição recebe o número inicial (7); fechada trava presença, materiais e o preço do item no período (dezembro segue livre)',
+    perto(calc20.itens.find((x) => x.item_id === enc.id)?.quantidade_periodo, 21 / 20, 1e-6) && Number(calc20.dias_uteis) === 20 &&
+      fD.numero === 7 && fD.situacao === 'fechada' && perto(fD.total, Number(calc.totais.valor_periodo), 0.005) &&
+      !!travas.presenca.error && !!travas.material.error && !!travas.preco.error && !travas.dezembro.error,
+    JSON.stringify({ q20: calc20.itens.find((x) => x.item_id === enc.id)?.quantidade_periodo, fechada: [fD.numero, fD.situacao, fD.total], travas: Object.fromEntries(Object.entries(travas).map(([k, v]) => [k, motivo(v)])) })
+  )
+  check(
+    'disponibilidade: o resumo do contrato (Início) e o painel somam o medido antes do sistema e a fechada; o painel tem a série e a prévia de dezembro',
+    perto(resumo?.valor_medido, 5.5 * 13768.8257 + Number(fD.total), 0.02) && resumo?.medicoes_fechadas === 1 && resumo?.ultima_fechada_fim === '2026-11-30' &&
+      painel.contratos.length === 1 && perto(p12?.valor_medido, Number(resumo?.valor_medido), 0.005) &&
+      p12?.serie.map((x) => x.situacao).join() === 'inicial,fechada,previa' && p12?.previa.de === '2026-12-01' && Number(p12?.previa.totais.valor_periodo) > 0,
+    JSON.stringify({ resumo, serie: p12?.serie, previa: p12?.previa?.de })
+  )
+  Object.assign(med, { disp: { contrato: c12.id, item: enc.id, fechada: mD } })
+  // a capacidade sai (os testes de capacidade da seção 11 contam as linhas da empresa); o contrato continua como está
+  await sb.from('empresa_capacidade').delete().eq('empresa_id', empresa.id).eq('chave', 'conserva_disponibilidade')
+}
+
 // ── 11. Segurança e papéis (migração 0035): duas empresas, um usuário de cada papel ───────────────────────────
 {
   const { createClient: cc } = await import('@supabase/supabase-js')
@@ -3680,8 +3799,9 @@ commit;`
       tabelasM.every((t) => leituraM[t].admB === 0 && String(leituraM[t].anon).startsWith('erro') && leituraM[t].eng > 0 && leituraM[t].admA > 0) &&
         leituraM.obra_trecho_memoria.apt > 0 && leituraM.obra_trecho_memoria.cli === 0 &&
         leituraM.obra_contrato_item.apt === 0 && leituraM.obra_contrato_item.cli === 0 &&
-        leituraM.obra_medicao.apt === 0 && leituraM.obra_medicao.eng === 3 && leituraM.obra_medicao.cli === 2 && leituraM.vw_obra_medicao.cli === 2 &&
-        (cliMed.data ?? []).every((m) => m.situacao === 'fechada' && m.contrato_numero === '10' && Array.isArray(m.itens) && Number(m.total) > 0),
+        // 3 do contrato 10 (2 fechadas) e a fechada do contrato 12, por disponibilidade (seção 18b)
+        leituraM.obra_medicao.apt === 0 && leituraM.obra_medicao.eng === 4 && leituraM.obra_medicao.cli === 3 && leituraM.vw_obra_medicao.cli === 3 &&
+        (cliMed.data ?? []).every((m) => m.situacao === 'fechada' && ['10', '12'].includes(m.contrato_numero) && Array.isArray(m.itens) && Number(m.total) > 0),
       JSON.stringify({ leituraM, cli: cliMed.data?.map((m) => [m.situacao, m.contrato_numero, m.total]) })
     )
     const fnsM = [
@@ -3725,6 +3845,49 @@ commit;`
       Number(engCalc.data?.totais?.valor_periodo) > 0 && engSalva.data === med.aberta && Array.isArray(engPrecos.data) && engPrecos.data.length > 0 && engMem.data === 0 &&
         internasM.every((c) => c !== 'passou') && !!cliGrava.error && (bApaga.data ?? []).length === 0,
       `${engCalc.error?.message ?? engCalc.data?.totais?.valor_periodo} / ${engSalva.error?.message ?? 'salvou'} / ${engPrecos.error?.message ?? engPrecos.data?.length} / ${engMem.error?.message ?? engMem.data} / ${internasM.join(',')} / ${cliGrava.error?.code ?? 'gravou'} / ${bApaga.data?.length}`
+    )
+    // medição por disponibilidade (0087): quem não entrou, a outra empresa e o cliente não chamam; o apontador não grava
+    const dsp = med.disp
+    const fnsD = [
+      ['contrato_medicao_itens_salvar', { _contrato_id: dsp.contrato, _dados: { grupos: [] } }],
+      ['contrato_presenca_salvar', { _contrato_id: dsp.contrato, _linhas: [] }],
+      ['contrato_presenca_preencher', { _contrato_id: dsp.contrato, _de: '2026-12-01', _ate: '2026-12-02' }],
+      ['contrato_material_salvar', { _contrato_id: dsp.contrato, _itens: [] }],
+      ['contrato_rateio_salvar', { _contrato_id: dsp.contrato, _dados: {} }],
+      ['contrato_bm_importar', { _contrato_id: dsp.contrato, _dados: { grupos: [] } }],
+      ['conserva_painel', { _obra_id: OM }]
+    ]
+    const recD = {}
+    for (const [f, a] of fnsD) {
+      recD[f] = [
+        (await novoCliente().rpc(f, a)).error?.code ?? 'passou',
+        (await u.admB.c.rpc(f, a)).error?.code ?? 'passou',
+        (await u.cli.c.rpc(f, a)).error?.code ?? 'passou',
+        f === 'conserva_painel' ? '-' : ((await u.apt.c.rpc(f, a)).error?.code ?? 'passou')
+      ]
+    }
+    const leD = {}
+    for (const t of ['contrato_medicao_grupo', 'contrato_medicao_item', 'contrato_presenca', 'contrato_material', 'obra_contrato_rateio', 'vw_contrato_resumo']) {
+      const le = async (c) => {
+        const r = await c.from(t).select('obra_id').eq('obra_id', OM)
+        return r.error ? `erro ${r.error.code}` : r.data.length
+      }
+      leD[t] = { eng: await le(u.eng.c), cli: await le(u.cli.c), admB: await le(u.admB.c), anon: await le(novoCliente()) }
+    }
+    const engPainel = await u.eng.c.rpc('conserva_painel', { _obra_id: OM, _ate: '2026-12-03' })
+    const engPres = await u.eng.c.rpc('contrato_presenca_salvar', { _contrato_id: dsp.contrato, _linhas: [{ item_id: dsp.item, dia: '2026-12-02', quantidade: 1 }] })
+    const internasD = []
+    for (const [f, a] of [
+      ['fn_medicao_disponibilidade', { _contrato_id: dsp.contrato, _de: '2026-11-01', _ate: '2026-11-30' }],
+      ['fn_contrato_dias', { _contrato_id: dsp.contrato, _de: '2026-11-01', _ate: '2026-11-30' }],
+      ['fn_numero_texto', { _v: '1' }]
+    ]) internasD.push((await u.eng.c.rpc(f, a)).error?.code ?? 'passou')
+    check(
+      'medição por disponibilidade: as funções recusam quem não entrou, a outra empresa e o cliente; o apontador não grava; a outra empresa e quem não entrou não leem; o engenheiro vê o painel e grava a presença; as internas são recusadas',
+      Object.values(recD).every((r) => r.slice(0, 3).every((c) => c !== 'passou') && (r[3] === '-' || r[3] === '42501')) &&
+        Object.values(leD).every((l) => l.admB === 0 && String(l.anon).startsWith('erro') && l.eng > 0) &&
+        Number(engPainel.data?.contratos?.length) === 1 && !engPres.error && internasD.every((c) => c !== 'passou'),
+      JSON.stringify({ recD, leD, painel: engPainel.error?.message ?? engPainel.data?.contratos?.length, pres: engPres.error?.message ?? 'passou', internasD })
     )
     for (const p of [eng, cli, apt]) await fn('revoke-obra-permissao', { obra_id: OM, user_id: p.id })
   }

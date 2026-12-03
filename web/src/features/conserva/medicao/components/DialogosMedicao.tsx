@@ -17,10 +17,11 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { fmtBRL } from '@/lib/money'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, parseNumero } from '@/lib/format'
+import { numeroParaCampo } from '@/lib/mascara/numero'
 import { dataBR } from '@/lib/format/local-date'
 import { contar, rotuloMedicaoAlteracao } from '@/lib/rotulos'
-import type { MedicaoItem, VwObraMedicao } from '@/types/conserva-medicao'
+import type { MedicaoDisponibilidade, MedicaoItem, VwObraMedicao } from '@/types/conserva-medicao'
 import { useMedicaoCalculada, useSalvarMedicao } from '../hooks'
 
 /** Criar a medição (sem `medicao`) ou mudar o período e a observação da aberta. */
@@ -29,6 +30,7 @@ export function MedicaoDialog({
   contrato,
   medicao,
   sugerido,
+  disponibilidade = false,
   onClose,
   aoSalvar
 }: {
@@ -36,6 +38,8 @@ export function MedicaoDialog({
   contrato: { id: string; numero: string }
   medicao: VwObraMedicao | null
   sugerido: { de: string; ate: string }
+  /** contrato medido por disponibilidade: pede os dias úteis e mostra a prévia do contrato e do extra */
+  disponibilidade?: boolean
   onClose: () => void
   aoSalvar: (id: string) => void
 }): ReactNode {
@@ -43,12 +47,16 @@ export function MedicaoDialog({
   const [de, setDe] = useState(medicao?.periodo_inicio ?? sugerido.de)
   const [ate, setAte] = useState(medicao?.periodo_fim ?? sugerido.ate)
   const [obs, setObs] = useState(medicao?.obs ?? '')
+  const [du, setDu] = useState(numeroParaCampo(medicao?.dias_uteis ?? null, 2))
   const [tentou, setTentou] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const erros: { de?: string; ate?: string } = {}
+  const erros: { de?: string; ate?: string; du?: string } = {}
   if (!de) erros.de = 'Informe o início do período.'
   if (!ate) erros.ate = 'Informe o fim do período.'
   else if (de && ate < de) erros.ate = 'O fim não pode ser antes do início.'
+  const duNum = du.trim() ? parseNumero(du) : null
+  if (disponibilidade && du.trim() && !(duNum != null && duNum > 0))
+    erros.du = 'Os dias úteis precisam ser maiores que zero (ou vazio, pelo calendário).'
   const valido = !erros.de && !erros.ate
   const previa = useMedicaoCalculada(obraId, contrato.id, valido ? { de, ate } : null)
 
@@ -56,17 +64,25 @@ export function MedicaoDialog({
     e.preventDefault()
     setTentou(true)
     setErro(null)
-    if (!valido) return
+    if (!valido || erros.du) return
+    const diasUteis = disponibilidade ? { dias_uteis: duNum } : {}
     salvar.mutate(
       {
         obra_id: obraId,
         dados: medicao
-          ? { id: medicao.id, periodo_inicio: de, periodo_fim: ate, obs: obs.trim() || null }
+          ? {
+              id: medicao.id,
+              periodo_inicio: de,
+              periodo_fim: ate,
+              obs: obs.trim() || null,
+              ...diasUteis
+            }
           : {
               contrato_id: contrato.id,
               periodo_inicio: de,
               periodo_fim: ate,
-              obs: obs.trim() || null
+              obs: obs.trim() || null,
+              ...diasUteis
             }
       },
       {
@@ -80,6 +96,10 @@ export function MedicaoDialog({
     )
   }
   const cruzadas = (previa.data?.medicoes ?? []).filter((m) => m.id !== medicao?.id)
+  const disp =
+    (previa.data as unknown as { forma?: string } | undefined)?.forma === 'disponibilidade'
+      ? (previa.data as unknown as MedicaoDisponibilidade)
+      : null
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} size="md" disableDismiss={salvar.isPending}>
       <form onSubmit={enviar} noValidate>
@@ -107,6 +127,26 @@ export function MedicaoDialog({
               <Input type="date" value={ate} onChange={(x) => setAte(x.target.value)} />
             </Campo>
           </div>
+          {disponibilidade ? (
+            <Campo
+              rotulo="Dias úteis do período"
+              erro={tentou ? erros.du : null}
+              dica={
+                disp
+                  ? `Vazio: os do calendário da obra (${formatNumber(disp.dias_uteis_calendario, 0)}). Informe só quando o boletim do cliente usar outra contagem.`
+                  : 'Vazio: os do calendário da obra. Informe só quando o boletim do cliente usar outra contagem.'
+              }
+              className="sm:w-1/2"
+            >
+              <Input
+                mascara="decimal"
+                casas={2}
+                value={du}
+                onChange={(x) => setDu(x.target.value)}
+                className="text-right tabular"
+              />
+            </Campo>
+          ) : null}
           <Campo rotulo="Observação">
             <textarea
               value={obs}
@@ -126,6 +166,28 @@ export function MedicaoDialog({
               <span className="text-text-muted">Calculando a prévia…</span>
             ) : previa.error ? (
               <span className="text-danger">{(previa.error as Error).message}</span>
+            ) : disp ? (
+              <span className="space-y-0.5">
+                <span className="block text-text">
+                  Prévia: <strong className="tabular">{fmtBRL(disp.totais.valor_periodo)}</strong>{' '}
+                  do contrato e{' '}
+                  <strong className="tabular">{fmtBRL(disp.totais.extra_periodo)}</strong> fora
+                  dele, com a presença já lançada e {formatNumber(disp.dias_uteis_calendario, 0)}{' '}
+                  dias úteis pelo calendário
+                </span>
+                {cruzadas.length ? (
+                  <span className="block text-danger">
+                    O período cruza{' '}
+                    {cruzadas
+                      .map(
+                        (m) =>
+                          `a medição nº ${m.numero} (${dataBR(m.periodo_inicio)} a ${dataBR(m.periodo_fim)})`
+                      )
+                      .join(', ')}
+                    .
+                  </span>
+                ) : null}
+              </span>
             ) : previa.data ? (
               <span className="space-y-0.5">
                 <span className="block text-text">

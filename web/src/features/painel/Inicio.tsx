@@ -18,7 +18,12 @@ import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useEmpresas } from '@/features/gerencial/hooks'
 import { rotuloStatusObra } from '@/features/gerencial/lib/status-obra'
 import type { AuthObra } from '@/types/auth'
-import { useCarteira, type AtividadeRecente, type ObraNaCarteira } from './carteira'
+import {
+  useCarteira,
+  type AtividadeRecente,
+  type ContratoNaCarteira,
+  type ObraNaCarteira
+} from './carteira'
 import { MapaTracado } from './MapaTracado'
 
 /** Página aberta pelo cartão da obra: o Dashboard; o cliente, que não vê o Dashboard, vai ao previsto e realizado. */
@@ -43,6 +48,22 @@ const diasEntre = (de: string, ate: string): number =>
 const somarDias = (iso: string, dias: number): string =>
   new Date(Date.parse(`${iso}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10)
 
+const MESES = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro'
+]
+/** "novembro/2026" do último dia do período. */
+const mesDe = (iso: string): string => `${MESES[Number(iso.slice(5, 7)) - 1]}/${iso.slice(0, 4)}`
 const pct = (v: number): string => `${formatNumber(v * 100, v > 0 && v < 0.1 ? 1 : 0)}%`
 
 const quando = (iso: string, hoje: string): string => {
@@ -259,9 +280,38 @@ function Home(): ReactNode {
           acao: 'Ver previsto e realizado',
           rota: '/acompanhamento/comparativo'
         })
+      const k = c.contrato
+      if (k) {
+        for (const nome of k.acima)
+          lista.push({
+            ...base,
+            tom: 'danger',
+            texto: `${nome} medido acima do valor contratado`,
+            acao: 'Ver o painel do contrato',
+            rota: '/acompanhamento'
+          })
+        for (const e of k.encerrados)
+          lista.push({
+            ...base,
+            tom: 'warn',
+            texto: `vigência de ${e.nome} encerrada em ${dataBR(e.fim)}`,
+            acao: 'Ver o painel do contrato',
+            rota: '/acompanhamento'
+          })
+        if (k.medicaoPendente)
+          lista.push({
+            ...base,
+            tom: 'warn',
+            texto: `medição de ${mesDe(k.medicaoPendente.fim)} não fechada (${k.medicaoPendente.nome})`,
+            acao: 'Abrir a medição',
+            rota: '/acompanhamento/conserva/medicao'
+          })
+      }
       if (o.status !== 'em_andamento') continue
       const dias = c.ultimaProducao ? diasEntre(c.ultimaProducao, hoje) : null
-      if (c.semLinhaBase)
+      if (k) {
+        // conserva por disponibilidade: a medição é pela presença, não pela produção nem pela linha de base
+      } else if (c.semLinhaBase)
         lista.push({
           ...base,
           tom: 'warn',
@@ -449,7 +499,10 @@ function Home(): ReactNode {
                   ) : (
                     <ul>
                       {pendencias.map((p) => (
-                        <li key={`${p.obraId}-${p.rota}`} className="border-t border-border">
+                        <li
+                          key={`${p.obraId}-${p.rota}-${p.texto}`}
+                          className="border-t border-border"
+                        >
                           <ItemLista
                             onClick={() => abrir(p.obraId, p.rota)}
                             marca={
@@ -594,6 +647,8 @@ function CartaoObra({
                 <PulseBlock h={10} w="100%" />
                 <PulseBlock h={10} w="55%" />
               </div>
+            ) : c?.contrato ? (
+              <AvancoContrato k={c.contrato} />
             ) : (
               <>
                 <div className="flex items-baseline justify-between gap-2">
@@ -664,6 +719,44 @@ function CartaoObra({
         </footer>
       ) : null}
     </article>
+  )
+}
+
+/** Obra de conserva por disponibilidade: o medido do contrato, com a marca do prazo decorrido. */
+function AvancoContrato({ k }: { k: ContratoNaCarteira }): ReactNode {
+  const acima = (k.medidoPct ?? 0) > 1
+  return (
+    <>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim">
+          Medido do contrato
+        </span>
+        <span className={cn('text-sm font-semibold tabular', acima ? 'text-danger' : 'text-text')}>
+          {k.medidoPct == null ? '—' : pct(k.medidoPct)}
+        </span>
+      </div>
+      <BarraAvanco
+        valor={k.medidoPct ?? 0}
+        marca={k.prazoPct}
+        rotuloMarca="A linha marca o prazo decorrido"
+        tom={acima ? 'danger' : 'accent'}
+        className="mt-1.5"
+      />
+      <p className="mt-1.5 text-xs">
+        {acima ? (
+          <span className="font-semibold text-danger">{k.acima.join(', ')} acima do valor</span>
+        ) : k.medicaoPendente ? (
+          <span className="font-semibold text-warn">
+            medição de {mesDe(k.medicaoPendente.fim)} não fechada
+          </span>
+        ) : (
+          <span className="text-text-muted">
+            prazo {k.prazoPct == null ? '—' : pct(k.prazoPct)} · {formatNumber(k.medido / 1e6, 2)}{' '}
+            de {formatNumber(k.contratado / 1e6, 2)} mi
+          </span>
+        )}
+      </p>
+    </>
   )
 }
 

@@ -100,6 +100,15 @@ const CENARIOS = [
   ['/acompanhamento/conserva/cadastro', 'Editar a meta por dia de ', { exato: false }],
   ['/acompanhamento/conserva/medicao', 'Nova medição'],
   ['/acompanhamento/conserva/medicao', 'Ver as alterações'],
+  // medição por disponibilidade (contrato com forma_medicao = disponibilidade)
+  ['/acompanhamento/conserva/medicao', 'Importar boletim'],
+  // só com a medição aberta selecionada
+  ['/acompanhamento/conserva/medicao', 'Novo material'],
+  ['/acompanhamento/conserva/cadastro', 'Grupo'],
+  ['/acompanhamento/conserva/cadastro', 'Equipe extra'],
+  ['/acompanhamento/conserva/cadastro', 'Novo item em ', { exato: false }],
+  ['/acompanhamento/conserva/cadastro', 'Editar o item ', { exato: false }],
+  ['/acompanhamento/conserva/cadastro', 'Editar rateio'],
   // lados e marcos de km de um eixo
   ['/planejamento/trechos', 'Lados e marcos de km de', { exato: false }],
   // só aparece em empresa com a integração do SIGA habilitada

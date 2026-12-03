@@ -16,6 +16,7 @@ import { Secao } from '@/components/ui/secao'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { ProntidaoObra } from '@/features/gerencial/components/ProntidaoObra'
+import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
 import { useEquipes } from '@/features/planejamento/hooks/equipes'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { formatNumber } from '@/lib/format'
@@ -25,6 +26,7 @@ import { contar, rotuloFrenteExecutor, rotuloFrenteLayout, rotuloModoMedicao } f
 import { useAuthStore } from '@/stores/auth-store'
 import type { ObraContrato } from '@/types/conserva'
 import { SecaoTiposDemanda } from '../demandas/components/TiposDemanda'
+import { SecaoItensMedicao } from '../disponibilidade/components/ItensMedicao'
 import { SecaoMemoria } from '../mapa/components/SecaoMemoria'
 import { SecaoPrecosContrato } from '../medicao/components/PrecosContrato'
 import {
@@ -62,6 +64,8 @@ export function CadastroConserva(): ReactNode {
   const role = useAuthStore((s) => s.profile?.role ?? null)
   const ro = role === 'apoio' || role === 'cliente'
   const contratos = useContratos(obraId)
+  // a medição por disponibilidade é uma capacidade da empresa: sem ela, o cadastro fica como sempre foi
+  const comDisp = useCapacidadesDoEscopo()?.conserva_disponibilidade === true
   const frentes = useFrentes(obraId)
   const servicos = useServicosConserva(obraId)
   const equipamentos = useEquipamentosObra(obraId)
@@ -129,7 +133,11 @@ export function CadastroConserva(): ReactNode {
             {/* Contratos */}
             <Secao
               titulo="Contratos"
-              nota="A planilha de produção sai por contrato."
+              nota={
+                comDisp
+                  ? 'A planilha de produção e a medição saem por contrato.'
+                  : 'A planilha de produção sai por contrato.'
+              }
               semRecuo
               acoes={
                 <Button
@@ -157,6 +165,7 @@ export function CadastroConserva(): ReactNode {
                         <th className="px-2 py-2 font-semibold">Nome</th>
                         <th className="px-2 py-2 font-semibold">Cliente</th>
                         <th className="px-2 py-2 font-semibold">Vigência</th>
+                        {comDisp ? <th className="px-2 py-2 font-semibold">Medição</th> : null}
                         <th className="px-2 py-2 font-semibold">Frentes</th>
                         <th className="w-24 px-2 py-2" aria-label="Ações" />
                       </tr>
@@ -174,6 +183,13 @@ export function CadastroConserva(): ReactNode {
                               ? `${dataBR(c.vigencia_inicio)} a ${dataBR(c.vigencia_fim)}`
                               : '—'}
                           </td>
+                          {comDisp ? (
+                            <td className="px-2 py-1.5 text-text-muted">
+                              {c.forma_medicao === 'disponibilidade'
+                                ? 'Por disponibilidade'
+                                : 'Por produção'}
+                            </td>
+                          ) : null}
                           <td className="px-2 py-1.5 tabular text-text-muted">
                             {(frentes.data ?? []).filter((f) => f.contrato_id === c.id).length}
                           </td>
@@ -214,12 +230,28 @@ export function CadastroConserva(): ReactNode {
               </EstadoConsulta>
             </Secao>
 
-            {/* Preços do contrato (a medição) */}
-            <SecaoPrecosContrato
-              contratos={contratos.data ?? []}
-              servicos={servicos.data ?? []}
-              podeGravar={role === 'god' || role === 'adm' || role === 'engenheiro'}
-            />
+            {/* Preços do contrato (a medição por produção; some só quando todos medem por disponibilidade) */}
+            {!(
+              (contratos.data ?? []).length &&
+              (contratos.data ?? []).every((c) => c.forma_medicao === 'disponibilidade')
+            ) ? (
+              <SecaoPrecosContrato
+                contratos={(contratos.data ?? []).filter(
+                  (c) => c.forma_medicao !== 'disponibilidade'
+                )}
+                servicos={servicos.data ?? []}
+                podeGravar={role === 'god' || role === 'adm' || role === 'engenheiro'}
+              />
+            ) : null}
+
+            {/* Itens da medição por disponibilidade */}
+            {obraId && comDisp ? (
+              <SecaoItensMedicao
+                obraId={obraId}
+                contratos={contratos.data ?? []}
+                podeGravar={role === 'god' || role === 'adm' || role === 'engenheiro'}
+              />
+            ) : null}
 
             {/* Frentes */}
             <Secao

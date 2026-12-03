@@ -6,10 +6,23 @@
  *
  * O cliente da obra lê só as medições fechadas, sem ações de gravação; a planilha dele sai sem as abas de memória
  * (ele não lê o cadastro das frentes, de que a regra do contrato do lançamento depende).
+ *
+ * Contrato medido por disponibilidade (0087): o boletim sai no desenho do cliente (grupos, extras, materiais e
+ * rateios), a medição aberta tem a grade de presença do período e o boletim do cliente pode ser importado.
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { ChevronDown, Download, History, Lock, LockOpen, Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  ChevronDown,
+  Download,
+  FileUp,
+  History,
+  Lock,
+  LockOpen,
+  Pencil,
+  Plus,
+  Trash2
+} from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { EmptyState } from '@/components/layout/EmptyState'
 import { Badge } from '@/components/ui/badge'
@@ -27,7 +40,13 @@ import { fmtBRL } from '@/lib/money'
 import { contar, rotuloMedicaoSituacao } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
-import type { VwObraMedicao } from '@/types/conserva-medicao'
+import type { MedicaoDisponibilidade, VwObraMedicao } from '@/types/conserva-medicao'
+import { BoletimDisponibilidade } from '../../disponibilidade/components/BoletimDisponibilidade'
+import { GradePresenca } from '../../disponibilidade/components/GradePresenca'
+import { ImportarBmDialog } from '../../disponibilidade/components/ImportarBmDialog'
+import { MateriaisPeriodo } from '../../disponibilidade/components/MateriaisPeriodo'
+import { exportarBoletimDisponibilidade } from '../../disponibilidade/exportar'
+import { useItensMedicao } from '../../disponibilidade/hooks'
 import { useContratos, useFrentes } from '../../hooks'
 import { baixarBoletimXlsx, imprimirBoletim, montarBoletim } from '../exportar'
 import {
@@ -65,7 +84,7 @@ export function PaginaMedicao(): ReactNode {
   const excluir = useExcluirMedicao()
   const [contratoEscolhido, setContrato] = useState<string | null>(null)
   const [medicaoEscolhida, setMedicao] = useState<string | null>(null)
-  const [dialogo, setDialogo] = useState<'nova' | 'editar' | 'alteracoes' | null>(null)
+  const [dialogo, setDialogo] = useState<'nova' | 'editar' | 'alteracoes' | 'importar' | null>(null)
   const [exportando, setExportando] = useState(false)
 
   // os contratos: os da obra; o cliente, que não lê o cadastro, vê os das medições fechadas
@@ -78,7 +97,8 @@ export function PaginaMedicao(): ReactNode {
         cliente: c.cliente,
         vigencia_inicio: c.vigencia_inicio,
         vigencia_fim: c.vigencia_fim,
-        ativo: c.ativo
+        ativo: c.ativo,
+        forma_medicao: c.forma_medicao
       }))
     const m = new Map<
       string,
@@ -90,6 +110,7 @@ export function PaginaMedicao(): ReactNode {
         vigencia_inicio: string | null
         vigencia_fim: string | null
         ativo: boolean
+        forma_medicao: 'producao' | 'disponibilidade'
       }
     >()
     for (const x of medicoes.data ?? [])
@@ -101,7 +122,8 @@ export function PaginaMedicao(): ReactNode {
           cliente: x.resumo?.contrato?.cliente ?? null,
           vigencia_inicio: null,
           vigencia_fim: null,
-          ativo: true
+          ativo: true,
+          forma_medicao: x.forma_medicao ?? 'producao'
         })
     return [...m.values()].sort((a, b) =>
       a.numero.localeCompare(b.numero, 'pt-BR', { numeric: true })
@@ -125,9 +147,22 @@ export function PaginaMedicao(): ReactNode {
       ? { de: sel.periodo_inicio, ate: sel.periodo_fim }
       : null
   )
+  const disp = contrato?.forma_medicao === 'disponibilidade'
+  const itensMedicao = useItensMedicao(disp && !cliente ? contrato?.id : null)
+  // a medição por disponibilidade: o retrato (fechada) ou a conta da hora (aberta)
+  const medDisp = useMemo<MedicaoDisponibilidade | null>(() => {
+    if (!disp || !sel) return null
+    if (sel.situacao === 'fechada' && sel.resumo)
+      return {
+        ...(sel.resumo as unknown as MedicaoDisponibilidade),
+        itens: (sel.itens ?? []) as unknown as MedicaoDisponibilidade['itens']
+      }
+    const c = calculo.data as unknown as MedicaoDisponibilidade | undefined
+    return c?.forma === 'disponibilidade' ? c : null
+  }, [disp, sel, calculo.data])
   const boletim = useMemo(
     () =>
-      sel
+      sel && !disp
         ? montarBoletim({
             obra: { codigo: obra?.codigo ?? null, nome: obra?.nome ?? 'Obra' },
             contrato,
@@ -136,7 +171,7 @@ export function PaginaMedicao(): ReactNode {
             periodo: { de: sel.periodo_inicio, ate: sel.periodo_fim }
           })
         : null,
-    [sel, calculo.data, obra?.codigo, obra?.nome, contrato]
+    [sel, disp, calculo.data, obra?.codigo, obra?.nome, contrato]
   )
   const hoje = hojeLocalISO()
   const sugerido = periodoSugerido(doContrato, contrato?.vigencia_inicio ?? null, hoje)
@@ -145,10 +180,12 @@ export function PaginaMedicao(): ReactNode {
     : null
 
   const fecharSel = async (): Promise<void> => {
-    if (!sel || !boletim) return
+    if (!sel || (!boletim && !medDisp)) return
     const ok = await confirm({
       title: `Fechar a medição nº ${sel.numero}?`,
-      description: `Contrato ${contrato?.numero ?? ''}, de ${br(sel.periodo_inicio)} a ${br(sel.periodo_fim)}: ${fmtBRL(boletim.totais.valor_periodo)} em ${contar(boletim.totais.lancamentos_periodo, 'lançamento', 'lançamentos')}.\nO retrato dos valores fica gravado. Os lançamentos do contrato no período e os preços que a medição usou ficam travados até a medição ser reaberta.${boletim.totais.itens_sem_preco ? `\n${contar(boletim.totais.itens_sem_preco, 'serviço está', 'serviços estão')} sem preço: a quantidade entra, o valor não.` : ''}`,
+      description: medDisp
+        ? `Contrato ${contrato?.numero ?? ''}, de ${br(sel.periodo_inicio)} a ${br(sel.periodo_fim)}: ${fmtBRL(medDisp.totais.valor_periodo)} do contrato e ${fmtBRL(medDisp.totais.extra_periodo)} de extras e materiais.\nO retrato dos valores fica gravado. A presença e os materiais do período ficam travados até a medição ser reaberta.`
+        : `Contrato ${contrato?.numero ?? ''}, de ${br(sel.periodo_inicio)} a ${br(sel.periodo_fim)}: ${fmtBRL(boletim!.totais.valor_periodo)} em ${contar(boletim!.totais.lancamentos_periodo, 'lançamento', 'lançamentos')}.\nO retrato dos valores fica gravado. Os lançamentos do contrato no período e os preços que a medição usou ficam travados até a medição ser reaberta.${boletim!.totais.itens_sem_preco ? `\n${contar(boletim!.totais.itens_sem_preco, 'serviço está', 'serviços estão')} sem preço: a quantidade entra, o valor não.` : ''}`,
       confirmLabel: 'Fechar a medição',
       variant: 'warn'
     })
@@ -164,8 +201,9 @@ export function PaginaMedicao(): ReactNode {
     if (!sel) return
     const ok = await confirm({
       title: `Reabrir a medição nº ${sel.numero}?`,
-      description:
-        'Os lançamentos do período e os preços voltam a poder ser mudados, e o boletim volta a ser calculado na hora. O retrato do último fechamento fica guardado até o próximo fechamento.',
+      description: disp
+        ? 'A presença e os materiais do período voltam a poder ser mudados, e o boletim volta a ser calculado na hora. O retrato do último fechamento fica guardado até o próximo fechamento.'
+        : 'Os lançamentos do período e os preços voltam a poder ser mudados, e o boletim volta a ser calculado na hora. O retrato do último fechamento fica guardado até o próximo fechamento.',
       confirmLabel: 'Reabrir',
       variant: 'warn'
     })
@@ -196,7 +234,26 @@ export function PaginaMedicao(): ReactNode {
     }
   }
   const exportar = async (tipo: 'xlsx' | 'pdf'): Promise<void> => {
-    if (!boletim || !contrato || !obraId) return
+    if (!contrato || !obraId || !sel) return
+    if (medDisp) {
+      setExportando(true)
+      try {
+        const nome = await exportarBoletimDisponibilidade(tipo, {
+          obra: { codigo: obra?.codigo ?? null, nome: obra?.nome ?? 'Obra' },
+          numero: sel.numero,
+          situacao: sel.situacao,
+          fechadaEm: sel.fechada_em,
+          medicao: medDisp
+        })
+        if (nome) toast.success(`Boletim gerado: ${nome}`)
+      } catch (e) {
+        toast.error(`Não foi possível gerar o boletim. ${(e as Error).message}`)
+      } finally {
+        setExportando(false)
+      }
+      return
+    }
+    if (!boletim) return
     setExportando(true)
     try {
       if (tipo === 'pdf') await imprimirBoletim(boletim)
@@ -254,14 +311,20 @@ export function PaginaMedicao(): ReactNode {
         subtitle={
           cliente
             ? 'As medições fechadas do contrato, com o boletim por serviço.'
-            : 'Boletim do contrato por período: quantidade, preço vigente e valor de cada serviço.'
+            : disp
+              ? 'Boletim do contrato por período: a presença de cada equipe, o valor do contrato, os extras e os rateios.'
+              : 'Boletim do contrato por período: quantidade, preço vigente e valor de cada serviço.'
         }
         actions={
           <>
             <Dropdown
               align="end"
               trigger={
-                <Button size="sm" variant="secondary" disabled={!boletim || exportando}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={(!boletim && !medDisp) || exportando}
+                >
                   <Download size={12} /> {exportando ? 'Gerando…' : 'Boletim'}{' '}
                   <ChevronDown size={12} />
                 </Button>
@@ -273,6 +336,17 @@ export function PaginaMedicao(): ReactNode {
               <DropdownItem onClick={() => void exportar('xlsx')}>Planilha (.xlsx)</DropdownItem>
               <DropdownItem onClick={() => void exportar('pdf')}>PDF (imprimir)</DropdownItem>
             </Dropdown>
+            {!cliente && disp ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!podeGravar || !contrato}
+                title={motivoGravar}
+                onClick={() => setDialogo('importar')}
+              >
+                <FileUp size={12} /> Importar boletim
+              </Button>
+            ) : null}
             {!cliente ? (
               <Button
                 size="sm"
@@ -444,7 +518,7 @@ export function PaginaMedicao(): ReactNode {
                         disabled={
                           !podeGravar ||
                           ocupado ||
-                          !boletim ||
+                          (!boletim && !medDisp) ||
                           sel.periodo_fim > hoje ||
                           !!abertaAntes
                         }
@@ -507,9 +581,10 @@ export function PaginaMedicao(): ReactNode {
               <EstadoConsulta
                 consulta={sel.situacao === 'fechada' ? { isLoading: false, error: null } : calculo}
                 oQue="o boletim"
-                vazio={!boletim}
+                vazio={!boletim && !medDisp}
                 textoVazio="O boletim desta medição não está disponível."
               >
+                {medDisp ? <BoletimDisponibilidade m={medDisp} /> : null}
                 {boletim ? (
                   <div className="space-y-3">
                     <FaixaIndicadores rotulo="Valores da medição">
@@ -561,6 +636,57 @@ export function PaginaMedicao(): ReactNode {
             </div>
           </Secao>
         ) : null}
+
+        {sel && disp && !cliente && contrato ? (
+          <Secao
+            titulo="Presença do período"
+            nota={
+              sel.situacao === 'fechada'
+                ? 'medição fechada: só leitura'
+                : 'quantos de cada item estavam à disposição em cada dia'
+            }
+            semRecuo
+          >
+            <EstadoConsulta
+              consulta={itensMedicao}
+              oQue="os itens do contrato"
+              vazio={false}
+              className="px-4 pb-4"
+            >
+              <GradePresenca
+                contratoId={contrato.id}
+                periodo={{ de: sel.periodo_inicio, ate: sel.periodo_fim }}
+                dias={medDisp?.dias ?? []}
+                diasUteis={medDisp?.dias_uteis ?? 0}
+                grupos={itensMedicao.data ?? []}
+                editavel={podeGravar && sel.situacao === 'aberta'}
+                motivo={
+                  motivoGravar ??
+                  (sel.situacao === 'fechada'
+                    ? 'A medição está fechada: reabra para mudar a presença'
+                    : undefined)
+                }
+              />
+            </EstadoConsulta>
+          </Secao>
+        ) : null}
+
+        {sel && disp && !cliente && contrato && sel.situacao === 'aberta' && medDisp ? (
+          <Secao
+            titulo="Materiais do período"
+            nota="cobrados fora do contrato, pelo custo com o BDI"
+            semRecuo
+          >
+            <MateriaisPeriodo
+              contratoId={contrato.id}
+              periodo={{ de: sel.periodo_inicio, ate: sel.periodo_fim }}
+              materiais={medDisp.materiais}
+              bdi={Number(medDisp.contrato.bdi_materiais ?? 0)}
+              editavel={podeGravar}
+              motivo={motivoGravar}
+            />
+          </Secao>
+        ) : null}
       </div>
 
       {dialogo === 'nova' && obraId && contrato ? (
@@ -569,6 +695,7 @@ export function PaginaMedicao(): ReactNode {
           contrato={contrato}
           medicao={null}
           sugerido={sugerido}
+          disponibilidade={disp}
           onClose={() => setDialogo(null)}
           aoSalvar={setMedicao}
         />
@@ -579,8 +706,25 @@ export function PaginaMedicao(): ReactNode {
           contrato={contrato}
           medicao={sel}
           sugerido={sugerido}
+          disponibilidade={disp}
           onClose={() => setDialogo(null)}
           aoSalvar={setMedicao}
+        />
+      ) : null}
+      {dialogo === 'importar' && contrato && obraId ? (
+        <ImportarBmDialog
+          obraId={obraId}
+          contrato={{
+            id: contrato.id,
+            numero: contrato.numero,
+            nome: contrato.nome,
+            vigencia_inicio: contrato.vigencia_inicio,
+            vigencia_fim: contrato.vigencia_fim
+          }}
+          temFechadas={doContrato.some((m) => m.situacao === 'fechada')}
+          open
+          onOpenChange={(v) => !v && setDialogo(null)}
+          aoImportar={(id) => id && setMedicao(id)}
         />
       ) : null}
       {dialogo === 'alteracoes' && sel ? (

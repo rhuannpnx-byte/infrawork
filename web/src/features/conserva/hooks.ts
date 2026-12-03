@@ -95,7 +95,20 @@ export function useContratos(
 export type ContratoInput = Partial<
   Pick<
     ObraContrato,
-    'numero' | 'nome' | 'cliente' | 'vigencia_inicio' | 'vigencia_fim' | 'ativo' | 'ordem'
+    | 'numero'
+    | 'nome'
+    | 'cliente'
+    | 'vigencia_inicio'
+    | 'vigencia_fim'
+    | 'ativo'
+    | 'ordem'
+    | 'forma_medicao'
+    | 'bdi_materiais'
+    | 'peso_sabado'
+    | 'peso_domingo'
+    | 'peso_feriado'
+    | 'medicao_numero_inicial'
+    | 'rateio_municipio'
   >
 > & { id?: string; obra_id: string }
 

@@ -32,6 +32,9 @@ rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.e
 (contratos, serviços com a forma de medir, frentes e os serviços de cada uma) → producao → demandas (os tipos de
 demanda do cliente e os pedidos com prazo) → programacao (a semana de cada frente, com o programado × executado) →
 conserva.memoria_salvar (a área de cada km e lado), conserva.mapa, conserva.precos_salvar e as medições do contrato.
+Contrato medido por disponibilidade (equipes à disposição com preço por mês): conserva.contrato_salvar com
+forma_medicao "disponibilidade" → conserva.bm_importar (o boletim do cliente carrega itens, orçamento, presença e a
+medição do mês) ou conserva.itens_medicao_salvar → presença do mês (presenca_preencher e presenca_salvar) → medição.
 
 ## Regras do domínio
 - **Cadeia viva**: o custo de cada serviço do orçamento vem ao vivo da composição; mudar preço de recurso ou
@@ -243,6 +246,31 @@ conserva.memoria_salvar (a área de cada km e lado), conserva.mapa, conserva.pre
   lançamentos do período, o preço da data e o valor; a fechada sai do retrato) — o mesmo arquivo de Conserva › Medição
   no web, onde também sai o PDF. No web: Conserva › Mapa da rodovia (o mapa, os pontos com mais repetição e os itens
   de demanda pendentes agrupados pela distância), Conserva › Medição e, no Cadastro, os preços, a memória e a meta.
+- **Medição por disponibilidade** (obra_contrato.forma_medicao = "disponibilidade"; a padrão é "producao", a regra
+  acima). É uma capacidade da empresa (conserva_disponibilidade, ligada pelo suporte; a IA não liga): sem ela o
+  contrato não vira "por disponibilidade" e o painel do contrato, o medido no Início e o menu sem as telas do plano não
+  aparecem. O contrato é uma planilha de grupos (equipes) com itens (pessoa, equipamento, kit) de preço por mês, com até
+  6 casas (o exato do contrato; o orçamento da obra guarda a receita com 2 casas e o contratado segue os aditivos da
+  receita). **Presença** (contrato_presenca): quantos do item estavam à disposição em cada dia; o peso do dia é 1 no dia
+  útil, peso_sabado (1,5), peso_domingo (2) e peso_feriado (2) do contrato (sábado e domingo pelo dia da semana;
+  feriado = dia de semana sem trabalho no calendário da obra); peso próprio do dia na linha vence o do dia ("2 × 1,54").
+  **Quantidade do período** = Σ presença × peso ÷ dias úteis do período (segunda a sexta de trabalho; medicao_salvar
+  com dias_uteis substitui quando o cliente contar outro número); item por quantidade (modo "quantidade", km ou un) soma a
+  presença do período sem peso. Valor = quantidade × preço exato. Anterior = acumulado_inicial (o medido antes do
+  sistema) + medições fechadas. **Extras**: grupos extra (equipes à parte, sem contratado) na mesma regra, e materiais
+  (contrato_material: custo × (1 + bdi_materiais)); entram como EXTRA, fora do valor do contrato. Rateios: por projeto
+  (a apropriação de cada grupo) e por município (obra_contrato_rateio: percentual fixo, ou produção = a parte de cada
+  município é a proporção dos dias com lançamento no intervalo de km do local; o boletim importado pode trazer o rateio
+  informado da medição, que prevalece). Avisos (não bloqueiam): item ou contrato acima do contratado, medição depois do
+  fim da vigência. Numeração: a primeira medição do contrato no sistema recebe medicao_numero_inicial (continua a do
+  cliente). Fechar trava a presença e os materiais do período e, nos itens do contrato, o preço, o modo e o
+  medido antes do sistema (preço novo entra por reajuste ou aditivo no orçamento, ou reabra a medição). conserva.bm_importar lê o
+  boletim do cliente (Planilha, Memoria, Memoria extras, MATERIAIS, RATEIO): mostre a prévia (totais lidos × do
+  arquivo, avisos) antes de confirmar; acumulado_inicial só no primeiro boletim lançado. conserva.painel dá o painel dos
+  contratos (o Dashboard da obra de conserva no web): contratado, medido, saldo, prazo decorrido, média mensal e quantos
+  meses o saldo dura, a série das medições, a prévia do mês com a disponibilidade por grupo (medido nos dias úteis ÷
+  equipe completa), extras, a produção das equipes ligadas aos grupos (equipe_id) e os alertas. Com a capacidade, na
+  obra de conserva o menu esconde cronograma, curva S, valor agregado e previsto e realizado.
 - **Estoque** (ferramenta estoque): tanques de material betuminoso e depósitos da obra, cada um num ponto do mapa.
   O saldo do tanque é em litros; o do depósito, na unidade do material. A leitura que ajusta é o ponto de partida:
   saldo = quantidade dessa leitura + entradas − saídas depois dela. A diferença de cada leitura (medido − o que os

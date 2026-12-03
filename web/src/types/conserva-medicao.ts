@@ -369,6 +369,19 @@ export interface VwObraMedicao extends ObraMedicao {
   alteracoes_qtd: number
   /** é a última fechada do contrato */
   pode_reabrir: boolean
+  /** a forma de medir do contrato (do retrato, para quem não lê o contrato) */
+  forma_medicao: 'producao' | 'disponibilidade'
+  /** dias úteis informados (null = os do calendário) */
+  dias_uteis: number | null
+  /** rateio por município informado na medição */
+  rateio_manual:
+    | {
+        municipio: string
+        rodovia?: string | null
+        centro_custo?: string | null
+        percentual: number
+      }[]
+    | null
 }
 
 /** `medicao_salvar(_obra_id, _dados)`. Sem `id` cria (contrato_id e periodo_fim; sem periodo_inicio, o dia seguinte ao
@@ -380,4 +393,325 @@ export interface MedicaoInput {
   periodo_inicio?: string
   periodo_fim?: string
   obs?: string | null
+  /** só no contrato por disponibilidade: substitui os dias úteis do calendário; null volta ao calendário */
+  dias_uteis?: number | null
+}
+
+// ── Medição por disponibilidade (0087) ──
+
+export type ModoItemMedicao = 'disponibilidade' | 'quantidade'
+export type TipoDiaContrato = 'util' | 'sabado' | 'domingo' | 'feriado'
+
+/** `contrato_medicao_grupo`: um grupo (equipe) do contrato ou uma equipe extra, cobrada à parte. */
+export interface ContratoMedicaoGrupo {
+  id: string
+  obra_id: string
+  contrato_id: string
+  nome: string
+  extra: boolean
+  /** número do grupo no contrato ("1"); null no extra */
+  codigo: string | null
+  /** a etapa do orçamento do grupo */
+  etapa_id: string | null
+  /** a equipe que lança a produção do grupo (painel: produção × valor medido) */
+  equipe_id: string | null
+  /** projeto do rateio ("6.509.01 CON.MAN.01") */
+  apropriacao: string | null
+  ordem: number
+  ativo: boolean
+}
+
+/** `contrato_medicao_item`: pessoa, equipamento ou kit do grupo, com o preço exato do contrato. */
+export interface ContratoMedicaoItem {
+  id: string
+  obra_id: string
+  contrato_id: string
+  grupo_id: string
+  /** a receita do orçamento (o contratado segue os aditivos dela); null no extra */
+  receita_id: string | null
+  /** número no contrato ("1.1"); null no extra */
+  codigo: string | null
+  descricao: string
+  unidade: string
+  modo: ModoItemMedicao
+  /** quantos estão mobilizados (a equipe completa) */
+  mobilizada: number
+  /** 6 casas, como a planilha do contrato */
+  preco_unitario: number
+  /** quantidade do contrato quando não há receita ligada; null no extra */
+  quantidade_contratada: number | null
+  /** o medido antes do sistema (boletins anteriores) */
+  acumulado_inicial: number
+  ordem: number
+  ativo: boolean
+}
+
+/** `contrato_presenca`: quantos do item estavam à disposição no dia. */
+export interface ContratoPresenca {
+  item_id: string
+  dia: string
+  quantidade: number
+  /** null = o peso do dia (1, sábado, domingo, feriado) */
+  peso: number | null
+}
+
+/** Uma linha de `contrato_presenca_salvar`: quantidade 0 (ou null) sem peso apaga o dia. */
+export interface PresencaInput {
+  item_id: string
+  dia: string
+  quantidade: number | null
+  peso?: number | null
+}
+
+export interface DiaContrato {
+  dia: string
+  tipo: TipoDiaContrato
+  peso: number
+}
+
+export interface MedicaoDispItem {
+  item_id: string
+  grupo_id: string
+  grupo: string
+  extra: boolean
+  codigo: string | null
+  descricao: string
+  unidade: string
+  modo: ModoItemMedicao
+  mobilizada: number
+  ativo: boolean
+  preco_unitario: number
+  quantidade_contratada: number | null
+  valor_contratado: number | null
+  quantidade_anterior: number
+  valor_anterior: number
+  quantidade_periodo: number
+  valor_periodo: number
+  quantidade_acumulada: number
+  valor_acumulado: number
+  quantidade_saldo: number | null
+  valor_saldo: number | null
+  percentual: number | null
+  /** quantidade do período ÷ mobilizada (1 = a equipe toda, o mês todo) */
+  disponibilidade: number | null
+  valor_mobilizacao_plena: number | null
+  presenca: number
+  soma_ponderada: number
+  dias_presenca: number
+  aviso: 'acima_do_contratado' | null
+}
+
+export interface MedicaoDispGrupo {
+  grupo_id: string
+  nome: string
+  codigo: string | null
+  extra: boolean
+  apropriacao: string | null
+  equipe_id: string | null
+  equipe_nome: string | null
+  itens: number
+  valor_contratado: number
+  valor_anterior: number
+  valor_periodo: number
+  valor_acumulado: number
+  valor_saldo: number
+  percentual: number | null
+  valor_mobilizacao_plena: number
+  valor_disponibilidade_medido: number
+  disponibilidade: number | null
+}
+
+export interface MedicaoDispMaterial {
+  id: string
+  data: string
+  descricao: string
+  unidade: string | null
+  quantidade: number
+  custo_unitario: number
+  custo_total: number
+  /** com o BDI */
+  valor: number
+  documento: string | null
+  fornecedor: string | null
+  obs: string | null
+}
+
+export interface MedicaoRateioMunicipio {
+  municipio: string
+  rodovia: string | null
+  centro_custo: string | null
+  percentual: number | null
+  valor: number | null
+  origem: 'informado' | 'percentual' | 'producao'
+  lancamentos?: number
+}
+
+export interface MedicaoDispTotais {
+  valor_contratado: number
+  valor_anterior: number
+  valor_periodo: number
+  valor_acumulado: number
+  valor_saldo: number
+  percentual: number | null
+  valor_mobilizacao_plena: number
+  valor_disponibilidade_medido: number
+  extras_anterior: number
+  extras_periodo: number
+  extras_acumulado: number
+  materiais_custo: number
+  materiais_bdi: number
+  materiais_periodo: number
+  /** extras + materiais com BDI */
+  extra_periodo: number
+  /** contrato + extra */
+  total_periodo: number
+  itens: number
+  itens_extras: number
+  itens_acima_contratado: number
+}
+
+/** `conserva_medicao` (e o retrato da fechada) de um contrato por disponibilidade. */
+export interface MedicaoDisponibilidade {
+  forma: 'disponibilidade'
+  contrato: MedicaoContratoResumo & {
+    forma_medicao: 'disponibilidade'
+    bdi_materiais: number
+    peso_sabado: number
+    peso_domingo: number
+    peso_feriado: number
+    rateio_municipio: 'percentual' | 'producao'
+  }
+  de: string
+  ate: string
+  dias_uteis: number
+  dias_uteis_calendario: number
+  dias: DiaContrato[]
+  itens: MedicaoDispItem[]
+  grupos: MedicaoDispGrupo[]
+  materiais: MedicaoDispMaterial[]
+  totais: MedicaoDispTotais
+  rateio_projetos: { apropriacao: string | null; valor: number }[]
+  rateio_municipios: MedicaoRateioMunicipio[]
+  avisos: string[]
+  medicoes?: ConservaMedicao['medicoes']
+  calculado_em: string
+  fechada_por_nome?: string | null
+}
+
+/** Um material de `contrato_material_salvar`: sem id cria; com id altera; `remover` exclui. */
+export interface MaterialInput {
+  id?: string
+  data?: string
+  descricao?: string
+  unidade?: string | null
+  quantidade?: number | string
+  custo_unitario?: number | string
+  documento?: string | null
+  fornecedor?: string | null
+  obs?: string | null
+  remover?: boolean
+}
+
+/** `obra_contrato_rateio`. */
+export interface ContratoRateioLinha {
+  id?: string
+  municipio: string
+  rodovia: string | null
+  centro_custo: string | null
+  /** 0 a 1 */
+  percentual: number | null
+  trecho_id: string | null
+  km_inicial: number | null
+  km_final: number | null
+  ordem?: number
+}
+
+// ── Painel do contrato (conserva_painel) ──
+
+export interface PainelSerieMedicao {
+  rotulo: string
+  numero: number | null
+  /** inicial = o medido antes do sistema; previa = a medição aberta (ou o mês corrente) calculada */
+  situacao: 'inicial' | 'fechada' | 'previa'
+  periodo_inicio: string | null
+  periodo_fim: string | null
+  valor: number
+  /** extras + materiais do período; null no inicial */
+  extra: number | null
+}
+
+export interface PainelContrato {
+  contrato: MedicaoDisponibilidade['contrato']
+  valor_contratado: number
+  valor_inicial: number
+  /** inicial + medições fechadas */
+  valor_medido: number
+  valor_saldo: number
+  percentual_medido: number | null
+  /** fração da vigência decorrida até a data do painel */
+  prazo_decorrido: number | null
+  meses_decorridos: number | null
+  /** medido ÷ meses decorridos até o fim da última fechada */
+  media_mensal: number | null
+  meses_restantes: number | null
+  /** saldo ÷ média mensal */
+  meses_para_saldo: number | null
+  medicoes_fechadas: number
+  ultima_fechada_fim: string | null
+  extras_acumulado: number
+  serie: PainelSerieMedicao[]
+  previa: {
+    medicao_id: string | null
+    numero: number | null
+    de: string
+    ate: string
+    dias_uteis: number
+    totais: MedicaoDispTotais
+    grupos: MedicaoDispGrupo[]
+    avisos: string[]
+  }
+  producao: {
+    frente: string | null
+    servico: string
+    unidade: string | null
+    quantidade: number
+    lancamentos: number
+    dias: number
+  }[]
+  /** a produção da equipe ligada a cada grupo */
+  producao_grupos: {
+    grupo_id: string
+    servico: string
+    unidade: string | null
+    quantidade: number
+    lancamentos: number
+  }[]
+  alertas: string[]
+}
+
+export interface PainelConserva {
+  ate: string
+  contratos: PainelContrato[]
+  demandas: { abertas: number; vencidas: number; atendidas_mes: number }
+  calculado_em: string
+}
+
+/** `vw_contrato_resumo`: contratos por disponibilidade, para o Início. */
+export interface ContratoResumo {
+  contrato_id: string
+  obra_id: string
+  numero: string
+  nome: string | null
+  forma_medicao: 'disponibilidade'
+  vigencia_inicio: string | null
+  vigencia_fim: string | null
+  ativo: boolean
+  valor_contratado: number
+  valor_inicial: number
+  valor_medido_fechado: number
+  valor_medido: number
+  medicoes_fechadas: number
+  ultima_fechada_fim: string | null
+  abertas_vencidas: number
+  primeira_aberta_vencida_fim: string | null
 }

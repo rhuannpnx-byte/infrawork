@@ -21,6 +21,7 @@ import { contar } from '@/lib/rotulos'
 import { PulseBlock } from '@/components/ui/PulseBlock'
 import { DateRangePopover } from '@/components/ui/DateRangePopover'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { useCapacidades } from '@/features/integracoes/hooks'
 import { formatNumber } from '@/lib/format'
 import { useAuthStore } from '@/stores/auth-store'
 import {
@@ -43,6 +44,9 @@ import { CalendarHeatmap } from '@/features/acompanhamento/components/dashboard/
 import { AlertasLateral } from '@/features/acompanhamento/components/dashboard/AlertasLateral'
 import { PrevistoRealizadoPainel } from '@/features/acompanhamento/components/dashboard/PrevistoRealizadoPainel'
 import { AderenciaServicos } from '@/features/acompanhamento/components/dashboard/AderenciaServicos'
+import { PainelContratos } from '@/features/conserva/disponibilidade/components/PainelContrato'
+import { usePainelConserva } from '@/features/conserva/disponibilidade/hooks'
+import { useModalidadeDoEscopo } from '@/features/conserva/modalidade'
 
 export function AcompanhamentoIndex(): ReactNode {
   // O cliente não vê o dashboard: para ele o módulo abre no calendário previsto e executado.
@@ -55,9 +59,49 @@ export function AcompanhamentoIndex(): ReactNode {
 
   return (
     <RequireObra pageTitle="Acompanhamento">
-      <DashboardAcompanhamento />
+      <DashboardOuPainel />
     </RequireObra>
   )
+}
+
+/**
+ * Na empresa com a capacidade conserva_disponibilidade, a obra de conserva com contrato medido por disponibilidade abre
+ * no Painel do contrato (medido × contratado, prazo, mobilização); as demais, no Dashboard do plano.
+ */
+function DashboardOuPainel(): ReactNode {
+  const { obraId, empresaId } = useCurrentScope()
+  const modalidade = useModalidadeDoEscopo()
+  const capacidades = useCapacidades(modalidade === 'conserva' ? empresaId : null)
+  const conserva = modalidade === 'conserva' && capacidades.data?.conserva_disponibilidade === true
+  const painel = usePainelConserva(conserva ? obraId : null)
+  if (modalidade === 'conserva' && capacidades.isLoading)
+    return <PulseBlock h={256} className="m-5" />
+  if (conserva && painel.isPending) return <PulseBlock h={256} className="m-5" />
+  if (conserva && painel.data?.contratos.length) {
+    return (
+      <div className="flex h-full flex-col">
+        <PageHeader
+          title="Painel do contrato"
+          subtitle="Medido × contratado, prazo, mobilização do mês, extras e produção das equipes."
+        />
+        <div className="flex-1 overflow-auto p-5">
+          <PainelContratos painel={painel.data} />
+        </div>
+      </div>
+    )
+  }
+  if (conserva && painel.isError) {
+    return (
+      <div className="p-5">
+        <ErroConsulta
+          erro={painel.error}
+          oQue="o painel do contrato"
+          aoTentar={() => void painel.refetch()}
+        />
+      </div>
+    )
+  }
+  return <DashboardAcompanhamento />
 }
 
 function DashboardAcompanhamento(): ReactNode {

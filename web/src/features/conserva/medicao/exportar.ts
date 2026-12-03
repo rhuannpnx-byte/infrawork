@@ -74,7 +74,7 @@ export function montarBoletim(p: {
 }
 
 let logo: Promise<string | null> | null = null
-function logoEmDataUrl(): Promise<string | null> {
+export function logoEmDataUrl(): Promise<string | null> {
   logo ??= fetch(infraworkIcon)
     .then((r) => r.blob())
     .then(

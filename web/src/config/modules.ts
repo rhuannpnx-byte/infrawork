@@ -167,6 +167,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'chart-gantt',
             label: 'Cronograma',
             route: '/planejamento/cronograma',
+            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
             requiresObra: true
           }
         ]
@@ -207,24 +208,28 @@ export const MODULES: ModuleConfig[] = [
             icon: 'chart-spline',
             label: 'Tempo-caminho',
             route: '/planejamento/tempo-caminho',
+            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
             requiresObra: true
           },
           {
             icon: 'trending-up',
             label: 'Curva S',
             route: '/planejamento/curva-s',
+            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
             requiresObra: true
           },
           {
             icon: 'bar-chart-3',
             label: 'Histograma de recursos',
             route: '/planejamento/recursos',
+            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
             requiresObra: true
           },
           {
             icon: 'git-compare',
             label: 'Comparar planos',
             route: '/planejamento/comparar',
+            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
             requiresObra: true
           }
         ]
@@ -264,6 +269,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'trending-up',
             label: 'Valor agregado',
             route: '/acompanhamento/valor-agregado',
+            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
           },
@@ -277,6 +283,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'scale',
             label: 'Previsto e realizado',
             route: '/acompanhamento/comparativo',
+            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
             requiresObra: true
           },
           {

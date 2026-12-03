@@ -1061,6 +1061,17 @@ try {
     let trator = null
     let sbGod = null
     let ligouCapacidade = false
+    let ligouDisp = false
+    const clienteGod = async () => {
+      if (sbGod) return sbGod
+      if (!process.env.E2E_ANON || eu.usuario.role !== 'god') return null
+      const { createClient } = await import('@supabase/supabase-js')
+      sbGod = createClient(URL_LOCAL, process.env.E2E_ANON, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      })
+      await sbGod.auth.signInWithPassword({ email: EMAIL, password: SENHA })
+      return sbGod
+    }
     try {
       const capAntes = await chamar('consultar', {
         tabela: 'empresa_capacidade',
@@ -2033,6 +2044,189 @@ try {
             exMed.excluida === medGravada.id,
           JSON.stringify({ reaberta: reaberta.situacao, excluir: exMedPedido.impacto })
         )
+
+        // ── medição por disponibilidade (0087): contrato 20, presença do mês passado, extra, material, fechar ──
+        // É uma capacidade da empresa (a IA não liga): sem ela o contrato por disponibilidade é recusado com o motivo;
+        // como god com E2E_ANON, o roteiro liga por fora e desfaz no fim.
+        const capDisp = await chamar('consultar', {
+          tabela: 'empresa_capacidade',
+          filtros: [
+            { coluna: 'empresa_id', op: 'eq', valor: EMP },
+            { coluna: 'chave', op: 'eq', valor: 'conserva_disponibilidade' }
+          ]
+        })
+        const jaTemDisp = capDisp.linhas.some((l) => l.valor === true)
+        if (!jaTemDisp) {
+          const semDisp = await tentar('conserva', {
+            acao: 'contrato_salvar',
+            obra_id: OC,
+            numero: '20',
+            forma_medicao: 'disponibilidade'
+          })
+          check(
+            'conserva disponibilidade: sem a capacidade da empresa o contrato por disponibilidade é recusado com o motivo',
+            semDisp.erro && /habilitada/.test(semDisp.texto),
+            semDisp.texto.slice(0, 90)
+          )
+          const g = await clienteGod()
+          if (g) {
+            const { error } = await g
+              .from('empresa_capacidade')
+              .upsert({ empresa_id: EMP, chave: 'conserva_disponibilidade', valor: true })
+            ligouDisp = !error
+          }
+        }
+        caso_disp: {
+        if (!jaTemDisp && !ligouDisp) {
+          console.log('· conserva disponibilidade: caso pulado (sem a capacidade; rode como god com E2E_ANON)')
+          break caso_disp
+        }
+        const [aa, mm] = hojeSP.split('-').map(Number)
+        const iniMes = new Date(Date.UTC(aa, mm - 2, 1)).toISOString().slice(0, 10)
+        const fimMes = new Date(Date.UTC(aa, mm - 1, 0)).toISOString().slice(0, 10)
+        const c20 = await chamar('conserva', {
+          acao: 'contrato_salvar',
+          obra_id: OC,
+          numero: '20',
+          nome: 'Conserva por disponibilidade',
+          vigencia_inicio: maisDias(iniMes, -60),
+          vigencia_fim: maisDias(iniMes, 700),
+          forma_medicao: 'disponibilidade',
+          bdi_materiais: 0.5,
+          medicao_numero_inicial: 5
+        })
+        const itensSalvos = await chamar('conserva', {
+          acao: 'itens_medicao_salvar',
+          obra_id: OC,
+          numero: '20',
+          grupos_medicao: [
+            {
+              nome: 'Equipe A',
+              codigo: '1',
+              apropriacao: 'CON.MAN.01',
+              itens: [
+                { codigo: '1.1', descricao: 'Encarregado', unidade: 'vb/mês', mobilizada: 1, preco_unitario: 3000.123456, quantidade_contratada: 24 },
+                { codigo: '1.2', descricao: 'Roçador', unidade: 'vb/mês', mobilizada: 2, preco_unitario: 2000, quantidade_contratada: 48 }
+              ]
+            },
+            {
+              nome: 'Acionamento',
+              codigo: '2',
+              itens: [
+                { codigo: '2.1', descricao: 'Carreta prancha', unidade: 'km', modo: 'quantidade', preco_unitario: 10, quantidade_contratada: 5000 }
+              ]
+            },
+            { nome: 'Limpa rodas', extra: true, itens: [{ descricao: 'Pá carregadeira', unidade: 'vb/mês', mobilizada: 1, preco_unitario: 5000 }] }
+          ]
+        })
+        const lidos = await chamar('conserva', { acao: 'itens_medicao', obra_id: OC, numero: '20' })
+        const itemDe = (desc) => lidos.grupos.flatMap((g) => g.itens).find((i) => i.descricao === desc)
+        const [enc, roc, pra, pa] = ['Encarregado', 'Roçador', 'Carreta prancha', 'Pá carregadeira'].map(itemDe)
+        const calc0 = await chamar('conserva', { acao: 'medicao', obra_id: OC, numero: '20', de: iniMes, ate: fimMes })
+        const du = Number(calc0.dias_uteis)
+        const sab = calc0.dias.find((d) => d.tipo === 'sabado')?.dia
+        const util = calc0.dias.find((d) => d.tipo === 'util')?.dia
+        const preenchido = await chamar('conserva', { acao: 'presenca_preencher', obra_id: OC, numero: '20', de: iniMes, ate: fimMes })
+        await chamar('conserva', {
+          acao: 'presenca_salvar',
+          obra_id: OC,
+          numero: '20',
+          presenca: [
+            { item_id: enc.id, dia: sab, quantidade: 1 },
+            { item_id: roc.id, dia: util, quantidade: 0 },
+            { item_id: pra.id, dia: util, quantidade: 100 },
+            { item_id: pra.id, dia: fimMes, quantidade: 50 }
+          ]
+        })
+        await chamar('conserva', {
+          acao: 'materiais_salvar',
+          obra_id: OC,
+          numero: '20',
+          materiais: [{ data: util, descricao: 'Tubo 2"', unidade: 'un', quantidade: 2, custo_unitario: 100, documento: 'NF 1' }]
+        })
+        const calc = await chamar('conserva', { acao: 'medicao', obra_id: OC, numero: '20', de: iniMes, ate: fimMes })
+        const itC = (id) => calc.itens.find((i) => i.item_id === id)
+        const vEnc = ((du + 1.5) / du) * 3000.123456
+        const vRoc = ((2 * (du - 1)) / du) * 2000
+        const vPra = 150 * 10
+        const vPa = 5000
+        check(
+          'conserva disponibilidade: presença ponderada ÷ dias úteis × preço exato (sábado 1,5), item por km soma, extra e material com BDI à parte',
+          c20.forma_medicao === 'disponibilidade' &&
+            itensSalvos.grupos === 3 &&
+            itensSalvos.itens === 4 &&
+            du > 15 &&
+            preenchido.gravados === du * 3 &&
+            Math.abs(Number(itC(enc.id)?.valor_periodo) - vEnc) < 0.01 &&
+            Math.abs(Number(itC(roc.id)?.valor_periodo) - vRoc) < 0.01 &&
+            Math.abs(Number(itC(pra.id)?.quantidade_periodo) - 150) < 1e-9 &&
+            Math.abs(Number(itC(pa.id)?.valor_periodo) - vPa) < 0.01 &&
+            Math.abs(Number(calc.totais.valor_periodo) - (vEnc + vRoc + vPra)) < 0.02 &&
+            Math.abs(Number(calc.totais.materiais_periodo) - 300) < 0.005 &&
+            Math.abs(Number(calc.totais.extra_periodo) - (vPa + 300)) < 0.01,
+          JSON.stringify({ du, gravados: preenchido.gravados, totais: calc.totais })
+        )
+        const med20 = await chamar('conserva', {
+          acao: 'medicao_salvar',
+          obra_id: OC,
+          medicao: { contrato_id: c20.id, periodo_inicio: iniMes, periodo_fim: fimMes }
+        })
+        const fechada20 = await chamar('conserva', { acao: 'medicao_fechar', obra_id: OC, medicao_id: med20.id, confirmar: true })
+        const presencaNaFechada = await tentar('conserva', {
+          acao: 'presenca_salvar',
+          obra_id: OC,
+          numero: '20',
+          presenca: [{ item_id: enc.id, dia: util, quantidade: 0 }]
+        })
+        const bm = await chamar('conserva', { acao: 'medicao_xlsx', obra_id: OC, medicao_id: med20.id })
+        const wbBm = new ExcelJS.Workbook()
+        await wbBm.xlsx.load(Buffer.from(bm.base64, 'base64'))
+        const painel = await chamar('conserva', { acao: 'painel', obra_id: OC })
+        const p20 = painel.contratos.find((c) => c.contrato.id === c20.id)
+        check(
+          'conserva disponibilidade: a primeira medição recebe o número inicial; fechada trava a presença; boletim no desenho do cliente; painel com o medido',
+          med20.numero === 5 &&
+            fechada20.situacao === 'fechada' &&
+            Math.abs(Number(fechada20.total) - (vEnc + vRoc + vPra)) < 0.02 &&
+            presencaNaFechada.erro &&
+            /fechada/.test(presencaNaFechada.texto) &&
+            /^Boletim nº 5 - contrato 20 - .+.xlsx$/.test(bm.arquivo) &&
+            ['Planilha', 'Memoria', 'MATERIAIS'].every((n) => wbBm.worksheets.some((w) => w.name === n)) &&
+            Math.abs(Number(p20?.valor_medido) - Number(fechada20.total)) < 0.01 &&
+            p20?.serie.some((x) => x.situacao === 'fechada' && x.numero === 5),
+          JSON.stringify({ numero: med20.numero, arquivo: bm.arquivo, abas: wbBm.worksheets.map((w) => w.name), trava: presencaNaFechada.texto.slice(0, 90), painel: p20 && { medido: p20.valor_medido, serie: p20.serie } })
+        )
+        // o boletim gerado volta pela importação (prévia) com os mesmos totais; o rateio pede confirmação
+        const c21 = await chamar('conserva', { acao: 'contrato_salvar', obra_id: OC, numero: '21', forma_medicao: 'disponibilidade' })
+        const previaBm = await chamar('conserva', { acao: 'bm_importar', obra_id: OC, contrato_id: c21.id, arquivo_base64: bm.base64 })
+        const importado = await chamar('conserva', {
+          acao: 'bm_importar',
+          obra_id: OC,
+          contrato_id: c21.id,
+          arquivo_base64: bm.base64,
+          confirmar: true
+        })
+        const calc21 = await chamar('conserva', { acao: 'medicao', obra_id: OC, numero: '21', de: iniMes, ate: fimMes })
+        const rateioPedido = await chamar('conserva', {
+          acao: 'rateio_salvar',
+          obra_id: OC,
+          numero: '20',
+          rateio: { modo: 'percentual', linhas: [{ municipio: 'A', percentual: 0.6 }, { municipio: 'B', percentual: 0.4 }] }
+        })
+        check(
+          'conserva disponibilidade: o boletim exportado volta pela importação com os mesmos totais (prévia e gravado); rateio pede confirmação',
+          previaBm.precisa_confirmar === true &&
+            Math.abs(Number(previaBm.impacto.totais_lidos.periodo) - (vEnc + vRoc + vPra)) < 0.02 &&
+            previaBm.impacto.avisos.length === 0 &&
+            !!importado.medicao_id &&
+            Math.abs(Number(calc21.totais.valor_periodo) - (vEnc + vRoc + vPra)) < 0.02 &&
+            Math.abs(Number(calc21.totais.extra_periodo) - (vPa + 300)) < 0.02 &&
+            rateioPedido.precisa_confirmar === true,
+          JSON.stringify({ previa: previaBm.impacto?.totais_lidos, avisos: previaBm.impacto?.avisos, calc21: calc21.totais })
+        )
+        // destrava para a obra poder ser excluída no fim
+        await chamar('conserva', { acao: 'medicao_reabrir', obra_id: OC, medicao_id: med20.id })
+        }
       } else {
         console.log(
           '· conserva: caso completo pulado (rode como god com E2E_ANON=<chave pública do stack local> para ligar a capacidade da empresa)'
@@ -2048,6 +2242,12 @@ try {
           .delete()
           .eq('empresa_id', EMP)
           .eq('chave', 'conserva')
+      if (ligouDisp)
+        await sbGod
+          .from('empresa_capacidade')
+          .delete()
+          .eq('empresa_id', EMP)
+          .eq('chave', 'conserva_disponibilidade')
     }
   }
 

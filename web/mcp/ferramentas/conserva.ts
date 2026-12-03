@@ -20,6 +20,9 @@ import {
   nomeArquivoBoletim,
   type BoletimMedicao
 } from '@/lib/xlsx/medicao-conserva/boletim'
+import { gerarBmBuffer, nomeArquivoBm } from '@/lib/xlsx/medicao-conserva/bm-exportar'
+import { lerBoletimBm, payloadImportacao } from '@/lib/xlsx/medicao-conserva/bm-importar'
+import type { MedicaoDisponibilidade } from '@/types/conserva-medicao'
 import {
   COLUNAS_MEMORIA_BOLETIM,
   lancamentosDoBoletim
@@ -170,7 +173,85 @@ const MEDICAO = z
       'sem ele, o dia seguinte ao fim da última do contrato'
     ),
     periodo_fim: DATA.optional(),
-    obs: z.string().nullable().optional()
+    obs: z.string().nullable().optional(),
+    dias_uteis: z
+      .number()
+      .positive()
+      .nullable()
+      .optional()
+      .describe(
+        'só no contrato por disponibilidade: os dias úteis do boletim, quando o cliente usar outra contagem; null volta ao calendário da obra'
+      )
+  })
+  .strict()
+
+/** Um grupo da medição por disponibilidade, com os itens (contrato_medicao_itens_salvar). */
+const ITEM_DISP = z
+  .object({
+    id: z.string().uuid().optional().describe('o item a alterar; sem ele, acha pelo codigo (ou pela descrição no extra) ou cria'),
+    codigo: z.string().nullable().optional().describe('número no contrato ("1.1"); extra não tem'),
+    descricao: z.string().optional(),
+    unidade: z.string().optional().describe('vb/mês, mês, km, un…'),
+    modo: z
+      .enum(['disponibilidade', 'quantidade'])
+      .optional()
+      .describe('disponibilidade (padrão): presença ponderada ÷ dias úteis; quantidade: soma do período (km, un)'),
+    mobilizada: z.number().min(0).optional().describe('quantos ficam à disposição com a equipe completa'),
+    preco_unitario: z.number().min(0).optional().describe('preço exato do contrato (até 6 casas)'),
+    quantidade_contratada: z.number().min(0).nullable().optional().describe('sem receita do orçamento ligada'),
+    acumulado_inicial: z.number().optional().describe('quantidade medida antes do sistema (boletins anteriores)'),
+    receita_id: z.string().uuid().nullable().optional().describe('a receita do orçamento (o contratado segue os aditivos)'),
+    ordem: z.number().int().optional(),
+    ativo: z.boolean().optional(),
+    remover: z.boolean().optional()
+  })
+  .strict()
+const GRUPO_DISP = z
+  .object({
+    id: z.string().uuid().optional().describe('o grupo a alterar; sem ele, acha pelo nome ou cria'),
+    nome: z.string().optional(),
+    extra: z.boolean().optional().describe('equipe extra, cobrada à parte do contrato'),
+    codigo: z.string().nullable().optional().describe('número do grupo no contrato ("1")'),
+    equipe_id: z.string().uuid().nullable().optional().describe('a equipe que lança a produção do grupo'),
+    apropriacao: z.string().nullable().optional().describe('projeto do rateio ("6.509.01 CON.MAN.01")'),
+    etapa_id: z.string().uuid().nullable().optional().describe('a etapa do orçamento do grupo'),
+    ordem: z.number().int().optional(),
+    ativo: z.boolean().optional(),
+    remover: z.boolean().optional(),
+    itens: z.array(ITEM_DISP).optional()
+  })
+  .strict()
+const PRESENCA = z
+  .object({
+    item_id: z.string().uuid(),
+    dia: DATA,
+    quantidade: z.number().min(0).nullable().describe('quantos do item no dia; 0 ou null sem peso apaga o dia'),
+    peso: z.number().positive().nullable().optional().describe('peso próprio do dia (sem ele, o do dia: 1, sábado, domingo, feriado)')
+  })
+  .strict()
+const MATERIAL = z
+  .object({
+    id: z.string().uuid().optional(),
+    data: DATA.optional(),
+    descricao: z.string().optional(),
+    unidade: z.string().nullable().optional(),
+    quantidade: z.number().min(0).optional(),
+    custo_unitario: z.number().min(0).optional().describe('custo; o boletim soma o BDI do contrato'),
+    documento: z.string().nullable().optional().describe('nota fiscal'),
+    fornecedor: z.string().nullable().optional(),
+    obs: z.string().nullable().optional(),
+    remover: z.boolean().optional()
+  })
+  .strict()
+const RATEIO_LINHA = z
+  .object({
+    municipio: z.string(),
+    rodovia: z.string().nullable().optional(),
+    centro_custo: z.string().nullable().optional(),
+    percentual: z.number().min(0).max(1).nullable().optional().describe('0 a 1 (modo percentual)'),
+    trecho_id: z.string().uuid().nullable().optional().describe('modo producao: o local'),
+    km_inicial: z.number().nullable().optional(),
+    km_final: z.number().nullable().optional()
   })
   .strict()
 
@@ -222,12 +303,28 @@ export const conserva = ferramenta({
     'nenhuma; ordem km ou lancamentos; limite_faixas) | precos (contrato_id ou numero opcional) | precos_salvar ' +
     '(contrato + itens: preço unitário por serviço com vigência) | medicao (contrato + de/ate: a medição calculada, ' +
     'sem gravar) | medicoes (as gravadas; medicao_id dá uma com o retrato) | medicao_salvar (medicao: { id? | ' +
-    'contrato_id, periodo_inicio?, periodo_fim, obs? }) | medicao_fechar (medicao_id; sem confirmar devolve a ' +
+    'contrato_id, periodo_inicio?, periodo_fim, obs?, dias_uteis? }) | medicao_fechar (medicao_id; sem confirmar devolve a ' +
     'prévia: fechada, trava os lançamentos do contrato no período e os preços que ela usou) | medicao_reabrir ' +
     '(medicao_id; só a última fechada do contrato) | medicao_excluir (medicao_id; aberta) | medicao_xlsx ' +
     '(medicao_id: o boletim de medição em base64, "Boletim de medição <obra> contrato <n> nº <x>.xlsx", com a aba ' +
     'Boletim e uma aba de memória por serviço com os lançamentos do período; a fechada sai do retrato do ' +
-    'fechamento, a aberta da conta da hora). frente_salvar aceita ' +
+    'fechamento, a aberta da conta da hora; contrato por disponibilidade sai no desenho do boletim do cliente: Planilha, ' +
+    'Memoria com a presença, extras, materiais e rateios). ' +
+    'Contrato por disponibilidade (só na empresa com a capacidade conserva_disponibilidade, que a IA não liga; ' +
+    'forma_medicao "disponibilidade"; contrato_salvar aceita forma_medicao, ' +
+    'bdi_materiais 0–1, peso_sabado/peso_domingo/peso_feriado, medicao_numero_inicial e rateio_municipio ' +
+    'percentual|producao): cada item é pessoa, equipamento ou kit com preço por mês; quantidade do período = soma da ' +
+    'presença × peso do dia ÷ dias úteis do período; valor = quantidade × preço; extras (equipes à parte) e materiais ' +
+    '(custo × (1 + BDI)) entram como EXTRA. itens_medicao (contrato: grupos com os itens) | itens_medicao_salvar ' +
+    '(contrato + grupos_medicao) | presenca (contrato + de/ate) | presenca_salvar (contrato + presenca: [{ item_id, dia, ' +
+    'quantidade, peso? }]) | presenca_preencher (contrato + de/ate, itens opcionais: a equipe completa nos dias úteis ' +
+    'vazios; sobrescrever troca também os lançados) | materiais (contrato + de/ate) | materiais_salvar (contrato + ' +
+    'materiais) | rateio (contrato: as linhas do rateio por município) | rateio_salvar (contrato + rateio: { modo?, ' +
+    'linhas? }, linhas trocam todas) | bm_importar (contrato + arquivo_base64 ou url do boletim do cliente: sem ' +
+    'confirmar devolve a prévia com os totais lidos e os do arquivo; com confirmar grava itens, orçamento, presença, ' +
+    'materiais e a medição do período; acumulado_inicial grava o acumulado anterior como saldo inicial, só no primeiro ' +
+    'boletim) | painel (o painel dos contratos por disponibilidade: medido × contratado, prazo, ritmo, prévia do mês, ' +
+    'mobilização por grupo, extras, produção das equipes, alertas e demandas; ate opcional). frente_salvar aceita ' +
     'meta_diaria por lado ({"LD":960,"CC":5694,"LE":1248}, na unidade da forma de medir).',
   entrada: {
     acao: z.enum([
@@ -256,7 +353,18 @@ export const conserva = ferramenta({
       'medicao_fechar',
       'medicao_reabrir',
       'medicao_excluir',
-      'medicao_xlsx'
+      'medicao_xlsx',
+      'itens_medicao',
+      'itens_medicao_salvar',
+      'presenca',
+      'presenca_salvar',
+      'presenca_preencher',
+      'materiais',
+      'materiais_salvar',
+      'rateio',
+      'rateio_salvar',
+      'bm_importar',
+      'painel'
     ]),
     obra_id: OBRA,
     id: z
@@ -340,6 +448,47 @@ export const conserva = ferramenta({
       .optional()
       .describe('medicoes, medicao_fechar, medicao_reabrir, medicao_excluir, medicao_xlsx'),
     medicao: MEDICAO.optional().describe('medicao_salvar'),
+    forma_medicao: z
+      .enum(['producao', 'disponibilidade'])
+      .optional()
+      .describe(
+        'contrato_salvar: producao (quantidade lançada × preço) ou disponibilidade (presença; só com a capacidade conserva_disponibilidade da empresa)'
+      ),
+    bdi_materiais: z.number().min(0).max(9.99).optional().describe('contrato_salvar: BDI dos materiais, 0 a 1 (0.6523)'),
+    peso_sabado: z.number().positive().optional().describe('contrato_salvar: padrão 1.5'),
+    peso_domingo: z.number().positive().optional().describe('contrato_salvar: padrão 2'),
+    peso_feriado: z.number().positive().optional().describe('contrato_salvar: padrão 2'),
+    medicao_numero_inicial: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe('contrato_salvar: o número da primeira medição feita no sistema (continua a numeração do cliente)'),
+    rateio_municipio: z.enum(['percentual', 'producao']).optional().describe('contrato_salvar'),
+    grupos_medicao: z.array(GRUPO_DISP).optional().describe('itens_medicao_salvar'),
+    presenca: z.array(PRESENCA).optional().describe('presenca_salvar'),
+    itens_presenca: z
+      .array(z.string().uuid())
+      .optional()
+      .describe('presenca_preencher: só estes itens (sem ele, todos os ativos)'),
+    sobrescrever: z.boolean().optional().describe('presenca_preencher: troca também os dias já lançados'),
+    materiais: z.array(MATERIAL).optional().describe('materiais_salvar'),
+    rateio: z
+      .object({
+        modo: z.enum(['percentual', 'producao']).optional(),
+        linhas: z.array(RATEIO_LINHA).optional()
+      })
+      .strict()
+      .optional()
+      .describe('rateio_salvar'),
+    acumulado_inicial: z
+      .boolean()
+      .optional()
+      .describe('bm_importar: grava o acumulado anterior do boletim como saldo inicial dos itens (primeiro boletim)'),
+    orcamento: z
+      .boolean()
+      .optional()
+      .describe('bm_importar: cria a etapa e as receitas do contrato no orçamento (padrão true)'),
     ...ARQUIVO,
     mapeamento: z
       .object({
@@ -381,7 +530,12 @@ export const conserva = ferramenta({
       'obra_equipamento',
       'obra_trecho_memoria',
       'obra_contrato_item',
-      'obra_medicao'
+      'obra_medicao',
+      'contrato_medicao_grupo',
+      'contrato_medicao_item',
+      'contrato_presenca',
+      'contrato_material',
+      'obra_contrato_rateio'
     ],
     rpcs: [
       'conserva_frente_servicos_salvar',
@@ -393,7 +547,14 @@ export const conserva = ferramenta({
       'conserva_medicao',
       'medicao_salvar',
       'medicao_fechar',
-      'medicao_reabrir'
+      'medicao_reabrir',
+      'contrato_medicao_itens_salvar',
+      'contrato_presenca_salvar',
+      'contrato_presenca_preencher',
+      'contrato_material_salvar',
+      'contrato_rateio_salvar',
+      'contrato_bm_importar',
+      'conserva_painel'
     ]
   },
   async executar(a) {
@@ -440,7 +601,14 @@ export const conserva = ferramenta({
           'vigencia_inicio',
           'vigencia_fim',
           'ativo',
-          'ordem'
+          'ordem',
+          'forma_medicao',
+          'bdi_materiais',
+          'peso_sabado',
+          'peso_domingo',
+          'peso_feriado',
+          'medicao_numero_inicial',
+          'rateio_municipio'
         ])
         if (a.id)
           return (await gravar('obra_contrato', 'update', p, [eq('id', a.id), ...daObra]))[0]
@@ -946,6 +1114,87 @@ export const conserva = ferramenta({
           filtros: [...daObra, eq('id', medicaoId)]
         })
         if (!m) throw new Error('Medição não encontrada nesta obra.')
+        // contrato por disponibilidade: o boletim no desenho do cliente (Planilha, Memoria com a presença, extras…)
+        if ((m as { forma_medicao?: string }).forma_medicao === 'disponibilidade') {
+          const md = m as unknown as {
+            contrato_id: string
+            numero: number
+            situacao: 'aberta' | 'fechada'
+            periodo_inicio: string
+            periodo_fim: string
+            itens: MedicaoDisponibilidade['itens'] | null
+            resumo: Omit<MedicaoDisponibilidade, 'itens'> | null
+          }
+          const disp: MedicaoDisponibilidade =
+            md.situacao === 'fechada' && md.resumo
+              ? { ...md.resumo, itens: md.itens ?? [] }
+              : await rpc<MedicaoDisponibilidade>('conserva_medicao', {
+                  _obra_id: a.obra_id,
+                  _contrato_id: md.contrato_id,
+                  _de: md.periodo_inicio,
+                  _ate: md.periodo_fim
+                })
+          const [obra] = await ler<{ codigo: string | null; nome: string }>('obras', {
+            colunas: 'id, codigo, nome',
+            filtros: [eq('id', a.obra_id)]
+          })
+          const [presenca, rateio] = await Promise.all([
+            ler<{ item_id: string; dia: string; quantidade: number; peso: number | null }>('contrato_presenca', {
+              colunas: 'item_id, dia, quantidade, peso',
+              filtros: [
+                eq('contrato_id', md.contrato_id),
+                { coluna: 'dia', op: 'gte', valor: md.periodo_inicio },
+                { coluna: 'dia', op: 'lte', valor: md.periodo_fim }
+              ],
+              ordem: [{ coluna: 'item_id' }, { coluna: 'dia' }],
+              limite: 100_000
+            }),
+            disp.contrato.rateio_municipio === 'producao'
+              ? ler<{
+                  municipio: string
+                  rodovia: string | null
+                  centro_custo: string | null
+                  percentual: number | null
+                  trecho_id: string | null
+                  km_inicial: number | null
+                  km_final: number | null
+                }>('obra_contrato_rateio', {
+                  filtros: [eq('contrato_id', md.contrato_id)],
+                  ordem: [{ coluna: 'ordem' }]
+                })
+              : Promise.resolve(null)
+          ])
+          const num = (v: unknown): number | null => (v == null ? null : Number(v))
+          const buf = await gerarBmBuffer(
+            disp,
+            {
+              obra: { codigo: obra?.codigo ?? null, nome: obra?.nome ?? 'Obra' },
+              numero: md.numero,
+              situacao: md.situacao
+            },
+            {
+              presenca: presenca.length
+                ? presenca.map((x) => ({ ...x, quantidade: Number(x.quantidade), peso: num(x.peso) }))
+                : null,
+              rateio: rateio
+                ? rateio.map((l) => ({
+                    ...l,
+                    percentual: num(l.percentual),
+                    km_inicial: num(l.km_inicial),
+                    km_final: num(l.km_final)
+                  }))
+                : null
+            }
+          )
+          return {
+            arquivo: nomeArquivoBm(disp, md.numero),
+            situacao: md.situacao,
+            total_periodo: disp.totais.valor_periodo,
+            extra_periodo: disp.totais.extra_periodo,
+            dias_com_presenca: new Set(presenca.map((x) => x.dia)).size,
+            base64: Buffer.from(buf).toString('base64')
+          }
+        }
         const med = m as unknown as {
           contrato_id: string
           contrato_numero: string | null
@@ -1073,6 +1322,161 @@ export const conserva = ferramenta({
           base64: await blobBase64(gerarBoletimXlsx(b))
         }
       }
+      // ── medição por disponibilidade ──
+      case 'itens_medicao': {
+        const contrato = await contratoDe()
+        const [grupos, itens] = await Promise.all([
+          ler<{ id: string }>('contrato_medicao_grupo', {
+            filtros: [eq('contrato_id', contrato)],
+            ordem: [{ coluna: 'extra' }, { coluna: 'ordem' }, { coluna: 'nome' }]
+          }),
+          ler<{ grupo_id: string }>('contrato_medicao_item', {
+            filtros: [eq('contrato_id', contrato)],
+            ordem: [{ coluna: 'ordem' }, { coluna: 'id' }],
+            limite: 100_000
+          })
+        ])
+        return {
+          contrato_id: contrato,
+          grupos: grupos.map((g) => ({ ...g, itens: itens.filter((i) => i.grupo_id === g.id) }))
+        }
+      }
+      case 'itens_medicao_salvar': {
+        const contrato = await contratoDe()
+        const grupos = exigir(a.grupos_medicao, 'grupos_medicao', a.acao)
+        const remover =
+          grupos.filter((g) => g.remover).length +
+          grupos.reduce((s, g) => s + (g.itens ?? []).filter((i) => i.remover).length, 0)
+        if (remover) {
+          const pedido = pedirConfirmacao(a.confirmar, 'remover grupos ou itens da medição', {
+            grupos_a_remover: grupos.filter((g) => g.remover).map((g) => g.nome ?? g.id),
+            itens_a_remover: grupos.flatMap((g) =>
+              (g.itens ?? []).filter((i) => i.remover).map((i) => i.codigo ?? i.descricao ?? i.id)
+            ),
+            aviso: 'Sai com a presença dos itens; medição fechada guarda o retrato e não muda.'
+          })
+          if (pedido) return pedido
+        }
+        return rpc('contrato_medicao_itens_salvar', { _contrato_id: contrato, _dados: { grupos } })
+      }
+      case 'presenca': {
+        const contrato = await contratoDe()
+        return ler('contrato_presenca', {
+          colunas: 'item_id, dia, quantidade, peso',
+          filtros: [
+            eq('contrato_id', contrato),
+            { coluna: 'dia', op: 'gte', valor: exigir(a.de, 'de', a.acao) },
+            { coluna: 'dia', op: 'lte', valor: exigir(a.ate, 'ate', a.acao) }
+          ],
+          ordem: [{ coluna: 'item_id' }, { coluna: 'dia' }],
+          limite: 100_000
+        })
+      }
+      case 'presenca_salvar': {
+        const contrato = await contratoDe()
+        return rpc('contrato_presenca_salvar', {
+          _contrato_id: contrato,
+          _linhas: exigir(a.presenca, 'presenca', a.acao)
+        })
+      }
+      case 'presenca_preencher': {
+        const contrato = await contratoDe()
+        if (a.sobrescrever) {
+          const pedido = pedirConfirmacao(a.confirmar, 'preencher a presença por cima da lançada', {
+            de: a.de,
+            ate: a.ate,
+            aviso: 'Os dias úteis do período ficam com a equipe completa, inclusive os que já tinham presença lançada.'
+          })
+          if (pedido) return pedido
+        }
+        return rpc('contrato_presenca_preencher', {
+          _contrato_id: contrato,
+          _de: exigir(a.de, 'de', a.acao),
+          _ate: exigir(a.ate, 'ate', a.acao),
+          _itens: a.itens_presenca ?? null,
+          _sobrescrever: a.sobrescrever ?? false
+        })
+      }
+      case 'materiais': {
+        const contrato = await contratoDe()
+        const filtros = [eq('contrato_id', contrato)]
+        if (a.de) filtros.push({ coluna: 'data', op: 'gte', valor: a.de })
+        if (a.ate) filtros.push({ coluna: 'data', op: 'lte', valor: a.ate })
+        return ler('contrato_material', { filtros, ordem: [{ coluna: 'data' }, { coluna: 'id' }] })
+      }
+      case 'materiais_salvar': {
+        const contrato = await contratoDe()
+        const itens = exigir(a.materiais, 'materiais', a.acao)
+        const remover = itens.filter((i) => i.remover).length
+        if (remover) {
+          const pedido = pedirConfirmacao(a.confirmar, 'remover materiais', {
+            materiais_a_remover: remover,
+            materiais_a_gravar: itens.length - remover
+          })
+          if (pedido) return pedido
+        }
+        return rpc('contrato_material_salvar', { _contrato_id: contrato, _itens: itens })
+      }
+      case 'rateio': {
+        const contrato = await contratoDe()
+        return ler('obra_contrato_rateio', {
+          filtros: [eq('contrato_id', contrato)],
+          ordem: [{ coluna: 'ordem' }]
+        })
+      }
+      case 'rateio_salvar': {
+        const contrato = await contratoDe()
+        const r = exigir(a.rateio, 'rateio', a.acao)
+        if (r.linhas) {
+          const pedido = pedirConfirmacao(a.confirmar, 'trocar o rateio por município', {
+            linhas_atuais: await contar('obra_contrato_rateio', [eq('contrato_id', contrato)]),
+            linhas_novas: r.linhas.length,
+            soma_percentual: r.linhas.reduce((s, l) => s + (l.percentual ?? 0), 0)
+          })
+          if (pedido) return pedido
+        }
+        return rpc('contrato_rateio_salvar', { _contrato_id: contrato, _dados: r })
+      }
+      case 'bm_importar': {
+        const contrato = await contratoDe()
+        let buf: Uint8Array
+        if (a.arquivo_base64) buf = Buffer.from(a.arquivo_base64.replace(/^data:[^,]*,/, ''), 'base64')
+        else if (a.url) {
+          const resp = await fetch(a.url)
+          if (!resp.ok) throw new Error(`Não consegui baixar a planilha (${resp.status}).`)
+          buf = new Uint8Array(await resp.arrayBuffer())
+        } else throw new Error('Mande arquivo_base64 ou url.')
+        const b = await lerBoletimBm(buf)
+        const doContrato = b.grupos.filter((g) => !g.extra)
+        const extras = b.grupos.filter((g) => g.extra)
+        const pedido = pedirConfirmacao(a.confirmar, 'importar o boletim do cliente', {
+          contrato_do_arquivo: b.contrato,
+          periodo: b.periodo,
+          grupos: doContrato.length,
+          itens: doContrato.reduce((s, g) => s + g.itens.length, 0),
+          equipes_extras: extras.length,
+          itens_extras: extras.reduce((s, g) => s + g.itens.length, 0),
+          materiais: b.materiais.length,
+          totais_lidos: b.totais,
+          totais_do_arquivo: b.totais_boletim,
+          rateio_por_municipio: b.rateio ? { modo: b.rateio.modo, linhas: b.rateio.linhas.length } : null,
+          avisos: b.avisos,
+          aviso:
+            'Grava os grupos e itens (e, com orcamento, a etapa e as receitas do contrato no orçamento), a presença e ' +
+            'os materiais do período e cria a medição dele (aberta). acumulado_inicial: true grava o acumulado anterior ' +
+            'como saldo inicial (só no primeiro boletim lançado). O rateio por município não muda: use rateio_salvar.'
+        })
+        if (pedido) return pedido
+        return rpc('contrato_bm_importar', {
+          _contrato_id: contrato,
+          _dados: payloadImportacao(b, {
+            acumuladoInicial: a.acumulado_inicial ?? false,
+            orcamento: a.orcamento ?? true
+          })
+        })
+      }
+      case 'painel':
+        return rpc('conserva_painel', { _obra_id: a.obra_id, _ate: a.ate ?? null })
     }
   }
 })

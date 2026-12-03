@@ -10,7 +10,7 @@ import {
   type BoletimMedicao
 } from '@/lib/xlsx/medicao-conserva/boletim'
 
-const C = {
+export const C = {
   tinta: 'oklch(24% 0.01 90)',
   apoio: 'oklch(46% 0.01 90)',
   linha: 'oklch(82% 0.006 90)',
@@ -20,15 +20,15 @@ const C = {
   aviso: 'oklch(48% 0.13 60)'
 }
 
-const esc = (s: string | null | undefined): string =>
+export const esc = (s: string | null | undefined): string =>
   String(s ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-const br = (iso: string | null | undefined): string =>
+export const br = (iso: string | null | undefined): string =>
   iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—'
-const brHora = (iso: string | null | undefined): string =>
+export const brHora = (iso: string | null | undefined): string =>
   iso
     ? new Date(iso).toLocaleString('pt-BR', {
         timeZone: 'America/Sao_Paulo',
@@ -39,11 +39,11 @@ const brHora = (iso: string | null | undefined): string =>
         minute: '2-digit'
       })
     : '—'
-const qtd = (v: number | null | undefined): string =>
+export const qtd = (v: number | null | undefined): string =>
   Number(v ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
-const moeda = (v: number | null | undefined): string =>
+export const moeda = (v: number | null | undefined): string =>
   Number(v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const preco = (v: number | null | undefined): string =>
+export const preco = (v: number | null | undefined): string =>
   v == null
     ? '—'
     : Number(v).toLocaleString('pt-BR', {
@@ -52,6 +52,36 @@ const preco = (v: number | null | undefined): string =>
         minimumFractionDigits: 2,
         maximumFractionDigits: 4
       })
+
+/** O estilo do boletim impresso (A4 paisagem, papel claro). */
+export const CSS_BOLETIM = `  @page { size: A4 landscape; margin: 10mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Archivo, 'Segoe UI', Arial, sans-serif; color: ${C.tinta}; font-size: 9.5pt; margin: 0; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+           border-bottom: 2px solid ${C.tinta}; padding-bottom: 8px; margin-bottom: 10px; }
+  header img { height: 34px; }
+  h1 { font-size: 15pt; margin: 0 0 4px; }
+  h2 { font-size: 10.5pt; margin: 12px 0 4px; }
+  .meta { color: ${C.apoio}; line-height: 1.45; }
+  .carimbo { border: 1.5px solid ${C.carimbo}; color: ${C.carimbo}; padding: 6px 10px; text-align: right; min-width: 200px; }
+  .carimbo b { display: block; font-size: 13pt; }
+  table { width: 100%; border-collapse: collapse; }
+  th { background: ${C.fundo}; text-align: left; font-size: 8pt; text-transform: uppercase; letter-spacing: .04em;
+       color: ${C.apoio}; border-top: 1px solid ${C.linha}; border-bottom: 1px solid ${C.linha}; padding: 5px 6px; }
+  td { border-bottom: 1px solid ${C.linhaFina}; padding: 4px 6px; vertical-align: top; }
+  td.n, th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.c { text-align: center; }
+  td.cod { color: ${C.apoio}; white-space: nowrap; }
+  tr { page-break-inside: avoid; }
+  tfoot td { font-weight: 700; border-top: 1.5px solid ${C.tinta}; border-bottom: 0; }
+  .det { color: ${C.apoio}; font-size: 8pt; margin-top: 2px; }
+  .av { color: ${C.aviso}; font-size: 8pt; margin-top: 2px; }
+  .alerta { border: 1px solid ${C.aviso}; color: ${C.aviso}; padding: 6px 8px; margin: 0 0 8px; }
+  .avisos ul { margin: 0; padding-left: 18px; }
+  .nota { color: ${C.apoio}; font-size: 8pt; margin-top: 8px; }
+  .assin { display: flex; justify-content: space-around; margin-top: 42px; page-break-inside: avoid; }
+  .assin div { border-top: 1px solid ${C.tinta}; width: 34%; text-align: center; padding-top: 4px; }
+`
 
 /** O título do documento (o nome sugerido do PDF). */
 export function tituloBoletim(b: BoletimMedicao): string {
@@ -106,34 +136,7 @@ export function montarHtmlBoletim(
   return `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(tituloBoletim(b))}</title>
 <style>
-  @page { size: A4 landscape; margin: 10mm; }
-  * { box-sizing: border-box; }
-  body { font-family: Archivo, 'Segoe UI', Arial, sans-serif; color: ${C.tinta}; font-size: 9.5pt; margin: 0; }
-  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
-           border-bottom: 2px solid ${C.tinta}; padding-bottom: 8px; margin-bottom: 10px; }
-  header img { height: 34px; }
-  h1 { font-size: 15pt; margin: 0 0 4px; }
-  h2 { font-size: 10.5pt; margin: 12px 0 4px; }
-  .meta { color: ${C.apoio}; line-height: 1.45; }
-  .carimbo { border: 1.5px solid ${C.carimbo}; color: ${C.carimbo}; padding: 6px 10px; text-align: right; min-width: 200px; }
-  .carimbo b { display: block; font-size: 13pt; }
-  table { width: 100%; border-collapse: collapse; }
-  th { background: ${C.fundo}; text-align: left; font-size: 8pt; text-transform: uppercase; letter-spacing: .04em;
-       color: ${C.apoio}; border-top: 1px solid ${C.linha}; border-bottom: 1px solid ${C.linha}; padding: 5px 6px; }
-  td { border-bottom: 1px solid ${C.linhaFina}; padding: 4px 6px; vertical-align: top; }
-  td.n, th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  td.c { text-align: center; }
-  td.cod { color: ${C.apoio}; white-space: nowrap; }
-  tr { page-break-inside: avoid; }
-  tfoot td { font-weight: 700; border-top: 1.5px solid ${C.tinta}; border-bottom: 0; }
-  .det { color: ${C.apoio}; font-size: 8pt; margin-top: 2px; }
-  .av { color: ${C.aviso}; font-size: 8pt; margin-top: 2px; }
-  .alerta { border: 1px solid ${C.aviso}; color: ${C.aviso}; padding: 6px 8px; margin: 0 0 8px; }
-  .avisos ul { margin: 0; padding-left: 18px; }
-  .nota { color: ${C.apoio}; font-size: 8pt; margin-top: 8px; }
-  .assin { display: flex; justify-content: space-around; margin-top: 42px; page-break-inside: avoid; }
-  .assin div { border-top: 1px solid ${C.tinta}; width: 34%; text-align: center; padding-top: 4px; }
-</style></head><body>
+${CSS_BOLETIM}</style></head><body>
 <header>
   <div>
     ${opts.logo ? `<img src="${opts.logo}" alt="">` : ''}

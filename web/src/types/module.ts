@@ -17,6 +17,11 @@ export interface ModuleNavItem {
   requer?: Capacidade
   /** Só aparece quando a obra em uso tem uma destas modalidades (`obras.modalidade`). */
   modalidade?: ObraModalidade[]
+  /**
+   * Some quando a empresa tem a capacidade e a obra em uso tem uma destas modalidades (ex.: com a conserva medida por
+   * disponibilidade, as telas do plano saem do menu da obra de conserva). Sem a capacidade, nada muda.
+   */
+  ocultoPor?: { requer: Capacidade; modalidade: ObraModalidade[] }
 }
 
 export interface ModuleSection {
@@ -52,7 +57,12 @@ export interface ModuleConfig {
  * (não autenticado ou ainda carregando) — a página em si decide o que fazer.
  */
 export function visibleFor<
-  T extends { requiredRoles?: Role[]; requer?: Capacidade; modalidade?: ObraModalidade[] }
+  T extends {
+    requiredRoles?: Role[]
+    requer?: Capacidade
+    modalidade?: ObraModalidade[]
+    ocultoPor?: { requer: Capacidade; modalidade: ObraModalidade[] }
+  }
 >(
   items: T[],
   role: Role | null,
@@ -64,7 +74,13 @@ export function visibleFor<
   const habilitados = items.filter(
     (it) =>
       (!it.requer || capacidades?.[it.requer] === true) &&
-      (!it.modalidade || (!!modalidade && it.modalidade.includes(modalidade)))
+      (!it.modalidade || (!!modalidade && it.modalidade.includes(modalidade))) &&
+      !(
+        it.ocultoPor &&
+        capacidades?.[it.ocultoPor.requer] === true &&
+        !!modalidade &&
+        it.ocultoPor.modalidade.includes(modalidade)
+      )
   )
   if (!role) return habilitados
   return habilitados.filter((it) => !it.requiredRoles || it.requiredRoles.includes(role))
