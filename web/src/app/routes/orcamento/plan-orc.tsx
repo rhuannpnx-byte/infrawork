@@ -174,7 +174,7 @@ function PlanilhaOrcamentaria(): ReactNode {
     }
   }
 
-  // Receitas selecionadas (para o modal de agrupar — só receitas podem agrupar)
+  // Receitas selecionadas: são elas que se agrupam (marcar uma etapa marca as receitas do grupo junto)
   const receitasSelecionadas = useMemo(() => {
     return (plan?.flat ?? []).filter((n) => n.tipo === 'receita' && selectedIds.has(n.id))
   }, [plan, selectedIds])
@@ -182,8 +182,6 @@ function PlanilhaOrcamentaria(): ReactNode {
   const itensSelecionados = useMemo(() => {
     return (plan?.flat ?? []).filter((n) => selectedIds.has(n.id))
   }, [plan, selectedIds])
-  const todasSelecionadasSaoReceitas =
-    itensSelecionados.length > 0 && itensSelecionados.every((n) => n.tipo === 'receita')
 
   const handleBulkDelete = async (): Promise<void> => {
     if (itensSelecionados.length === 0) return
@@ -362,10 +360,15 @@ function PlanilhaOrcamentaria(): ReactNode {
           <>
             <span className="font-semibold text-text">
               {contar(itensSelecionados.length, 'item selecionado', 'itens selecionados')}
+              {receitasSelecionadas.length > 0 &&
+              receitasSelecionadas.length < itensSelecionados.length ? (
+                <span className="font-normal text-text-muted">
+                  {' '}
+                  · {contar(receitasSelecionadas.length, 'receita', 'receitas')} para agrupar
+                </span>
+              ) : null}
             </span>
-            {todasSelecionadasSaoReceitas &&
-            receitasSelecionadas.length > 0 &&
-            receitasSelecionadas.every(podeAlocar) ? (
+            {receitasSelecionadas.length > 0 && receitasSelecionadas.every(podeAlocar) ? (
               <AgruparEmMenu
                 obraId={obraId}
                 servicos={plan?.servicos ?? []}

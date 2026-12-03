@@ -2,10 +2,12 @@
  * Gaveta do escopo: ao lado do Gantt, quanto da quantidade orçada de cada serviço já está em tarefas do plano e
  * quanto falta distribuir. Acompanha a edição (lê as tarefas da própria tela), sem precisar somar à mão.
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, ChevronsRight } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { IconButton } from '@/components/ui/IconButton'
+import { AlcaGaveta } from '@/components/ui/alca-gaveta'
+import { useLarguraGaveta } from '@/lib/gavetas/largura'
 import { Segmentado } from '@/components/ui/segmentado'
 import { BarraAvanco } from '@/components/ui/indicador'
 import { Carregando, ErroConsulta } from '@/components/ui/estado'
@@ -52,6 +54,8 @@ export function EscopoPainel({
   const [filtro, setFiltro] = useState<Filtro>('todos')
   const [busca, setBusca] = useState('')
   const [abertos, setAbertos] = useState<ReadonlySet<string>>(new Set())
+  const painel = useRef<HTMLElement>(null)
+  const { largura, definir } = useLarguraGaveta('gaveta:cronograma.escopo')
 
   const resumo = useMemo(
     () => resumoDoEscopo(itensQ.data ?? [], entrada.tarefas),
@@ -77,8 +81,10 @@ export function EscopoPainel({
 
   return (
     <aside
+      ref={painel}
       aria-label="Escopo distribuído"
-      className="flex min-h-0 w-[320px] shrink-0 flex-col border-l border-border bg-bg-panel"
+      className="relative flex min-h-0 w-[320px] shrink-0 flex-col border-l border-border bg-bg-panel"
+      style={largura ? { width: largura } : undefined}
     >
       {/* mesmo desenho da gaveta de serviços da planilha orçamentária */}
       <div className="flex h-10 items-center gap-2 border-b border-border px-3">
@@ -254,6 +260,14 @@ export function EscopoPainel({
           </ul>
         </>
       )}
+      <AlcaGaveta
+        alvo={painel}
+        lado="direita"
+        rotulo="Escopo"
+        largura={largura}
+        aoDefinir={definir}
+        maximo={() => window.innerWidth - 400}
+      />
     </aside>
   )
 }

@@ -2,6 +2,7 @@
 // para séries diárias por equipe/encarregado e métricas por serviço.
 
 import type { ProducaoEnriquecida } from '@/types/acompanhamento'
+import { compararCodigo } from '@/lib/ordenar-codigo'
 import { CHART_THEME } from '@/components/charts/theme'
 import {
   media,
@@ -85,9 +86,7 @@ export function servicosDisponiveis(prods: ProducaoEnriquecida[]): ServicoOpcao[
       })
     }
   }
-  return [...m.values()].sort((a, b) =>
-    (a.codigo ?? a.nome).localeCompare(b.codigo ?? b.nome, 'pt-BR')
-  )
+  return [...m.values()].sort((a, b) => compararCodigo(a.codigo ?? a.nome, b.codigo ?? b.nome))
 }
 
 /** Quantos apontamentos foram ignorados por não ter serviço casado. */

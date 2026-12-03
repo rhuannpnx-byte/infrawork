@@ -118,6 +118,13 @@ Regras que valem para todos:
   automático, largura guardada no navegador por tela e cabeçalho. Tabela com colunas fixas de deslocamento calculado
   (ou grade com largura própria) fica de fora com `data-sem-ajuste`. Grade que não é `<table>` (ex.: a planilha
   orçamentária virtualizada) usa `useLargurasColunas` (`lib/tabelas`) e `AlcaColuna` (`ui/alca-coluna`) no título.
+- Gaveta tem largura ajustável: toda `Sheet` já vem com a alça na borda interna (arrastar, setas com ela em foco,
+  duplo clique volta à padrão), e a largura fica guardada no navegador por tela (`chaveLargura` para a gaveta que
+  abre em qualquer tela). Painel lateral fixo (Serviços da planilha, Escopo do cronograma) usa `useLarguraGaveta`
+  (`lib/gavetas/largura`) e `AlcaGaveta` (`ui/alca-gaveta`), no fim do painel, que leva `relative`.
+- Código (item do orçamento, serviço, composição) ordena em ordem natural com `compararCodigo`
+  (`lib/ordenar-codigo`): 1.2 antes de 1.10. O `localeCompare` puro e o `order('codigo')` do banco são ordem de
+  texto (1.10 antes de 1.2).
 
 ## Texto
 

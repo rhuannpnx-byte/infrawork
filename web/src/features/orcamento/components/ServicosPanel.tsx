@@ -1,9 +1,11 @@
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { ChevronsRight, Link2Off, Plus, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { contar } from '@/lib/rotulos'
 import { Carregando } from '@/components/ui/estado'
+import { AlcaGaveta } from '@/components/ui/alca-gaveta'
+import { useLarguraGaveta } from '@/lib/gavetas/largura'
 import { fmtBRL, fmtQtd } from '@/lib/money'
 import type { ItemAlocacao, ItemOrcamentario } from '@/types/orcamento'
 import { useAlocarReceitas, useCriarServico } from '../hooks/alocacao'
@@ -45,6 +47,8 @@ export function ServicosPanel({
   const [dropAlvo, setDropAlvo] = useState<string | null>(null)
   const criar = useCriarServico()
   const alocar = useAlocarReceitas()
+  const painel = useRef<HTMLElement>(null)
+  const { largura, definir } = useLarguraGaveta('gaveta:orcamento.servicos')
 
   const nReceitas = useMemo(() => {
     const m = new Map<string, number>()
@@ -88,8 +92,10 @@ export function ServicosPanel({
 
   return (
     <aside
+      ref={painel}
       aria-label="Serviços"
-      className="w-[320px] shrink-0 border-l border-border bg-bg-panel flex flex-col min-h-0"
+      className="relative w-[320px] shrink-0 border-l border-border bg-bg-panel flex flex-col min-h-0"
+      style={largura ? { width: largura } : undefined}
     >
       <div className="flex items-center gap-2 px-3 h-10 border-b border-border">
         <h2 className="text-md font-semibold text-text flex-1">
@@ -228,6 +234,14 @@ export function ServicosPanel({
           </form>
         </div>
       ) : null}
+      <AlcaGaveta
+        alvo={painel}
+        lado="direita"
+        rotulo="Serviços"
+        largura={largura}
+        aoDefinir={definir}
+        maximo={() => window.innerWidth - 400}
+      />
     </aside>
   )
 }

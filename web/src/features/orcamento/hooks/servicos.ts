@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidarCadeia } from '@/lib/query/cadeia'
 import { supabase } from '@/lib/supabase/client'
+import { compararCodigo } from '@/lib/ordenar-codigo'
 import type { Servico, ServicoTreeNode } from '@/types/orcamento'
 
 export function useServicos(
@@ -39,7 +40,7 @@ export function buildServicoTree(servicos: Servico[]): ServicoTreeNode[] {
     }
   }
   const sortRec = (arr: ServicoTreeNode[]): void => {
-    arr.sort((a, b) => a.codigo.localeCompare(b.codigo))
+    arr.sort((a, b) => compararCodigo(a.codigo, b.codigo))
     arr.forEach((n) => sortRec(n.children))
   }
   sortRec(roots)

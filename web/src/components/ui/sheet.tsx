@@ -1,7 +1,10 @@
 import { useRef, type ReactNode, type HTMLAttributes } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { normalizarRota } from '@/lib/tabelas/colunas-ajustaveis'
+import { useLarguraGaveta } from '@/lib/gavetas/largura'
 import { IconButton } from './IconButton'
+import { AlcaGaveta } from './alca-gaveta'
 import { useCamadaModal } from './camada-modal'
 
 interface SheetProps {
@@ -10,6 +13,11 @@ interface SheetProps {
   children: ReactNode
   side?: 'right' | 'left'
   className?: string
+  /**
+   * Onde guardar a largura que o usuário escolher arrastando a borda. Padrão: a tela (a gaveta de cada tela
+   * lembra a própria largura). Gaveta que abre em qualquer tela (Configurações) passa um nome fixo.
+   */
+  chaveLargura?: string
 }
 
 export function Sheet({
@@ -17,10 +25,14 @@ export function Sheet({
   onOpenChange,
   children,
   side = 'right',
-  className
+  className,
+  chaveLargura
 }: SheetProps): ReactNode {
   const ref = useRef<HTMLDivElement>(null)
   useCamadaModal(open, ref, { aoFechar: () => onOpenChange(false) })
+  const { largura, definir } = useLarguraGaveta(
+    `gaveta:${chaveLargura ?? normalizarRota(window.location.pathname)}`
+  )
 
   if (!open) return null
 
@@ -45,6 +57,7 @@ export function Sheet({
           side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
           className
         )}
+        style={largura ? { width: largura } : undefined}
       >
         <IconButton
           size="sm"
@@ -56,6 +69,13 @@ export function Sheet({
           <X size={14} />
         </IconButton>
         {children}
+        <AlcaGaveta
+          alvo={ref}
+          lado={side === 'right' ? 'direita' : 'esquerda'}
+          rotulo="painel"
+          largura={largura}
+          aoDefinir={definir}
+        />
       </div>
     </div>
   )

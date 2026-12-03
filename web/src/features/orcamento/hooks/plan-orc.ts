@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidarCadeia } from '@/lib/query/cadeia'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
+import { compararCodigo } from '@/lib/ordenar-codigo'
 import type {
   AlocInfo,
   AlocStatus,
@@ -86,7 +87,7 @@ export function buildPlanOrcTree(
 ): PlanOrcData {
   const servicos = itens
     .filter((i) => i.tipo === 'servico_grupo')
-    .sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }))
+    .sort((a, b) => compararCodigo(a.codigo, b.codigo))
   const servicoById = new Map(servicos.map((s) => [s.id, s]))
   const venda = itens.filter((i) => i.tipo !== 'servico_grupo')
 
@@ -98,8 +99,9 @@ export function buildPlanOrcTree(
     if (it.parent_id && byId.has(it.parent_id)) byId.get(it.parent_id)!.children.push(node)
     else roots.push(node)
   }
+  // irmãos pela ordem manual (Subir/Descer) e, empatados, pelo código em ordem natural (1.2 antes de 1.10)
   const sortRec = (arr: ItemTreeNode[]): void => {
-    arr.sort((a, b) => a.ordem - b.ordem || a.codigo.localeCompare(b.codigo))
+    arr.sort((a, b) => a.ordem - b.ordem || compararCodigo(a.codigo, b.codigo))
     arr.forEach((n) => sortRec(n.children))
   }
   sortRec(roots)
@@ -307,7 +309,7 @@ export function useReorderItem(): ReturnType<
       else q = q.eq('parent_id', item.parent_id)
       const { data: irmaos } = await q
       const lista = ((irmaos ?? []) as { id: string; ordem: number; codigo: string }[]).sort(
-        (a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || a.codigo.localeCompare(b.codigo)
+        (a, b) => (a.ordem ?? 0) - (b.ordem ?? 0) || compararCodigo(a.codigo, b.codigo)
       )
 
       const idx = lista.findIndex((x) => x.id === id)

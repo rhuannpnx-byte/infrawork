@@ -5,6 +5,7 @@
 
 import { adminApi } from '@/lib/supabase/functions'
 import { supabase } from '@/lib/supabase/client'
+import { compararCodigo } from '@/lib/ordenar-codigo'
 import { fmtDataBR } from '@/features/planejamento/lib/dates'
 import { ctxObraTrecho } from '@/features/planejamento/lib/trecho'
 import { formatMarcadorCompacto } from '@/lib/format/posicao'
@@ -210,7 +211,7 @@ export function montarMemoriasFilhos(
       })
     }
   }
-  return out.sort((a, b) => a.codigo.localeCompare(b.codigo))
+  return out.sort((a, b) => compararCodigo(a.codigo, b.codigo))
 }
 
 /**

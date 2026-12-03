@@ -313,6 +313,39 @@ try {
     String(sBase2.custo_unitario_calc)
   )
 
+  // ── 3a. Ordem natural dos códigos e agrupar a etapa inteira (etapa_ids) ─────────────────────────
+  {
+    const item = (args) => chamar('orcamento_itens', { acao: 'criar', obra_id: O, ...args })
+    const receita = (codigo, descricao, parent_id, quantidade) =>
+      item({ tipo: 'receita', codigo, descricao, parent_id, unidade: 'm', quantidade, venda_unitaria: 1 })
+    const e9 = await item({ tipo: 'etapa', codigo: '9', descricao: 'Etapa da ordem' })
+    const r10 = await receita('9.10', 'Receita dez', e9.id, 10)
+    const r2 = await receita('9.2', 'Receita dois', e9.id, 2)
+    const e911 = await item({ tipo: 'etapa', codigo: '9.11', descricao: 'Subetapa', parent_id: e9.id })
+    const r111 = await receita('9.11.1', 'Receita da subetapa', e911.id, 1)
+    const lista = await chamar('orcamento_itens', { acao: 'listar', obra_id: O })
+    const ordem = lista.itens.map((i) => i.codigo).filter((cod) => cod.startsWith('9'))
+    check(
+      'listar: código em ordem natural (9.2 antes de 9.10 e 9.11)',
+      ordem.join(' ') === '9 9.2 9.10 9.11 9.11.1',
+      ordem.join(' ')
+    )
+    const sEtapa = await chamar('agrupadores', { acao: 'criar', obra_id: O, descricao: 'Serviço da etapa' })
+    const al = await chamar('agrupadores', { acao: 'alocar', id: sEtapa.id, etapa_ids: [e9.id] })
+    check(
+      'alocar por etapa_ids leva as 3 receitas da etapa (também a da subetapa)',
+      al.alocadas === 3,
+      JSON.stringify(al)
+    )
+    // o id de um serviço não é etapa da planilha de venda: nada a agrupar
+    const semReceita = await tentar('agrupadores', { acao: 'alocar', id: sEtapa.id, etapa_ids: [sEtapa.id] })
+    check('alocar por etapa sem receitas é recusado', semReceita.erro, semReceita.texto.slice(0, 80))
+    // desfaz, para o resto do roteiro conferir os totais de antes
+    await chamar('agrupadores', { acao: 'excluir', id: sEtapa.id, confirmar: true })
+    for (const r of [r10, r2, r111, e911, e9])
+      await chamar('orcamento_itens', { acao: 'excluir', id: r.id, confirmar: true })
+  }
+
   // ── 3b. Indireto em composição mês a mês (migração 0076) ───────────────────────────────────────
   const ind = await chamar('indiretos', {
     acao: 'salvar',

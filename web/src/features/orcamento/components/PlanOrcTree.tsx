@@ -38,6 +38,7 @@ import { useDeleteItem, useReorderItem, useUpsertItem } from '../hooks/plan-orc'
 import { PlanOrcInlineCell } from './PlanOrcInlineCell'
 import { AlocacaoGlyph } from './AlocacaoGlyph'
 import { DRAG_RECEITAS } from '../lib/alocacao-ui'
+import { alternarGrupo, estadoDoGrupo, idsPorGrupo, idsSelecionaveis } from '../lib/selecao-grupo'
 import {
   ALOC_STATUS_LABEL,
   type AlocInfo,
@@ -58,7 +59,7 @@ interface Props {
   /** Agrupar/ratear esta receita (com a cadeia travada: só receitas de aditivo). */
   podeAlocar: (node: ItemTreeNode) => boolean
   selectedIds: Set<string>
-  /** Setter direto do estado de seleção — usado pelo "selecionar todos" no header. */
+  /** Setter direto do estado de seleção: "selecionar todos" no cabeçalho e a caixa de cada etapa (o grupo). */
   setSelectedIds: Dispatch<SetStateAction<Set<string>>>
   onToggleSelect: (
     id: string,
@@ -177,28 +178,26 @@ export function PlanOrcTree({
     setExpandedIds(next)
   }
 
-  // Tri-state do checkbox "selecionar todos" — baseado em itens VISÍVEIS
-  const visibleIds = useMemo(() => visible.map((n) => n.id), [visible])
-  const visibleSelectedCount = useMemo(
-    () => visibleIds.reduce((acc, id) => acc + (selectedIds.has(id) ? 1 : 0), 0),
-    [visibleIds, selectedIds]
+  // Seleção por grupo: a caixa da etapa marca tudo o que está dentro dela (também o que está recolhido), para
+  // agrupar as receitas do grupo de uma vez. Com filtro, só as receitas que passam nele.
+  const opcoesSelecao = useMemo(
+    () => ({
+      selecionavel: (n: ItemTreeNode) => podeEditar || podeAlocar(n),
+      passaFiltro:
+        filtroAloc.size === 0
+          ? null
+          : (n: ItemTreeNode) => filtroAloc.has(alocInfo.get(n.id)?.status ?? 'sem')
+    }),
+    [podeEditar, podeAlocar, filtroAloc, alocInfo]
   )
-  const headerSelectState: 'none' | 'some' | 'all' =
-    visibleSelectedCount === 0
-      ? 'none'
-      : visibleSelectedCount === visibleIds.length
-        ? 'all'
-        : 'some'
-  const onToggleSelectAll = (): void => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (visibleSelectedCount === visibleIds.length && visibleIds.length > 0) {
-        for (const id of visibleIds) next.delete(id)
-      } else {
-        for (const id of visibleIds) next.add(id)
-      }
-      return next
-    })
+  const grupos = useMemo(() => idsPorGrupo(flat, opcoesSelecao), [flat, opcoesSelecao])
+  const todosIds = useMemo(() => idsSelecionaveis(flat, opcoesSelecao), [flat, opcoesSelecao])
+  const headerSelectState = estadoDoGrupo(todosIds, selectedIds)
+  const onToggleSelectAll = (): void => setSelectedIds((prev) => alternarGrupo(todosIds, prev))
+  const alternarSelecao = (node: ItemTreeNode): void => {
+    const grupo = node.tipo === 'etapa' ? grupos.get(node.id) : undefined
+    if (grupo) setSelectedIds((prev) => alternarGrupo(grupo, prev))
+    else onToggleSelect(node.id)
   }
 
   // Arrastar: a receita (ou todas as receitas selecionadas, se ela estiver na seleção)
@@ -228,14 +227,16 @@ export function PlanOrcTree({
             className="shrink-0 flex items-center justify-center"
             style={{ width: 32 }}
             title={
-              podeEditar
+              todosIds.length > 0
                 ? headerSelectState === 'all'
-                  ? 'Desmarcar todos visíveis'
-                  : 'Selecionar todos visíveis'
+                  ? 'Desmarcar todos'
+                  : filtroAloc.size > 0
+                    ? 'Selecionar todas as receitas do filtro'
+                    : 'Selecionar todos os itens'
                 : undefined
             }
           >
-            {podeEditar ? (
+            {todosIds.length > 0 ? (
               <button
                 type="button"
                 role="checkbox"
@@ -246,9 +247,12 @@ export function PlanOrcTree({
                       ? 'mixed'
                       : false
                 }
-                aria-label="Selecionar todos os itens visíveis"
+                aria-label={
+                  filtroAloc.size > 0
+                    ? 'Selecionar todas as receitas do filtro'
+                    : 'Selecionar todos os itens'
+                }
                 onClick={onToggleSelectAll}
-                disabled={visibleIds.length === 0}
                 className="group/caixa w-6 h-6 grid place-items-center rounded"
               >
                 <span
@@ -430,13 +434,24 @@ export function PlanOrcTree({
                   podeEditar={podeEditar}
                   motivoSomenteLeitura={motivoSomenteLeitura}
                   podeAlocar={podeAlocar(node)}
-                  isSelected={selectedIds.has(node.id)}
+                  selecao={
+                    node.tipo === 'etapa'
+                      ? estadoDoGrupo(grupos.get(node.id) ?? [], selectedIds)
+                      : selectedIds.has(node.id)
+                        ? 'all'
+                        : 'none'
+                  }
+                  podeMarcar={
+                    node.tipo === 'etapa'
+                      ? (grupos.get(node.id)?.length ?? 0) > 0
+                      : podeEditar || podeAlocar(node)
+                  }
                   isExpanded={expandedIds.has(node.id)}
                   info={alocInfo.get(node.id)}
                   destaque={destaque ? (destaque.get(node.id) ?? null) : null}
                   emDestaque={destaque !== null}
                   onToggle={() => toggleExpand(node.id)}
-                  onToggleSelect={(e) => onToggleSelect(node.id, e)}
+                  onToggleSelect={() => alternarSelecao(node)}
                   onOpen={() => onSelect(node.id)}
                   onNewChild={() => onNewChild(node)}
                   onMover={() => onMover(node)}
@@ -488,7 +503,10 @@ interface RowProps {
   podeEditar: boolean
   motivoSomenteLeitura?: string
   podeAlocar: boolean
-  isSelected: boolean
+  /** Caixa de seleção: na etapa, quanto do grupo (o que está dentro dela) está marcado. */
+  selecao: 'none' | 'some' | 'all'
+  /** A caixa aparece: o item pode ser marcado (na etapa, há algo no grupo que pode). */
+  podeMarcar: boolean
   isExpanded: boolean
   info: AlocInfo | undefined
   /** Fração desta receita no serviço destacado (null = não pertence). */
@@ -496,7 +514,7 @@ interface RowProps {
   /** Há um serviço destacado no painel. */
   emDestaque: boolean
   onToggle: () => void
-  onToggleSelect: (e?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) => void
+  onToggleSelect: () => void
   onOpen: () => void
   onNewChild: () => void
   onMover: () => void
@@ -513,7 +531,8 @@ const PlanOrcRow = memo(function PlanOrcRow({
   podeEditar,
   motivoSomenteLeitura,
   podeAlocar,
-  isSelected,
+  selecao,
+  podeMarcar,
   isExpanded,
   info,
   destaque,
@@ -535,6 +554,7 @@ const PlanOrcRow = memo(function PlanOrcRow({
   const isEtapa = node.tipo === 'etapa'
   const isReceita = node.tipo === 'receita'
   const alocada = isReceita && (info?.destinos.length ?? 0) > 0
+  const isSelected = selecao === 'all'
 
   const nomeCampo = (field: 'quantidade' | 'venda_unitaria'): string =>
     `${field === 'quantidade' ? 'a quantidade' : 'a venda unitária'} de ${node.codigo}`
@@ -579,28 +599,38 @@ const PlanOrcRow = memo(function PlanOrcRow({
     >
       {/* Seleção */}
       <div className="shrink-0 flex items-center justify-center" style={{ width: 32 }}>
-        {podeEditar || podeAlocar ? (
+        {podeMarcar ? (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation()
-              onToggleSelect({ shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey })
+              onToggleSelect()
             }}
             role="checkbox"
-            aria-checked={isSelected}
-            aria-label={`Selecionar ${node.codigo}`}
-            title={isReceita ? 'Selecionar para agrupar ou excluir' : 'Selecionar para excluir'}
+            aria-checked={selecao === 'all' ? true : selecao === 'some' ? 'mixed' : false}
+            aria-label={isEtapa ? `Selecionar o grupo ${node.codigo}` : `Selecionar ${node.codigo}`}
+            title={
+              isEtapa
+                ? 'Marcar o grupo: tudo o que está dentro dele, para agrupar ou excluir'
+                : 'Selecionar para agrupar ou excluir'
+            }
             className="group/caixa w-6 h-6 grid place-items-center rounded"
           >
             <span
               className={cn(
                 'w-4 h-4 inline-flex items-center justify-center rounded-sm border',
-                isSelected
+                selecao === 'all'
                   ? 'border-accent bg-accent text-[color:var(--on-accent)]'
-                  : 'border-border-strong bg-bg-panel group-hover/caixa:border-accent'
+                  : selecao === 'some'
+                    ? 'border-accent bg-accent/40 text-[color:var(--on-accent)]'
+                    : 'border-border-strong bg-bg-panel group-hover/caixa:border-accent'
               )}
             >
-              {isSelected ? <Check size={12} strokeWidth={3} /> : null}
+              {selecao === 'all' ? (
+                <Check size={12} strokeWidth={3} />
+              ) : selecao === 'some' ? (
+                <Minus size={12} strokeWidth={3} />
+              ) : null}
             </span>
           </button>
         ) : null}
@@ -635,8 +665,8 @@ const PlanOrcRow = memo(function PlanOrcRow({
         <button
           type="button"
           onClick={(e) => {
-            if (e.shiftKey || e.ctrlKey || e.metaKey) {
-              onToggleSelect({ shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey })
+            if ((e.shiftKey || e.ctrlKey || e.metaKey) && podeMarcar) {
+              onToggleSelect()
             } else {
               onOpen()
             }

@@ -124,6 +124,42 @@ th:hover > .ajuste-coluna::after,
 .ajuste-coluna:focus-visible {
   outline: none;
 }
+
+/* Largura das gavetas ajustável (components/ui/alca-gaveta.tsx): alça na borda interna da gaveta */
+.alca-gaveta {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 20;
+}
+.alca-gaveta[data-lado='direita'] {
+  left: -5px;
+}
+.alca-gaveta[data-lado='esquerda'] {
+  right: -5px;
+}
+.alca-gaveta::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+.alca-gaveta:hover::after,
+.alca-gaveta:focus-visible::after,
+.alca-gaveta[data-arrastando]::after {
+  opacity: 1;
+}
+.alca-gaveta:focus-visible {
+  outline: none;
+}
 /* com a largura fixada, o texto que não cabe é cortado com reticências em vez de invadir a coluna vizinha */
 table[data-colunas-ajustadas] > thead > tr > th,
 table[data-colunas-ajustadas] > tbody > tr > td,

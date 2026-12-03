@@ -29,7 +29,7 @@ export function SettingsDialog(): ReactNode {
   const empresa = useAuthStore((s) => s.empresa)
 
   return (
-    <Sheet open={open} onOpenChange={(o) => !o && close()}>
+    <Sheet open={open} onOpenChange={(o) => !o && close()} chaveLargura="configuracoes">
       <SheetHeader>
         <SheetTitle>Configurações</SheetTitle>
       </SheetHeader>

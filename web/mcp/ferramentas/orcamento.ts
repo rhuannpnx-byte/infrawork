@@ -8,12 +8,15 @@ import {
   orcamentoToPayload,
   parseOrcamento
 } from '@/lib/xlsx/templates/orcamento'
+import { compararCodigo } from '@/lib/ordenar-codigo'
+import { receitasDentro, type NoPlanilha } from '@/features/orcamento/lib/selecao-grupo'
 
 const OBRA = z.string().uuid().describe('id da obra (veja quem_sou)')
 const ITEM_COLS =
   'id, parent_id, nivel, codigo, descricao, tipo, unidade, quantidade, venda_unitaria, venda_total_calc, ' +
   'servico_id, indireto_id, quantidade_referencia, unidade_referencia, qtd_ref_modo, ordem, ' +
   'custo_unitario_calc, custo_total_calc, lucratividade_perc_calc, aditivo_id'
+type ItemLido = Record<string, unknown> & { codigo: string }
 
 async function obraTemplate(obraId: string) {
   const [o] = await ler<{ codigo: string; nome: string; empresa_id: string }>('obras', {
@@ -141,7 +144,7 @@ export const orcamentoItens = ferramenta({
     switch (a.acao) {
       case 'listar': {
         const obra = exigir(a.obra_id, 'obra_id', a.acao)
-        const itens = await ler('item_orcamentario', {
+        const itens = await ler<ItemLido>('item_orcamentario', {
           colunas: ITEM_COLS,
           filtros: [
             eq('obra_id', obra),
@@ -151,6 +154,8 @@ export const orcamentoItens = ferramenta({
           ],
           ordem: [{ coluna: 'codigo' }]
         })
+        // a mesma ordem da planilha na tela: código em ordem natural (1.2 antes de 1.10)
+        itens.sort((x, y) => compararCodigo(x.codigo, y.codigo))
         return { n: itens.length, itens }
       }
       case 'criar': {
@@ -208,7 +213,7 @@ export const agrupadores = ferramenta({
     'Serviços (servico_grupo) agrupam receitas da planilha de venda e ligam o custo a uma composição. ' +
     'acao: listar | criar | editar (descrição, composição servico_id ou indireto_id, unidade e modo da ' +
     'quantidade de referência: soma_filhos|heranca|manual) | excluir | alocar (receitas 100% ou o saldo ao ' +
-    'serviço) | rateio (substitui o rateio de uma receita entre serviços: criterio percentual|peso|venda) | ' +
+    'serviço; receita_ids e/ou etapa_ids, que levam todas as receitas dentro da etapa) | rateio (substitui o rateio de uma receita entre serviços: criterio percentual|peso|venda) | ' +
     'remover_alocacoes | compoe (a alocação compõe ou não a quantidade do serviço). Serviço sem composição ' +
     'não alimenta custo, planejamento nem produção.',
   entrada: {
@@ -231,6 +236,12 @@ export const agrupadores = ferramenta({
     qtd_ref_modo: z.enum(['manual', 'heranca', 'soma_filhos']).optional(),
     quantidade_referencia: z.number().optional().describe('só no modo manual'),
     receita_ids: z.array(z.string().uuid()).optional(),
+    etapa_ids: z
+      .array(z.string().uuid())
+      .optional()
+      .describe(
+        'alocar: etapas da planilha de venda; entram todas as receitas dentro delas, em qualquer nível'
+      ),
     receita_id: z.string().uuid().optional(),
     criterio: z.enum(['percentual', 'peso', 'venda']).optional(),
     destinos: z
@@ -258,11 +269,11 @@ export const agrupadores = ferramenta({
       case 'listar': {
         const obra = exigir(a.obra_id, 'obra_id', a.acao)
         const [servicos, aloc] = await Promise.all([
-          ler('item_orcamentario', {
+          ler<ItemLido>('item_orcamentario', {
             colunas: ITEM_COLS,
             filtros: [eq('obra_id', obra), eq('tipo', 'servico_grupo')],
             ordem: [{ coluna: 'codigo' }]
-          }),
+          }).then((l) => l.sort((x, y) => compararCodigo(x.codigo, y.codigo))),
           ler('item_orc_alocacao', {
             colunas: 'id, grupo_id, receita_id, criterio, valor, compoe_qtd, fracao',
             filtros: [eq('obra_id', obra)]
@@ -308,11 +319,31 @@ export const agrupadores = ferramenta({
         await gravar('item_orcamentario', 'delete', null, [eq('id', id)])
         return { excluido: id }
       }
-      case 'alocar':
-        return rpc('alocar_receitas', {
-          _grupo_id: exigir(a.id, 'id', a.acao),
-          _receita_ids: exigir(a.receita_ids, 'receita_ids', a.acao)
-        })
+      case 'alocar': {
+        const grupoId = exigir(a.id, 'id', a.acao)
+        const ids = new Set(a.receita_ids ?? [])
+        if (a.etapa_ids?.length) {
+          // como marcar o grupo na tela: todas as receitas dentro das etapas, em qualquer nível
+          const [grupo] = await ler<{ obra_id: string }>('item_orcamentario', {
+            colunas: 'obra_id',
+            filtros: [eq('id', grupoId)]
+          })
+          if (!grupo) throw new Error('Serviço não encontrado ou sem acesso.')
+          const planilha = await ler<NoPlanilha>('item_orcamentario', {
+            colunas: 'id, parent_id, tipo',
+            filtros: [
+              eq('obra_id', grupo.obra_id),
+              { coluna: 'tipo', op: 'neq', valor: 'servico_grupo' }
+            ]
+          })
+          const achadas = receitasDentro(planilha, a.etapa_ids)
+          if (achadas.length === 0)
+            throw new Error('As etapas informadas não têm receitas (ou não são desta obra).')
+          for (const id of achadas) ids.add(id)
+        }
+        if (ids.size === 0) throw new Error('alocar: informe receita_ids ou etapa_ids.')
+        return rpc('alocar_receitas', { _grupo_id: grupoId, _receita_ids: [...ids] })
+      }
       case 'rateio':
         await rpc('salvar_rateio_receita', {
           _receita_id: exigir(a.receita_id, 'receita_id', a.acao),
