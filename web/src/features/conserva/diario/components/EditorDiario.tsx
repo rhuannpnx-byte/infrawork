@@ -26,7 +26,7 @@ import { Secao } from '@/components/ui/secao'
 import { Select } from '@/components/ui/select'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { AREA_TEXTO } from '@/features/conserva/demandas/components/AtenderDialog'
-import { gravacaoNaoConfirmada, useAcaoDiarioObra } from '@/features/integracoes/diario-obra'
+import { relatorioExistente, useAcaoDiarioObra } from '@/features/integracoes/diario-obra'
 import { contar, rotuloDiarioClima, rotuloDiarioOrigem, rotuloDiarioPeriodo } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import {
@@ -333,17 +333,29 @@ export function EditorDiario({
     }
   }
 
-  const enviar = async (): Promise<void> => {
+  const enviar = async (existente?: 'usar'): Promise<void> => {
     if (!d) return
     try {
-      await acaoConector.mutateAsync({ acao: 'enviar', obra_id: obra.id, diario_id: d.id })
-      toast.success('Diário enviado ao sistema de diário.')
+      const r = await acaoConector.mutateAsync({
+        acao: 'enviar',
+        obra_id: obra.id,
+        diario_id: d.id,
+        ...(existente ? { existente } : {})
+      })
+      toast.success(
+        `Diário gravado no sistema de diário${r.externo?.numero != null ? ` (relatório nº ${String(r.externo.numero)})` : ''}.`
+      )
     } catch (e) {
-      if (gravacaoNaoConfirmada(e))
-        toast.info(
-          'O sistema de diário ainda não aceita gravação pelo InfraWork. A tentativa ficou registrada.'
-        )
-      else toast.error(`O envio não foi aceito. ${(e as Error).message}`)
+      if (relatorioExistente(e)) {
+        const ok = await confirm({
+          title: 'O dia já tem relatório no sistema de diário',
+          description: `${e.message} Completar grava nele as atividades, as ocorrências, os comentários e as fotos deste diário e troca o horário, o clima, a mão de obra e os equipamentos pelos daqui. Para criar outro relatório no dia, use Acompanhamento › Envio ao diário.`,
+          confirmLabel: 'Completar o relatório de lá'
+        })
+        if (ok) await enviar('usar')
+        return
+      }
+      toast.error(`O envio não foi aceito. ${(e as Error).message}`)
     }
   }
 
@@ -368,9 +380,7 @@ export function EditorDiario({
       ? 'Conecte o sistema de diário em Gerencial › Integrações'
       : !conector.status.vinculo?.ativo
         ? 'Ligue esta obra a uma obra do sistema de diário (botão "Sistema de diário", no alto)'
-        : d?.externo_id
-          ? 'Este diário já foi enviado'
-          : undefined
+        : undefined
   const motivoPdf =
     podeMontar && !retrato && proposta.isLoading ? 'Lendo as demandas atendidas no dia…' : undefined
 
@@ -421,7 +431,11 @@ export function EditorDiario({
               title={motivoEnvio}
             >
               <Send size={12} />{' '}
-              {acaoConector.isPending ? 'Enviando…' : 'Enviar ao sistema de diário'}
+              {acaoConector.isPending
+                ? 'Enviando…'
+                : d?.externo_id
+                  ? 'Enviar de novo ao sistema de diário'
+                  : 'Enviar ao sistema de diário'}
             </Button>
           ) : null}
         </>

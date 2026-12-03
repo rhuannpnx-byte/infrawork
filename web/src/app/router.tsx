@@ -213,6 +213,10 @@ const AcompanhamentoConservaDiarioPage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/diario'),
   'AcompanhamentoConservaDiarioPage'
 )
+const AcompanhamentoConservaDiarioEnvioPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/diario'),
+  'AcompanhamentoConservaDiarioEnvioPage'
+)
 const AcompanhamentoConservaMapaPage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/conserva-mapa-medicao'),
   'AcompanhamentoConservaMapaPage'
@@ -573,6 +577,11 @@ function buildRouteTree() {
       getParentRoute: () => acompanhamentoLayout,
       path: 'conserva/diario',
       component: AcompanhamentoConservaDiarioPage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'conserva/diario/envio',
+      component: AcompanhamentoConservaDiarioEnvioPage
     }),
     createRoute({
       getParentRoute: () => acompanhamentoLayout,

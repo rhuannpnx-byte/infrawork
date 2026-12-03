@@ -1,41 +1,71 @@
 // POST /functions/v1/diario-obra — conector do sistema externo de diário de obra (diariodeobra.app) de uma empresa.
-// Nenhuma tela fala com o sistema de diário: só esta função, com o token guardado no Vault (integracao tipo
-// 'diario_obra'). A API de lá e o ponto único da gravação estão em api.ts.
+// Nenhuma tela fala com o sistema de diário: só esta função, com o e-mail e a senha da conta de lá guardados no Vault
+// (integracao tipo 'diario_obra'). A API de lá está em api.ts; o relatório montado do diário, em
+// _shared/diario-app.ts.
 //
 // Da empresa (god informa empresa_id; adm usa a sua):
-//   { acao: 'conectar', token }   testa o token (GET v1/empresa) e guarda no Vault
-//   { acao: 'desconectar' }       apaga o token; os vínculos das obras saem junto
-//   { acao: 'diagnostico' }       lê, sem gravar nada lá, a empresa, os cadastros, as obras e o desenho (chaves e
-//                                 tipos) de um relatório de lá; guarda o resultado em integracao_execucao
-//   { acao: 'status' }            a conexão
+//   { acao: 'conectar', email, senha }   entra lá com a conta e guarda no Vault (e-mail ou senha errados: nada grava)
+//   { acao: 'desconectar' }              apaga a credencial; os vínculos das obras saem junto
+//   { acao: 'diagnostico' }              lê, sem gravar nada lá, as empresas, as obras, os cadastros e o desenho
+//                                        (chaves e tipos) de um relatório de lá; guarda em integracao_execucao
+//   { acao: 'status' }                   a conexão
 // Da obra (quem planeja a obra; informa obra_id):
-//   { acao: 'status' }                                      a conexão, o vínculo da obra e as últimas execuções dela
-//   { acao: 'obras' }                                       as obras de lá, com as que já estão ligadas
-//   { acao: 'vincular', externo_obra_id }                   liga a obra à obra de lá (confere que ela existe lá)
-//   { acao: 'desvincular' }                                 desliga
-//   { acao: 'relatorios', limite?, ordem?, relatorio_id? }  os relatórios de lá da obra ligada (ou um), para conferir
-//   { acao: 'enviar', diario_id }                           manda o diário aprovado. Enquanto a gravação não for
-//                                                           confirmada (api.ts), responde 501 GRAVACAO_NAO_CONFIRMADA
+//   { acao: 'status' }                                   a conexão, o vínculo da obra e as últimas execuções dela
+//   { acao: 'empresas' }                                 as empresas que a conta acessa lá
+//   { acao: 'obras', externo_empresa_id? }               as obras em andamento da empresa de lá, com as já ligadas
+//   { acao: 'vincular', externo_empresa_id, externo_obra_id }   liga a obra à obra de lá (confere que existe lá)
+//   { acao: 'desvincular' }                              desliga
+//   { acao: 'relatorios', limite?, ordem?, relatorio_id? }  os relatórios de lá da obra ligada (ou um, com o conteúdo)
+//   { acao: 'previa', data | diario_id }                 o relatório como vai lá (do diário salvo ou, sem ele, da
+//                                                        proposta dos lançamentos), com o que o cadastro de lá já tem,
+//                                                        o relatório que já existe lá no dia e o que o modelo não tem
+//   { acao: 'enviar', diario_id | data, aprovar?, existente? }
+//        grava o diário aprovado lá: cria o relatório do dia (ou atualiza o que este diário já criou), as atividades,
+//        as ocorrências, os comentários, as fotos e, no relatório, o horário, o clima, a mão de obra e os
+//        equipamentos (o que falta no cadastro de lá é criado). Com aprovar: true, o diário do dia é salvo da proposta
+//        (se ainda não existe) e aprovado antes, com a sessão de quem pediu (as regras do banco valem). Se o dia já tem
+//        relatório lá feito por outro caminho, responde 409 RELATORIO_EXISTENTE; existente: 'usar' completa esse
+//        relatório e 'novo' cria outro no mesmo dia.
 // Cada envio (com ou sem sucesso) e cada diagnóstico ficam em integracao_execucao. A empresa precisa da capacidade
 // `diario_obra` (status e desconectar respondem sem ela). A URL base vem de DIARIO_OBRA_API_URL (padrão: a oficial).
 
 import { handlePreflight, json } from '../_shared/cors.ts'
 import { assertRole, resolveCaller, type CallerContext } from '../_shared/auth.ts'
 import {
-  chamar,
-  configuracaoDaGravacao,
-  dataDe,
+  chave,
+  corpoDaAtividade,
+  corpoDaCriacao,
+  corpoDaOcorrencia,
+  corpoDoCadastro,
+  corpoDoComentario,
+  foraDoModelo,
+  itensDoCadastro,
+  montarRelatorioDoApp,
+  prepararParaSalvar,
+  relatorioAtualizado,
+  resumoDoRelatorio,
+  secoesDoModelo,
+  FOTOS_DA_PROPOSTA,
+  type DiarioDoDia,
+  type FotoDoDiario,
+  type ItemDoCadastro,
+  type RelatorioDoApp
+} from '../_shared/diario-app.ts'
+import {
+  ClienteDiario,
+  entrar,
   ErroApi,
   esqueleto,
-  gravarRelatorio,
   idDe,
+  lerCredencial,
   lista,
-  montarRelatorio,
   nomeDe,
   objeto,
-  situacaoDe,
+  obraDeLa,
   urlBase,
-  type DiarioParaEnvio
+  type Credencial,
+  type ObraDeLa,
+  type Sessao
 } from './api.ts'
 
 const TIPO = 'diario_obra'
@@ -43,6 +73,12 @@ const CAPACIDADE = 'diario_obra'
 const SEM_CONEXAO = 'O sistema de diário de obra ainda não foi conectado: conecte em Gerencial › Integrações.'
 const SEM_CAPACIDADE = 'O sistema de diário de obra não está habilitado para esta empresa.'
 const SEM_VINCULO = 'Esta obra ainda não está ligada a uma obra do sistema de diário de obra (ação vincular).'
+const SALVAR_SO_O_RELATORIO = {
+  salvarItem: false,
+  salvarVideo: false,
+  salvarAnexo: false,
+  salvarComentario: false
+}
 
 type Admin = CallerContext['admin']
 type Json = Record<string, unknown>
@@ -56,6 +92,8 @@ const servidor = (): string => {
 }
 const enc = (s: string) => encodeURIComponent(s)
 const mensagem = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500)
+const dataValida = (v: unknown): string | null =>
+  typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null
 
 async function habilitada(admin: Admin, empresa: string): Promise<boolean> {
   const { data, error } = await admin.rpc('empresa_tem', { _empresa_id: empresa, _chave: CAPACIDADE, _padrao: false })
@@ -63,12 +101,13 @@ async function habilitada(admin: Admin, empresa: string): Promise<boolean> {
   return data === true
 }
 
-/** O token guardado da empresa, ou null se o sistema de diário não foi conectado. */
-async function credencial(admin: Admin, empresa: string): Promise<{ integracao_id: string; token: string } | null> {
+/** A credencial guardada da empresa, ou null se o sistema de diário não foi conectado. */
+async function credencial(admin: Admin, empresa: string): Promise<{ integracao_id: string; cred: Credencial } | null> {
   const { data, error } = await admin.rpc('integracao_segredo', { _empresa_id: empresa, _tipo: TIPO }).maybeSingle()
   if (error) throw new Error(error.message)
   const d = data as { integracao_id: string; segredo: string } | null
-  return d ? { integracao_id: d.integracao_id, token: d.segredo } : null
+  const cred = lerCredencial(d?.segredo)
+  return d && cred ? { integracao_id: d.integracao_id, cred } : null
 }
 
 /** A obra, se quem chama planeja a obra (a regra é a do banco, perguntada com a sessão de quem chama). */
@@ -129,13 +168,38 @@ async function registrar(
   return (data?.id as string | undefined) ?? null
 }
 
-/** Quantos itens tem cada cadastro de lá (sem os valores). */
-function resumoDosCadastros(cad: unknown): Json {
-  if (Array.isArray(cad)) return { itens: cad.length }
-  const out: Json = {}
-  for (const [k, v] of Object.entries(objeto(cad)).slice(0, 60))
-    out[k] = Array.isArray(v) ? v.length : v && typeof v === 'object' ? Object.keys(v as Json).length : typeof v
-  return out
+interface Vinculo {
+  externo_obra_id: string
+  externo_obra_nome: string | null
+  externo_empresa_id: string | null
+  externo_empresa_nome: string | null
+  integracao_id: string
+  ativo: boolean
+}
+
+async function vinculoDaObra(admin: Admin, obraId: string): Promise<Vinculo | null> {
+  const { data } = await admin
+    .from('diario_obra_vinculo')
+    .select('externo_obra_id, externo_obra_nome, externo_empresa_id, externo_empresa_nome, integracao_id, ativo')
+    .eq('obra_id', obraId)
+    .maybeSingle()
+  return (data as Vinculo | null) ?? null
+}
+
+/** A empresa de lá do pedido: a informada, senão a do vínculo, senão a do login. Precisa ser uma que a conta acessa. */
+function empresaDeLa(sessao: Sessao, pedida: unknown, doVinculo?: string | null): string | Response {
+  const id = (typeof pedida === 'string' && pedida.trim()) || doVinculo || sessao.empresaId || sessao.empresas[0]?.id
+  if (!id) return json({ ok: false, error: 'A conta do sistema de diário não tem empresa' }, 400)
+  if (!sessao.empresas.some((e) => e.id === id))
+    return json({ ok: false, error: 'A conta conectada não acessa esta empresa no sistema de diário', codigo: 'NAO_ENCONTRADO' }, 404)
+  return id
+}
+
+/** As obras em andamento da empresa de lá. */
+async function obrasDeLa(cliente: ClienteDiario): Promise<ObraDeLa[]> {
+  return lista(await cliente.get('obras-em-andamento', { otimizar: true }))
+    .map(obraDeLa)
+    .filter((o): o is ObraDeLa => !!o)
 }
 
 // ── status ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -167,7 +231,7 @@ async function acaoStatus(ctx: CallerContext, body: Json): Promise<Response> {
   if (obraId) {
     const { data } = await admin
       .from('diario_obra_vinculo')
-      .select('externo_obra_id, externo_obra_nome, ativo, updated_at')
+      .select('externo_obra_id, externo_obra_nome, externo_empresa_id, externo_empresa_nome, ativo, updated_at')
       .eq('obra_id', obraId)
       .maybeSingle()
     vinculo = data as Json | null
@@ -188,11 +252,10 @@ async function acaoStatus(ctx: CallerContext, body: Json): Promise<Response> {
     habilitada: hab,
     conectada: !!i?.ativa,
     servidor: servidor(),
-    gravacao_confirmada: configuracaoDaGravacao() !== null,
     conexao: i
       ? {
-          empresa: i.config?.empresa ?? null,
-          empresa_id_externo: i.config?.empresa_id_externo ?? null,
+          email: i.config?.email ?? null,
+          empresas: Array.isArray(i.config?.empresas) ? i.config.empresas : [],
           conectado_em: i.conectado_em
         }
       : null,
@@ -217,64 +280,65 @@ async function acaoDaEmpresa(ctx: CallerContext, acao: string, body: Json): Prom
   if (!(await habilitada(admin, empresa))) return json({ ok: false, error: SEM_CAPACIDADE }, 403)
 
   if (acao === 'conectar') {
-    const token = String(body.token ?? '').trim()
-    if (!token) return json({ ok: false, error: 'Informe o token gerado no sistema de diário de obra' }, 400)
-    if (token.length > 4000 || /\s/.test(token))
-      return json({ ok: false, error: 'Token inválido: cole o token inteiro, sem espaços' }, 400)
-    const emp = objeto(await chamar(token, 'v1/empresa'))
-    const config = { empresa: nomeDe(emp), empresa_id_externo: idDe(emp), servidor: servidor() }
+    const email = String(body.email ?? '').trim().toLowerCase()
+    const senha = String(body.senha ?? '')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200)
+      return json({ ok: false, error: 'Informe o e-mail da conta do sistema de diário de obra' }, 400)
+    if (!senha || senha.length > 200) return json({ ok: false, error: 'Informe a senha da conta do sistema de diário' }, 400)
+    const sessao = await entrar({ email, senha })
+    const config = { email, empresas: sessao.empresas, servidor: servidor() }
     const { error } = await admin.rpc('integracao_gravar', {
       _empresa_id: empresa,
       _tipo: TIPO,
       _config: config,
-      _segredo: token,
+      _segredo: JSON.stringify({ email, senha }),
       _por: caller.id
     })
     if (error) return json({ ok: false, error: error.message }, 500)
-    return json({ ok: true, conectada: true, empresa: { id: config.empresa_id_externo, nome: config.empresa } })
+    return json({ ok: true, conectada: true, email, empresas: sessao.empresas })
   }
 
   // diagnostico
-  const cred = await credencial(admin, empresa)
-  if (!cred) return json({ ok: false, error: SEM_CONEXAO }, 400)
+  const c = await credencial(admin, empresa)
+  if (!c) return json({ ok: false, error: SEM_CONEXAO }, 400)
   const iniciado = new Date().toISOString()
   const resumo: Json = { servidor: servidor() }
   try {
-    const emp = objeto(await chamar(cred.token, 'v1/empresa'))
-    resumo.empresa = { id: idDe(emp), nome: nomeDe(emp), campos: Object.keys(emp).slice(0, 60) }
-    resumo.cadastros = resumoDosCadastros(await chamar(cred.token, 'v1/cadastros'))
-    const obras = lista(await chamar(cred.token, 'v1/obras'))
-    resumo.obras = {
-      total: obras.length,
-      amostra: obras.slice(0, 5).map((o) => ({ id: idDe(o), nome: nomeDe(o) })),
-      campos: obras[0] ? Object.keys(obras[0]).slice(0, 60) : []
-    }
-    // um relatório que já existe lá, para ver o desenho (é por ele que a gravação vai ser ajustada): o da obra ligada
-    // ou, sem vínculo, o da primeira obra
+    const sessao = await entrar(c.cred)
+    resumo.empresas = sessao.empresas
     const { data: vinc } = await admin
       .from('diario_obra_vinculo')
-      .select('externo_obra_id')
-      .eq('integracao_id', cred.integracao_id)
+      .select('externo_empresa_id, externo_obra_id')
+      .eq('integracao_id', c.integracao_id)
       .eq('ativo', true)
       .limit(1)
-    const obraExt = (vinc?.[0]?.externo_obra_id as string | undefined) ?? (obras[0] ? idDe(obras[0]) : null)
-    if (obraExt) {
-      const rels = lista(
-        await chamar(cred.token, `v1/obras/${enc(obraExt)}/relatorios`, { consulta: { limite: 1, ordem: 'desc' } })
-      )
-      const relId = rels[0] ? idDe(rels[0]) : null
-      resumo.relatorio_exemplo = {
-        obra_externa: obraExt,
-        encontrados: rels.length,
-        id: relId,
-        esqueleto_da_lista: rels[0] ? esqueleto(rels[0]) : null,
-        esqueleto: relId
-          ? esqueleto(await chamar(cred.token, `v1/obras/${enc(obraExt)}/relatorios/${enc(relId)}`))
-          : null
+    const empExt = (vinc?.[0]?.externo_empresa_id as string | undefined) ?? sessao.empresaId ?? sessao.empresas[0]?.id
+    if (empExt) {
+      const cliente = new ClienteDiario(sessao, empExt)
+      const obras = await obrasDeLa(cliente)
+      resumo.obras = {
+        empresa: empExt,
+        total: obras.length,
+        amostra: obras.slice(0, 5).map((o) => ({ id: o.id, nome: o.nome, modelo: o.modelo?.descricao ?? null }))
+      }
+      resumo.cadastros = {
+        equipamentos: itensDoCadastro(await cliente.get('equipamentos')).length,
+        mao_de_obra: itensDoCadastro(await cliente.get('mao-de-obra'), 'padrao').length
+      }
+      const obraExt = (vinc?.[0]?.externo_obra_id as string | undefined) ?? obras[0]?.id ?? null
+      if (obraExt) {
+        const rels = lista(await cliente.get(`obras/${enc(obraExt)}/relatorios`, { limite: 1, ordem: 'desc' }))
+        const relId = rels[0] ? idDe(rels[0]) : null
+        resumo.relatorio_exemplo = {
+          obra_externa: obraExt,
+          encontrados: rels.length,
+          id: relId,
+          esqueleto: relId ? esqueleto(objeto(await cliente.get(`obras/${enc(obraExt)}/relatorios/${enc(relId)}`))) : null
+        }
       }
     }
     const id = await registrar(admin, {
-      integracao_id: cred.integracao_id,
+      integracao_id: c.integracao_id,
       empresa_id: empresa,
       acao: 'diagnostico',
       por: caller.id,
@@ -285,7 +349,7 @@ async function acaoDaEmpresa(ctx: CallerContext, acao: string, body: Json): Prom
     return json({ ok: true, execucao_id: id, resumo })
   } catch (err) {
     const id = await registrar(admin, {
-      integracao_id: cred.integracao_id,
+      integracao_id: c.integracao_id,
       empresa_id: empresa,
       acao: 'diagnostico',
       por: caller.id,
@@ -294,9 +358,174 @@ async function acaoDaEmpresa(ctx: CallerContext, acao: string, body: Json): Prom
       resumo,
       erro: mensagem(err)
     })
-    if (err instanceof ErroApi)
-      return json({ ok: false, error: err.message, codigo: err.codigo, execucao_id: id }, err.status)
+    if (err instanceof ErroApi) return json({ ok: false, error: err.message, codigo: err.codigo, execucao_id: id }, err.status)
     throw err
+  }
+}
+
+// ── o diário do dia ─────────────────────────────────────────────────────────────────────────────────────────────
+
+interface LinhaDiario extends Json {
+  id: string
+  obra_id: string
+  data: string
+  situacao: 'rascunho' | 'aprovado'
+  externo: Json | null
+  retrato: Json | null
+}
+
+/** O diário salvo (pelo id ou pela data), ou null. */
+async function diarioSalvo(admin: Admin, obraId: string, diarioId: string | null, data: string | null): Promise<LinhaDiario | null> {
+  let q = admin.from('obra_diario').select('*')
+  q = diarioId ? q.eq('id', diarioId) : q.eq('obra_id', obraId).eq('data', data!)
+  const { data: d } = await q.maybeSingle()
+  return (d as LinhaDiario | null) ?? null
+}
+
+/** A proposta do dia (diario_montar, com a sessão de quem pediu: só a equipe interna monta). */
+async function proposta(ctx: CallerContext, obraId: string, data: string): Promise<Json> {
+  const { data: p, error } = await ctx.authed.rpc('diario_montar', { _obra_id: obraId, _data: data })
+  if (error) throw new ErroApi(error.message, 400, 'DIARIO')
+  return (p ?? {}) as Json
+}
+
+interface FotoParaEnvio extends FotoDoDiario {
+  storage_bucket: string | null
+  storage_key: string | null
+  mime: string | null
+}
+
+/** As fotos da proposta que vão quando o diário nasce aqui: as primeiras, na ordem da hora, com a legenda sugerida. */
+function fotosDaProposta(p: Json): FotoParaEnvio[] {
+  const cand = Array.isArray(p.fotos) ? (p.fotos as Json[]) : []
+  return cand.slice(0, FOTOS_DA_PROPOSTA).map((f, i) => ({
+    foto_id: String(f.foto_id),
+    legenda: (f.legenda_sugerida as string | null) ?? null,
+    ordem: i,
+    storage_bucket: (f.storage_bucket as string | null) ?? null,
+    storage_key: (f.storage_key as string | null) ?? null,
+    mime: (f.mime as string | null) ?? null
+  }))
+}
+
+async function fotosDoDiario(admin: Admin, diarioId: string): Promise<FotoParaEnvio[]> {
+  const { data } = await admin
+    .from('vw_obra_diario_foto')
+    .select('foto_id, legenda, ordem, storage_bucket, storage_key, mime')
+    .eq('diario_id', diarioId)
+    .eq('excluida', false)
+    .order('ordem')
+  return (data ?? []) as FotoParaEnvio[]
+}
+
+/** O diário do dia no formato da montagem: o salvo (com as demandas do retrato ou da proposta) ou a proposta. */
+async function diarioDoDia(
+  ctx: CallerContext,
+  obraId: string,
+  salvo: LinhaDiario | null,
+  data: string
+): Promise<{ dia: DiarioDoDia; fotos: FotoParaEnvio[]; avisos: string[]; origem: 'diario' | 'proposta' }> {
+  if (salvo) {
+    const retratoDemandas = (salvo.retrato as Json | null)?.demandas
+    const demandas =
+      salvo.situacao === 'aprovado' && Array.isArray(retratoDemandas)
+        ? (retratoDemandas as Json[])
+        : ((await proposta(ctx, obraId, data)).demandas as Json[] | undefined) ?? []
+    return {
+      dia: { ...(salvo as unknown as DiarioDoDia), demandas },
+      fotos: await fotosDoDiario(ctx.admin, salvo.id),
+      avisos: [],
+      origem: 'diario'
+    }
+  }
+  const p = await proposta(ctx, obraId, data)
+  const dia: DiarioDoDia = {
+    id: null,
+    data,
+    clima: (p.clima as DiarioDoDia['clima']) ?? null,
+    chuva_mm: (p.chuva_mm as number | null) ?? null,
+    expediente_inicio: (p.expediente_inicio as string | null) ?? null,
+    expediente_fim: (p.expediente_fim as string | null) ?? null,
+    efetivo: (p.efetivo as DiarioDoDia['efetivo']) ?? [],
+    equipamentos: (p.equipamentos as DiarioDoDia['equipamentos']) ?? [],
+    atividades: (p.atividades as Json[]) ?? [],
+    ocorrencias: null,
+    comentarios: null,
+    demandas: (p.demandas as Json[]) ?? []
+  }
+  return {
+    dia,
+    fotos: fotosDaProposta(p),
+    avisos: Array.isArray(p.avisos) ? (p.avisos as string[]) : [],
+    origem: 'proposta'
+  }
+}
+
+/** Avisos da prévia sobre o conteúdo (o que fica de fora ou falta). */
+function avisosDoConteudo(dia: DiarioDoDia, r: RelatorioDoApp, origem: 'diario' | 'proposta', fotosCandidatas: number): string[] {
+  const avisos: string[] = []
+  const semQtd = (dia.efetivo ?? []).filter((e) => e?.funcao && !(Number(e.quantidade) > 0)).length
+  if (semQtd)
+    avisos.push(
+      `${semQtd === 1 ? 'Uma função' : `${semQtd} funções`} do efetivo sem quantidade não ${semQtd === 1 ? 'vai' : 'vão'} para a mão de obra: informe no diário do dia.`
+    )
+  if (origem === 'proposta')
+    avisos.push(
+      `O diário deste dia ainda não foi salvo: a prévia é a proposta dos lançamentos${fotosCandidatas ? ` e leva as ${Math.min(fotosCandidatas, FOTOS_DA_PROPOSTA)} primeiras fotos do dia` : ''}. Ajuste no Diário antes, se precisar.`
+    )
+  if (!r.atividades.length) avisos.push('Nenhuma atividade no dia.')
+  return avisos
+}
+
+// ── leitura do lado de lá para a prévia e o envio ─────────────────────────────────────────────────────────────
+
+interface LadoDeLa {
+  cliente: ClienteDiario
+  obra: ObraDeLa
+  cadastros: { maoDeObra: ItemDoCadastro[]; equipamentos: ItemDoCadastro[] }
+}
+
+async function ladoDeLa(admin: Admin, empresaObra: string, vinc: Vinculo): Promise<LadoDeLa> {
+  const c = await credencial(admin, empresaObra)
+  if (!c) throw new ErroApi(SEM_CONEXAO, 400, 'SEM_CONEXAO')
+  if (vinc.integracao_id !== c.integracao_id) throw new ErroApi(SEM_VINCULO, 400, 'SEM_VINCULO')
+  const sessao = await entrar(c.cred)
+  const empresaExt = vinc.externo_empresa_id ?? sessao.empresaId ?? sessao.empresas[0]?.id
+  if (!empresaExt) throw new ErroApi('A conta do sistema de diário não tem empresa', 400, 'SEM_VINCULO')
+  const cliente = new ClienteDiario(sessao, empresaExt)
+  const [obras, eqp, mao] = await Promise.all([obrasDeLa(cliente), cliente.get('equipamentos'), cliente.get('mao-de-obra')])
+  const obra = obras.find((o) => o.id === vinc.externo_obra_id)
+  if (!obra)
+    throw new ErroApi(
+      `A obra ${vinc.externo_obra_nome ?? vinc.externo_obra_id} não está entre as obras em andamento do sistema de diário`,
+      404,
+      'NAO_ENCONTRADO'
+    )
+  return {
+    cliente,
+    obra,
+    cadastros: { equipamentos: itensDoCadastro(eqp), maoDeObra: itensDoCadastro(mao, 'padrao') }
+  }
+}
+
+/** Os relatórios de lá na data (AAAA-MM-DD). */
+async function relatoriosDoDia(cliente: ClienteDiario, obraExt: string, data: string): Promise<Json[]> {
+  const rels = lista(
+    await cliente.get(`obras/${enc(obraExt)}/relatorios`, { limite: 10, ordem: 'desc', dataInicio: data, dataFim: data })
+  )
+  // a API pode ignorar o filtro: fica só o que é do dia
+  return rels.filter((r) => resumoDoRelatorio(r).data === data)
+}
+
+/** As seções do modelo de relatório da obra lá (null = não deu para saber). */
+async function secoesDaObra(cliente: ClienteDiario, obra: ObraDeLa) {
+  if (!obra.modelo) return null
+  try {
+    const modelos = lista(await cliente.get(`obras/${enc(obra.id)}/modelos-de-relatorios`))
+    const m = modelos.find((x) => idDe(x) === obra.modelo!.id) ?? null
+    return secoesDoModelo(m)
+  } catch {
+    return null
   }
 }
 
@@ -304,17 +533,15 @@ async function acaoDaEmpresa(ctx: CallerContext, acao: string, body: Json): Prom
 async function acaoDaObra(ctx: CallerContext, acao: string, body: Json): Promise<Response> {
   const { admin, caller } = ctx
 
-  // enviar: a obra vem do diário
+  // previa e enviar: a obra pode vir do diário
   let obraId = String(body.obra_id ?? '')
-  let diario: Json | null = null
-  if (acao === 'enviar') {
-    const diarioId = String(body.diario_id ?? '')
-    if (!diarioId) return json({ ok: false, error: 'Informe o diário (diario_id)' }, 400)
-    const { data } = await admin.from('obra_diario').select('*').eq('id', diarioId).maybeSingle()
-    if (!data) return json({ ok: false, error: 'Diário não encontrado' }, 404)
-    if (obraId && obraId !== data.obra_id) return json({ ok: false, error: 'O diário é de outra obra' }, 400)
-    diario = data as Json
-    obraId = String(data.obra_id)
+  const diarioId = body.diario_id ? String(body.diario_id) : null
+  let salvo: LinhaDiario | null = null
+  if ((acao === 'previa' || acao === 'enviar') && diarioId) {
+    salvo = await diarioSalvo(admin, obraId, diarioId, null)
+    if (!salvo) return json({ ok: false, error: 'Diário não encontrado' }, 404)
+    if (obraId && obraId !== salvo.obra_id) return json({ ok: false, error: 'O diário é de outra obra' }, 400)
+    obraId = salvo.obra_id
   }
   const obra = await daObra(ctx, obraId)
   if (obra instanceof Response) return obra
@@ -329,56 +556,67 @@ async function acaoDaObra(ctx: CallerContext, acao: string, body: Json): Promise
   }
 
   if (!(await habilitada(admin, obra.empresa_id))) return json({ ok: false, error: SEM_CAPACIDADE }, 403)
-  if (diario && diario.situacao !== 'aprovado')
-    return json({ ok: false, error: 'Aprove o diário antes de enviar ao sistema de diário de obra' }, 400)
-  const cred = await credencial(admin, obra.empresa_id)
-  if (!cred) return json({ ok: false, error: SEM_CONEXAO }, 400)
+
+  if (acao === 'previa' || acao === 'enviar') {
+    const data = salvo?.data ?? dataValida(body.data)
+    if (!data) return json({ ok: false, error: 'Informe o dia (data AAAA-MM-DD) ou o diário (diario_id)' }, 400)
+    if (!salvo) salvo = await diarioSalvo(admin, obra.id, null, data)
+    return acao === 'previa' ? await previa(ctx, obra, data, salvo) : await enviar(ctx, obra, data, salvo, body)
+  }
+
+  const c = await credencial(admin, obra.empresa_id)
+  if (!c) return json({ ok: false, error: SEM_CONEXAO }, 400)
+  const sessao = await entrar(c.cred)
+  const vinc = await vinculoDaObra(admin, obra.id)
+
+  if (acao === 'empresas') return json({ ok: true, empresas: sessao.empresas, empresa_login: sessao.empresaId })
 
   if (acao === 'obras') {
-    const obras = lista(await chamar(cred.token, 'v1/obras'))
+    const emp = empresaDeLa(sessao, body.externo_empresa_id, vinc?.ativo ? vinc.externo_empresa_id : null)
+    if (emp instanceof Response) return emp
+    const obras = await obrasDeLa(new ClienteDiario(sessao, emp))
     const { data: vincs } = await admin
       .from('diario_obra_vinculo')
-      .select('obra_id, externo_obra_id')
-      .eq('integracao_id', cred.integracao_id)
+      .select('obra_id, externo_obra_id, externo_empresa_id')
+      .eq('integracao_id', c.integracao_id)
       .eq('ativo', true)
-    const ids = [...new Set((vincs ?? []).map((v) => v.obra_id as string))]
+    const daEmpresa = (vincs ?? []).filter((v) => !v.externo_empresa_id || v.externo_empresa_id === emp)
+    const ids = [...new Set(daEmpresa.map((v) => v.obra_id as string))]
     const { data: nossas } = ids.length
       ? await admin.from('obras').select('id, codigo, nome').in('id', ids)
       : { data: [] as Json[] }
     const porId = new Map((nossas ?? []).map((o) => [o.id as string, o]))
-    const ligadas = new Map(
-      (vincs ?? []).map((v) => [v.externo_obra_id as string, porId.get(v.obra_id as string) ?? { id: v.obra_id }])
-    )
+    const ligadas = new Map(daEmpresa.map((v) => [v.externo_obra_id as string, porId.get(v.obra_id as string) ?? { id: v.obra_id }]))
     return json({
       ok: true,
-      obras: obras.map((o) => {
-        const id = idDe(o)
-        return { id, nome: nomeDe(o), situacao: situacaoDe(o), vinculada_a: id ? ligadas.get(id) ?? null : null }
-      }),
-      vinculo_atual: (vincs ?? []).find((v) => v.obra_id === obra.id)?.externo_obra_id ?? null
+      empresa: sessao.empresas.find((e) => e.id === emp) ?? { id: emp, nome: null },
+      obras: obras.map((o) => ({
+        id: o.id,
+        nome: o.nome,
+        situacao: o.situacao,
+        modelo: o.modelo?.descricao ?? null,
+        vinculada_a: ligadas.get(o.id) ?? null
+      })),
+      vinculo_atual: vinc?.ativo ? vinc.externo_obra_id : null
     })
   }
 
   if (acao === 'vincular') {
+    const emp = empresaDeLa(sessao, body.externo_empresa_id)
+    if (emp instanceof Response) return emp
     const ext = String(body.externo_obra_id ?? '').trim()
     if (!ext) return json({ ok: false, error: 'Informe a obra do sistema de diário (externo_obra_id)' }, 400)
     if (ext.length > 100) return json({ ok: false, error: 'Código da obra do sistema de diário longo demais' }, 400)
-    let obraExt: Json
-    try {
-      obraExt = objeto(await chamar(cred.token, `v1/obras/${enc(ext)}`))
-    } catch (e) {
-      if (e instanceof ErroApi && e.codigo === 'NAO_ENCONTRADO')
-        return json(
-          { ok: false, error: `A obra ${ext} não foi encontrada no sistema de diário de obra`, codigo: 'NAO_ENCONTRADO' },
-          404
-        )
-      throw e
-    }
-    const nome = (nomeDe(obraExt) ?? (body.externo_obra_nome ? String(body.externo_obra_nome) : null))?.slice(0, 300) ?? null
+    const obraExt = (await obrasDeLa(new ClienteDiario(sessao, emp))).find((o) => o.id === ext)
+    if (!obraExt)
+      return json(
+        { ok: false, error: `A obra ${ext} não foi encontrada entre as obras em andamento do sistema de diário`, codigo: 'NAO_ENCONTRADO' },
+        404
+      )
     const { data: outra } = await admin
       .from('diario_obra_vinculo')
       .select('obra_id')
-      .eq('integracao_id', cred.integracao_id)
+      .eq('integracao_id', c.integracao_id)
       .eq('externo_obra_id', ext)
       .eq('ativo', true)
       .neq('obra_id', obra.id)
@@ -386,133 +624,386 @@ async function acaoDaObra(ctx: CallerContext, acao: string, body: Json): Promise
     if (outra) {
       const { data: o2 } = await admin.from('obras').select('codigo, nome').eq('id', outra.obra_id).maybeSingle()
       return json(
-        {
-          ok: false,
-          error: `Esta obra do sistema de diário já está ligada à obra ${[o2?.codigo, o2?.nome].filter(Boolean).join(' — ')}`
-        },
+        { ok: false, error: `Esta obra do sistema de diário já está ligada à obra ${[o2?.codigo, o2?.nome].filter(Boolean).join(' — ')}` },
         409
       )
     }
+    const empNome = sessao.empresas.find((e) => e.id === emp)?.nome ?? null
     const { error } = await admin.from('diario_obra_vinculo').upsert(
       {
         obra_id: obra.id,
-        integracao_id: cred.integracao_id,
+        integracao_id: c.integracao_id,
+        externo_empresa_id: emp,
+        externo_empresa_nome: empNome?.slice(0, 300) ?? null,
         externo_obra_id: ext,
-        externo_obra_nome: nome,
+        externo_obra_nome: obraExt.nome?.slice(0, 300) ?? null,
         ativo: true,
         vinculado_por: caller.id
       },
       { onConflict: 'obra_id' }
     )
     if (error) return json({ ok: false, error: error.message }, 500)
-    return json({ ok: true, vinculada: true, vinculo: { externo_obra_id: ext, externo_obra_nome: nome } })
-  }
-
-  // relatorios e enviar: a obra precisa estar ligada (à integração atual)
-  const { data: vinc } = await admin
-    .from('diario_obra_vinculo')
-    .select('externo_obra_id, externo_obra_nome, integracao_id, ativo')
-    .eq('obra_id', obra.id)
-    .maybeSingle()
-  if (!vinc?.ativo || vinc.integracao_id !== cred.integracao_id) return json({ ok: false, error: SEM_VINCULO }, 400)
-  const ext = String(vinc.externo_obra_id)
-  const obraExterna = { id: ext, nome: vinc.externo_obra_nome ?? null }
-
-  if (acao === 'relatorios') {
-    const rid = String(body.relatorio_id ?? '').trim()
-    if (rid) {
-      const r = await chamar(cred.token, `v1/obras/${enc(ext)}/relatorios/${enc(rid)}`)
-      const o = objeto(r)
-      return json({
-        ok: true,
-        obra_externa: obraExterna,
-        relatorio: { id: idDe(o), data: dataDe(o), numero: o.numero ?? null, situacao: situacaoDe(o) },
-        conteudo: r
-      })
-    }
-    const limite = Math.min(100, Math.max(1, Math.trunc(Number(body.limite ?? 10)) || 10))
-    const ordem = body.ordem === 'asc' ? 'asc' : 'desc'
-    const rels = lista(await chamar(cred.token, `v1/obras/${enc(ext)}/relatorios`, { consulta: { limite, ordem } }))
     return json({
       ok: true,
-      obra_externa: obraExterna,
-      limite,
-      ordem,
-      relatorios: rels.map((o) => ({ id: idDe(o), data: dataDe(o), numero: o.numero ?? null, situacao: situacaoDe(o) }))
+      vinculada: true,
+      vinculo: { externo_empresa_id: emp, externo_empresa_nome: empNome, externo_obra_id: ext, externo_obra_nome: obraExt.nome }
     })
   }
 
-  // enviar
-  const d = diario as Json & DiarioParaEnvio & { externo: Json | null; obra_id: string }
-  if (d.externo && typeof d.externo === 'object' && d.externo.id)
-    return json(
-      {
-        ok: false,
-        error: `Este diário já foi enviado ao sistema de diário (relatório ${d.externo.id}): a atualização de um relatório enviado ainda não foi confirmada`,
-        codigo: 'JA_ENVIADO'
-      },
-      409
-    )
-  const { data: fotos } = await admin
-    .from('vw_obra_diario_foto')
-    .select('legenda, storage_key, ordem')
-    .eq('diario_id', d.id)
-    .eq('excluida', false)
-    .order('ordem')
-  const relatorio = montarRelatorio(d, (fotos ?? []) as Array<{ legenda: string | null; storage_key: string | null }>)
-  const iniciado = new Date().toISOString()
-  const base = { diario_id: d.id, data: d.data, obra_externa: ext }
+  // relatorios: a obra precisa estar ligada (à integração atual)
+  if (!vinc?.ativo || vinc.integracao_id !== c.integracao_id) return json({ ok: false, error: SEM_VINCULO }, 400)
+  const emp = empresaDeLa(sessao, null, vinc.externo_empresa_id)
+  if (emp instanceof Response) return emp
+  const cliente = new ClienteDiario(sessao, emp)
+  const ext = vinc.externo_obra_id
+  const obraExterna = { id: ext, nome: vinc.externo_obra_nome ?? null, empresa: vinc.externo_empresa_nome ?? null }
+  const rid = String(body.relatorio_id ?? '').trim()
+  if (rid) {
+    const o = objeto(await cliente.get(`obras/${enc(ext)}/relatorios/${enc(rid)}`))
+    return json({ ok: true, obra_externa: obraExterna, relatorio: resumoDoRelatorio(o), conteudo: o })
+  }
+  const limite = Math.min(100, Math.max(1, Math.trunc(Number(body.limite ?? 10)) || 10))
+  const ordem = body.ordem === 'asc' ? 'asc' : 'desc'
+  const rels = lista(await cliente.get(`obras/${enc(ext)}/relatorios`, { limite, ordem }))
+  return json({ ok: true, obra_externa: obraExterna, limite, ordem, relatorios: rels.map(resumoDoRelatorio) })
+}
+
+// ── prévia ──────────────────────────────────────────────────────────────────────────────────────────────────────
+async function previa(
+  ctx: CallerContext,
+  obra: { id: string; empresa_id: string },
+  data: string,
+  salvo: LinhaDiario | null
+): Promise<Response> {
+  const { admin } = ctx
+  const { dia, fotos, avisos, origem } = await diarioDoDia(ctx, obra.id, salvo, data)
+  const vinc = await vinculoDaObra(admin, obra.id)
+  let externo: Json | null = null
+  let cadastros: LadoDeLa['cadastros'] = { maoDeObra: [], equipamentos: [] }
+  let fora: string[] = []
+  const avisosDeLa: string[] = []
+  let relatorio = montarRelatorioDoApp(dia, fotos, cadastros)
+  if (vinc?.ativo) {
+    try {
+      const la = await ladoDeLa(admin, obra.empresa_id, vinc)
+      cadastros = la.cadastros
+      relatorio = montarRelatorioDoApp(dia, fotos, cadastros)
+      const doDia = (await relatoriosDoDia(la.cliente, la.obra.id, data)).map(resumoDoRelatorio)
+      const idEnviado = (salvo?.externo as Json | null)?.id ?? null
+      fora = foraDoModelo(relatorio, await secoesDaObra(la.cliente, la.obra))
+      externo = {
+        empresa: { id: la.cliente.empresaId, nome: vinc.externo_empresa_nome },
+        obra: { id: la.obra.id, nome: la.obra.nome ?? vinc.externo_obra_nome },
+        modelo: la.obra.modelo,
+        relatorios_do_dia: doDia.map((r) => ({ ...r, deste_diario: !!idEnviado && r.id === idEnviado }))
+      }
+    } catch (e) {
+      if (!(e instanceof ErroApi)) throw e
+      avisosDeLa.push(`Não foi possível ler o sistema de diário: ${e.message}`)
+    }
+  }
+  return json({
+    ok: true,
+    data,
+    origem,
+    diario: salvo
+      ? { id: salvo.id, situacao: salvo.situacao, aprovado_em: salvo.aprovado_em ?? null, externo: salvo.externo ?? null }
+      : null,
+    vinculada: !!vinc?.ativo,
+    externo,
+    relatorio,
+    fotos: fotos.map((f) => ({ foto_id: f.foto_id, descricao: f.legenda, storage_bucket: f.storage_bucket, storage_key: f.storage_key })),
+    fora_do_modelo: fora,
+    avisos: [...avisosDoConteudo(dia, relatorio, origem, fotos.length), ...avisos, ...avisosDeLa]
+  })
+}
+
+// ── envio ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** O que o envio criou lá (para atualizar sem duplicar na próxima vez). */
+interface ItensEnviados {
+  atividades: string[]
+  ocorrencias: string[]
+  comentarios: string[]
+  /** foto_id do InfraWork → "arquivo" da foto lá */
+  fotos: Record<string, string>
+}
+
+const semItens = (): ItensEnviados => ({ atividades: [], ocorrencias: [], comentarios: [], fotos: {} })
+
+function itensAnteriores(externo: Json | null, relatorioId: string): ItensEnviados {
+  const it = externo?.itens as Partial<ItensEnviados> | undefined
+  if (!it || externo?.id !== relatorioId) return semItens()
+  return {
+    atividades: Array.isArray(it.atividades) ? it.atividades.map(String) : [],
+    ocorrencias: Array.isArray(it.ocorrencias) ? it.ocorrencias.map(String) : [],
+    comentarios: Array.isArray(it.comentarios) ? it.comentarios.map(String) : [],
+    fotos: it.fotos && typeof it.fotos === 'object' ? { ...(it.fotos as Record<string, string>) } : {}
+  }
+}
+
+/** Apaga lá um item que o envio anterior criou (o que já não existe lá não é erro). */
+async function apagar(cliente: ClienteDiario, caminho: string, consulta?: Record<string, string | boolean>): Promise<void> {
   try {
-    const r = await gravarRelatorio(cred.token, ext, relatorio)
+    await cliente.chamar('DELETE', caminho, { consulta })
+  } catch (e) {
+    if (!(e instanceof ErroApi && e.codigo === 'NAO_ENCONTRADO')) throw e
+  }
+}
+
+/** Salva o diário do dia (da proposta, se ainda não existe) e aprova, com a sessão de quem pediu. */
+async function salvarEAprovar(ctx: CallerContext, obraId: string, data: string, salvo: LinhaDiario | null): Promise<LinhaDiario> {
+  let id = salvo?.id ?? null
+  if (!id) {
+    const p = await proposta(ctx, obraId, data)
+    const dados = {
+      data,
+      clima: p.clima ?? null,
+      chuva_mm: p.chuva_mm ?? null,
+      expediente_inicio: p.expediente_inicio ?? null,
+      expediente_fim: p.expediente_fim ?? null,
+      efetivo: p.efetivo ?? [],
+      equipamentos: p.equipamentos ?? [],
+      atividades: p.atividades ?? [],
+      fotos: fotosDaProposta(p).map((f, i) => ({ foto_id: f.foto_id, legenda: f.legenda, ordem: i }))
+    }
+    const { data: novo, error } = await ctx.authed.rpc('diario_salvar', { _obra_id: obraId, _dados: dados })
+    if (error) throw new ErroApi(`Não foi possível salvar o diário do dia: ${error.message}`, 400, 'DIARIO')
+    id = String(novo)
+  }
+  const atual = salvo?.id ? salvo : await diarioSalvo(ctx.admin, obraId, id, null)
+  if (atual?.situacao !== 'aprovado') {
+    const { error } = await ctx.authed.rpc('diario_aprovar', { _diario_id: id })
+    if (error) throw new ErroApi(`Não foi possível aprovar o diário do dia: ${error.message}`, 400, 'DIARIO')
+  }
+  const d = await diarioSalvo(ctx.admin, obraId, id, null)
+  if (!d) throw new ErroApi('Diário não encontrado depois de aprovar', 500, 'DIARIO')
+  return d
+}
+
+async function enviar(
+  ctx: CallerContext,
+  obra: { id: string; empresa_id: string },
+  data: string,
+  salvoAntes: LinhaDiario | null,
+  body: Json
+): Promise<Response> {
+  const { admin, caller } = ctx
+  const existente = body.existente === 'usar' || body.existente === 'novo' ? body.existente : null
+  const vinc = await vinculoDaObra(admin, obra.id)
+  const c = await credencial(admin, obra.empresa_id)
+  if (!c) return json({ ok: false, error: SEM_CONEXAO }, 400)
+  if (!vinc?.ativo || vinc.integracao_id !== c.integracao_id) return json({ ok: false, error: SEM_VINCULO }, 400)
+
+  let salvo = salvoAntes
+  if (body.aprovar === true) salvo = await salvarEAprovar(ctx, obra.id, data, salvo)
+  if (!salvo) return json({ ok: false, error: 'Este dia ainda não tem diário: salve e aprove antes de enviar' }, 400)
+  if (salvo.situacao !== 'aprovado')
+    return json({ ok: false, error: 'Aprove o diário antes de enviar ao sistema de diário de obra' }, 400)
+
+  const iniciado = new Date().toISOString()
+  const externoAntes = (salvo.externo as Json | null) ?? null
+  const base: Json = { diario_id: salvo.id, data, obra_externa: vinc.externo_obra_id, empresa_externa: vinc.externo_empresa_id }
+  // o que já foi feito lá nesta rodada (vai para o diário mesmo se a rodada falhar no meio)
+  let relatorioId: string | null = null
+  let numero: unknown = null
+  const feitos = semItens()
+  let cliente: ClienteDiario | null = null
+  const criados = { equipamentos: 0, maoDeObra: 0 }
+
+  try {
+    const la = await ladoDeLa(admin, obra.empresa_id, vinc)
+    cliente = la.cliente
+    const { dia, fotos } = await diarioDoDia(ctx, obra.id, salvo, data)
+    const r = montarRelatorioDoApp(dia, fotos, la.cadastros)
+    const obraExt = la.obra.id
+    const rota = (s = '') => `obras/${enc(obraExt)}/relatorios${s}`
+
+    // 1. o relatório: o que este diário criou antes, um do dia (se pedido) ou um novo
+    let anteriores = semItens()
+    const idAnterior = typeof externoAntes?.id === 'string' && externoAntes.obra_externa === obraExt ? externoAntes.id : null
+    if (idAnterior) {
+      try {
+        await cliente.get(rota(`/${enc(idAnterior)}`))
+        relatorioId = idAnterior
+        anteriores = itensAnteriores(externoAntes, idAnterior)
+      } catch (e) {
+        if (!(e instanceof ErroApi && e.codigo === 'NAO_ENCONTRADO')) throw e
+      }
+    }
+    if (!relatorioId) {
+      const doDia = await relatoriosDoDia(cliente, obraExt, data)
+      if (doDia.length && !existente) {
+        return json(
+          {
+            ok: false,
+            codigo: 'RELATORIO_EXISTENTE',
+            error: `O dia ${r.data} já tem relatório no sistema de diário (${doDia
+              .map((x) => `nº ${String(resumoDoRelatorio(x).numero ?? '?')}`)
+              .join(', ')}). Escolha completar esse relatório ou criar outro.`,
+            relatorios: doDia.map(resumoDoRelatorio)
+          },
+          409
+        )
+      }
+      if (doDia.length && existente === 'usar') relatorioId = idDe(doDia[0])
+      else {
+        if (!la.obra.modelo) throw new ErroApi('A obra de lá não tem modelo de relatório', 400, 'SEM_MODELO')
+        const criado = objeto(
+          await cliente.chamar('POST', rota(), {
+            corpo: corpoDaCriacao(r, la.obra.modelo.id),
+            consulta: existente === 'novo' ? { 'criar-novo': true } : undefined
+          })
+        )
+        if (criado.relatorioJaExiste && existente !== 'usar')
+          throw new ErroApi(`O dia ${r.data} já tem relatório no sistema de diário`, 409, 'RELATORIO_EXISTENTE')
+        relatorioId = idDe(criado)
+        numero = criado.numero ?? null
+      }
+      if (!relatorioId) throw new ErroApi('O sistema de diário não devolveu o relatório criado', 502, 'ERRO_EXTERNO')
+    }
+    const rel = (s = '') => rota(`/${enc(relatorioId!)}${s}`)
+
+    // 2. os itens que este diário criou antes saem (as fotos ficam e são conferidas abaixo)
+    for (const id of anteriores.atividades) await apagar(cliente, rel(`/atividade/${enc(id)}`))
+    for (const id of anteriores.ocorrencias) await apagar(cliente, rel(`/ocorrencia/${enc(id)}`))
+    for (const id of anteriores.comentarios) await apagar(cliente, rel(`/comentario/${enc(id)}`))
+    feitos.fotos = { ...anteriores.fotos }
+
+    // 3. o que falta no cadastro de lá
+    const itens = { maoDeObra: new Map<string, ItemDoCadastro>(), equipamentos: new Map<string, ItemDoCadastro>() }
+    for (const [tipo, linhas, rotaCad] of [
+      ['maoDeObra', r.maoDeObra, 'mao-de-obra-padrao'],
+      ['equipamentos', r.equipamentos, 'equipamentos']
+    ] as const) {
+      for (const l of linhas) {
+        let item = l.cadastro
+        if (!item) {
+          const novo = objeto(
+            await cliente.chamar('POST', rotaCad, { corpo: corpoDoCadastro(tipo === 'equipamentos' ? 'equipamento' : 'maoDeObra', l.descricao) })
+          )
+          const id = idDe(novo)
+          if (!id) throw new ErroApi(`O sistema de diário não devolveu o cadastro de ${l.descricao}`, 502, 'ERRO_EXTERNO')
+          item = { _id: id, descricao: nomeDe(novo) ?? l.descricao, categoria: (novo.categoria as Json | null) ?? null }
+          criados[tipo]++
+        }
+        itens[tipo].set(chave(l.descricao), item)
+      }
+    }
+
+    // 4. atividades, ocorrências e comentários
+    for (const a of r.atividades) {
+      const tarefaId = crypto.randomUUID()
+      await cliente.chamar('POST', rel('/atividade'), { corpo: corpoDaAtividade(a, tarefaId) })
+      feitos.atividades.push(tarefaId)
+    }
+    for (const o of r.ocorrencias) {
+      const id = crypto.randomUUID()
+      await cliente.chamar('POST', rel('/ocorrencia'), { corpo: corpoDaOcorrencia(o, id) })
+      feitos.ocorrencias.push(id)
+    }
+    for (const t of r.comentarios) {
+      const resp = objeto(await cliente.chamar('POST', rel('/comentario'), { corpo: corpoDoComentario(t) }))
+      const id = idDe(resp)
+      if (id) feitos.comentarios.push(id)
+    }
+
+    // 5. fotos: a que saiu do diário sai de lá; a que ficou tem a legenda conferida; a nova sobe
+    const vao = new Map(r.fotos.map((f) => [f.foto_id, f.descricao]))
+    for (const [fotoId, arquivo] of Object.entries(feitos.fotos)) {
+      if (vao.has(fotoId)) {
+        const d = vao.get(fotoId)
+        await cliente.chamar('PUT', rel(`/fotos/${enc(arquivo)}`), {
+          consulta: { salvarRelatorio: true, ...(d ? { descricao: d } : {}) }
+        })
+      } else {
+        await apagar(cliente, rel(`/fotos/${enc(arquivo)}`), { salvarRelatorio: true })
+        delete feitos.fotos[fotoId]
+      }
+    }
+    const porId = new Map(fotos.map((f) => [f.foto_id, f]))
+    for (const f of r.fotos) {
+      if (feitos.fotos[f.foto_id]) continue
+      const origem = porId.get(f.foto_id)
+      if (!origem?.storage_bucket || !origem.storage_key) continue
+      const { data: blob, error } = await admin.storage.from(origem.storage_bucket).download(origem.storage_key)
+      if (error || !blob) throw new ErroApi(`Não foi possível ler a foto ${f.descricao ?? f.foto_id}`, 500, 'FOTO')
+      const nome = origem.storage_key.split('/').pop() || `${f.foto_id}.jpg`
+      const resp = await cliente.enviarFoto(obraExt, relatorioId, blob, nome, {
+        salvarRelatorio: true,
+        ...(f.descricao ? { descricao: f.descricao } : {})
+      })
+      const arquivo = typeof resp.arquivo === 'string' ? resp.arquivo : null
+      if (arquivo) feitos.fotos[f.foto_id] = arquivo
+    }
+
+    // 6. o relatório (lido de novo, com os itens): horário, clima, mão de obra e equipamentos
+    const atual = objeto(await cliente.get(rel()))
+    numero = atual.numero ?? numero
+    await cliente.chamar('PUT', rel(), {
+      corpo: prepararParaSalvar(relatorioAtualizado(atual, r, itens)),
+      consulta: SALVAR_SO_O_RELATORIO
+    })
+
     const execucao = await registrar(admin, {
-      integracao_id: cred.integracao_id,
+      integracao_id: vinc.integracao_id,
       empresa_id: obra.empresa_id,
       obra_id: obra.id,
       acao: 'envio',
       por: caller.id,
       iniciado,
       ok: true,
-      resumo: { ...base, externo_id: r.id, resposta: r.resposta }
+      resumo: {
+        ...base,
+        externo_id: relatorioId,
+        numero,
+        atualizado: relatorioId === idAnterior,
+        atividades: feitos.atividades.length,
+        ocorrencias: feitos.ocorrencias.length,
+        comentarios: feitos.comentarios.length,
+        fotos: Object.keys(feitos.fotos).length,
+        cadastros_criados: criados,
+        chamadas: cliente.chamadas
+      }
     })
+    const agora = new Date().toISOString()
     const externo = {
-      id: r.id,
-      situacao: r.situacao ?? 'enviado',
-      enviado_em: new Date().toISOString(),
-      obra_externa: ext,
-      ultima_tentativa: { em: new Date().toISOString(), ok: true, execucao_id: execucao }
+      id: relatorioId,
+      numero,
+      situacao: 'enviado',
+      enviado_em: agora,
+      obra_externa: obraExt,
+      empresa_externa: la.cliente.empresaId,
+      itens: feitos,
+      ultima_tentativa: { em: agora, ok: true, execucao_id: execucao }
     }
-    await admin.from('obra_diario').update({ externo }).eq('id', d.id)
-    return json({ ok: true, enviado: true, externo, execucao_id: execucao })
+    await admin.from('obra_diario').update({ externo }).eq('id', salvo.id)
+    return json({ ok: true, enviado: true, externo, execucao_id: execucao, cadastros_criados: criados })
   } catch (e) {
     const codigo = e instanceof ErroApi ? e.codigo : 'ERRO'
     const erro = mensagem(e)
     const execucao = await registrar(admin, {
-      integracao_id: cred.integracao_id,
+      integracao_id: vinc.integracao_id,
       empresa_id: obra.empresa_id,
       obra_id: obra.id,
       acao: 'envio',
       por: caller.id,
       iniciado,
       ok: false,
-      resumo: { ...base, codigo, relatorio },
+      resumo: { ...base, codigo, externo_id: relatorioId, chamadas: cliente?.chamadas ?? [] },
       erro
     })
+    // o que ficou feito lá entra no diário: o próximo envio atualiza o mesmo relatório em vez de duplicar
+    const agora = new Date().toISOString()
     const externo = {
-      ...((d.externo as Json | null) ?? {}),
-      ultima_tentativa: { em: new Date().toISOString(), ok: false, codigo, erro, execucao_id: execucao }
+      ...(externoAntes ?? {}),
+      ...(relatorioId
+        ? { id: relatorioId, numero, obra_externa: vinc.externo_obra_id, empresa_externa: cliente?.empresaId ?? null, itens: feitos }
+        : {}),
+      ultima_tentativa: { em: agora, ok: false, codigo, erro, execucao_id: execucao }
     }
-    await admin.from('obra_diario').update({ externo }).eq('id', d.id)
-    return json(
-      {
-        ok: false,
-        enviado: false,
-        codigo,
-        error: erro,
-        execucao_id: execucao,
-        ...(codigo === 'GRAVACAO_NAO_CONFIRMADA' ? { relatorio } : {})
-      },
-      e instanceof ErroApi ? e.status : 500
-    )
+    await admin.from('obra_diario').update({ externo }).eq('id', salvo.id)
+    return json({ ok: false, enviado: false, codigo, error: erro, execucao_id: execucao }, e instanceof ErroApi ? e.status : 500)
   }
 }
 
@@ -532,7 +1023,8 @@ Deno.serve(async (req) => {
   try {
     if (acao === 'status') return await acaoStatus(ctx, body)
     if (['conectar', 'desconectar', 'diagnostico'].includes(acao)) return await acaoDaEmpresa(ctx, acao, body)
-    if (['obras', 'vincular', 'desvincular', 'relatorios', 'enviar'].includes(acao)) return await acaoDaObra(ctx, acao, body)
+    if (['empresas', 'obras', 'vincular', 'desvincular', 'relatorios', 'previa', 'enviar'].includes(acao))
+      return await acaoDaObra(ctx, acao, body)
     return json({ ok: false, error: 'Ação desconhecida' }, 400)
   } catch (e) {
     if (e instanceof ErroApi) return json({ ok: false, error: e.message, codigo: e.codigo }, e.status)

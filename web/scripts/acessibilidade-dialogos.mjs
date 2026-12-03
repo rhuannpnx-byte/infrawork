@@ -113,9 +113,9 @@ const CENARIOS = [
   ['/planejamento/trechos', 'Lados e marcos de km de', { exato: false }],
   // só aparece em empresa com a integração do SIGA habilitada
   ['/gerencial/integracoes', 'Conectar SIGA'],
-  // só com a capacidade diario_obra: conectar (sem token) ou trocar o token (já conectado)
+  // só com a capacidade diario_obra: conectar (sem conta) ou trocar a conta (já conectado)
   ['/gerencial/integracoes', 'Conectar sistema de diário'],
-  ['/gerencial/integracoes', 'Trocar o token'],
+  ['/gerencial/integracoes', 'Trocar a conta'],
   ['/gerencial/usuarios', ' no SIGA', { exato: false }]
 ]
 
@@ -141,7 +141,12 @@ for (const [rota, botao, opcoes] of CENARIOS) {
     }
   } else {
     if (opcoes?.menu) {
-      await page.getByRole('button', { name: opcoes.menu, exact: true }).first().click()
+      const menu = page.getByRole('button', { name: opcoes.menu, exact: true }).first()
+      if (!(await menu.count()) || !(await menu.isEnabled().catch(() => false))) {
+        console.log(`? ${rota} › ${botao} — menu "${opcoes.menu}" ausente ou desabilitado`)
+        continue
+      }
+      await menu.click()
       await page.waitForTimeout(300)
     }
     const gatilho = page

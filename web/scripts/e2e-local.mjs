@@ -2701,8 +2701,8 @@ let apiDiario = null
   )
   Object.assign(rdo, { aprovado: idD, dia: D, diaAnterior: D1, fotoGeral: fGeral })
 
-  // conector do sistema de diário de obra, contra a API falsa
-  const { iniciarApiFalsa, TOKEN_FALSO, PORTA_PADRAO } = await import('./diario-local/api-falsa.mjs')
+  // conector do sistema de diário de obra, contra a API falsa (login com e-mail e senha, empresas de lá, prévia e envio)
+  const { iniciarApiFalsa, EMAIL_FALSO, SENHA_FALSA, PORTA_PADRAO } = await import('./diario-local/api-falsa.mjs')
   try {
     apiDiario = await iniciarApiFalsa(PORTA_PADRAO)
   } catch (e) {
@@ -2722,49 +2722,74 @@ let apiDiario = null
     }
     return { status: r.status, j }
   }
+  // o lado de lá visto daqui, para preparar um relatório "feito no app" e conferir o que o envio gravou
+  let tokenLa = null
+  const la = async (metodo, caminho, corpo) => {
+    const base = `http://127.0.0.1:${PORTA_PADRAO}/v2`
+    if (!tokenLa) {
+      const r = await fetch(`${base}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: EMAIL_FALSO, senha: SENHA_FALSA }) })
+      tokenLa = (await r.json()).token
+    }
+    const r = await fetch(`${base}/empresas/emp-teste-1/${caminho}`, {
+      method: metodo,
+      headers: { token: tokenLa, 'Content-Type': 'application/json' },
+      body: corpo ? JSON.stringify(corpo) : undefined
+    })
+    return r.json()
+  }
+  const dataLa = (dia) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`
+  const relsDoDiaLa = (dia) => la('GET', `obras/obra-100/relatorios?dataInicio=${dia}&dataFim=${dia}&limite=50`)
   const st0 = await fnD({ acao: 'status', obra_id: OD })
   const servidorLocal = /^(host\.docker\.internal|localhost|127\.0\.0\.1)(:\d+)?$/.test(st0.j?.servidor ?? '')
   check('diário/conector: a função aponta para a API falsa do ambiente local (DIARIO_OBRA_API_URL)', st0.status === 200 && servidorLocal, `${st0.status} ${st0.j?.servidor ?? JSON.stringify(st0.j)}`)
   if (servidorLocal) {
-    const semCap = await fnD({ acao: 'conectar', empresa_id: empresa.id, token: TOKEN_FALSO })
+    const semCap = await fnD({ acao: 'conectar', empresa_id: empresa.id, email: EMAIL_FALSO, senha: SENHA_FALSA })
     await q('empresa_capacidade', (t) => t.upsert({ empresa_id: empresa.id, chave: 'diario_obra', valor: true }).select())
     const semConexao = await fnD({ acao: 'obras', obra_id: OD })
-    const errado = await fnD({ acao: 'conectar', empresa_id: empresa.id, token: 'token-errado' })
-    const comEspaco = await fnD({ acao: 'conectar', empresa_id: empresa.id, token: 'meio token' })
+    const errada = await fnD({ acao: 'conectar', empresa_id: empresa.id, email: EMAIL_FALSO, senha: 'senha-errada' })
+    const semEmail = await fnD({ acao: 'conectar', empresa_id: empresa.id, email: 'nao-e-email', senha: SENHA_FALSA })
     const integAntes = await q('integracao', (t) => t.select('id').eq('empresa_id', empresa.id).eq('tipo', 'diario_obra'))
-    const certo = await fnD({ acao: 'conectar', empresa_id: empresa.id, token: TOKEN_FALSO })
+    const certo = await fnD({ acao: 'conectar', empresa_id: empresa.id, email: ` ${EMAIL_FALSO.toUpperCase()} `, senha: SENHA_FALSA })
     const [integ] = await q('integracao', (t) => t.select('id, tipo, config, ativa').eq('empresa_id', empresa.id).eq('tipo', 'diario_obra'))
     const segredo = await sb.from('integracao').select('secret_id').eq('empresa_id', empresa.id).eq('tipo', 'diario_obra')
     check(
-      'diário/conector: sem a capacidade é recusado; sem conexão as ações da obra pedem para conectar; token errado ou com espaço é recusado sem gravar; o certo é guardado (a referência ao Vault não é legível)',
+      'diário/conector: sem a capacidade é recusado; sem conexão as ações da obra pedem para conectar; senha errada ou e-mail inválido são recusados sem gravar; a conta certa entra, lista as empresas de lá e a senha fica no Vault (a referência não é legível)',
       semCap.status === 403 && /não está habilitado/.test(semCap.j?.error ?? '') && semConexao.status === 400 && /ainda não foi conectado/.test(semConexao.j?.error ?? '') &&
-        errado.status === 400 && errado.j?.codigo === 'TOKEN_RECUSADO' && comEspaco.status === 400 && integAntes.length === 0 &&
-        certo.status === 200 && certo.j?.empresa?.nome === 'Construtora de Teste (diário falso)' && integ?.ativa === true && integ?.config?.empresa === 'Construtora de Teste (diário falso)' &&
-        integ?.config?.empresa_id_externo === 'emp-teste-1' && !!segredo.error,
-      JSON.stringify({ semCap: semCap.j?.error, semConexao: semConexao.j?.error, errado: errado.j, certo: certo.j, config: integ?.config, segredo: segredo.error?.message ?? 'leu' })
+        errada.status === 400 && errada.j?.codigo === 'LOGIN_RECUSADO' && semEmail.status === 400 && integAntes.length === 0 &&
+        certo.status === 200 && certo.j?.email === EMAIL_FALSO && certo.j?.empresas?.map((e) => e.id).join() === 'emp-teste-1,emp-teste-2' &&
+        integ?.ativa === true && integ?.config?.email === EMAIL_FALSO && integ?.config?.empresas?.length === 2 && !JSON.stringify(integ?.config ?? {}).includes(SENHA_FALSA) && !!segredo.error,
+      JSON.stringify({ semCap: semCap.j?.error, semConexao: semConexao.j?.error, errada: errada.j, semEmail: semEmail.j?.error, certo: certo.j, config: integ?.config, segredo: segredo.error?.message ?? 'leu' })
     )
     const diag = await fnD({ acao: 'diagnostico', empresa_id: empresa.id })
     const [execDiag] = await q('integracao_execucao', (t) => t.select('acao, ok, resumo').eq('id', diag.j?.execucao_id ?? crypto.randomUUID()))
     check(
-      'diário/conector: o diagnóstico lê empresa, cadastros, obras e o desenho de um relatório de lá (sem os valores) e fica no histórico',
-      diag.status === 200 && diag.j?.resumo?.obras?.total === 2 && diag.j?.resumo?.cadastros?.funcoes === 3 && diag.j?.resumo?.relatorio_exemplo?.esqueleto?.maoDeObra?.[0]?.funcao === 'string' &&
-        execDiag?.acao === 'diagnostico' && execDiag?.ok === true,
-      JSON.stringify(diag.j?.resumo ?? diag.j).slice(0, 300)
+      'diário/conector: o diagnóstico entra, lê as empresas, as obras, os cadastros e o desenho de um relatório de lá (sem os valores) e fica no histórico',
+      diag.status === 200 && diag.j?.resumo?.empresas?.length === 2 && diag.j?.resumo?.obras?.total === 2 && diag.j?.resumo?.obras?.empresa === 'emp-teste-1' &&
+        diag.j?.resumo?.cadastros?.equipamentos === 2 && diag.j?.resumo?.cadastros?.mao_de_obra === 2 && diag.j?.resumo?.relatorio_exemplo?.id === 'obra-100-rel-3' &&
+        !!diag.j?.resumo?.relatorio_exemplo?.esqueleto && execDiag?.acao === 'diagnostico' && execDiag?.ok === true,
+      JSON.stringify(diag.j?.resumo ?? diag.j).slice(0, 400)
     )
+    const emps = await fnD({ acao: 'empresas', obra_id: OD })
     const obras = await fnD({ acao: 'obras', obra_id: OD })
-    const vNao = await fnD({ acao: 'vincular', obra_id: OD, externo_obra_id: 'obra-999' })
-    const vOk = await fnD({ acao: 'vincular', obra_id: OD, externo_obra_id: 'obra-100' })
+    const obrasEmp2 = await fnD({ acao: 'obras', obra_id: OD, externo_empresa_id: 'emp-teste-2' })
+    const empAlheia = await fnD({ acao: 'obras', obra_id: OD, externo_empresa_id: 'emp-de-outra-conta' })
+    const vNao = await fnD({ acao: 'vincular', obra_id: OD, externo_empresa_id: 'emp-teste-1', externo_obra_id: 'obra-999' })
+    const vOutraEmp = await fnD({ acao: 'vincular', obra_id: OD, externo_empresa_id: 'emp-teste-1', externo_obra_id: 'obra-300' })
+    const vOk = await fnD({ acao: 'vincular', obra_id: OD, externo_empresa_id: 'emp-teste-1', externo_obra_id: 'obra-100' })
     const [vinc] = await q('diario_obra_vinculo', (t) => t.select('*').eq('obra_id', OD))
-    const vOutra = await fnD({ acao: 'vincular', obra_id: obraProg.id, externo_obra_id: 'obra-100' })
+    const vOutra = await fnD({ acao: 'vincular', obra_id: obraProg.id, externo_empresa_id: 'emp-teste-1', externo_obra_id: 'obra-100' })
     const obras2 = await fnD({ acao: 'obras', obra_id: OD })
     const vincDireto = await sb.from('diario_obra_vinculo').update({ externo_obra_id: 'obra-200' }).eq('obra_id', OD).select('obra_id')
     check(
-      'diário/conector: lista as obras de lá; vincular confere a obra lá (a que não existe é recusada), grava o nome de lá e não deixa a mesma obra de lá em duas obras daqui; o vínculo não é gravado direto',
-      obras.status === 200 && obras.j?.obras?.map((o) => o.id).join() === 'obra-100,obra-200' && vNao.status === 404 && /não foi encontrada/.test(vNao.j?.error ?? '') &&
-        vOk.status === 200 && vinc?.externo_obra_id === 'obra-100' && vinc?.externo_obra_nome === 'Conserva BR-060 (teste)' && vinc?.ativo === true && vinc?.integracao_id === integ?.id &&
+      'diário/conector: as empresas e as obras de lá (de cada empresa); vincular confere a obra na empresa escolhida (a que não existe ou é de outra empresa é recusada), grava a empresa e a obra de lá e não deixa a mesma obra de lá em duas obras daqui; o vínculo não é gravado direto',
+      emps.status === 200 && emps.j?.empresas?.length === 2 && emps.j?.empresa_login === 'emp-teste-1' &&
+        obras.status === 200 && obras.j?.obras?.map((o) => o.id).join() === 'obra-100,obra-200' && obras.j?.obras?.[0]?.modelo === 'RDO Conserva' &&
+        obrasEmp2.j?.obras?.map((o) => o.id).join() === 'obra-300' && empAlheia.status === 404 && vNao.status === 404 && /não foi encontrada/.test(vNao.j?.error ?? '') && vOutraEmp.status === 404 &&
+        vOk.status === 200 && vinc?.externo_obra_id === 'obra-100' && vinc?.externo_obra_nome === 'Conserva BR-060 (teste)' && vinc?.externo_empresa_id === 'emp-teste-1' &&
+        vinc?.externo_empresa_nome === 'Construtora de Teste (diário falso)' && vinc?.ativo === true && vinc?.integracao_id === integ?.id &&
         vOutra.status === 409 && new RegExp(`RDO-${STAMP}`).test(vOutra.j?.error ?? '') && obras2.j?.obras?.[0]?.vinculada_a?.id === OD && obras2.j?.vinculo_atual === 'obra-100' &&
         (!!vincDireto.error || (vincDireto.data ?? []).length === 0),
-      JSON.stringify({ obras: obras.j?.obras, nao: vNao.j?.error, outra: vOutra.j?.error, direto: vincDireto.error?.message ?? vincDireto.data?.length })
+      JSON.stringify({ emps: emps.j, obras: obras.j?.obras, emp2: obrasEmp2.j?.obras, alheia: empAlheia.status, nao: vNao.j?.error, outraEmp: vOutraEmp.status, outra: vOutra.j?.error, direto: vincDireto.error?.message ?? vincDireto.data?.length })
     )
     const rels = await fnD({ acao: 'relatorios', obra_id: OD, limite: 2 })
     const relsAsc = await fnD({ acao: 'relatorios', obra_id: OD, limite: 1, ordem: 'asc' })
@@ -2772,31 +2797,105 @@ let apiDiario = null
     check(
       'diário/conector: os relatórios de lá da obra ligada (limite e ordem) e um relatório com o conteúdo',
       rels.status === 200 && rels.j?.relatorios?.map((r) => r.data).join() === '2026-08-30,2026-08-29' && relsAsc.j?.relatorios?.[0]?.data === '2026-08-28' &&
-        rel.status === 200 && rel.j?.relatorio?.id === 'obra-100-rel-3' && rel.j?.relatorio?.numero === 3 && rel.j?.conteudo?.maoDeObra?.length === 1,
+        rel.status === 200 && rel.j?.relatorio?.id === 'obra-100-rel-3' && rel.j?.relatorio?.numero === 3 && !!rel.j?.conteudo?.horarioDeTrabalho,
       JSON.stringify({ rels: rels.j?.relatorios, asc: relsAsc.j?.relatorios, rel: rel.j?.relatorio })
     )
-    const envRasc = await fnD({ acao: 'enviar', diario_id: rdo.rascunho })
-    const env = await fnD({ acao: 'enviar', obra_id: OD, diario_id: idD })
-    const [execEnv] = await q('integracao_execucao', (t) => t.select('acao, ok, erro, obra_id, resumo').eq('id', env.j?.execucao_id ?? crypto.randomUUID()))
+
+    // prévia: o relatório do dia como vai lá
+    const DV = somaDias(T, -6) // um dia sem diário nem lançamento
+    const prev = await fnD({ acao: 'previa', obra_id: OD, diario_id: idD })
+    const pr = prev.j?.relatorio
+    const prevVazio = await fnD({ acao: 'previa', obra_id: OD, data: DV })
+    check(
+      'diário/prévia: o diário aprovado no vocabulário de lá (horário com as horas, clima por período, mão de obra ligada ao cadastro de lá, equipamentos que o envio vai criar, atividades com a demanda concluída, ocorrências, comentários e fotos), com o destino e sem gravar nada; o dia sem diário mostra a proposta e avisa',
+      prev.status === 200 && prev.j?.origem === 'diario' && prev.j?.diario?.id === idD && prev.j?.vinculada === true && prev.j?.externo?.obra?.id === 'obra-100' &&
+        prev.j?.externo?.modelo?.id === 'mod-100' && prev.j?.externo?.relatorios_do_dia?.length === 0 && prev.j?.fora_do_modelo?.length === 0 &&
+        pr?.data === dataLa(D) && pr?.horarioDeTrabalho?.expedienteInicio === '07:00' && pr?.horarioDeTrabalho?.horasTrabalhadas === '10:00' && pr?.clima?.indicePluviometrico === 12.5 &&
+        pr?.clima?.manha?.clima === 'Chuvoso' && pr?.clima?.tarde?.clima === 'Claro' && pr?.clima?.noite?.condicao === 'Impraticável' &&
+        pr?.maoDeObra?.map((l) => `${l.descricao}:${l.quantidade}:${l.cadastro?._id}`).join() === 'Operador de trator:2:mdo-1,Ajudante:3:mdo-2' &&
+        pr?.equipamentos?.length === 2 && pr.equipamentos.every((l) => l.cadastro === null && l.horas === 8) &&
+        pr?.atividades?.length === 4 && pr.atividades.filter((a) => a.status === 3).length === 1 && pr.atividades.some((a) => a.unidade === 'ha' && a.realizado > 0) &&
+        pr?.ocorrencias?.join() === 'Chuva das 8h às 9h no km 100.' && pr?.comentarios?.join() === 'Reaberto para incluir a foto geral' &&
+        pr?.fotos?.map((f) => f.descricao).join('|') === 'Sarjeta limpa|' && prev.j?.fotos?.every((f) => !!f.storage_key) &&
+        prevVazio.status === 200 && prevVazio.j?.origem === 'proposta' && prevVazio.j?.diario === null && prevVazio.j?.avisos?.some((a) => /ainda não foi salvo/.test(a)) &&
+        prevVazio.j?.avisos?.includes('Nenhuma atividade no dia.'),
+      JSON.stringify({ status: prev.status, erro: prev.j?.error, origem: prev.j?.origem, externo: prev.j?.externo, mao: pr?.maoDeObra, eqp: pr?.equipamentos, ativ: pr?.atividades?.map((a) => a.status), fotos: pr?.fotos, vazio: prevVazio.j?.avisos })
+    )
+
+    // envio: o dia já tem um relatório feito no app → pergunta; completar grava nele; reenviar atualiza sem duplicar
+    const envRasc = await fnD({ acao: 'enviar', obra_id: OD, diario_id: rdo.rascunho })
+    const feitoLa = await la('POST', 'obras/obra-100/relatorios', { modeloDeRelatorioId: 'mod-100', data: dataLa(D) })
+    const env409 = await fnD({ acao: 'enviar', obra_id: OD, diario_id: idD })
+    const prev409 = await fnD({ acao: 'previa', obra_id: OD, diario_id: idD })
+    const env = await fnD({ acao: 'enviar', obra_id: OD, diario_id: idD, existente: 'usar' })
+    const relLa = await la('GET', `obras/obra-100/relatorios/${feitoLa._id}`)
+    const eqpLa = await la('GET', 'equipamentos')
     const [dEnv] = await q('obra_diario', (t) => t.select('situacao, externo').eq('id', idD))
+    const [execEnv] = await q('integracao_execucao', (t) => t.select('acao, ok, erro, obra_id, resumo').eq('id', env.j?.execucao_id ?? crypto.randomUUID()))
+    check(
+      'diário/envio: só o aprovado vai; o dia com relatório feito lá pede a escolha (409); completar grava nele as atividades (a de produção com a quantidade), a ocorrência, o comentário e as fotos, preenche horário, clima e mão de obra, cria os equipamentos que faltavam no cadastro e fica no diário e no histórico',
+      envRasc.status === 400 && /Aprove o diário/.test(envRasc.j?.error ?? '') &&
+        env409.status === 409 && env409.j?.codigo === 'RELATORIO_EXISTENTE' && prev409.j?.externo?.relatorios_do_dia?.length === 1 && prev409.j.externo.relatorios_do_dia[0].deste_diario === false &&
+        env.status === 200 && env.j?.enviado === true && env.j?.externo?.id === feitoLa._id && env.j?.externo?.numero === feitoLa.numero &&
+        env.j?.cadastros_criados?.equipamentos === 2 && env.j?.cadastros_criados?.maoDeObra === 0 &&
+        relLa?.atividades?.length === 4 && relLa.atividades.filter((a) => a.status?.id === 3).length === 1 &&
+        relLa.atividades.some((a) => a.controleDeProducao?.ativo === true && a.controleDeProducao?.unidade === 'ha' && a.controleDeProducao?.realizado > 0) &&
+        relLa?.ocorrencias?.length === 1 && relLa?.comentarios?.length === 1 && relLa?.galeriaDeFotos?.map((f) => f.descricao).join('|') === 'Sarjeta limpa|' &&
+        relLa?.horarioDeTrabalho?.expedienteInicio === '07:00' && relLa?.horarioDeTrabalho?.horasTrabalhadas === '10:00' && relLa?.clima?.noite?.condicao === 'Impraticável' &&
+        relLa?.clima?.indicePluviometrico === 12.5 && relLa?.maoDeObra?.padrao?.map((l) => `${l._id}:${l.quantidade}`).join() === 'mdo-1:2,mdo-2:3' &&
+        relLa?.equipamentos?.length === 2 && relLa.equipamentos.every((l) => l._id !== 'eqp-1' && l.horario?.total === '08:00') && eqpLa?.length === 4 &&
+        dEnv?.situacao === 'aprovado' && dEnv?.externo?.id === feitoLa._id && dEnv?.externo?.itens?.atividades?.length === 4 && Object.keys(dEnv?.externo?.itens?.fotos ?? {}).length === 2 &&
+        dEnv?.externo?.ultima_tentativa?.ok === true && execEnv?.acao === 'envio' && execEnv?.ok === true && execEnv?.obra_id === OD,
+      JSON.stringify({ rasc: envRasc.j?.error, e409: env409.j?.codigo, env: { status: env.status, erro: env.j?.error, externo: env.j?.externo?.id, criados: env.j?.cadastros_criados }, la: { ativ: relLa?.atividades?.length, fotos: relLa?.galeriaDeFotos, mao: relLa?.maoDeObra?.padrao, eqp: relLa?.equipamentos }, externo: dEnv?.externo?.ultima_tentativa })
+    )
+    const fotosAntes = (relLa?.galeriaDeFotos ?? []).map((f) => f.arquivo).join()
+    const env2 = await fnD({ acao: 'enviar', obra_id: OD, diario_id: idD })
+    const relLa2 = await la('GET', `obras/obra-100/relatorios/${feitoLa._id}`)
+    const eqpLa2 = await la('GET', 'equipamentos')
+    const doDiaLa = await relsDoDiaLa(D)
+    const [execEnv2] = await q('integracao_execucao', (t) => t.select('resumo').eq('id', env2.j?.execucao_id ?? crypto.randomUUID()))
+    check(
+      'diário/envio: reenviar atualiza o mesmo relatório (as atividades, a ocorrência e o comentário são trocados, as fotos ficam sem subir de novo e o cadastro não cresce)',
+      env2.status === 200 && env2.j?.externo?.id === feitoLa._id && relLa2?.atividades?.length === 4 && relLa2?.ocorrencias?.length === 1 && relLa2?.comentarios?.length === 1 &&
+        (relLa2?.galeriaDeFotos ?? []).map((f) => f.arquivo).join() === fotosAntes && eqpLa2?.length === 4 && doDiaLa?.length === 1 && execEnv2?.resumo?.atualizado === true,
+      JSON.stringify({ status: env2.status, erro: env2.j?.error, ativ: relLa2?.atividades?.length, fotos: [fotosAntes, (relLa2?.galeriaDeFotos ?? []).map((f) => f.arquivo).join()], eqp: eqpLa2?.length, doDia: doDiaLa?.length })
+    )
+
+    // aprovar e enviar um dia sem diário, com relatório feito lá: criar outro no mesmo dia
+    const feitoLaV = await la('POST', 'obras/obra-100/relatorios', { modeloDeRelatorioId: 'mod-100', data: dataLa(DV) })
+    const envV = await fnD({ acao: 'enviar', obra_id: OD, data: DV, aprovar: true })
+    const [dV] = await q('obra_diario', (t) => t.select('id, situacao, externo').eq('obra_id', OD).eq('data', DV))
+    const envV2 = await fnD({ acao: 'enviar', obra_id: OD, data: DV, existente: 'novo' })
+    const doDiaV = await relsDoDiaLa(DV)
+    check(
+      'diário/envio: aprovar salva a proposta do dia e aprova antes (com a sessão de quem pediu); com o dia já ocupado lá, "novo" cria outro relatório no mesmo dia',
+      envV.status === 409 && envV.j?.codigo === 'RELATORIO_EXISTENTE' && dV?.situacao === 'aprovado' && dV?.externo === null &&
+        envV2.status === 200 && envV2.j?.enviado === true && !!envV2.j?.externo?.id && envV2.j.externo.id !== feitoLaV._id && doDiaV?.length === 2,
+      JSON.stringify({ v: [envV.status, envV.j?.codigo ?? envV.j?.error], dV, v2: [envV2.status, envV2.j?.error, envV2.j?.externo?.id], doDia: doDiaV?.length })
+    )
+    // o diário de DV sai (a seção 11 conta os diários da obra)
+    if (dV) {
+      await rpc('diario_reabrir', { _diario_id: dV.id })
+      await sb.from('obra_diario').delete().eq('id', dV.id)
+    }
+
     const st1 = await fnD({ acao: 'status', obra_id: OD })
     check(
-      'diário/conector: enviar exige o diário aprovado; o aprovado responde que a gravação lá ainda não foi confirmada, com o relatório que iria, e a tentativa fica no histórico e no diário',
-      envRasc.status === 400 && /Aprove o diário/.test(envRasc.j?.error ?? '') &&
-        env.status === 501 && env.j?.codigo === 'GRAVACAO_NAO_CONFIRMADA' && /ainda não foi confirmada/.test(env.j?.error ?? '') && env.j?.relatorio?.data === D &&
-        env.j?.relatorio?.atividades?.length === 3 && env.j?.relatorio?.maoDeObra?.length === 2 && env.j?.relatorio?.fotos?.length === 2 && env.j?.relatorio?.clima?.manha === 'Chuva' &&
-        execEnv?.acao === 'envio' && execEnv?.ok === false && execEnv?.obra_id === OD && /ainda não foi confirmada/.test(execEnv?.erro ?? '') && execEnv?.resumo?.relatorio?.data === D &&
-        dEnv?.situacao === 'aprovado' && dEnv?.externo?.ultima_tentativa?.ok === false && dEnv?.externo?.ultima_tentativa?.codigo === 'GRAVACAO_NAO_CONFIRMADA' && !dEnv?.externo?.id &&
-        st1.j?.conectada === true && st1.j?.habilitada === true && st1.j?.gravacao_confirmada === false && st1.j?.vinculo?.externo_obra_id === 'obra-100' &&
-        st1.j?.execucoes?.[0]?.acao === 'envio',
-      JSON.stringify({ rasc: envRasc.j?.error, env: { status: env.status, codigo: env.j?.codigo, ativ: env.j?.relatorio?.atividades?.[0] }, exec: execEnv?.erro, externo: dEnv?.externo })
+      'diário/conector: o status da obra mostra a conta, o vínculo com a empresa de lá e as últimas execuções (o envio)',
+      st1.j?.conectada === true && st1.j?.habilitada === true && st1.j?.conexao?.email === EMAIL_FALSO && st1.j?.conexao?.empresas?.length === 2 &&
+        st1.j?.vinculo?.externo_obra_id === 'obra-100' && st1.j?.vinculo?.externo_empresa_id === 'emp-teste-1' && st1.j?.execucoes?.[0]?.acao === 'envio' &&
+        !('gravacao_confirmada' in (st1.j ?? {})),
+      JSON.stringify({ conexao: st1.j?.conexao, vinculo: st1.j?.vinculo, exec: st1.j?.execucoes?.[0] })
     )
-    if (apiDiario)
+    if (apiDiario) {
+      const daFuncao = apiDiario.chamadas.filter((c) => c.app_iss === 'app-web')
       check(
-        'diário/conector: a API falsa recebeu só leituras, todas com o token (o envio não chamou a API)',
-        apiDiario.chamadas.length > 0 && apiDiario.chamadas.every((c) => c.metodo === 'GET' && c.com_token),
-        JSON.stringify(apiDiario.chamadas.map((c) => `${c.metodo} ${c.caminho}`))
+        'diário/conector: a API falsa recebeu da função o login com a conta e o idioma e, depois, só chamadas com a sessão; as fotos subiram no campo "arquivo"',
+        daFuncao.length > 0 && daFuncao.every((c) => (c.caminho === '/login' ? c.corpo?.email === EMAIL_FALSO && c.corpo?.idioma === 'pt' && !c.com_token : c.com_token)) &&
+          daFuncao.filter((c) => c.corpo?.multipart && c.corpo?.arquivo).length >= 2,
+        JSON.stringify(daFuncao.map((c) => `${c.metodo} ${c.caminho} ${c.com_token ? 'T' : '-'}`).slice(0, 60))
       )
+    }
     rdo.conectado = certo.status === 200
   }
 }
@@ -3749,14 +3848,20 @@ commit;`
         aptEnviar: await fnComo(u.apt.token, 'diario-obra', { acao: 'enviar', diario_id: rdo.aprovado }),
         bObras: await fnComo(u.admB.token, 'diario-obra', { acao: 'obras', obra_id: OD }),
         bStatus: await fnComo(u.admB.token, 'diario-obra', { acao: 'status', obra_id: OD }),
-        engConecta: await fnComo(u.eng.token, 'diario-obra', { acao: 'conectar', token: 'x' }),
+        cliPrevia: await fnComo(u.cli.token, 'diario-obra', { acao: 'previa', obra_id: OD, diario_id: rdo.aprovado }),
+        aptPrevia: await fnComo(u.apt.token, 'diario-obra', { acao: 'previa', obra_id: OD, diario_id: rdo.aprovado }),
+        bPrevia: await fnComo(u.admB.token, 'diario-obra', { acao: 'previa', diario_id: rdo.aprovado }),
+        engConecta: await fnComo(u.eng.token, 'diario-obra', { acao: 'conectar', empresa_id: empresa.id, email: 'eng@teste.local', senha: 'x' }),
         engStatus: await fnComo(u.eng.token, 'diario-obra', { acao: 'status', obra_id: OD }),
-        engRelatorios: await fnComo(u.eng.token, 'diario-obra', { acao: 'relatorios', obra_id: OD, limite: 1 })
+        engRelatorios: await fnComo(u.eng.token, 'diario-obra', { acao: 'relatorios', obra_id: OD, limite: 1 }),
+        engPrevia: await fnComo(u.eng.token, 'diario-obra', { acao: 'previa', obra_id: OD, diario_id: rdo.aprovado })
       }
       check(
-        'diario-obra: o cliente, o apontador e a outra empresa são recusados; o engenheiro da obra vê o status e os relatórios de lá, mas não conecta',
+        'diario-obra: o cliente, o apontador e a outra empresa são recusados (também na prévia); o engenheiro da obra vê o status, os relatórios de lá e a prévia, mas não conecta',
         comoR.cliObras.status === 403 && comoR.aptEnviar.status === 403 && comoR.bObras.status === 403 && comoR.bStatus.status === 403 && comoR.engConecta.status === 403 &&
-          comoR.engStatus.status === 200 && comoR.engStatus.j?.vinculo?.externo_obra_id === 'obra-100' && comoR.engRelatorios.status === 200 && comoR.engRelatorios.j?.relatorios?.length === 1,
+          comoR.cliPrevia.status === 403 && comoR.aptPrevia.status === 403 && comoR.bPrevia.status === 403 &&
+          comoR.engStatus.status === 200 && comoR.engStatus.j?.vinculo?.externo_obra_id === 'obra-100' && comoR.engRelatorios.status === 200 && comoR.engRelatorios.j?.relatorios?.length === 1 &&
+          comoR.engPrevia.status === 200 && comoR.engPrevia.j?.relatorio?.atividades?.length === 4,
         JSON.stringify(Object.fromEntries(Object.entries(comoR).map(([k, r]) => [k, r.status])))
       )
       const desv = await fn('diario-obra', { acao: 'desvincular', obra_id: OD })
@@ -3766,7 +3871,7 @@ commit;`
       const semInteg = await q('integracao', (t) => t.select('id').eq('empresa_id', empresa.id).eq('tipo', 'diario_obra'))
       const semVinc = await q('diario_obra_vinculo', (t) => t.select('obra_id').eq('obra_id', OD))
       check(
-        'diario-obra: desvincular desliga a obra (as ações da obra pedem o vínculo); desconectar apaga o token e os vínculos',
+        'diario-obra: desvincular desliga a obra (as ações da obra pedem o vínculo); desconectar apaga a senha e os vínculos',
         desv.vinculada === false && vincDesl?.ativo === false && relSemVinculo.status === 400 && /ainda não está ligada/.test(relSemVinculo.j?.error ?? '') &&
           desc.conectada === false && semInteg.length === 0 && semVinc.length === 0,
         `${JSON.stringify(desv)} / ${relSemVinculo.status} / ${semInteg.length} / ${semVinc.length}`

@@ -1,25 +1,39 @@
-// Cliente da API externa do sistema de diário de obra (diariodeobra.app). Só a Edge Function diario-obra fala com ele:
-// nenhuma tela chama a API, e o token mora no Vault (integracao tipo 'diario_obra').
+// Cliente da API do sistema de diário de obra (diariodeobra.app). Só a Edge Function diario-obra fala com ele: nenhuma
+// tela chama a API, e o e-mail e a senha da conta de lá moram no Vault (integracao tipo 'diario_obra', segredo em
+// JSON { email, senha }), como a credencial da FleetHub.
 //
-// O que se sabe da API (01/12/2026): URL base https://apiexterna.diariodeobra.app/, cabeçalho `token: <token>` e
-// `Content-Type: application/json`. Rotas conhecidas, TODAS DE LEITURA:
-//   GET v1/empresa                                  GET v1/cadastros
-//   GET v1/obras                                    GET v1/obras/{id}
-//   GET v1/obras/{id}/lista-de-tarefas              GET v1/obras/{id}/lista-de-tarefas/{id}
-//   GET v1/obras/{id}/relatorios?limite=&ordem=     GET v1/obras/{id}/relatorios/{id}
-// O formato das respostas não é documentado: as leituras abaixo aceitam lista direta ou dentro de um objeto, e o id e
-// o nome pelos nomes de campo mais comuns (_id/id, nome/name…). A GRAVAÇÃO de relatório não é documentada: ver
-// `configuracaoDaGravacao` e `gravarRelatorio` (o ponto único onde ela entra).
+// É a API do próprio app web de lá (lida do app em 03/12/2026), a mesma que o navegador usa:
+//   POST {api}/login { email, senha, idioma }      → { token, empresaId, usuarioId, empresasVinculadas[] }
+//   {api}/empresas/{empresa}/…                      cabeçalhos `token` e `App-Iss: app-web`
+//     GET  obras-em-andamento?otimizar=true        as obras (com modelosDeRelatorios[] e o principal)
+//     GET  obras/{obra}/relatorios?limite&ordem&dataInicio&dataFim   GET|PUT|DELETE obras/{obra}/relatorios/{id}
+//     POST obras/{obra}/relatorios                 cria (devolve o relatório; relatorioJaExiste quando o dia já tem)
+//     POST|PUT|DELETE obras/{obra}/relatorios/{id}/atividade[/{tarefaId}] , /ocorrencia[/{id}] , /comentario[/{id}]
+//     PUT|DELETE obras/{obra}/relatorios/{id}/fotos/{arquivo}?salvarRelatorio=true&descricao=…
+//     GET  equipamentos , mao-de-obra (padrao[])  POST equipamentos , mao-de-obra-padrao
+//   POST {upload}/empresas/{empresa}/obras/{obra}/relatorios/{id}/fotos?salvarRelatorio=true&descricao=…  (multipart,
+//        campo "arquivo")
 //
-// No ambiente local, DIARIO_OBRA_API_URL aponta para o servidor falso (web/scripts/diario-local/api-falsa.mjs).
+// No ambiente local, DIARIO_OBRA_API_URL (e DIARIO_OBRA_UPLOAD_URL, que sem valor usa a mesma) apontam para o servidor
+// falso (web/scripts/diario-local/api-falsa.mjs).
 
-export const API_PADRAO = 'https://apiexterna.diariodeobra.app/'
-const TEMPO_LIMITE_MS = 20_000
+export const API_PADRAO = 'https://api.diariodeobra.app/v2/'
+export const UPLOAD_PADRAO = 'https://upload.diariodeobra.app/v2/'
+const TEMPO_LIMITE_MS = 25_000
+const APP_ISS = 'app-web'
+
+const comBarra = (u: string): string => (u.endsWith('/') ? u : `${u}/`)
 
 /** A URL base da API (com a barra no fim). */
 export function urlBase(): string {
-  const u = (Deno.env.get('DIARIO_OBRA_API_URL') ?? '').trim() || API_PADRAO
-  return u.endsWith('/') ? u : `${u}/`
+  return comBarra((Deno.env.get('DIARIO_OBRA_API_URL') ?? '').trim() || API_PADRAO)
+}
+
+/** A URL base do envio de fotos. No ambiente local, sem DIARIO_OBRA_UPLOAD_URL, é a mesma da API. */
+export function urlUpload(): string {
+  const propria = (Deno.env.get('DIARIO_OBRA_UPLOAD_URL') ?? '').trim()
+  if (propria) return comBarra(propria)
+  return (Deno.env.get('DIARIO_OBRA_API_URL') ?? '').trim() ? urlBase() : UPLOAD_PADRAO
 }
 
 /** Erro da conversa com a API, já com a mensagem para o usuário e o status HTTP que a função devolve. */
@@ -44,30 +58,17 @@ function mensagemDe(corpo: unknown): string {
   return typeof m === 'string' ? m.slice(0, 200) : ''
 }
 
-/** Uma chamada à API. O token nunca vai para log nem para a resposta. */
-export async function chamar<T = unknown>(
-  token: string,
-  caminho: string,
-  opts: { metodo?: 'GET' | 'POST' | 'PUT'; corpo?: unknown; consulta?: Record<string, string | number | undefined> } = {}
-): Promise<T> {
-  const url = new URL(caminho.replace(/^\/+/, ''), urlBase())
-  for (const [k, v] of Object.entries(opts.consulta ?? {}))
-    if (v !== undefined && v !== '') url.searchParams.set(k, String(v))
+async function buscar(url: URL, init: RequestInit): Promise<{ r: Response; corpo: unknown }> {
   const ctrl = new AbortController()
   const relogio = setTimeout(() => ctrl.abort(), TEMPO_LIMITE_MS)
   let r: Response
   try {
-    r = await fetch(url, {
-      method: opts.metodo ?? 'GET',
-      headers: { token, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: opts.corpo === undefined ? undefined : JSON.stringify(opts.corpo),
-      signal: ctrl.signal
-    })
+    r = await fetch(url, { ...init, signal: ctrl.signal })
   } catch (e) {
     const abortou = e instanceof DOMException && e.name === 'AbortError'
     throw new ErroApi(
       abortou
-        ? 'O sistema de diário de obra não respondeu em 20 segundos'
+        ? 'O sistema de diário de obra não respondeu em 25 segundos'
         : `Não foi possível falar com o sistema de diário de obra (${e instanceof Error ? e.message.slice(0, 120) : 'erro de rede'})`,
       502,
       'SEM_CONEXAO'
@@ -82,33 +83,156 @@ export async function chamar<T = unknown>(
   } catch {
     corpo = texto
   }
-  if (!r.ok) {
-    const det = mensagemDe(corpo)
-    const sufixo = det ? `: ${det}` : ''
-    if (r.status === 401 || r.status === 403)
-      throw new ErroApi(
-        'O sistema de diário de obra recusou o token: confira o token gerado lá (Configurações › API) e conecte de novo',
-        400,
-        'TOKEN_RECUSADO'
-      )
-    if (r.status === 404) throw new ErroApi(`Não encontrado no sistema de diário de obra${sufixo}`, 404, 'NAO_ENCONTRADO')
-    if (r.status === 429)
-      throw new ErroApi('O sistema de diário de obra pediu para esperar (limite de chamadas): tente em alguns minutos', 429, 'LIMITE')
-    throw new ErroApi(`O sistema de diário de obra respondeu com erro (HTTP ${r.status})${sufixo}`, 502, 'ERRO_EXTERNO')
-  }
-  return corpo as T
+  return { r, corpo }
 }
 
-// ── Leitura das respostas (formato não documentado) ─────────────────────────────────────────────────────────────
+/** A recusa da API em erro com a frase para a tela. */
+function recusa(status: number, corpo: unknown): ErroApi {
+  const det = mensagemDe(corpo)
+  const sufixo = det ? `: ${det}` : ''
+  if (status === 401 || status === 403)
+    return new ErroApi(
+      `O sistema de diário de obra recusou o acesso${sufixo}. Confira se a conta conectada ainda entra lá e tem acesso à obra`,
+      400,
+      'SESSAO_RECUSADA'
+    )
+  if (status === 404) return new ErroApi(`Não encontrado no sistema de diário de obra${sufixo}`, 404, 'NAO_ENCONTRADO')
+  if (status === 429)
+    return new ErroApi('O sistema de diário de obra pediu para esperar (limite de chamadas): tente em alguns minutos', 429, 'LIMITE')
+  return new ErroApi(`O sistema de diário de obra respondeu com erro (HTTP ${status})${sufixo}`, 502, 'ERRO_EXTERNO')
+}
+
+// ── Credencial e login ──────────────────────────────────────────────────────────────────────────────────────────
+
+export interface Credencial {
+  email: string
+  senha: string
+}
+
+/** A credencial guardada no Vault (JSON { email, senha }); null se o segredo não tem esse formato. */
+export function lerCredencial(segredo: string | null | undefined): Credencial | null {
+  if (!segredo) return null
+  try {
+    const o = JSON.parse(segredo) as Partial<Credencial>
+    return typeof o.email === 'string' && typeof o.senha === 'string' && o.email && o.senha
+      ? { email: o.email, senha: o.senha }
+      : null
+  } catch {
+    return null
+  }
+}
+
+export interface EmpresaDeLa {
+  id: string
+  nome: string | null
+}
+
+export interface Sessao {
+  token: string
+  usuarioId: string | null
+  /** a empresa em que o login caiu */
+  empresaId: string | null
+  /** as empresas que a conta acessa (pelo menos a do login) */
+  empresas: EmpresaDeLa[]
+}
+
+const textoDe = (v: unknown): string | null =>
+  typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : null
+
+/** Entra na conta de lá. E-mail ou senha errados: LOGIN_RECUSADO (a credencial não é gravada). */
+export async function entrar(c: Credencial): Promise<Sessao> {
+  const { r, corpo } = await buscar(new URL('login', urlBase()), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'App-Iss': APP_ISS },
+    body: JSON.stringify({ email: c.email, senha: c.senha, idioma: 'pt' })
+  })
+  if (r.status === 401 || r.status === 403)
+    throw new ErroApi(
+      'O sistema de diário de obra recusou o e-mail ou a senha. Confira entrando em web.diariodeobra.app com a mesma conta',
+      400,
+      'LOGIN_RECUSADO'
+    )
+  if (!r.ok) throw recusa(r.status, corpo)
+  const o = (corpo && typeof corpo === 'object' ? corpo : {}) as Json
+  const token = textoDe(o.token)
+  if (!token) throw new ErroApi('O sistema de diário de obra não devolveu a sessão do login', 502, 'ERRO_EXTERNO')
+  const empresaId = textoDe(o.empresaId)
+  const vinculadas = Array.isArray(o.empresasVinculadas) ? (o.empresasVinculadas as Json[]) : []
+  const empresas: EmpresaDeLa[] = []
+  for (const e of vinculadas) {
+    const id = textoDe(e?._id) ?? textoDe(e?.id) ?? textoDe(e?.empresaId)
+    if (!id || empresas.some((x) => x.id === id)) continue
+    empresas.push({ id, nome: textoDe(e?.nome) ?? textoDe(e?.nomeFantasia) ?? textoDe(e?.razaoSocial) })
+  }
+  if (empresaId && !empresas.some((x) => x.id === empresaId)) empresas.unshift({ id: empresaId, nome: null })
+  return { token, usuarioId: textoDe(o.usuarioId), empresaId, empresas }
+}
+
+// ── Chamadas de uma empresa ─────────────────────────────────────────────────────────────────────────────────────
+
+export type Consulta = Record<string, string | number | boolean | null | undefined>
+
+/** As chamadas à API dentro de uma empresa de lá. O token nunca vai para log nem para a resposta. */
+export class ClienteDiario {
+  /** as chamadas feitas (método e caminho, sem corpo), para o histórico do envio */
+  readonly chamadas: string[] = []
+
+  constructor(
+    private readonly sessao: Sessao,
+    readonly empresaId: string
+  ) {}
+
+  private url(base: string, caminho: string, consulta?: Consulta): URL {
+    const u = new URL(`empresas/${encodeURIComponent(this.empresaId)}/${caminho.replace(/^\/+/, '')}`, base)
+    for (const [k, v] of Object.entries(consulta ?? {}))
+      if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, String(v))
+    return u
+  }
+
+  async chamar<T = unknown>(
+    metodo: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    caminho: string,
+    opts: { corpo?: unknown; consulta?: Consulta } = {}
+  ): Promise<T> {
+    this.chamadas.push(`${metodo} ${caminho.split('?')[0]}`)
+    const { r, corpo } = await buscar(this.url(urlBase(), caminho, opts.consulta), {
+      method: metodo,
+      headers: { token: this.sessao.token, 'App-Iss': APP_ISS, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: opts.corpo === undefined ? undefined : JSON.stringify(opts.corpo)
+    })
+    if (!r.ok) throw recusa(r.status, corpo)
+    return corpo as T
+  }
+
+  get<T = unknown>(caminho: string, consulta?: Consulta): Promise<T> {
+    return this.chamar<T>('GET', caminho, { consulta })
+  }
+
+  /** Sobe uma foto para o relatório (multipart, campo "arquivo"). Devolve o que lá respondeu (o "arquivo" da foto). */
+  async enviarFoto(obra: string, relatorio: string, arquivo: Blob, nome: string, consulta: Consulta): Promise<Json> {
+    const caminho = `obras/${encodeURIComponent(obra)}/relatorios/${encodeURIComponent(relatorio)}/fotos`
+    this.chamadas.push(`POST ${caminho} (foto)`)
+    const form = new FormData()
+    form.append('arquivo', arquivo, nome)
+    const { r, corpo } = await buscar(this.url(urlUpload(), caminho, consulta), {
+      method: 'POST',
+      headers: { token: this.sessao.token, 'App-Iss': APP_ISS, Accept: 'application/json' },
+      body: form
+    })
+    if (!r.ok) throw recusa(r.status, corpo)
+    return (corpo && typeof corpo === 'object' ? corpo : {}) as Json
+  }
+}
+
+// ── Leitura das respostas ───────────────────────────────────────────────────────────────────────────────────────
 
 /** A lista da resposta: a própria resposta, ou a primeira lista dentro dela (data, docs, itens, obras…). */
 export function lista(corpo: unknown): Json[] {
   if (Array.isArray(corpo)) return corpo.filter((x) => x && typeof x === 'object') as Json[]
   if (corpo && typeof corpo === 'object') {
     const o = corpo as Json
-    for (const k of ['data', 'dados', 'docs', 'itens', 'items', 'resultado', 'results', 'obras', 'relatorios', 'lista'])
+    for (const k of ['data', 'dados', 'docs', 'itens', 'items', 'resultado', 'obras', 'relatorios', 'lista'])
       if (Array.isArray(o[k])) return lista(o[k])
-    for (const v of Object.values(o)) if (Array.isArray(v)) return lista(v)
   }
   return []
 }
@@ -124,17 +248,9 @@ export function objeto(corpo: unknown): Json {
   return {}
 }
 
-const texto = (v: unknown): string | null =>
-  typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : null
-
-export const idDe = (o: Json): string | null => texto(o._id) ?? texto(o.id) ?? texto(o.codigo) ?? texto(o.uuid)
+export const idDe = (o: Json): string | null => textoDe(o._id) ?? textoDe(o.id)
 export const nomeDe = (o: Json): string | null =>
-  texto(o.nome) ?? texto(o.name) ?? texto(o.nomeFantasia) ?? texto(o.nome_fantasia) ?? texto(o.razaoSocial) ??
-  texto(o.razao_social) ?? texto(o.descricao) ?? texto(o.titulo)
-export const dataDe = (o: Json): string | null =>
-  texto(o.data) ?? texto(o.dataRelatorio) ?? texto(o.data_relatorio) ?? texto(o.dia) ?? texto(o.date) ?? texto(o.createdAt)
-export const situacaoDe = (o: Json): string | null =>
-  texto(o.situacao) ?? texto(o.status) ?? texto(o.statusRelatorio) ?? texto(o.estado)
+  textoDe(o.nome) ?? textoDe(o.descricao) ?? textoDe(o.nomeFantasia) ?? textoDe(o.razaoSocial) ?? textoDe(o.titulo)
 
 /** O desenho de um JSON (chaves e tipos, sem os valores), para o diagnóstico mostrar como o relatório de lá é. */
 export function esqueleto(v: unknown, profundidade = 0): unknown {
@@ -149,122 +265,24 @@ export function esqueleto(v: unknown, profundidade = 0): unknown {
   return typeof v
 }
 
-// ── Gravação ────────────────────────────────────────────────────────────────────────────────────────────────────
-//
-// ┌───────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-// │ PONTO ÚNICO DA GRAVAÇÃO NO SISTEMA DE DIÁRIO DE OBRA                                                          │
-// │                                                                                                               │
-// │ A API externa só documenta leitura. Até alguém confirmar com o fornecedor (ou com um token de teste) como um  │
-// │ relatório diário é CRIADO lá, `configuracaoDaGravacao()` devolve null e o envio responde                      │
-// │ "A gravação no sistema de diário ainda não foi confirmada" (código GRAVACAO_NAO_CONFIRMADA), registrando a    │
-// │ tentativa em integracao_execucao com o relatório que iria (resumo.relatorio).                                 │
-// │                                                                                                               │
-// │ Para ligar a gravação:                                                                                        │
-// │  1. Confirmar o método e a rota (o provável é POST v1/obras/{obra}/relatorios) e o que ela devolve (o id).   │
-// │  2. Rodar o diagnóstico com o token de verdade: ele guarda em integracao_execucao.resumo.relatorio_exemplo o  │
-// │     desenho (chaves e tipos) de um relatório que já existe lá. Ajustar `montarRelatorio` a esses nomes        │
-// │     (clima, mão de obra, equipamentos, atividades, ocorrências, comentários, fotos).                          │
-// │  3. Fotos: descobrir se vão no mesmo corpo (URL assinada? base64?) ou numa rota de anexo, e completar aqui.   │
-// │  4. Reenvio: com `externo.id` já gravado, decidir se atualiza (PUT na rota do relatório) ou recusa. Hoje o    │
-// │     conector não reenvia o que já tem id (ver index.ts).                                                      │
-// │  5. Ensinar a rota ao servidor falso (web/scripts/diario-local/api-falsa.mjs) e acrescentar o caso no         │
-// │     scripts/e2e-local.mjs (seção 17) e no mcp/e2e-mcp.mjs.                                                    │
-// │  6. Trocar o `return null` abaixo pela configuração confirmada.                                               │
-// └───────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-
-export interface ConfiguracaoGravacao {
-  metodo: 'POST' | 'PUT'
-  /** a rota a partir da URL base, para a obra de lá */
-  caminho: (obraExterna: string) => string
-}
-
-/** A gravação confirmada, ou null enquanto ninguém confirmou (ver o quadro acima). */
-export function configuracaoDaGravacao(): ConfiguracaoGravacao | null {
-  return null
-}
-
-export class GravacaoNaoConfirmada extends ErroApi {
-  constructor() {
-    super(
-      'A gravação no sistema de diário ainda não foi confirmada: o diário está aprovado no InfraWork, mas não foi enviado. O relatório que iria ficou registrado no histórico da integração.',
-      501,
-      'GRAVACAO_NAO_CONFIRMADA'
-    )
-  }
-}
-
-/** Grava o relatório do dia na obra de lá. Devolve o id que o sistema de diário deu (quando devolve). */
-export async function gravarRelatorio(
-  token: string,
-  obraExterna: string,
-  relatorio: Json
-): Promise<{ id: string | null; situacao: string | null; resposta: unknown }> {
-  const cfg = configuracaoDaGravacao()
-  if (!cfg) throw new GravacaoNaoConfirmada()
-  const r = await chamar(token, cfg.caminho(obraExterna), { metodo: cfg.metodo, corpo: relatorio })
-  const o = objeto(r)
-  return { id: idDe(o), situacao: situacaoDe(o), resposta: esqueleto(r) }
-}
-
-// ── O relatório que vai (forma prevista) ────────────────────────────────────────────────────────────────────────
-
-const CLIMA: Record<string, string> = { bom: 'Bom', nublado: 'Nublado', chuva: 'Chuva', impraticavel: 'Impraticável' }
-
-export interface DiarioParaEnvio {
+/** A obra de lá (de obras-em-andamento): id, nome, situação e o modelo de relatório principal. */
+export interface ObraDeLa {
   id: string
-  data: string
-  clima: Record<string, string | null>
-  chuva_mm: number | null
-  expediente_inicio: string | null
-  expediente_fim: string | null
-  efetivo: Json[]
-  equipamentos: Json[]
-  atividades: Json[]
-  ocorrencias: string | null
-  comentarios: string | null
+  nome: string | null
+  situacao: string | null
+  modelo: { id: string; descricao: string | null } | null
 }
 
-const num = (v: unknown): string => {
-  const n = Number(v)
-  return Number.isFinite(n) ? n.toLocaleString('pt-BR', { maximumFractionDigits: 4 }) : ''
-}
-
-/** Uma atividade em uma linha: "Roçada mecanizada — BR-060 km 190,4 a 190,9 (Sul): 0,48 ha · TP 01". */
-export function linhaDaAtividade(a: Json): string {
-  const onde = [a.local, a.km_texto ? `km ${a.km_texto}` : null].filter(Boolean).join(' ')
-  const lado = a.lado_rotulo ? ` (${a.lado_rotulo})` : ''
-  const qtd = a.quantidade != null && a.quantidade !== '' ? `${num(a.quantidade)}${a.unidade ? ` ${a.unidade}` : ''}` : ''
-  const cabeca = [a.servico ?? a.frente, onde ? `${onde}${lado}` : lado.trim() || null].filter(Boolean).join(' — ')
-  return [qtd ? `${cabeca}: ${qtd}` : cabeca, a.executor, a.obs].filter(Boolean).join(' · ')
-}
-
-/**
- * O corpo previsto do relatório no sistema de diário, a partir do diário aprovado e das fotos escolhidas. Os nomes dos
- * campos são a aposta mais provável e PRECISAM ser conferidos com o relatório de exemplo do diagnóstico antes de a
- * gravação ser ligada (ver o quadro acima).
- */
-export function montarRelatorio(d: DiarioParaEnvio, fotos: Array<{ legenda: string | null; storage_key: string | null }>): Json {
-  const paragrafos = (t: string | null) =>
-    t ? t.split(/\n{2,}/).map((p) => ({ descricao: p.trim() })).filter((p) => p.descricao) : []
+export function obraDeLa(o: Json): ObraDeLa | null {
+  const id = idDe(o)
+  if (!id) return null
+  const modelos = Array.isArray(o.modelosDeRelatorios) ? (o.modelosDeRelatorios as Json[]) : []
+  const principal = modelos.find((m) => m?.principal === true) ?? modelos[0] ?? null
+  const st = o.status
   return {
-    data: d.data,
-    clima: {
-      manha: d.clima?.manha ? CLIMA[d.clima.manha] ?? d.clima.manha : null,
-      tarde: d.clima?.tarde ? CLIMA[d.clima.tarde] ?? d.clima.tarde : null,
-      noite: d.clima?.noite ? CLIMA[d.clima.noite] ?? d.clima.noite : null
-    },
-    indicePluviometrico: d.chuva_mm,
-    horarioDeTrabalho: { entrada: d.expediente_inicio, saida: d.expediente_fim },
-    maoDeObra: (d.efetivo ?? []).map((e) => ({ funcao: e.funcao, quantidade: e.quantidade ?? 0 })),
-    equipamentos: (d.equipamentos ?? []).map((e) => ({
-      descricao: e.apelido && e.descricao !== e.apelido ? `${e.apelido} — ${e.descricao}` : e.descricao,
-      quantidade: e.quantidade ?? 1,
-      horas: e.horas ?? null
-    })),
-    atividades: (d.atividades ?? []).map((a) => ({ descricao: linhaDaAtividade(a) })),
-    ocorrencias: paragrafos(d.ocorrencias),
-    comentarios: paragrafos(d.comentarios),
-    fotos: fotos.map((f) => ({ legenda: f.legenda, arquivo: f.storage_key })),
-    referencia: { sistema: 'InfraWork', diario_id: d.id }
+    id,
+    nome: nomeDe(o),
+    situacao: st && typeof st === 'object' ? textoDe((st as Json).descricao) : textoDe(st),
+    modelo: principal && idDe(principal) ? { id: idDe(principal)!, descricao: textoDe(principal.descricao) } : null
   }
 }

@@ -727,22 +727,25 @@ export function frasePorTentativa(externo: DiarioExterno | null | undefined): {
   tom: 'success' | 'warn' | 'danger'
   texto: string
 } | null {
-  if (externo?.id)
+  const t = externo?.ultima_tentativa
+  const relatorio = externo?.id
+    ? `relatório nº ${externo.numero != null ? String(externo.numero) : externo.id}`
+    : null
+  if (t && !t.ok)
+    return {
+      tom: 'danger',
+      texto: `Envio de ${dataHoraBR(t.em)} não foi aceito: ${t.erro ?? t.codigo ?? 'sem mensagem do sistema de diário'}.${
+        relatorio
+          ? ` O ${relatorio} lá ficou com o que foi gravado até o erro: envie de novo para completar.`
+          : ''
+      }`
+    }
+  if (relatorio)
     return {
       tom: 'success',
-      texto: `Enviado ao sistema de diário em ${dataHoraBR(externo.enviado_em ?? externo.ultima_tentativa?.em)} (relatório ${externo.id}).`
+      texto: `Gravado no sistema de diário em ${dataHoraBR(externo?.enviado_em ?? t?.em)} (${relatorio}).`
     }
-  const t = externo?.ultima_tentativa
-  if (!t) return null
-  if (t.codigo === 'GRAVACAO_NAO_CONFIRMADA')
-    return {
-      tom: 'warn',
-      texto: `Tentativa de envio em ${dataHoraBR(t.em)}: o sistema de diário ainda não aceita gravação pelo InfraWork. O diário segue aprovado aqui; baixe o PDF para anexar lá.`
-    }
-  return {
-    tom: 'danger',
-    texto: `Envio de ${dataHoraBR(t.em)} não foi aceito: ${t.erro ?? t.codigo ?? 'sem mensagem do sistema de diário'}.`
-  }
+  return null
 }
 
 /** Situação do diário salvo em texto (badge). */

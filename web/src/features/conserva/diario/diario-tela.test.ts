@@ -445,29 +445,23 @@ describe('formulário do dia', () => {
 })
 
 describe('conector do sistema de diário', () => {
-  it('a gravação ainda não confirmada aparece como situação, não como falha', () => {
-    const t = frasePorTentativa({
-      ultima_tentativa: {
-        em: '2026-11-26T13:00:00Z',
-        ok: false,
-        codigo: 'GRAVACAO_NAO_CONFIRMADA',
-        erro: 'x'
-      }
+  it('a última tentativa em uma frase: gravado (com o número de lá) ou recusado (e o que ficou lá)', () => {
+    const ok = frasePorTentativa({ id: 'r9', numero: 37, enviado_em: '2026-11-26T13:00:00Z' })
+    expect(ok?.tom).toBe('success')
+    expect(ok?.texto).toMatch(/relatório nº 37/)
+    const recusado = frasePorTentativa({
+      ultima_tentativa: { em: '2026-11-26T13:00:00Z', ok: false, codigo: 'LOGIN_RECUSADO', erro: 'Senha errada' }
     })
-    expect(t?.tom).toBe('warn')
-    expect(t?.texto).toMatch(/ainda não aceita gravação/)
-    expect(t?.texto).toMatch(/PDF/)
-    expect(
-      frasePorTentativa({
-        ultima_tentativa: {
-          em: '2026-11-26T13:00:00Z',
-          ok: false,
-          codigo: 'TOKEN_RECUSADO',
-          erro: 'Token recusado'
-        }
-      })?.tom
-    ).toBe('danger')
-    expect(frasePorTentativa({ id: 'r9', enviado_em: '2026-11-26T13:00:00Z' })?.tom).toBe('success')
+    expect(recusado?.tom).toBe('danger')
+    expect(recusado?.texto).toMatch(/Senha errada/)
+    expect(recusado?.texto).not.toMatch(/envie de novo/)
+    const pelaMetade = frasePorTentativa({
+      id: 'r9',
+      numero: 37,
+      ultima_tentativa: { em: '2026-11-26T13:00:00Z', ok: false, codigo: 'FOTO', erro: 'Foto' }
+    })
+    expect(pelaMetade?.tom).toBe('danger')
+    expect(pelaMetade?.texto).toMatch(/relatório nº 37 lá ficou com o que foi gravado/)
     expect(frasePorTentativa(null)).toBeNull()
   })
 
@@ -476,7 +470,6 @@ describe('conector do sistema de diário', () => {
       ok: true,
       habilitada: true,
       servidor: 'x',
-      gravacao_confirmada: false,
       conexao: null,
       execucoes: []
     } as const
@@ -487,7 +480,14 @@ describe('conector do sistema de diário', () => {
       resumoDoConector({
         ...base,
         conectada: true,
-        vinculo: { externo_obra_id: 'a', externo_obra_nome: null, ativo: true, updated_at: '' }
+        vinculo: {
+          externo_empresa_id: 'e',
+          externo_empresa_nome: null,
+          externo_obra_id: 'a',
+          externo_obra_nome: null,
+          ativo: true,
+          updated_at: ''
+        }
       } as DiarioObraStatus)
     ).toEqual({ texto: 'ligado', tom: 'success' })
   })

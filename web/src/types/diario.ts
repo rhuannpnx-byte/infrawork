@@ -8,7 +8,7 @@
  * equipe interna (god, adm, engenheiro, apoio). Gravar, aprovar e reabrir: quem planeja a obra.
  *
  * O envio ao sistema externo de diário de obra (diariodeobra.app) é da Edge Function `diario-obra` (capacidade
- * `diario_obra`); a tela nunca fala com a API de lá.
+ * `diario_obra`), que entra lá com a conta da empresa (e-mail e senha no Vault); a tela nunca fala com a API de lá.
  */
 import type { Lado } from '@/types/conserva'
 
@@ -86,14 +86,24 @@ export interface DiarioAtividade {
 
 /** O estado do diário no sistema externo (só o conector grava). */
 export interface DiarioExterno {
+  /** o relatório lá */
   id?: string | null
+  numero?: unknown
   situacao?: string | null
   enviado_em?: string | null
   obra_externa?: string | null
+  empresa_externa?: string | null
+  /** o que o envio criou lá (o próximo envio atualiza em vez de duplicar) */
+  itens?: {
+    atividades: string[]
+    ocorrencias: string[]
+    comentarios: string[]
+    fotos: Record<string, string>
+  }
   ultima_tentativa?: {
     em: string
     ok: boolean
-    /** GRAVACAO_NAO_CONFIRMADA, TOKEN_RECUSADO, SEM_CONEXAO, ERRO_EXTERNO… */
+    /** LOGIN_RECUSADO, SESSAO_RECUSADA, RELATORIO_EXISTENTE, SEM_CONEXAO, ERRO_EXTERNO… */
     codigo?: string
     erro?: string
     execucao_id?: string | null
@@ -311,16 +321,24 @@ export interface DiarioSalvar {
 
 // ── Conector do sistema de diário de obra (Edge Function diario-obra) ──────────────────────────────────────────
 
-/** `diario_obra_vinculo`: a obra ligada à obra de lá (só o servidor grava). */
+/** `diario_obra_vinculo`: a obra ligada à obra de lá, na empresa de lá (só o servidor grava). */
 export interface DiarioObraVinculo {
   obra_id: string
   integracao_id: string
+  externo_empresa_id: string | null
+  externo_empresa_nome: string | null
   externo_obra_id: string
   externo_obra_nome: string | null
   ativo: boolean
   vinculado_por: string | null
   created_at: string
   updated_at: string
+}
+
+/** Uma empresa que a conta conectada acessa no sistema de diário. */
+export interface DiarioEmpresaExterna {
+  id: string
+  nome: string | null
 }
 
 /** Resposta de `diario-obra` { acao: 'status' }. */
@@ -330,16 +348,20 @@ export interface DiarioObraStatus {
   conectada: boolean
   /** o servidor da API (host), para saber se é o oficial */
   servidor: string
-  /** false enquanto a gravação no sistema de diário não for confirmada (o envio responde GRAVACAO_NAO_CONFIRMADA) */
-  gravacao_confirmada: boolean
   conexao: {
-    empresa: string | null
-    empresa_id_externo: string | null
+    /** a conta de lá (a senha fica só no servidor) */
+    email: string | null
+    empresas: DiarioEmpresaExterna[]
     conectado_em: string
   } | null
   vinculo: Pick<
     DiarioObraVinculo,
-    'externo_obra_id' | 'externo_obra_nome' | 'ativo' | 'updated_at'
+    | 'externo_empresa_id'
+    | 'externo_empresa_nome'
+    | 'externo_obra_id'
+    | 'externo_obra_nome'
+    | 'ativo'
+    | 'updated_at'
   > | null
   execucoes: Array<{
     id: string
@@ -357,6 +379,8 @@ export interface DiarioObraExterna {
   id: string | null
   nome: string | null
   situacao: string | null
+  /** o modelo de relatório principal da obra lá */
+  modelo?: string | null
   /** a obra do InfraWork já ligada a ela */
   vinculada_a: { id: string; codigo?: string | null; nome?: string } | null
 }
@@ -364,17 +388,102 @@ export interface DiarioObraExterna {
 /** Um relatório de lá (`relatorios`). */
 export interface DiarioRelatorioExterno {
   id: string | null
+  /** AAAA-MM-DD */
   data: string | null
   numero: unknown
   situacao: string | null
 }
 
+/** O tempo de um período no relatório de lá. */
+export interface DiarioClimaDoApp {
+  clima: 'Claro' | 'Nublado' | 'Chuvoso'
+  condicao: 'Praticável' | 'Impraticável'
+  ativo: boolean
+}
+
+/** Uma linha de mão de obra ou de equipamento lá; `cadastro` null = o envio cria no cadastro de lá. */
+export interface DiarioLinhaDoApp {
+  descricao: string
+  quantidade: number
+  horas: number | null
+  cadastro: { _id: string; descricao: string } | null
+}
+
+/** O relatório como vai ao sistema de diário (`_shared/diario-app.ts`, montarRelatorioDoApp). */
+export interface DiarioRelatorioDoApp {
+  /** DD/MM/AAAA */
+  data: string
+  horarioDeTrabalho: {
+    expedienteInicio: string | null
+    expedienteFim: string | null
+    intervaloInicio: null
+    intervaloFim: null
+    horasTrabalhadas: string | null
+  }
+  clima: {
+    indicePluviometrico: number | null
+    manha: DiarioClimaDoApp
+    tarde: DiarioClimaDoApp
+    noite: DiarioClimaDoApp
+  }
+  maoDeObra: DiarioLinhaDoApp[]
+  equipamentos: DiarioLinhaDoApp[]
+  atividades: Array<{
+    descricao: string
+    observacao: string | null
+    realizado: number | null
+    unidade: string | null
+    /** 2 = Em andamento; 3 = Concluída */
+    status: 2 | 3
+  }>
+  ocorrencias: string[]
+  comentarios: string[]
+  fotos: Array<{ foto_id: string; descricao: string | null }>
+}
+
+/** Resposta de `diario-obra` { acao: 'previa' }: o relatório do dia como vai lá. */
+export interface DiarioPreviaApp {
+  ok: true
+  /** AAAA-MM-DD */
+  data: string
+  /** diario = o diário salvo do dia; proposta = ainda não salvo (montado dos lançamentos) */
+  origem: 'diario' | 'proposta'
+  diario: {
+    id: string
+    situacao: DiarioSituacao
+    aprovado_em: string | null
+    externo: DiarioExterno | null
+  } | null
+  vinculada: boolean
+  /** o lado de lá (null = obra não ligada ou não deu para ler) */
+  externo: {
+    empresa: { id: string; nome: string | null }
+    obra: { id: string; nome: string | null }
+    modelo: { id: string; descricao: string | null } | null
+    /** os relatórios que já existem lá no dia (deste_diario = o que este diário criou) */
+    relatorios_do_dia: Array<DiarioRelatorioExterno & { deste_diario: boolean }>
+  } | null
+  relatorio: DiarioRelatorioDoApp
+  fotos: Array<{
+    foto_id: string
+    descricao: string | null
+    storage_bucket: string | null
+    storage_key: string | null
+  }>
+  /** seções com conteúdo que o modelo de relatório de lá não tem */
+  fora_do_modelo: string[]
+  avisos: string[]
+}
+
 /** Códigos de erro do conector (campo `codigo` da resposta). */
 export type DiarioObraCodigoErro =
-  | 'GRAVACAO_NAO_CONFIRMADA'
-  | 'TOKEN_RECUSADO'
+  | 'LOGIN_RECUSADO'
+  | 'SESSAO_RECUSADA'
+  | 'RELATORIO_EXISTENTE'
+  | 'SEM_MODELO'
   | 'NAO_ENCONTRADO'
   | 'LIMITE'
   | 'SEM_CONEXAO'
   | 'ERRO_EXTERNO'
-  | 'JA_ENVIADO'
+  | 'FOTO'
+  | 'DIARIO'

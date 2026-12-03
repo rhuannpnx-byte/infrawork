@@ -1,18 +1,58 @@
 /** O mês do diário: em calendário (segunda a domingo) ou em lista, com a situação de cada dia. */
 import type { ReactNode } from 'react'
-import { CloudRain, Send } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CloudRain, Send } from 'lucide-react'
+import { IconButton } from '@/components/ui/IconButton'
 import { cn } from '@/lib/utils'
 import {
   dataBR,
   descricaoDoDia,
   diaSemanaIso,
+  mesDoDia,
   nomeDiaSemana,
+  nomeMes,
   ROTULO_SITUACAO_DIA,
   semanasDoMes,
   type Dia
 } from '../regras'
 
 const CAB = 'text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
+
+const maiuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** O mês em uso, com as setas para o anterior e o seguinte (até o mês de hoje). */
+export function NavegacaoMes({
+  mes,
+  hoje,
+  aoIr
+}: {
+  mes: string
+  hoje: string
+  aoIr: (n: number) => void
+}): ReactNode {
+  const noMesDeHoje = mes >= mesDoDia(hoje)
+  return (
+    <div className="flex items-center gap-1">
+      <IconButton aria-label="Mês anterior" onClick={() => aoIr(-1)}>
+        <ChevronLeft size={16} />
+      </IconButton>
+      <h2
+        className="min-w-[10.5rem] text-center text-base font-semibold text-text"
+        aria-live="polite"
+      >
+        {maiuscula(nomeMes(mes))}
+      </h2>
+      <IconButton
+        aria-label="Próximo mês"
+        onClick={() => aoIr(1)}
+        disabled={noMesDeHoje}
+        title={noMesDeHoje ? 'Os próximos meses ainda não têm diário' : undefined}
+      >
+        <ChevronRight size={16} />
+      </IconButton>
+    </div>
+  )
+}
+
 const DIAS_CURTOS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
 
 /** A cor do marcador de cada situação (o pendente sem diário fica em atenção). */

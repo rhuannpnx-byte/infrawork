@@ -61,8 +61,9 @@ pode ser revogado). O banco guarda só o hash.
   (a semana de cada frente: itens por executor, local, lados e km, envio, cópia, sugestão a partir de onde cada um
   parou, o programado × executado e a planilha no formato do centro de operação),
   `diario` (diário de obra: a proposta do dia a partir dos lançamentos e das fotos, rascunho com as fotos e
-  legendas, aprovação e reabertura; e o conector do sistema externo de diário de obra: status, obras de lá, vínculo,
-  relatórios de lá e envio, que ainda responde "gravação não confirmada"), `transporte`, `viagens`, `estoque`, `frota`,
+  legendas, aprovação e reabertura; e o conector do sistema externo de diário de obra: status, empresas e obras de
+  lá, vínculo, relatórios de lá, a prévia do relatório como vai lá e o envio, que pede confirmação), `transporte`,
+  `viagens`, `estoque`, `frota`,
   `alertas`, `fotos`, `analises`.
 - **Integrações:** `integracoes` (SIGA: vínculo da obra, de-para, gravação, fila e documentos).
 
@@ -75,8 +76,8 @@ prompts `montar_obra`, `importar_orcamento`, `planejar_quantidades`, `lancar_via
 - **Cronograma:** depois de qualquer mudança de planejamento, a ferramenta roda o motor (o mesmo do web) e grava o
   cálculo. Em lote, passe `recalcular: false` e chame `cronograma.calcular` no fim.
 - **Arquivos:** planilhas entram em base64 ou URL; modelos e a medição (.xlsx) voltam em base64.
-- **Fora do MCP, de propósito:** a credencial da FleetHub e o token do sistema de diário de obra (só pela tela do
-  web) e a criação de tokens pessoais.
+- **Fora do MCP, de propósito:** a credencial da FleetHub e a conta (e-mail e senha) do sistema de diário de obra
+  (só pela tela do web) e a criação de tokens pessoais.
 
 ## Manutenção — toda mudança no sistema adapta o MCP
 

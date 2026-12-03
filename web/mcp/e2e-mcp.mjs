@@ -2516,8 +2516,9 @@ try {
   // Na obra principal: a proposta do dia do lançamento de produção, o rascunho, a recusa do banco, aprovar (trava),
   // reabrir, listar, detalhe e excluir com confirmação. O conector do sistema de diário de obra: o status diz se está
   // habilitado; com E2E_ANON e um god, e a função apontando para a API falsa (scripts/diario-local/api-falsa.mjs), o
-  // roteiro liga a capacidade e conecta por fora (o token não passa pela IA), confere obras, vincular, relatórios e o
-  // envio "não confirmado", e desfaz no fim.
+  // roteiro liga a capacidade e conecta por fora (a senha não passa pela IA), confere empresas, obras, vincular (trocar
+  // pede confirmação), relatórios, a prévia e o envio (pede confirmação; o dia já ocupado lá volta como escolha e
+  // "usar" completa o relatório de lá), e desfaz no fim.
   {
     const mont = await chamar('diario', { acao: 'montar', obra_id: O, data: ontem })
     const ativ = mont.atividades.find((x) => Number(x.quantidade) === 150)
@@ -2604,7 +2605,7 @@ try {
       )
     }
     if (!st0.conectada && local && process.env.E2E_ANON && eu.usuario.role === 'god') {
-      const { iniciarApiFalsa, TOKEN_FALSO, PORTA_PADRAO } =
+      const { iniciarApiFalsa, EMAIL_FALSO, SENHA_FALSA, PORTA_PADRAO } =
         await import('../scripts/diario-local/api-falsa.mjs')
       let api = null
       try {
@@ -2641,42 +2642,101 @@ try {
           await sbG
             .from('empresa_capacidade')
             .upsert({ empresa_id: EMPD, chave: 'diario_obra', valor: true })
-        const con = await fnG({ acao: 'conectar', empresa_id: EMPD, token: TOKEN_FALSO })
+        const con = await fnG({
+          acao: 'conectar',
+          empresa_id: EMPD,
+          email: EMAIL_FALSO,
+          senha: SENHA_FALSA
+        })
+        const emps = await chamar('diario', { acao: 'empresas', obra_id: O })
         const obrasL = await chamar('diario', { acao: 'obras', obra_id: O })
+        const obras2 = await chamar('diario', {
+          acao: 'obras',
+          obra_id: O,
+          externo_empresa_id: 'emp-teste-2'
+        })
         const vinc = await chamar('diario', {
           acao: 'vincular',
           obra_id: O,
+          externo_empresa_id: 'emp-teste-1',
           externo_obra_id: 'obra-100'
         })
         const trocar = await chamar('diario', {
           acao: 'vincular',
           obra_id: O,
+          externo_empresa_id: 'emp-teste-1',
           externo_obra_id: 'obra-200'
+        })
+        const trocou = await chamar('diario', {
+          acao: 'vincular',
+          obra_id: O,
+          externo_empresa_id: 'emp-teste-1',
+          externo_obra_id: 'obra-200',
+          confirmar: true
         })
         const rels = await chamar('diario', { acao: 'relatorios', obra_id: O, limite: 2 })
         const st1 = await chamar('diario', { acao: 'status', obra_id: O })
         await chamar('diario', { acao: 'aprovar', obra_id: O, diario_id: salvo.id })
-        const env = await chamar('diario', { acao: 'enviar', obra_id: O, diario_id: salvo.id })
+        const prev = await chamar('diario', { acao: 'previa', obra_id: O, diario_id: salvo.id })
+        const pedido = await chamar('diario', { acao: 'enviar', obra_id: O, diario_id: salvo.id })
+        // o dia ganha um relatório feito no app (o envio tem de perguntar)
+        const baseLa = `http://127.0.0.1:${PORTA_PADRAO}/v2`
+        const login = await fetch(`${baseLa}/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: EMAIL_FALSO, senha: SENHA_FALSA })
+        }).then((r) => r.json())
+        const dataLa = `${ontem.slice(8, 10)}/${ontem.slice(5, 7)}/${ontem.slice(0, 4)}`
+        await fetch(`${baseLa}/empresas/emp-teste-1/obras/obra-200/relatorios`, {
+          method: 'POST',
+          headers: { token: login.token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ modeloDeRelatorioId: 'mod-200', data: dataLa })
+        })
+        const env409 = await chamar('diario', {
+          acao: 'enviar',
+          obra_id: O,
+          diario_id: salvo.id,
+          confirmar: true
+        })
+        const env = await chamar('diario', {
+          acao: 'enviar',
+          obra_id: O,
+          diario_id: salvo.id,
+          existente: 'usar',
+          confirmar: true
+        })
         await chamar('diario', { acao: 'reabrir', obra_id: O, diario_id: salvo.id })
         check(
-          'diario: conector com a API falsa — obras de lá, vincular (trocar pede confirmação), relatórios, status e o envio que responde "gravação não confirmada" sem erro',
+          'diario: conector com a API falsa — empresas e obras de lá, vincular (trocar pede confirmação), relatórios, status, a prévia, o envio que pede confirmação, o dia ocupado lá que volta como escolha e "usar" que grava',
           con.status === 200 &&
+            emps.empresas?.length === 2 &&
             obrasL.obras?.length === 2 &&
+            obras2.obras?.map((o) => o.id).join() === 'obra-300' &&
             vinc.vinculada === true &&
             vinc.vinculo?.externo_obra_nome === 'Conserva BR-060 (teste)' &&
             trocar.precisa_confirmar === true &&
-            rels.relatorios?.length === 2 &&
+            trocou.vinculo?.externo_obra_id === 'obra-200' &&
+            Array.isArray(rels.relatorios) &&
             st1.conectada === true &&
-            st1.vinculo?.externo_obra_id === 'obra-100' &&
-            st1.gravacao_confirmada === false &&
-            env.enviado === false &&
-            env.codigo === 'GRAVACAO_NAO_CONFIRMADA' &&
-            /ainda não foi confirmada/.test(env.motivo ?? ''),
+            st1.vinculo?.externo_obra_id === 'obra-200' &&
+            st1.vinculo?.externo_empresa_id === 'emp-teste-1' &&
+            prev.externo?.obra?.id === 'obra-200' &&
+            prev.relatorio?.data === dataLa &&
+            prev.relatorio?.maoDeObra?.length === 2 &&
+            (mont.equipamentos.length === 0 || prev.fora_do_modelo?.includes('Equipamentos')) &&
+            pedido.precisa_confirmar === true &&
+            pedido.impacto?.relatorio?.data === dataLa &&
+            env409.enviado === false &&
+            env409.codigo === 'RELATORIO_EXISTENTE' &&
+            env.enviado === true &&
+            !!env.externo?.id,
           JSON.stringify({
             con: con.status,
             obras: obrasL.obras?.length,
             trocar: trocar.impacto,
-            env
+            prev: [prev.relatorio?.data, prev.fora_do_modelo, prev.avisos],
+            e409: env409,
+            env: [env.enviado, env.externo?.id, env.error]
           })
         )
       } finally {

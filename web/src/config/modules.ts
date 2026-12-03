@@ -375,6 +375,16 @@ export const MODULES: ModuleConfig[] = [
             modalidade: ['conserva']
           },
           {
+            // o relatório do dia como vai ao sistema de diário de obra (conector), para conferir, aprovar e gravar lá
+            icon: 'book-up',
+            label: 'Envio ao diário',
+            route: '/acompanhamento/conserva/diario/envio',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro'],
+            requer: 'diario_obra',
+            modalidade: ['conserva']
+          },
+          {
             // o local em faixas de km × lados: dias desde a última execução, % coberto, reincidência
             icon: 'map',
             label: 'Mapa da rodovia',

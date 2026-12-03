@@ -202,10 +202,24 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   aprovados. Montar é da equipe interna; salvar, aprovar e reabrir, de quem planeja a obra. O PDF do diário (um dia
   ou o período, com sumário) sai do web, em Acompanhamento › Conserva › Diário (a tela abre também na obra que já
   tem diário; o cliente da obra baixa ali o PDF dos aprovados). Empresa com a capacidade diario_obra tem o conector do sistema externo de diário de obra (diariodeobra.app):
-  o token é posto só na tela Gerencial › Integrações; a obra é ligada a uma obra de lá (diario.obras →
-  diario.vincular) e os relatórios de lá podem ser conferidos (diario.relatorios). O envio (diario.enviar, só
-  diário aprovado) ainda não grava: a API de lá só documenta leitura, e a resposta é enviado=false com o motivo
-  ("gravação ainda não confirmada"); a tentativa fica no histórico da integração. Diga isso ao usuário, sem insistir.
+  a conta de lá (e-mail e senha) é conectada só na tela Gerencial › Integrações e pode acessar mais de uma empresa
+  lá (diario.empresas); a obra é ligada a uma obra em andamento de uma empresa de lá (diario.obras →
+  diario.vincular com externo_empresa_id e externo_obra_id; a mesma obra de lá não fica em duas obras daqui) e os
+  relatórios de lá podem ser conferidos (diario.relatorios). **Prévia** (diario.previa, não grava): o relatório do
+  dia como vai lá, com as seções de lá — horário de trabalho, condição climática por período (Claro, Nublado ou
+  Chuvoso; Praticável ou Impraticável), mão de obra, equipamentos ("Modelo (PREFIXO)"), atividades (Em andamento;
+  as demandas atendidas como Concluída), ocorrências, comentários e as fotos com legenda —, o que ainda não existe
+  no cadastro de lá (o envio cria), as seções que o modelo de relatório da obra de lá não tem, o relatório que já
+  existe lá no dia e os avisos. Do diário salvo; sem ele, da proposta dos lançamentos. **Envio** (diario.enviar):
+  mostre a prévia e só grave com o ok do usuário (sem confirmar a ferramenta devolve a prévia e não grava nada); o
+  diário precisa estar aprovado, ou aprovar: true salva a proposta (se o dia ainda não tem diário) e aprova antes,
+  com as regras do banco. O envio cria o relatório do dia lá, o que falta no cadastro, as atividades, as
+  ocorrências, os comentários e as fotos, e preenche horário, clima, mão de obra e equipamentos; reenviar atualiza o
+  mesmo relatório (o que o envio anterior criou é trocado, sem duplicar). Se o dia já tem relatório lá feito por
+  outro caminho, a resposta é enviado=false com codigo RELATORIO_EXISTENTE: pergunte ao usuário e repita com
+  existente "usar" (completa esse) ou "novo" (cria outro). Falha no meio deixa lá o que já foi gravado e fica na
+  última tentativa do diário: reenviar completa. Cada envio fica no histórico da integração. No web, a tela é
+  Acompanhamento › Conserva › Envio ao diário.
 - **Mapa da rodovia** (conserva.memoria*, conserva.mapa; vale para qualquer obra com frentes): a *memória de
   quantidades* é a área (m²) de cada faixa de km em cada lado do local — a área roçável que as abas de memória da
   planilha do cliente dão por km (canteiro, norte, sul). memoria_salvar recebe um km por linha (km = a faixa até o km

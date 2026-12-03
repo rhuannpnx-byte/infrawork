@@ -4,13 +4,13 @@
  * planeja a obra vê também o sistema de diário de obra (vínculo, relatórios de lá e o envio).
  */
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { BookCheck, ChevronLeft, ChevronRight, FileDown } from 'lucide-react'
+import { BookCheck, FileDown, Send } from 'lucide-react'
+import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EstadoConsulta } from '@/components/ui/estado'
 import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
-import { IconButton } from '@/components/ui/IconButton'
 import { Segmentado } from '@/components/ui/segmentado'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
@@ -28,19 +28,16 @@ import {
   hojeLocal,
   limitesDoMes,
   mesDoDia,
-  nomeMes,
   resumoDoConector,
   resumoDoMes,
   somarMes
 } from '../regras'
-import { CalendarioMes, LegendaMes, ListaMes } from './CalendarioMes'
+import { CalendarioMes, LegendaMes, ListaMes, NavegacaoMes } from './CalendarioMes'
 import { ConectorDiarioDialog } from './ConectorDiarioDialog'
 import { EditorDiario } from './EditorDiario'
 import { PdfPeriodoDialog } from './PdfPeriodoDialog'
 
 type Vista = 'calendario' | 'lista'
-
-const maiuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 const VISTA_CHAVE = 'infrawork.diario.vista'
 function vistaGuardada(): Vista {
@@ -131,7 +128,6 @@ export function PaginaDiario(): ReactNode {
 
   const conector = resumoDoConector(status.data)
   const { de, ate } = limitesDoMes(mes)
-  const mesFuturo = mes > mesDoDia(hoje)
 
   return (
     <div className="flex h-full flex-col">
@@ -141,12 +137,21 @@ export function PaginaDiario(): ReactNode {
         actions={
           <>
             {comConector ? (
-              <Button size="sm" variant="secondary" onClick={() => setDialogo('conector')}>
-                <BookCheck size={12} /> Sistema de diário
-                <Badge variant={conector.tom} className="ml-1">
-                  {conector.texto}
-                </Badge>
-              </Button>
+              <>
+                <Button size="sm" variant="secondary" onClick={() => setDialogo('conector')}>
+                  <BookCheck size={12} /> Sistema de diário
+                  <Badge variant={conector.tom} className="ml-1">
+                    {conector.texto}
+                  </Badge>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => navigateActiveTab('/acompanhamento/conserva/diario/envio')}
+                >
+                  <Send size={12} /> Envio ao diário
+                </Button>
+              </>
             ) : null}
             <Button size="sm" variant="secondary" onClick={() => setDialogo('periodo')}>
               <FileDown size={12} /> PDF do período
@@ -158,27 +163,7 @@ export function PaginaDiario(): ReactNode {
         <div className="grid gap-5 xl:grid-cols-[minmax(340px,400px)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-3 xl:sticky xl:top-0 xl:self-start">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1">
-                <IconButton aria-label="Mês anterior" onClick={() => void irMes(-1)}>
-                  <ChevronLeft size={16} />
-                </IconButton>
-                <h2
-                  className="min-w-[10.5rem] text-center text-base font-semibold text-text"
-                  aria-live="polite"
-                >
-                  {maiuscula(nomeMes(mes))}
-                </h2>
-                <IconButton
-                  aria-label="Próximo mês"
-                  onClick={() => void irMes(1)}
-                  disabled={mesFuturo || mes === mesDoDia(hoje)}
-                  title={
-                    mes === mesDoDia(hoje) ? 'Os próximos meses ainda não têm diário' : undefined
-                  }
-                >
-                  <ChevronRight size={16} />
-                </IconButton>
-              </div>
+              <NavegacaoMes mes={mes} hoje={hoje} aoIr={(n) => void irMes(n)} />
               <Segmentado
                 rotulo="Ver o mês em"
                 tamanho="sm"

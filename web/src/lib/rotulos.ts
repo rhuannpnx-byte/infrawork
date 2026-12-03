@@ -286,13 +286,16 @@ export const rotuloDiarioOrigem = (o: string): string => ROTULO_DIARIO_ORIGEM[o]
 
 /** Código de recusa do conector do sistema de diário de obra (Edge Function diario-obra, campo `codigo`). */
 export const ROTULO_DIARIO_OBRA_CODIGO: Record<string, string> = {
-  GRAVACAO_NAO_CONFIRMADA: 'Gravação no sistema de diário ainda não confirmada',
-  TOKEN_RECUSADO: 'Token recusado pelo sistema de diário',
+  LOGIN_RECUSADO: 'E-mail ou senha recusados pelo sistema de diário',
+  SESSAO_RECUSADA: 'Acesso recusado pelo sistema de diário',
+  RELATORIO_EXISTENTE: 'O dia já tem relatório no sistema de diário',
+  SEM_MODELO: 'A obra no sistema de diário não tem modelo de relatório',
   NAO_ENCONTRADO: 'Não encontrado no sistema de diário',
   LIMITE: 'Limite de chamadas do sistema de diário',
   SEM_CONEXAO: 'Sem conexão com o sistema de diário',
   ERRO_EXTERNO: 'Erro no sistema de diário',
-  JA_ENVIADO: 'Diário já enviado'
+  FOTO: 'Foto não enviada',
+  DIARIO: 'Diário não salvo ou não aprovado'
 }
 export const rotuloDiarioObraCodigo = (c: string): string => ROTULO_DIARIO_OBRA_CODIGO[c] ?? c
 

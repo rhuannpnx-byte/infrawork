@@ -45,8 +45,9 @@ function baixarJson(nome: string, conteudo: unknown): void {
 }
 
 /**
- * Conexão da empresa com o sistema externo de diário de obra: o token (testado e guardado no servidor), o
- * diagnóstico (lê sem gravar nada lá) e a situação da gravação. Só com a capacidade `diario_obra`.
+ * Conexão da empresa com o sistema externo de diário de obra: a conta de lá (e-mail e senha, testados e guardados no
+ * servidor) e o diagnóstico (lê sem gravar nada lá). A obra é ligada a uma obra de lá no Diário da obra. Só com a
+ * capacidade `diario_obra`.
  */
 export function DiarioObraIntegracao({ empresaId }: { empresaId: string }): ReactNode {
   const { data: cfg, isLoading, error, refetch } = useIntegracaoDiarioObra(empresaId)
@@ -82,7 +83,7 @@ export function DiarioObraIntegracao({ empresaId }: { empresaId: string }): Reac
     const ok = await confirm({
       title: 'Desconectar o sistema de diário?',
       description:
-        'O token é apagado do servidor e as obras deixam de estar ligadas. Os diários continuam no InfraWork.',
+        'A senha é apagada do servidor e as obras deixam de estar ligadas. Os diários continuam no InfraWork, e o que já foi enviado continua lá.',
       confirmLabel: 'Desconectar',
       variant: 'danger'
     })
@@ -95,7 +96,7 @@ export function DiarioObraIntegracao({ empresaId }: { empresaId: string }): Reac
       }
     )
   }
-  const gravacaoConfirmada = status.data?.gravacao_confirmada === true
+  const empresas = cfg?.config.empresas ?? []
 
   return (
     <section
@@ -115,15 +116,13 @@ export function DiarioObraIntegracao({ empresaId }: { empresaId: string }): Reac
           </div>
           <p className="mt-0.5 max-w-[75ch] text-sm text-text-muted">
             {cfg?.ativa
-              ? `Empresa ${cfg.config.empresa ?? '—'}${cfg.config.empresa_id_externo ? ` (${cfg.config.empresa_id_externo})` : ''} em ${cfg.config.servidor ?? status.data?.servidor ?? '—'}, conectado em ${dataHora(cfg.conectado_em)}.`
-              : 'Conecte com o token gerado no sistema de diário de obra para ligar as obras e enviar os diários aprovados.'}
+              ? `Conta ${cfg.config.email ?? '—'} em ${cfg.config.servidor ?? status.data?.servidor ?? '—'}${
+                  empresas.length
+                    ? `, com acesso a ${empresas.map((e) => e.nome ?? e.id).join(', ')}`
+                    : ''
+                }. Conectado em ${dataHora(cfg.conectado_em)}.`
+              : 'Conecte com a conta do sistema de diário de obra (a mesma do web.diariodeobra.app) para ligar as obras e enviar os diários aprovados.'}
           </p>
-          {cfg?.ativa && !status.isLoading && !gravacaoConfirmada ? (
-            <p className="mt-0.5 max-w-[75ch] text-sm text-text-muted">
-              A gravação de relatórios lá ainda não foi confirmada com o fornecedor: o envio fica
-              registrado e o documento é o PDF do diário.
-            </p>
-          ) : null}
           {cfg?.ativa && ultimo ? (
             <p
               className={cn(
@@ -162,7 +161,7 @@ export function DiarioObraIntegracao({ empresaId }: { empresaId: string }): Reac
               disabled={acao.isPending}
               onClick={() => setConectar(true)}
             >
-              Trocar o token
+              Trocar a conta
             </Button>
             <Button
               size="sm"
@@ -181,9 +180,9 @@ export function DiarioObraIntegracao({ empresaId }: { empresaId: string }): Reac
         )}
       </div>
       {conectar ? (
-        <ConectarTokenDialog
+        <ConectarContaDialog
           empresaId={empresaId}
-          trocar={!!cfg?.ativa}
+          emailAtual={cfg?.ativa ? (cfg.config.email ?? '') : ''}
           onClose={() => setConectar(false)}
         />
       ) : null}
@@ -191,40 +190,43 @@ export function DiarioObraIntegracao({ empresaId }: { empresaId: string }): Reac
   )
 }
 
-function ConectarTokenDialog({
+function ConectarContaDialog({
   empresaId,
-  trocar,
+  emailAtual,
   onClose
 }: {
   empresaId: string
-  trocar: boolean
+  emailAtual: string
   onClose: () => void
 }): ReactNode {
   const acao = useAcaoDiarioObra()
-  const [token, setToken] = useState('')
+  const [email, setEmail] = useState(emailAtual)
+  const [senha, setSenha] = useState('')
   const [tentou, setTentou] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const limpo = token.trim()
-  const erroToken = !limpo
-    ? 'Cole o token gerado no sistema de diário de obra.'
-    : /\s/.test(limpo)
-      ? 'O token não tem espaços: cole o token inteiro.'
-      : null
+  const erroEmail = !email.trim()
+    ? 'Informe o e-mail da conta do sistema de diário.'
+    : /^\S+@\S+\.\S+$/.test(email.trim())
+      ? null
+      : 'Este e-mail não parece válido.'
+  const erroSenha = senha ? null : 'Informe a senha da conta do sistema de diário.'
 
   const enviar = (e: FormEvent<HTMLFormElement>): void => {
     e.preventDefault()
     setTentou(true)
-    if (erroToken) {
-      e.currentTarget.querySelector<HTMLElement>('#diario-obra-token')?.focus()
+    if (erroEmail || erroSenha) {
+      e.currentTarget
+        .querySelector<HTMLElement>(erroEmail ? '#diario-obra-email' : '#diario-obra-senha')
+        ?.focus()
       return
     }
     setErro(null)
     acao.mutate(
-      { acao: 'conectar', empresa_id: empresaId, token: limpo },
+      { acao: 'conectar', empresa_id: empresaId, email: email.trim(), senha },
       {
         onSuccess: (r) => {
           toast.success(
-            `Sistema de diário conectado${r.empresa?.nome ? `: empresa ${r.empresa.nome}` : ''}.`
+            `Sistema de diário conectado${r.empresas?.length ? `: ${r.empresas.map((x) => x.nome ?? x.id).join(', ')}` : ''}. Ligue a obra no Diário da obra.`
           )
           onClose()
         },
@@ -234,32 +236,36 @@ function ConectarTokenDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} size="md" disableDismiss={acao.isPending}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} size="sm" disableDismiss={acao.isPending}>
       <form onSubmit={enviar} noValidate>
         <DialogHeader>
           <DialogTitle>
-            {trocar ? 'Trocar o token do sistema de diário' : 'Conectar sistema de diário'}
+            {emailAtual ? 'Trocar a conta do sistema de diário' : 'Conectar sistema de diário'}
           </DialogTitle>
         </DialogHeader>
         <DialogBody className="space-y-3">
           <DialogErrorBanner message={erro} />
-          <Campo
-            rotulo="Token da API"
-            obrigatorio
-            erro={tentou ? erroToken : null}
-            dica="Gerado nas configurações de integração do sistema de diário de obra."
-          >
+          <Campo rotulo="E-mail do sistema de diário" obrigatorio erro={tentou ? erroEmail : null}>
             <Input
-              id="diario-obra-token"
-              type="password"
+              id="diario-obra-email"
+              type="email"
               autoComplete="off"
-              spellCheck={false}
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </Campo>
+          <Campo rotulo="Senha" obrigatorio erro={tentou ? erroSenha : null}>
+            <Input
+              id="diario-obra-senha"
+              type="password"
+              autoComplete="new-password"
+              value={senha}
+              onChange={(e) => setSenha(e.target.value)}
             />
           </Campo>
           <p className="text-sm text-text-muted">
-            O token é testado antes de salvar, fica cifrado no servidor e não é exibido de novo.
+            O login é testado antes de salvar. A senha fica cifrada no servidor e não é exibida de
+            novo. O InfraWork grava lá só o relatório do diário aprovado, na obra que você ligar.
           </p>
         </DialogBody>
         <DialogFooter>

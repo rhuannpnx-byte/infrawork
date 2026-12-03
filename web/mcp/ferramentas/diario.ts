@@ -107,11 +107,18 @@ export const diario = ferramenta({
     'legenda }] }; chave que não vem fica, nula limpa; fotos troca a lista) | aprovar (diario_id; o banco grava o ' +
     'retrato: obra, contratos, demandas atendidas e quem aprovou) | reabrir (diario_id; o retrato fica até a ' +
     'próxima aprovação) | excluir (diario_id; só rascunho). ' +
-    'Sistema externo de diário de obra (diariodeobra.app; capacidade diario_obra da empresa; o token é posto só ' +
-    'na tela Gerencial › Integrações): status (conexão, vínculo da obra, últimas execuções) | obras (as obras de ' +
-    'lá) | vincular (externo_obra_id) | desvincular | relatorios (limite, ordem asc/desc, relatorio_id: os ' +
-    'relatórios de lá, para conferir) | enviar (diario_id aprovado; enquanto a gravação lá não for confirmada, ' +
-    'responde enviado=false com o motivo e o relatório que iria, e a tentativa fica registrada).',
+    'Sistema externo de diário de obra (diariodeobra.app; capacidade diario_obra da empresa; a conta de lá — ' +
+    'e-mail e senha — é conectada só na tela Gerencial › Integrações): status (conexão, vínculo da obra, últimas ' +
+    'execuções) | empresas (as empresas que a conta acessa lá) | obras (externo_empresa_id opcional: as obras em ' +
+    'andamento de lá) | vincular (externo_empresa_id + externo_obra_id) | desvincular | relatorios (limite, ordem ' +
+    'asc/desc, relatorio_id: os relatórios de lá, para conferir) | previa (data ou diario_id: o relatório do dia ' +
+    'como vai lá — horário, clima, mão de obra, equipamentos, atividades, ocorrências, comentários e fotos —, o ' +
+    'que falta no cadastro de lá, o relatório que já existe lá no dia e os avisos; NÃO grava) | enviar (diario_id ' +
+    'ou data; grava o relatório na obra ligada lá; sem confirmar devolve a prévia e não grava; aprovar: true ' +
+    'salva a proposta do dia, se ainda não há diário, e aprova antes de enviar; reenviar atualiza o mesmo ' +
+    'relatório; se o dia já tem relatório lá feito por outro caminho, responde enviado=false com ' +
+    'codigo RELATORIO_EXISTENTE: pergunte ao usuário e repita com existente "usar" (completa esse) ou "novo" ' +
+    '(cria outro no dia)).',
   entrada: {
     acao: z.enum([
       'montar',
@@ -122,23 +129,45 @@ export const diario = ferramenta({
       'reabrir',
       'excluir',
       'status',
+      'empresas',
       'obras',
       'vincular',
       'desvincular',
       'relatorios',
+      'previa',
       'enviar'
     ]),
     obra_id: OBRA,
-    data: DIA.optional().describe('montar e detalhe: o dia (AAAA-MM-DD)'),
-    diario_id: z.string().uuid().optional().describe('detalhe, aprovar, reabrir, excluir e enviar'),
+    data: DIA.optional().describe('montar, detalhe, previa e enviar: o dia (AAAA-MM-DD)'),
+    diario_id: z
+      .string()
+      .uuid()
+      .optional()
+      .describe('detalhe, aprovar, reabrir, excluir, previa e enviar'),
     de: DIA.optional().describe('listar: a partir do dia'),
     ate: DIA.optional().describe('listar: até o dia'),
     situacao: z.enum(['rascunho', 'aprovado']).optional().describe('listar'),
     diario: DIARIO.optional(),
+    externo_empresa_id: z
+      .string()
+      .optional()
+      .describe('obras e vincular: o id da empresa no sistema de diário (vem de empresas)'),
     externo_obra_id: z
       .string()
       .optional()
       .describe('vincular: o id da obra no sistema de diário (vem de obras)'),
+    aprovar: z
+      .boolean()
+      .optional()
+      .describe(
+        'enviar: salva a proposta (se o dia não tem diário) e aprova o diário antes de enviar'
+      ),
+    existente: z
+      .enum(['usar', 'novo'])
+      .optional()
+      .describe(
+        'enviar, quando o dia já tem relatório lá feito por outro caminho: usar = completa esse; novo = cria outro'
+      ),
     limite: z.number().int().min(1).max(100).optional().describe('relatorios (padrão 10)'),
     ordem: z
       .enum(['asc', 'desc'])
@@ -220,18 +249,29 @@ export const diario = ferramenta({
       }
       case 'status':
         return fn('diario-obra', { acao: 'status', obra_id: a.obra_id })
+      case 'empresas':
+        return fn('diario-obra', { acao: 'empresas', obra_id: a.obra_id })
       case 'obras':
-        return fn('diario-obra', { acao: 'obras', obra_id: a.obra_id })
+        return fn('diario-obra', {
+          acao: 'obras',
+          obra_id: a.obra_id,
+          ...(a.externo_empresa_id ? { externo_empresa_id: a.externo_empresa_id } : {})
+        })
       case 'vincular': {
+        const emp = exigir(a.externo_empresa_id, 'externo_empresa_id', a.acao)
         const ext = exigir(a.externo_obra_id, 'externo_obra_id', a.acao)
-        const [atual] = await ler<{ externo_obra_id: string; ativo: boolean }>(
-          'diario_obra_vinculo',
-          {
-            colunas: 'externo_obra_id, ativo',
-            filtros: daObra
-          }
-        )
-        if (atual?.ativo && atual.externo_obra_id !== ext) {
+        const [atual] = await ler<{
+          externo_obra_id: string
+          externo_empresa_id: string | null
+          ativo: boolean
+        }>('diario_obra_vinculo', {
+          colunas: 'externo_obra_id, externo_empresa_id, ativo',
+          filtros: daObra
+        })
+        if (
+          atual?.ativo &&
+          (atual.externo_obra_id !== ext || (atual.externo_empresa_id ?? emp) !== emp)
+        ) {
           const pedido = pedirConfirmacao(
             a.confirmar,
             'trocar a obra do sistema de diário ligada a esta obra',
@@ -244,7 +284,12 @@ export const diario = ferramenta({
           )
           if (pedido) return pedido
         }
-        return fn('diario-obra', { acao: 'vincular', obra_id: a.obra_id, externo_obra_id: ext })
+        return fn('diario-obra', {
+          acao: 'vincular',
+          obra_id: a.obra_id,
+          externo_empresa_id: emp,
+          externo_obra_id: ext
+        })
       }
       case 'desvincular':
         return fn('diario-obra', { acao: 'desvincular', obra_id: a.obra_id })
@@ -256,20 +301,55 @@ export const diario = ferramenta({
           ordem: a.ordem,
           relatorio_id: a.relatorio_id
         })
+      case 'previa':
       case 'enviar': {
-        const id = exigir(a.diario_id, 'diario_id', a.acao)
+        if (!a.diario_id && !a.data)
+          throw new Error(`A ação "${a.acao}" precisa do campo "diario_id" ou "data".`)
+        const dia = a.diario_id ? { diario_id: a.diario_id } : { data: a.data }
+        if (a.acao === 'previa')
+          return fn('diario-obra', { acao: 'previa', obra_id: a.obra_id, ...dia })
+        // gravar lá é para fora do InfraWork: sem confirmar, devolve a prévia (o que vai) e não grava nada
+        if (a.confirmar !== true) {
+          const p = await fn<Record<string, unknown>>('diario-obra', {
+            acao: 'previa',
+            obra_id: a.obra_id,
+            ...dia
+          })
+          return pedirConfirmacao(
+            a.confirmar,
+            'gravar o relatório do dia no sistema de diário de obra',
+            {
+              dia: p.data,
+              destino: p.externo,
+              diario: p.diario,
+              aprova_antes: !!a.aprovar,
+              existente: a.existente ?? null,
+              relatorio: p.relatorio,
+              fora_do_modelo: p.fora_do_modelo,
+              avisos: p.avisos
+            }
+          )
+        }
         try {
-          return await fn('diario-obra', { acao: 'enviar', obra_id: a.obra_id, diario_id: id })
+          return await fn('diario-obra', {
+            acao: 'enviar',
+            obra_id: a.obra_id,
+            ...dia,
+            ...(a.aprovar ? { aprovar: true } : {}),
+            ...(a.existente ? { existente: a.existente } : {})
+          })
         } catch (e) {
-          // a recusa esperada enquanto a gravação lá não for confirmada vira resposta, não erro
+          // o dia já tem relatório lá feito por outro caminho: é uma escolha do usuário, não um erro
           const msg = e instanceof Error ? e.message : String(e)
-          if (/não foi confirmada/.test(msg))
+          if (/já tem relatório no sistema de diário/.test(msg))
             return {
               enviado: false,
-              codigo: 'GRAVACAO_NAO_CONFIRMADA',
+              codigo: 'RELATORIO_EXISTENTE',
               motivo: msg.replace(/^diario-obra: /, ''),
               orientacao:
-                'O diário continua aprovado no InfraWork (o PDF sai daqui). A tentativa ficou registrada no histórico da integração.'
+                'Pergunte ao usuário: existente "usar" completa o relatório de lá (atividades, ocorrências, comentários ' +
+                'e fotos entram nele; horário, clima, mão de obra e equipamentos são trocados pelos daqui) e ' +
+                'existente "novo" cria outro relatório no mesmo dia.'
             }
           throw e
         }

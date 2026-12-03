@@ -78,7 +78,8 @@ export const PROMPTS: Prompt[] = [
       `(diario.montar) e mostre ao usuário o clima, o expediente, as atividades por frente (local, lado, km e ` +
       `quantidade), os equipamentos, as demandas atendidas e as fotos candidatas com a legenda sugerida. Pergunte o ` +
       `número de pessoas de cada função e as ocorrências do dia, e quais fotos entram. Grave com diario.salvar e só ` +
-      `aprove (diario.aprovar) quando o usuário confirmar.`
+      `aprove (diario.aprovar) quando o usuário confirmar. Se a obra estiver ligada a um sistema de diário de obra ` +
+      `(diario.status), mostre a prévia do relatório de lá (diario.previa) e envie (diario.enviar) só com o ok dele.`
   },
   {
     nome: 'situacao_obra',
