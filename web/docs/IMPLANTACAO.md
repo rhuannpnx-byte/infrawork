@@ -32,8 +32,9 @@ app de campo (celular): https://infrawork-campo.vercel.app
    vigente o acompanhamento não tem previsto — as telas avisam.
 7. **Acompanhamento › Equipes & Encarregados**: cadastre as equipes e depois os encarregados, marcando no encarregado
    as **Equipes** dele (ou escolha o **Encarregado** no cadastro da equipe). No app, o apontador escolhe o encarregado e
-   vê só as equipes dele. Se houver transporte, **Acompanhamento › Origens e destinos**: a **Pista** (tipo pista, com o
-   trecho; a viagem informa a estaca) e cada jazida, caixa de empréstimo, bota-fora, usina… com o trecho, a **estaca
+   vê só as equipes dele. Se houver transporte, **Acompanhamento › Origens e destinos**: a **Pista** e o
+   **Empréstimo** de cada eixo (um local por eixo; a viagem informa a estaca, sem acesso) e cada jazida, pedreira,
+   areal, bota-fora, usina… com o trecho, a **estaca
    do acesso** (onde o acesso encontra o eixo) e a **distância do acesso** (km do local ao eixo). A DMT da viagem é
    calculada: acesso da origem + distância entre as estacas + acesso do destino. Para o par que não se liga pelo eixo
    (usina distante, outro trecho), cadastre a **distância fixa**, que vale no lugar do cálculo.

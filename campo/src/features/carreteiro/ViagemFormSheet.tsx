@@ -21,7 +21,9 @@ import { ehMaquinaDeCarga, rotuloVeiculo } from '@/lib/frota'
 
 const TIPO_LOCAL: Record<OrigemDestinoDto['tipo'], string> = {
   jazida: 'Jazida',
-  caixa_emprestimo: 'Caixa de empréstimo',
+  pedreira: 'Pedreira',
+  areal: 'Areal',
+  caixa_emprestimo: 'Empréstimo',
   usina: 'Usina',
   central: 'Central de concreto',
   bota_fora: 'Bota-fora',

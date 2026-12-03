@@ -3,12 +3,24 @@
  * salvar. O banco recalcula e é quem vale. Cópia idêntica em campo/src/lib/dmt.ts (mesmos testes).
  *
  * DMT = acesso(origem) + |estaca de carga − estaca de descarga| + acesso(destino), pelo eixo do trecho. Local na pista
- * entra com a estaca da viagem (sem acesso); os demais, com a estaca e a distância do acesso. A distância fixa
- * cadastrada para o par (rota) prevalece. Sem nenhuma das duas, não há DMT.
+ * ou no empréstimo entra com a estaca da viagem (sem acesso); os locais fixos (jazida, pedreira, usina…), com a estaca
+ * e a distância do acesso. A distância fixa cadastrada para o par (rota) prevalece. Sem nenhuma das duas, não há DMT.
  */
 
 export type TipoLocalTransporte =
-  'jazida' | 'caixa_emprestimo' | 'bota_fora' | 'usina' | 'central' | 'deposito' | 'pista' | 'outro'
+  | 'jazida'
+  | 'pedreira'
+  | 'areal'
+  | 'caixa_emprestimo'
+  | 'bota_fora'
+  | 'usina'
+  | 'central'
+  | 'deposito'
+  | 'pista'
+  | 'outro'
+
+/** Pista e empréstimo: a viagem informa a estaca, sem distância de acesso. */
+const ESTACA_NA_VIAGEM = new Set<string>(['pista', 'caixa_emprestimo'])
 
 export interface LocalDmt {
   id: string
@@ -32,13 +44,16 @@ export interface ResultadoDmt {
   motivo: string | null
 }
 
-/** O local é uma ponta na pista que pede a estaca da própria viagem (pista num eixo). */
+/** O local é uma ponta que pede a estaca da própria viagem (pista ou empréstimo num eixo). */
 export function pedeEstaca(
   local: LocalDmt | null | undefined,
   tipoTrecho: (id: string) => 'eixo' | 'area' | null
 ): boolean {
   return (
-    !!local && local.tipo === 'pista' && !!local.trecho_id && tipoTrecho(local.trecho_id) === 'eixo'
+    !!local &&
+    ESTACA_NA_VIAGEM.has(local.tipo) &&
+    !!local.trecho_id &&
+    tipoTrecho(local.trecho_id) === 'eixo'
   )
 }
 
@@ -58,13 +73,13 @@ export function calcularDmt(a: {
   if (rota) return { km: arred(Number(rota.dmt_km)), via: 'rota', motivo: null }
   const ponto = (l: LocalDmt, estaca: number | null): number | null => {
     if (!l.trecho_id || a.tipoTrecho(l.trecho_id) !== 'eixo') return null
-    return l.tipo === 'pista' ? estaca : l.estaca_acesso_m
+    return ESTACA_NA_VIAGEM.has(l.tipo) ? estaca : l.estaca_acesso_m
   }
   const pc = ponto(o, a.estacaCarga)
   const pd = ponto(d, a.estacaDescarga)
   if (o.trecho_id && o.trecho_id === d.trecho_id && pc != null && pd != null) {
     const acesso = (l: LocalDmt): number =>
-      l.tipo === 'pista' ? 0 : Number(l.distancia_acesso_km ?? 0)
+      ESTACA_NA_VIAGEM.has(l.tipo) ? 0 : Number(l.distancia_acesso_km ?? 0)
     return {
       km: arred(acesso(o) + Math.abs(pc - pd) / 1000 + acesso(d)),
       via: 'geometria',

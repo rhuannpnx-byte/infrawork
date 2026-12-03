@@ -13,9 +13,10 @@ const L = (p: Partial<LocalDmt> & { id: string; tipo: string }): LocalDmt => ({
   ...p
 })
 const jazida = L({ id: 'J1', tipo: 'jazida', estaca_acesso_m: 1000, distancia_acesso_km: 2.5 })
-const caixa = L({
+const emprestimo = L({
   id: 'CE',
   tipo: 'caixa_emprestimo',
+  // o que vier de acesso no local não conta: o empréstimo é como a pista
   estaca_acesso_m: 3000,
   distancia_acesso_km: 0.3
 })
@@ -38,8 +39,23 @@ describe('DMT geométrica (mesma regra do banco)', () => {
   it('corte → aterro pelas duas estacas', () => {
     expect(dmt(pista, pista, 1500, 4200)).toEqual({ km: 2.7, via: 'geometria', motivo: null })
   })
-  it('caixa de empréstimo → aterro', () => {
-    expect(dmt(caixa, pista, null, 3500).km).toBe(0.8)
+  it('empréstimo → aterro: estaca livre na viagem, sem acesso', () => {
+    expect(dmt(emprestimo, pista, 3200, 3500)).toEqual({ km: 0.3, via: 'geometria', motivo: null })
+    expect(dmt(emprestimo, pista, null, 3500).motivo).toBe('Informe a estaca de carga.')
+    expect(pedeEstaca(emprestimo, tipoTrecho)).toBe(true)
+    expect(pedeEstaca(L({ id: 'CA', tipo: 'caixa_emprestimo', trecho_id: AREA }), tipoTrecho)).toBe(
+      false
+    )
+  })
+  it('pedreira é local fixo: estaca e distância do acesso', () => {
+    const pedreira = L({
+      id: 'PD',
+      tipo: 'pedreira',
+      estaca_acesso_m: 2000,
+      distancia_acesso_km: 1.2
+    })
+    expect(dmt(pedreira, pista, null, 2500).km).toBe(1.7)
+    expect(pedeEstaca(pedreira, tipoTrecho)).toBe(false)
   })
   it('distância fixa do par prevalece', () => {
     expect(dmt(usina, pista, null, 8000)).toEqual({ km: 18, via: 'rota', motivo: null })

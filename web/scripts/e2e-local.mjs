@@ -904,6 +904,31 @@ const f2 = (await sbAp.rpc('campo_registrar_foto', { _meta: meta })).data
 const [fotoRow] = await q('acompanhamento_foto', (t) => t.select('producao_id, item_orcamentario_id').eq('app_uuid', fotoUuid))
 check('foto registrada uma vez, ligada ao lançamento do campo', f1?.duplicada === false && f2?.duplicada === true && fotoRow?.producao_id === campoRows[0].id && fotoRow?.item_orcamentario_id === svBase.id, JSON.stringify({ f1, f2, fotoRow }))
 await sbAp.auth.signOut()
+
+// migração 0086: o empréstimo é um local por eixo, sem estaca nem acesso; a viagem informa a estaca de carga
+const [emp] = await q('transporte_local', (t) => t.insert({ obra_id: obraCampo.id, nome: 'Empréstimo', tipo: 'caixa_emprestimo', trecho_id: pista.id, estaca_acesso_m: 900, distancia_acesso_km: 0.3 }).select())
+const empSemEixo = await sb.from('transporte_local').insert({ obra_id: obraCampo.id, nome: 'Empréstimo solto', tipo: 'caixa_emprestimo' })
+const [pedreira] = await q('transporte_local', (t) => t.insert({ obra_id: obraCampo.id, nome: 'Pedreira Sul', tipo: 'pedreira', trecho_id: pista.id, estaca_acesso_m: 2000, distancia_acesso_km: 1.5 }).select())
+check(
+  'empréstimo sem estaca nem acesso no cadastro e só em eixo; pedreira é local fixo',
+  emp.estaca_acesso_m === null && Number(emp.distancia_acesso_km) === 0 && /precisa de um eixo/.test(empSemEixo.error?.message ?? '') && Number(pedreira.estaca_acesso_m) === 2000,
+  JSON.stringify({ emp: [emp.estaca_acesso_m, emp.distancia_acesso_km], semEixo: empSemEixo.error?.message, pedreira: pedreira.estaca_acesso_m })
+)
+const fichaEmp = uuid()
+const vEmp = { id: uuid(), item_orcamentario_id: svAterro.id, origem_id: emp.id, destino_id: destPista.id, quantidade: 12, estaca_descarga_m: 1200 }
+const fichaComEmp = (viagens) => ({ id: fichaEmp, obra_id: obraCampo.id, data: iso(ontem), veiculo_id: cam.id, motorista: 'Zé', viagens })
+const empSemEstaca = await sb.rpc('campo_sync_ficha', { _ficha: fichaComEmp([vEmp]) })
+await rpc('campo_sync_ficha', { _ficha: fichaComEmp([{ ...vEmp, estaca_carga_m: 400 }, { id: uuid(), item_orcamentario_id: svAterro.id, origem_id: pedreira.id, destino_id: destPista.id, quantidade: 12, estaca_descarga_m: 2500 }]) })
+const vsEmp = await q('viagem', (t) => t.select('origem_id, estaca_carga_m, dmt_km, dmt_origem').eq('ficha_id', fichaEmp))
+const dEmp = vsEmp.find((v) => v.origem_id === emp.id)
+const dPed = vsEmp.find((v) => v.origem_id === pedreira.id)
+check(
+  'viagem do empréstimo pede a estaca de carga e a DMT é só a diferença das estacas (0,8 km); a pedreira soma o acesso (1,5 + 0,5 = 2,0 km)',
+  /estaca de carga/.test(empSemEstaca.error?.message ?? '') && Number(dEmp?.estaca_carga_m) === 400 && Number(dEmp?.dmt_km) === 0.8 && dEmp?.dmt_origem === 'geometria' && dPed?.estaca_carga_m === null && Number(dPed?.dmt_km) === 2,
+  JSON.stringify({ semEstaca: empSemEstaca.error?.message?.slice(0, 80), vsEmp })
+)
+await q('viagem_ficha', (t) => t.delete().eq('id', fichaEmp).select())
+await q('transporte_local', (t) => t.delete().in('id', [emp.id, pedreira.id]).select())
 }
 
 // ── 10b. Indireto analítico (0076 e 0077): composição mês a mês no orçamento e no plano, em obra própria ──────────

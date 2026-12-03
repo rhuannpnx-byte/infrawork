@@ -811,15 +811,21 @@ try {
     estaca_acesso_m: 1000,
     distancia_acesso_km: 2.5
   })
+  // o empréstimo é um local por eixo, sem estaca nem acesso: a viagem informa a estaca (o que vier é ignorado)
   const caixa = await chamar('transporte', {
     acao: 'salvar_local',
     obra_id: O,
-    nome: 'Caixa de empréstimo CE-1',
+    nome: 'Empréstimo do eixo',
     tipo: 'caixa_emprestimo',
     trecho_id: principal.id,
     estaca_acesso_m: 4000,
     distancia_acesso_km: 0.3
   })
+  check(
+    'empréstimo sem estaca nem acesso no cadastro',
+    caixa.estaca_acesso_m == null && Number(caixa.distancia_acesso_km) === 0,
+    JSON.stringify([caixa.estaca_acesso_m, caixa.distancia_acesso_km])
+  )
   const bf = await chamar('transporte', {
     acao: 'salvar_local',
     obra_id: O,
@@ -871,11 +877,12 @@ try {
         estaca_descarga_m: 2700,
         quantidade: 12
       },
-      // caixa de empréstimo (0,3 km na estaca 4000) → aterro 3500: 0,8 km
+      // empréstimo na estaca 4300 (estaca livre, sem acesso) → aterro 3500: 0,8 km
       {
         item_orcamentario_id: sEsc.id,
         origem_id: caixa.id,
         destino_id: pista.id,
+        estaca_carga_m: 4300,
         estaca_descarga_m: 3500,
         quantidade: 12
       },
@@ -1607,7 +1614,9 @@ try {
         }
         const SEM = maisDias(hojeC, -((new Date(`${hojeC}T12:00:00Z`).getUTCDay() + 6) % 7))
         const PROX = maisDias(SEM, 7)
-        const hojeSP = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+        const hojeSP = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(
+          new Date()
+        )
         for (const [data, a, b] of [
           [maisDias(hojeSP, -2), 1300, 1500],
           [maisDias(hojeSP, -1), 1500, 1800]
@@ -1746,7 +1755,11 @@ try {
         )
         // a planilha no formato do centro de operação: título com a semana, a seção da frente com o cabeçalho e a
         // linha do item (rodovia pelo número do local, km na ordem, sentido pelos nomes dos lados, executor à esquerda)
-        const progXlsx = await chamar('programacao', { acao: 'planilha_xlsx', obra_id: OC, inicio: SEM })
+        const progXlsx = await chamar('programacao', {
+          acao: 'planilha_xlsx',
+          obra_id: OC,
+          inicio: SEM
+        })
         const wbProg = new ExcelJS.Workbook()
         await wbProg.xlsx.load(Buffer.from(progXlsx.base64, 'base64'))
         const abaProg = wbProg.worksheets[0]
@@ -1756,7 +1769,9 @@ try {
           'programacao: planilha_xlsx no formato do centro de operação (seção por frente, RODOVIA … OBS., executor à esquerda)',
           progXlsx.itens === 1 &&
             progXlsx.arquivo.startsWith('Programação ') &&
-            progXlsx.arquivo.endsWith(` semana ${SEM.slice(8, 10)}-${SEM.slice(5, 7)}-${SEM.slice(0, 4)}.xlsx`) &&
+            progXlsx.arquivo.endsWith(
+              ` semana ${SEM.slice(8, 10)}-${SEM.slice(5, 7)}-${SEM.slice(0, 4)}.xlsx`
+            ) &&
             String(abaProg?.getCell(1, 1).value).includes(`SEMANA DE ${dmaSem}`) &&
             abaProg?.getCell(4, 2).value === 'ROÇADA MECANIZADA' &&
             abaProg?.getCell(5, 2).value === 'RODOVIA' &&

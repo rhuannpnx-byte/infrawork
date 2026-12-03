@@ -408,11 +408,14 @@ export const transporte = ferramenta({
   nome: 'transporte',
   titulo: 'Locais de carga e descarga e distâncias fixas (DMT)',
   descricao:
-    'Origens e destinos das viagens (jazida, caixa_emprestimo, usina, central, bota_fora, deposito, pista, ' +
-    'outro). DMT da viagem = acesso(origem) + |estaca de carga - estaca de descarga| + acesso(destino), pelo ' +
-    'eixo do trecho. Local pista: só o trecho (eixo ou área); a viagem informa a estaca. Demais locais: ' +
-    'trecho (eixo) + estaca_acesso_m (onde o acesso encontra o eixo, em metros no trecho) + ' +
-    'distancia_acesso_km (do local ao eixo). Par que não se liga pelo eixo (usina distante, outro trecho): ' +
+    'Origens e destinos das viagens (jazida, pedreira, areal, usina, central, bota_fora, deposito, outro, e ' +
+    'pista e caixa_emprestimo). DMT da viagem = acesso(origem) + |estaca de carga - estaca de descarga| + ' +
+    'acesso(destino), pelo eixo do trecho. pista: só o trecho (eixo ou área); a viagem informa a estaca. ' +
+    'caixa_emprestimo (empréstimo): não se cadastra cada caixa; é um local por eixo, só com o trecho (eixo), ' +
+    'sem estaca nem distância de acesso, e a viagem informa a estaca de carga (estaca livre; DMT só pela ' +
+    'diferença das estacas). Locais fixos (jazida, pedreira, areal, usina…): trecho (eixo) + estaca_acesso_m ' +
+    '(onde o acesso encontra o eixo, em metros no trecho) + distancia_acesso_km (do local ao eixo). Par que não ' +
+    'se liga pelo eixo (usina distante, outro trecho): ' +
     'distância fixa (acao rota), que prevalece sobre o cálculo. acao: listar | salvar_local (cria sem id, ' +
     'edita com id) | excluir_local | rota (origem_id, destino_id, dmt_km; dmt_km null apaga).',
   entrada: {
@@ -423,6 +426,8 @@ export const transporte = ferramenta({
     tipo: z
       .enum([
         'jazida',
+        'pedreira',
+        'areal',
         'caixa_emprestimo',
         'usina',
         'central',
@@ -438,7 +443,9 @@ export const transporte = ferramenta({
       .min(0)
       .nullable()
       .optional()
-      .describe('metros no trecho (eixo) onde o acesso encontra o eixo; não vale para pista'),
+      .describe(
+        'metros no trecho (eixo) onde o acesso encontra o eixo; não vale para pista nem empréstimo'
+      ),
     distancia_acesso_km: z.number().min(0).optional().describe('do local até o eixo'),
     lat: z.number().nullable().optional(),
     lng: z.number().nullable().optional(),
@@ -530,12 +537,12 @@ const VIAGEM = z.object({
     .number()
     .nullable()
     .optional()
-    .describe('metros no trecho; obrigatória quando a origem é pista (eixo)'),
+    .describe('metros no trecho; obrigatória quando a origem é pista ou empréstimo (eixo)'),
   estaca_descarga_m: z
     .number()
     .nullable()
     .optional()
-    .describe('metros no trecho; obrigatória quando o destino é pista (eixo)'),
+    .describe('metros no trecho; obrigatória quando o destino é pista ou empréstimo (eixo)'),
   quantidade: z
     .number()
     .positive()
@@ -563,7 +570,7 @@ export const viagens = ferramenta({
   titulo: 'Fichas de viagem (transporte)',
   descricao:
     'Ficha diária de um veículo com as viagens. Cada viagem: origem e destino (obrigatórios), estaca de carga ' +
-    'e/ou descarga quando a ponta é pista e a quantidade na unidade do serviço (por peso, o ticket é ' +
+    'e/ou descarga quando a ponta é pista ou empréstimo e a quantidade na unidade do serviço (por peso, o ticket é ' +
     'obrigatório). O banco calcula a DMT (distância fixa do par; senão pelo eixo: acessos + ' +
     'diferença das estacas; dmt_origem rota | geometria | manual) e recusa a viagem sem DMT possível. A ' +
     'produção dos serviços por viagens é recomposta: uma por dia, serviço, local (a ponta na pista), equipe e ' +

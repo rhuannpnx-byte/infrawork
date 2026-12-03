@@ -82,10 +82,21 @@ export interface FleetSyncExecucao {
 }
 
 export type TipoLocalTransporte =
-  'jazida' | 'caixa_emprestimo' | 'usina' | 'central' | 'bota_fora' | 'deposito' | 'pista' | 'outro'
+  | 'jazida'
+  | 'pedreira'
+  | 'areal'
+  | 'caixa_emprestimo'
+  | 'usina'
+  | 'central'
+  | 'bota_fora'
+  | 'deposito'
+  | 'pista'
+  | 'outro'
 export const TIPO_LOCAL_LABEL: Record<TipoLocalTransporte, string> = {
   jazida: 'Jazida',
-  caixa_emprestimo: 'Caixa de empréstimo',
+  pedreira: 'Pedreira',
+  areal: 'Areal',
+  caixa_emprestimo: 'Empréstimo',
   usina: 'Usina',
   central: 'Central de concreto',
   bota_fora: 'Bota-fora',

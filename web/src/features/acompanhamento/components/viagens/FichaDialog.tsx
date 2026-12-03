@@ -179,7 +179,7 @@ function Form({
   const trechoDe = (id: string | null | undefined): (typeof trechos)[number] | undefined =>
     trechos.find((t) => t.id === id)
   const tipoTrecho = (id: string): 'eixo' | 'area' | null => trechoDe(id)?.tipo ?? null
-  /** eixo da ponta na pista (pede a estaca da viagem) */
+  /** eixo da ponta na pista ou no empréstimo (pede a estaca da viagem) */
   const eixoDaPonta = (localId: string): (typeof trechos)[number] | null => {
     const l = localDe(localId)
     return l && pedeEstaca(l, tipoTrecho) ? (trechoDe(l.trecho_id) ?? null) : null
@@ -451,7 +451,7 @@ function Form({
       return (
         <span
           className="text-xs text-text-muted"
-          title="Fora da pista vale a estaca do acesso cadastrada no local."
+          title="Nos locais fixos vale a estaca do acesso cadastrada no local."
         >
           Pelo acesso
         </span>
@@ -561,7 +561,11 @@ function Form({
                     <th scope="col" className={cn(TH, 'min-w-[160px]')}>
                       Origem
                     </th>
-                    <th scope="col" className={cn(TH, 'w-32')} title="Quando a origem é a pista">
+                    <th
+                      scope="col"
+                      className={cn(TH, 'w-32')}
+                      title="Quando a origem é a pista ou o empréstimo"
+                    >
                       Estaca de carga
                     </th>
                     <th scope="col" className={cn(TH, 'min-w-[160px]')}>

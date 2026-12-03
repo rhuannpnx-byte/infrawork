@@ -138,7 +138,7 @@ Este capítulo resume, na ordem certa, tudo o que é preciso para levar uma obra
 ## Acompanhamento e campo (engenheiro e apontadores)
 
 13. **Equipes e encarregados.** Cadastre as equipes e os encarregados, ligando cada encarregado às suas equipes (capítulo 9).
-14. **Origens e destinos.** Se houver transporte, cadastre a pista, as jazidas, os bota-foras e as usinas, com a estaca e a distância do acesso.
+14. **Origens e destinos.** Se houver transporte, crie a pista e o empréstimo de cada eixo e cadastre as jazidas, as pedreiras, os bota-foras e as usinas, com a estaca e a distância do acesso.
 15. **Apontadores.** Libere a obra para cada apontador e instale o aplicativo no celular dele (manual do aplicativo de campo).
 16. **Dia a dia.** A produção chega do campo; o escritório confere em **Acompanhamento › Produção**, corrige quando preciso e acompanha os painéis.
 

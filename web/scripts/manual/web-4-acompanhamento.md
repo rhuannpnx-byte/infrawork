@@ -122,7 +122,7 @@ O botão [[Exportar]] leva as viagens filtradas para uma planilha. No Excel, a a
 1. Clique em [[Nova ficha]], ou clique numa linha para abrir a ficha existente.
 2. Informe a **Data**, o **Veículo**, o **Motorista**, o **Encarregado** e a **Equipe**.
 3. Clique em [[Adicionar viagem]] para cada carga. A nova viagem repete os dados da anterior.
-4. Em cada viagem, informe o serviço, a origem, a estaca de carga (quando a origem é a pista), o destino, a estaca de descarga (quando o destino é a pista), a máquina que carregou, os horários, a quantidade, o material (quando a unidade dele é diferente da do serviço) e a nota ou o ticket.
+4. Em cada viagem, informe o serviço, a origem, a estaca de carga (quando a origem é a pista ou o empréstimo), o destino, a estaca de descarga (quando o destino é a pista ou o empréstimo), a máquina que carregou, os horários, a quantidade, o material (quando a unidade dele é diferente da do serviço) e a nota ou o ticket.
 5. Confira a **DMT (km)** e clique em [[Gravar ficha]].
 
 ![Ficha de viagens de um caminhão](ficha-viagens.jpg)
@@ -130,7 +130,7 @@ O botão [[Exportar]] leva as viagens filtradas para uma planilha. No Excel, a a
 ### Como a DMT é calculada
 
 1. Se existe uma **distância fixa** cadastrada para o par origem → destino, ela vale. O par tem sentido: A → B não vale para B → A.
-2. Se não, e se a origem e o destino estão no mesmo eixo, a DMT é o acesso da origem, mais a distância entre as estacas ao longo do eixo, mais o acesso do destino. A pista entra com a estaca da própria viagem e acesso zero.
+2. Se não, e se a origem e o destino estão no mesmo eixo, a DMT é o acesso da origem, mais a distância entre as estacas ao longo do eixo, mais o acesso do destino. A pista e o empréstimo entram com a estaca da própria viagem e acesso zero.
 3. Se nenhum dos dois casos se aplica, a viagem fica **sem DMT**.
 
 O lápis **Ajustar a DMT** permite digitar outra distância numa viagem; a calculada continua guardada ao lado, e a viagem aparece como **ajustada**. Os cadastros que alimentam a DMT ficam em **Origens e destinos** (seção 9.14).
@@ -311,8 +311,8 @@ Em **Acompanhamento › Origens e destinos** ficam os locais de carga e de desca
 
 ### Locais de carga e descarga
 
-1. Clique em [[Criar pista dos eixos]] para criar, de uma vez, um local **Pista** para cada eixo da obra. Na pista, a estaca é informada em cada viagem.
-2. Para os demais locais, informe o **Nome** (por exemplo, Jazida km 8), o **Tipo** (jazida, caixa de empréstimo, usina, central de concreto, bota-fora, depósito ou outro), o **Trecho**, a **Estaca do acesso**, onde o acesso encontra o eixo, e o **Acesso (km)**, a distância do local até o eixo.
+1. Clique em [[Criar pista e empréstimo dos eixos]] para criar, de uma vez, um local **Pista** e um local **Empréstimo** para cada eixo da obra. Neles, a estaca é informada em cada viagem e não há distância de acesso: o empréstimo não precisa de cadastro por caixa.
+2. Para os locais fixos, informe o **Nome** (por exemplo, Jazida km 8), o **Tipo** (jazida, pedreira, areal, usina, central de concreto, bota-fora, depósito ou outro), o **Trecho**, a **Estaca do acesso**, onde o acesso encontra o eixo, e o **Acesso (km)**, a distância do local até o eixo.
 3. Clique em [[Incluir local]].
 
 As alterações na tabela são gravadas ao sair do campo. Local que saiu de uso deve ser desmarcado em **Ativo**, para não perder o histórico das viagens.

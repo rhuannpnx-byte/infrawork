@@ -164,6 +164,8 @@ export interface OrigemDestinoDto {
   nome: string
   tipo:
     | 'jazida'
+    | 'pedreira'
+    | 'areal'
     | 'caixa_emprestimo'
     | 'usina'
     | 'central'

@@ -110,11 +110,16 @@ empresas conectadas. Empresa sem FleetHub cadastra a frota à mão.
 ## C-11 Viagens: DMT pelo eixo, quantidade lançada, sem hodômetro (0048, 0049)
 
 DMT = acesso(origem) + |estaca de carga − estaca de descarga| + acesso(destino), no mesmo trecho. Local **pista**
-(corte/aterro) entra com a estaca da própria viagem; os demais (jazida, **caixa de empréstimo**, bota-fora, usina,
+(corte/aterro) entra com a estaca da própria viagem; os demais (jazida, bota-fora, usina,
 central, depósito) com a estaca onde o acesso encontra o eixo (`estaca_acesso_m`) e a distância do acesso
 (`distancia_acesso_km`). A **distância fixa** do par (`transporte_rota`) prevalece sobre o cálculo — é para o par que
 não se liga pelo eixo. Sem nenhum dos dois o banco recusa a viagem. O ajuste manual (`dmt_manual`) fica marcado e a
 calculada é guardada ao lado (`dmt_calculada_km`); `dmt_origem` diz de onde veio (geometria, rota, manual).
+
+Desde a 0086 o **empréstimo** (`caixa_emprestimo`) segue a regra da pista: um local por eixo, sem estaca nem
+distância de acesso, e a viagem informa a estaca de carga (estaca livre). Só os locais fixos (jazida, pedreira, areal,
+usina, bota-fora…) têm cadastro com acesso. As caixas antigas viraram o empréstimo do eixo, com a estaca de cada uma
+copiada para as viagens.
 
 Origem e destino passam a ser obrigatórios. O local da produção continua sendo a ponta na pista (destino quando os dois
 são), para a recomposição por dia/serviço/local/equipe/encarregado.

@@ -255,9 +255,11 @@ conserva.memoria_salvar (a área de cada km e lado), conserva.mapa, conserva.pre
   (equipes, acao "apontar_encarregado", aponta false): o app de campo passa a pedir só a equipe no lançamento, e a
   prontidão da obra deixa de avisar sobre equipe sem encarregado.
 - **Viagens**: origem e destino obrigatórios. DMT = acesso da origem + |estaca de carga − estaca de descarga| +
-  acesso do destino, pelo eixo do mesmo trecho. Local pista entra com a estaca da viagem (estaca_carga_m /
-  estaca_descarga_m); jazida, caixa de empréstimo, bota-fora etc. entram com estaca_acesso_m + distancia_acesso_km
-  do cadastro (transporte). A distância fixa do par (transporte.rota) prevalece — use para pares fora do eixo.
+  acesso do destino, pelo eixo do mesmo trecho. Pista e empréstimo entram com a estaca da viagem (estaca_carga_m /
+  estaca_descarga_m), sem acesso: o empréstimo não tem cadastro de cada caixa, é um local por eixo
+  (caixa_emprestimo) e a viagem informa a estaca de carga. Jazida, pedreira, areal, usina, bota-fora etc. entram
+  com estaca_acesso_m + distancia_acesso_km do cadastro (transporte). A distância fixa do par (transporte.rota)
+  prevalece — use para pares fora do eixo.
   Sem nenhum dos dois, o banco recusa. DMT ajustada (dmt_manual) guarda a calculada ao lado. A quantidade é a que
   o usuário informa, na unidade do serviço: o sistema não aplica empolamento nem densidade (variam por material e
   ensaio) — pergunte, não presuma. Serviço medido por peso (parametros_servico.medicao_viagem) exige o ticket.

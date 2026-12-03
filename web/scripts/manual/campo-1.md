@@ -435,8 +435,8 @@ As viagens de serviço medido por peso não entram nessa troca: cada uma continu
 1. Toque em [[Nova viagem]] a cada carga entregue.
 2. Preencha:
    - **Serviço**, entre os lançados por viagens;
-   - **Origem** e **Destino**: jazida, caixa de empréstimo, usina, central de concreto, bota-fora, depósito ou a própria pista;
-   - **Estaca de carga**, quando a origem é a pista, e **Estaca de descarga**, quando o destino é a pista;
+   - **Origem** e **Destino**: jazida, pedreira, areal, usina, central de concreto, bota-fora, depósito, empréstimo ou a própria pista;
+   - **Estaca de carga**, quando a origem é a pista ou o empréstimo, e **Estaca de descarga**, quando o destino é a pista ou o empréstimo;
    - **Carregado por**, a máquina que carregou o caminhão, se houver;
    - **Quantidade**, na unidade do serviço. Já vem com a capacidade do cadastro do caminhão; altere só quando a carga for diferente;
    - **NF / ticket**. Quando o serviço é medido por peso, o **Ticket da balança** é obrigatório.
@@ -447,11 +447,11 @@ A hora não é digitada: o aplicativo registra como hora da descarga a hora do c
 
 A próxima viagem já vem com o serviço, a origem, o destino, as estacas e a máquina da anterior. Para repetir uma viagem, use o ícone de copiar no cartão dela: a cópia vem sem os horários e sem o ticket.
 
-Quando a origem ou o destino é a pista, o app pergunta a estaca antes de copiar, porque no dia a dia a carga seguinte tem a mesma origem e o mesmo destino e só a estaca anda. O campo já vem com a estaca da viagem copiada; use [[−]] e [[+]] para voltar ou avançar uma estaca (em eixo marcado em km ou em metros, o passo é de 20 m) ou digite o valor, e toque em [[Adicionar viagem]]. A distância de transporte é recalculada com a estaca nova. No serviço medido por peso, a mesma tela pede também a quantidade e o ticket da balança. Para mudar outro dado da cópia, toque em [[Mais campos]].
+Quando a origem ou o destino é a pista ou o empréstimo, o app pergunta a estaca antes de copiar, porque no dia a dia a carga seguinte tem a mesma origem e o mesmo destino e só a estaca anda. O campo já vem com a estaca da viagem copiada; use [[−]] e [[+]] para voltar ou avançar uma estaca (em eixo marcado em km ou em metros, o passo é de 20 m) ou digite o valor, e toque em [[Adicionar viagem]]. A distância de transporte é recalculada com a estaca nova. No serviço medido por peso, a mesma tela pede também a quantidade e o ticket da balança. Para mudar outro dado da cópia, toque em [[Mais campos]].
 
 ### A distância de transporte (DMT)
 
-A DMT é calculada a partir dos cadastros da obra: a distância do acesso da origem até o eixo, mais a distância entre as estacas ao longo do eixo, mais a distância do acesso do destino. Quando o engenheiro cadastrou uma distância fixa para o par de origem e destino, vale a distância fixa.
+A DMT é calculada a partir dos cadastros da obra: a distância do acesso da origem até o eixo, mais a distância entre as estacas ao longo do eixo, mais a distância do acesso do destino. Na pista e no empréstimo vale a estaca informada na viagem, sem acesso. Quando o engenheiro cadastrou uma distância fixa para o par de origem e destino, vale a distância fixa.
 
 Para corrigir a DMT de uma viagem, toque no lápis ao lado dela e digite a **DMT ajustada (km)**. A viagem fica marcada como ajustada, e o escritório vê a distância calculada ao lado. Tocar de novo no lápis volta para a DMT calculada.
 

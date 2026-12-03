@@ -41,7 +41,11 @@ export function AcompanhamentoTransportePage(): ReactNode {
   )
 }
 
-const TIPOS = Object.keys(TIPO_LOCAL_LABEL) as TipoLocalTransporte[]
+// o empréstimo não se cadastra um a um: é um por eixo, como a pista, e a viagem informa a estaca
+const TIPOS_CADASTRO = (Object.keys(TIPO_LOCAL_LABEL) as TipoLocalTransporte[]).filter(
+  (t) => t !== 'caixa_emprestimo'
+)
+const ESTACA_NA_VIAGEM: ReadonlySet<string> = new Set(['pista', 'caixa_emprestimo'])
 const txtKm = (v: number | null | undefined): string =>
   v == null ? '' : String(v).replace('.', ',')
 const ROTULO_COLUNA = 'text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
@@ -89,7 +93,7 @@ function Inner(): ReactNode {
   const [errosRota, setErrosRota] = useState<{ origem?: string; destino?: string; dmt?: string }>(
     {}
   )
-  const [incluindo, setIncluindo] = useState<null | 'local' | 'rota' | 'pistas'>(null)
+  const [incluindo, setIncluindo] = useState<null | 'local' | 'rota' | 'eixos'>(null)
   // linhas (locais e distâncias fixas) com gravação em andamento
   const [ocupados, setOcupados] = useState<ReadonlySet<string>>(new Set())
   const locais = data?.locais ?? []
@@ -161,27 +165,45 @@ function Inner(): ReactNode {
     if (ok) gravarRota(r, null)
   }
   const eixoNovo = trechoDe(novo.trecho)?.tipo === 'eixo' ? trechoDe(novo.trecho) : undefined
-  // cada eixo da obra vira um local de pista (a viagem informa a estaca nele)
-  const eixosSemPista = trechos.filter(
-    (t) => t.tipo === 'eixo' && !locais.some((l) => l.tipo === 'pista' && l.trecho_id === t.id)
-  )
-  const criarPistas = async (): Promise<void> => {
-    setIncluindo('pistas')
+  // cada eixo da obra vira um local de pista e um de empréstimo (a viagem informa a estaca neles)
+  const faltaNoEixo = (tipo: 'pista' | 'caixa_emprestimo'): ObraTrecho[] =>
+    trechos.filter(
+      (t) => t.tipo === 'eixo' && !locais.some((l) => l.tipo === tipo && l.trecho_id === t.id)
+    )
+  const eixosSemPista = faltaNoEixo('pista')
+  const eixosSemEmprestimo = faltaNoEixo('caixa_emprestimo')
+  const aCriar = eixosSemPista.length + eixosSemEmprestimo.length
+  const criarDosEixos = async (): Promise<void> => {
+    setIncluindo('eixos')
+    const nomes = new Set(locais.map((l) => l.nome))
+    const livre = (nome: string, alternativo: string): string =>
+      nomes.has(nome) ? alternativo : nome
     try {
       for (const t of eixosSemPista) {
-        const nomePista = locais.some((l) => l.nome === t.nome) ? `Pista ${t.nome}` : t.nome
+        const nomeLocal = livre(t.nome, `Pista ${t.nome}`)
+        nomes.add(nomeLocal)
         await salvarLocal.mutateAsync({
           obra_id: obraId,
-          nome: nomePista,
+          nome: nomeLocal,
           tipo: 'pista',
           trecho_id: t.id
         })
       }
-      toast.success(
-        `${contar(eixosSemPista.length, 'local de pista criado', 'locais de pista criados')} a partir dos eixos.`
-      )
+      for (const t of eixosSemEmprestimo) {
+        const nomeLocal = livre(`Empréstimo ${t.nome}`, `Empréstimo (${t.nome})`)
+        nomes.add(nomeLocal)
+        await salvarLocal.mutateAsync({
+          obra_id: obraId,
+          nome: nomeLocal,
+          tipo: 'caixa_emprestimo',
+          trecho_id: t.id
+        })
+      }
+      toast.success(`${contar(aCriar, 'local criado', 'locais criados')} a partir dos eixos.`)
     } catch (e) {
-      toast.error(`Não foi possível criar os locais de pista. ${(e as Error).message}`)
+      toast.error(
+        `Não foi possível criar a pista e o empréstimo dos eixos. ${(e as Error).message}`
+      )
     } finally {
       setIncluindo(null)
     }
@@ -270,8 +292,9 @@ function Inner(): ReactNode {
         <div className="flex shrink-0 flex-wrap items-end justify-between gap-x-4 gap-y-1">
           <p className="max-w-[75ch] text-sm text-text-muted">
             A distância média de transporte (DMT) da viagem soma o acesso da origem, a distância
-            pelo eixo entre as estacas e o acesso do destino. Fora da pista vale a estaca onde o
-            acesso encontra o eixo.
+            pelo eixo entre as estacas e o acesso do destino. Na pista e no empréstimo a viagem
+            informa a estaca, sem acesso; nos locais fixos, como jazida, pedreira e usina, vale a
+            estaca onde o acesso encontra o eixo.
           </p>
           <span role="status" aria-live="polite" className="text-sm text-text-muted">
             {salvando ? 'Salvando…' : ''}
@@ -291,17 +314,19 @@ function Inner(): ReactNode {
               className="min-h-0"
               corpoClassName="flex flex-col"
               acoes={
-                !ro && eixosSemPista.length > 0 ? (
+                !ro && aCriar > 0 ? (
                   <Button
                     size="sm"
                     variant="secondary"
                     disabled={incluindo !== null}
-                    onClick={() => void criarPistas()}
-                    title={`Cria um local de pista para: ${eixosSemPista.map((t) => t.nome).join(', ')}`}
+                    onClick={() => void criarDosEixos()}
+                    title={`Cria a pista e o empréstimo que faltam em: ${[
+                      ...new Set([...eixosSemPista, ...eixosSemEmprestimo].map((t) => t.nome))
+                    ].join(', ')}`}
                   >
-                    {incluindo === 'pistas'
+                    {incluindo === 'eixos'
                       ? 'Criando…'
-                      : `Criar pista dos eixos (${eixosSemPista.length})`}
+                      : `Criar pista e empréstimo dos eixos (${aCriar})`}
                   </Button>
                 ) : null
               }
@@ -319,7 +344,7 @@ function Inner(): ReactNode {
                     Nenhum local cadastrado.{' '}
                     {ro
                       ? 'Peça a quem administra a obra para cadastrar as origens e os destinos das viagens.'
-                      : 'Inclua abaixo as jazidas, usinas, bota-foras e a pista: são as origens e os destinos das viagens.'}
+                      : 'Crie a pista e o empréstimo dos eixos pelo botão acima e inclua abaixo as jazidas, pedreiras, usinas e bota-foras: são as origens e os destinos das viagens.'}
                   </Vazio>
                 ) : (
                   <table className="w-full min-w-[740px] text-sm">
@@ -369,21 +394,30 @@ function Inner(): ReactNode {
                               />
                             </td>
                             <td className="px-2 py-1">
-                              <Select
-                                value={l.tipo}
-                                disabled={ro}
-                                aria-label={`Tipo do local ${l.nome}`}
-                                onChange={(e) =>
-                                  salvar(l, { tipo: e.target.value as TipoLocalTransporte })
-                                }
-                                className="h-7 min-w-[7.5rem]"
-                              >
-                                {TIPOS.map((x) => (
-                                  <option key={x} value={x}>
-                                    {TIPO_LOCAL_LABEL[x]}
-                                  </option>
-                                ))}
-                              </Select>
+                              {l.tipo === 'caixa_emprestimo' ? (
+                                <span
+                                  className="whitespace-nowrap px-2"
+                                  title="O empréstimo é um por eixo, como a pista: a viagem informa a estaca de carga"
+                                >
+                                  {TIPO_LOCAL_LABEL.caixa_emprestimo}
+                                </span>
+                              ) : (
+                                <Select
+                                  value={l.tipo}
+                                  disabled={ro}
+                                  aria-label={`Tipo do local ${l.nome}`}
+                                  onChange={(e) =>
+                                    salvar(l, { tipo: e.target.value as TipoLocalTransporte })
+                                  }
+                                  className="h-7 min-w-[7.5rem]"
+                                >
+                                  {TIPOS_CADASTRO.map((x) => (
+                                    <option key={x} value={x}>
+                                      {TIPO_LOCAL_LABEL[x]}
+                                    </option>
+                                  ))}
+                                </Select>
+                              )}
                             </td>
                             <td className="px-2 py-1">
                               <Select
@@ -397,7 +431,7 @@ function Inner(): ReactNode {
                                   })
                                 }
                                 className="h-7 min-w-[7.5rem]"
-                                title="Na pista: a viagem informa a estaca e a produção cai no local"
+                                title="Na pista e no empréstimo: a viagem informa a estaca"
                               >
                                 <option value="">Sem trecho</option>
                                 {trechos.map((x) => (
@@ -407,7 +441,7 @@ function Inner(): ReactNode {
                                 ))}
                               </Select>
                             </td>
-                            {l.tipo === 'pista' ? (
+                            {ESTACA_NA_VIAGEM.has(l.tipo) ? (
                               <td colSpan={2} className="px-2 py-1 text-text-muted">
                                 Estaca informada em cada viagem
                               </td>
@@ -532,7 +566,7 @@ function Inner(): ReactNode {
                         setNovo({ ...novo, tipo: e.target.value as TipoLocalTransporte })
                       }
                     >
-                      {TIPOS.map((t) => (
+                      {TIPOS_CADASTRO.map((t) => (
                         <option key={t} value={t}>
                           {TIPO_LOCAL_LABEL[t]}
                         </option>
