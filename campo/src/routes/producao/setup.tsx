@@ -24,6 +24,7 @@ import {
   nomeDoContrato,
   nomeDoExecutor,
   obraComFrentes,
+  rotuloDoEquipamento,
   servicosLancaveis,
 } from '@/lib/frentes'
 import type { EncarregadoDto, EquipamentoDto, FrenteDto } from '@/types/dtos'
@@ -36,7 +37,7 @@ import { BannerDaProgramacao } from '@/features/programacao/BannerDaProgramacao'
  * de Equipes e encarregados, no web) a tela pede só a equipe, e o encarregado vem dela.
  *
  * Obra com frentes de serviço (a conserva): primeiro a frente. Na frente que lança por equipamento, o apontador
- * escolhe o equipamento pelo apelido ("TP 03") e a equipe vem dele (o encarregado, da equipe; na obra que aponta o
+ * escolhe o equipamento pelo prefixo da frota (o apelido, "TP 03", vem embaixo) e a equipe vem dele (o encarregado, da equipe; na obra que aponta o
  * encarregado ele aparece preenchido e pode ser trocado). Na frente que lança por equipe, como na obra comum.
  */
 export function ProducaoSetupRoute() {
@@ -98,7 +99,7 @@ export function ProducaoSetupRoute() {
   }
 
   function escolherEquipamento(e: EquipamentoDto) {
-    store.setEquipamento(e.id, e.apelido)
+    store.setEquipamento(e.id, rotuloDoEquipamento(e))
     const equipe = e.equipe_id ? todasEquipes.find((q) => q.id === e.equipe_id) : null
     // a equipe e o encarregado vêm do equipamento; sem equipe nele, o apontador escolhe a equipe
     store.setEquipe(equipe?.id ?? null, equipe?.nome ?? null)
@@ -241,11 +242,18 @@ export function ProducaoSetupRoute() {
         {porEquipamento && (
           <PickerField
             label="Equipamento"
-            value={equipamento ? equipamento.apelido : 'Selecionar…'}
+            value={equipamento ? rotuloDoEquipamento(equipamento) : 'Selecionar…'}
             onClick={() => setPicker('equipamento')}
             hint={
               equipamento
-                ? [equipamento.prefixo, equipamento.modelo].filter(Boolean).join(' · ')
+                ? [
+                    equipamento.apelido !== rotuloDoEquipamento(equipamento)
+                      ? equipamento.apelido
+                      : null,
+                    equipamento.modelo,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
                 : equipamentos.length === 0
                   ? 'A obra não tem equipamentos ativos no web'
                   : 'A equipe vem do equipamento'
@@ -378,10 +386,10 @@ export function ProducaoSetupRoute() {
           open
           title="Equipamento"
           items={equipamentos}
-          label={(e) => e.apelido}
+          label={(e) => rotuloDoEquipamento(e)}
           sublabel={(e) =>
             [
-              e.prefixo,
+              e.apelido !== rotuloDoEquipamento(e) ? e.apelido : null,
               e.modelo,
               e.equipe_id
                 ? (todasEquipes.find((q) => q.id === e.equipe_id)?.nome ?? null)
@@ -395,7 +403,7 @@ export function ProducaoSetupRoute() {
             setPicker(null)
           }}
           onDismiss={() => setPicker(null)}
-          searchHint="Buscar pelo apelido ou prefixo"
+          searchHint="Buscar pelo prefixo ou apelido"
           emptyMessage="A obra não tem equipamentos ativos"
         />
       )}

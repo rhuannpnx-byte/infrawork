@@ -8,7 +8,12 @@ import {
 import type { SugestaoDoLancamento } from '@/features/producao/ServicoFormSheet'
 import { apontaEncarregado, encarregadoDaEquipe, paraProducao, producaoLancadaFora } from '@/lib/equipes'
 import { rotuloLocal, textoDaPosicao } from '@/lib/estaca'
-import { equipamentosDaObra, nomeDoLado, obraComFrentes } from '@/lib/frentes'
+import {
+  equipamentosDaObra,
+  nomeDoLado,
+  obraComFrentes,
+  rotuloDoEquipamento,
+} from '@/lib/frentes'
 import type { LadoChave, LocalDto } from '@/types/dtos'
 import type { ItemProgramadoDto, SemanaProgramadaDto } from '@/types/programacao'
 import {
@@ -74,7 +79,7 @@ export function abrirSessaoDaProgramacao(
       ? equipamentosDaObra(catalogo).find((e) => e.id === item.equipamento_id)
       : null
     if (eq) {
-      store.setEquipamento(eq.id, eq.apelido)
+      store.setEquipamento(eq.id, rotuloDoEquipamento(eq))
       comEquipe(eq.equipe_id)
     }
   } else if (item.equipe_id && equipes.some((q) => q.id === item.equipe_id)) comEquipe(item.equipe_id)
