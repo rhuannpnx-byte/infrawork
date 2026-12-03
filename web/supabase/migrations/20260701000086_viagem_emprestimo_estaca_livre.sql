@@ -5,8 +5,8 @@
 -- e a viagem informa a estaca de carga. A DMT do empréstimo é só a distância entre as estacas, como pista a pista.
 --
 -- As caixas de empréstimo já cadastradas com estaca de acesso viram o empréstimo do eixo: cada viagem delas guarda
--- a estaca da caixa como estaca de carga e mantém a DMT gravada (fica como DMT ajustada; a calculada, sem o
--- acesso, vai ao lado). As caixas são apagadas. Caixa sem eixo (em área ou sem trecho) não tem como pedir estaca e
+-- a estaca da caixa como estaca de carga e a DMT é recalculada sem o acesso da caixa (a DMT ajustada à mão ou vinda
+-- de distância fixa fica como estava, como ajustada). As caixas são apagadas. Caixa sem eixo (em área ou sem trecho) não tem como pedir estaca e
 -- passa a "outro".
 --
 -- O Carreteiro do SIGA (fichas lançadas no SIGA) não passa por estas tabelas e não muda.
@@ -216,13 +216,16 @@ create temporary table _viagem_grupos on commit drop as
 select distinct v.obra_id, v.data, v.item_orcamentario_id, v.trecho_id, v.equipe_id, v.encarregado_id
   from public.viagem v join _emprestimo_conv c on c.antigo in (v.origem_id, v.destino_id);
 
--- a DMT gravada fica (ajustada); a calculada passa a ser sem o acesso da caixa
+-- a DMT calculada pelo eixo é refeita sem o acesso da caixa; a ajustada à mão e a da distância fixa (que sai com a
+-- caixa) ficam como estavam, marcadas como ajustadas
 update public.viagem v
-   set origem_id = c.novo, estaca_carga_m = c.estaca_acesso_m, dmt_manual = true, dmt_km = v.dmt_km
+   set origem_id = c.novo, estaca_carga_m = c.estaca_acesso_m,
+       dmt_manual = (v.dmt_manual or v.dmt_origem is distinct from 'geometria')
   from _emprestimo_conv c
  where v.origem_id = c.antigo;
 update public.viagem v
-   set destino_id = c.novo, estaca_descarga_m = c.estaca_acesso_m, dmt_manual = true, dmt_km = v.dmt_km
+   set destino_id = c.novo, estaca_descarga_m = c.estaca_acesso_m,
+       dmt_manual = (v.dmt_manual or v.dmt_origem is distinct from 'geometria')
   from _emprestimo_conv c
  where v.destino_id = c.antigo;
 

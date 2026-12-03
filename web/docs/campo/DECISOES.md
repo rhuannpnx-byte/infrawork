@@ -119,7 +119,7 @@ calculada é guardada ao lado (`dmt_calculada_km`); `dmt_origem` diz de onde vei
 Desde a 0086 o **empréstimo** (`caixa_emprestimo`) segue a regra da pista: um local por eixo, sem estaca nem
 distância de acesso, e a viagem informa a estaca de carga (estaca livre). Só os locais fixos (jazida, pedreira, areal,
 usina, bota-fora…) têm cadastro com acesso. As caixas antigas viraram o empréstimo do eixo, com a estaca de cada uma
-copiada para as viagens.
+copiada para as viagens e a DMT recalculada sem o acesso (a ajustada à mão ficou como estava).
 
 Origem e destino passam a ser obrigatórios. O local da produção continua sendo a ponta na pista (destino quando os dois
 são), para a recomposição por dia/serviço/local/equipe/encarregado.
