@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import { getModuleByKey, getModuleByRoute, isBareRoute, MODULES } from '@/config/modules'
 import { getTabRouter } from '@/app/tab-routers'
+import type { Permissoes } from '@/lib/permissoes'
 import type { Role } from '@/types/auth'
+import { moduloVisivel } from '@/types/module'
 import { storageKey } from '@/lib/storage-keys'
 
 /**
@@ -40,18 +42,21 @@ interface TabsStore {
    * abas persistidas de uma sessão god/adm não podem sobreviver ao login de um
    * cliente). Mantém sempre a Home. Chamado pelo auth-store ao autenticar.
    */
-  sanitizeForRole: (role: Role | null) => void
+  sanitizeForRole: (role: Role | null, permissoes?: Permissoes | null) => void
   /** Volta para apenas a aba Home (usado no logout). */
   resetToHome: () => void
 }
 
-/** Um módulo é visível para o papel? (mesma regra da PrimaryRail/sidebar). */
-function moduleVisibleForRole(moduleKey: string, role: Role | null): boolean {
+/** Um módulo é visível para o papel e o nível da empresa? (mesma regra da barra de módulos). */
+function moduleVisibleForRole(
+  moduleKey: string,
+  role: Role | null,
+  permissoes?: Permissoes | null
+): boolean {
   if (moduleKey === 'home') return true
   const mod = MODULES.find((m) => m.key === moduleKey)
   if (!mod) return false // módulo desconhecido → não mantém aba órfã
-  if (!mod.requiredRoles) return true
-  return !!role && mod.requiredRoles.includes(role)
+  return moduloVisivel(mod, role, permissoes)
 }
 
 const HOME_TAB_ID = 'tab-home'
@@ -255,9 +260,11 @@ export const useTabsStore = create<TabsStore>((set, get) => {
       persist()
     },
 
-    sanitizeForRole: (role) => {
+    sanitizeForRole: (role, permissoes) => {
       const state = get()
-      let tabs = withHome(state.tabs.filter((t) => moduleVisibleForRole(t.moduleKey, role)))
+      let tabs = withHome(
+        state.tabs.filter((t) => moduleVisibleForRole(t.moduleKey, role, permissoes))
+      )
       // Início SEMPRE em '/': o launcher não pode transformar a aba Início num
       // módulo (era o que fazia o Início "mostrar o calendário" no cliente).
       tabs = tabs.map((t) =>

@@ -79,6 +79,40 @@ export async function fn<T = unknown>(nome: string, body?: object): Promise<T> {
   return j as T
 }
 
+export type ModuloPermissao = 'orcamento' | 'planejamento' | 'acompanhamento' | 'gerencial'
+export type Permissoes = Record<ModuloPermissao, string>
+
+// os níveis mudam pouco (Gerencial › Permissões): guardados por sessão por 1 minuto
+const NIVEIS = new WeakMap<Ctx, { em: number; p: Promise<Permissoes> }>()
+
+/** O nível do usuário em cada módulo (matriz da empresa, migração 0089), lido do banco com a sessão dele. */
+export function minhasPermissoes(): Promise<Permissoes> {
+  const c = ctxAtual()
+  const guardado = NIVEIS.get(c)
+  if (guardado && Date.now() - guardado.em < 60_000) return guardado.p
+  const p = rpc<Permissoes>('minhas_permissoes')
+  NIVEIS.set(c, { em: Date.now(), p })
+  p.catch(() => NIVEIS.delete(c))
+  return p
+}
+
+const ROTULO_MODULO: Record<ModuloPermissao, string> = {
+  orcamento: 'Orçamento',
+  planejamento: 'Planejamento',
+  acompanhamento: 'Acompanhamento',
+  gerencial: 'Gerencial'
+}
+
+/** Recusa a ferramenta do módulo que a empresa deixou "sem acesso" para o perfil, como a tela. */
+export async function exigirModulo(modulo: ModuloPermissao): Promise<void> {
+  const p = await minhasPermissoes()
+  if (!p[modulo] || p[modulo] === 'nenhum')
+    throw new Error(
+      `O ${ROTULO_MODULO[modulo]} não está liberado para o seu perfil nesta empresa ` +
+        '(Gerencial › Permissões). Peça ao administrador da empresa.'
+    )
+}
+
 /** RPC como o usuário; erro do banco vira exceção com a mensagem original. */
 export async function rpc<T = unknown>(
   nome: string,

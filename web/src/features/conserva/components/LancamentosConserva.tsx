@@ -48,7 +48,7 @@ import {
 } from '@/lib/xlsx/conserva/layouts'
 import { contar, rotuloLado } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import {
   carregarLancamentosConserva,
   useContratos,
@@ -114,8 +114,7 @@ function celula(v: string | number | null, c: ColunaLayout): ReactNode {
 
 export function LancamentosConserva(): ReactNode {
   const { obraId, obra } = useCurrentScope()
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const ro = role === 'apoio' || role === 'cliente'
+  const ro = !usePermissao('acompanhamento').edita
   const contratos = useContratos(obraId)
   const frentes = useFrentes(obraId)
   const servicos = useServicosConserva(obraId)

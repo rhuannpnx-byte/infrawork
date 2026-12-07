@@ -35,6 +35,7 @@ export async function depois(planId: string, recalcular = true) {
 
 export const planos = ferramenta({
   nome: 'planos',
+  modulo: 'planejamento',
   titulo: 'Planos e linhas de base',
   descricao:
     'Planos de planejamento da obra. Só existe um plano em edição por obra; linhas de base (LB) são travadas e ' +
@@ -299,6 +300,7 @@ const CHAVES_CAMPOS = Object.keys(CAMPOS_TAREFA) as (keyof typeof CAMPOS_TAREFA)
 
 export const tarefas = ferramenta({
   nome: 'tarefas',
+  modulo: 'planejamento',
   titulo: 'Tarefas do cronograma',
   descricao:
     'Tarefas do plano em edição (lógica DynaRoad: serviço × locais × quantidades → tarefas). acao: listar | ' +
@@ -550,6 +552,7 @@ export const tarefas = ferramenta({
 
 export const dependencias = ferramenta({
   nome: 'dependencias_marcos',
+  modulo: 'planejamento',
   titulo: 'Dependências, marcos, limites de recurso e regras entre serviços',
   descricao:
     'acao: dependencias (lista) | dependencia (cria/edita: predecessora_id, sucessora_id, tipo FS|SS|FF|SF|EST, ' +
@@ -739,6 +742,7 @@ export const dependencias = ferramenta({
 
 export const cronograma = ferramenta({
   nome: 'cronograma',
+  modulo: 'planejamento',
   titulo: 'Cronograma (motor de cálculo)',
   descricao:
     'Motor do cronograma (o mesmo do web). acao: calcular (calcula e grava datas, folgas, caminho crítico e ' +

@@ -4,7 +4,7 @@
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { comCtx, type Ctx } from './contexto'
+import { comCtx, exigirModulo, type Ctx } from './contexto'
 import type { Ferramenta } from './ferramenta'
 import { FERRAMENTAS } from './ferramentas'
 import { GUIA } from './guia'
@@ -50,7 +50,10 @@ export function criarServidor(obterCtx: () => Promise<Ctx>): McpServer {
       async (args: Record<string, unknown>) => {
         try {
           const ctx = await obterCtx()
-          const r = await comCtx(ctx, () => f.executar(args as never))
+          const r = await comCtx(ctx, async () => {
+            if (f.modulo) await exigirModulo(f.modulo)
+            return f.executar(args as never)
+          })
           return { content: [{ type: 'text' as const, text: texto(r) }] }
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e)

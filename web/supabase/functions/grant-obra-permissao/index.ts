@@ -9,7 +9,7 @@
 //   - Idempotente: se já existe vínculo, retorna 200.
 
 import { handlePreflight, json } from '../_shared/cors.ts'
-import { assertRole, resolveCaller } from '../_shared/auth.ts'
+import { assertGerencialEquipe, assertRole, resolveCaller } from '../_shared/auth.ts'
 
 Deno.serve(async (req) => {
   const pre = handlePreflight(req)
@@ -21,6 +21,8 @@ Deno.serve(async (req) => {
   const { caller, admin } = ctx
   const roleErr = assertRole(caller, ['god', 'adm', 'engenheiro'])
   if (roleErr) return roleErr
+  const gerErr = await assertGerencialEquipe(ctx)
+  if (gerErr) return gerErr
 
   let body: { obra_id?: string; user_id?: string }
   try {

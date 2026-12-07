@@ -25,7 +25,7 @@ import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { diaMesBR, hojeLocalISO } from '@/lib/format/local-date'
 import { contar, rotuloProgramacaoSituacao } from '@/lib/rotulos'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import type { ProgramacaoItemExecucao } from '@/types/programacao'
 import { km } from '../execucao'
 import { baixarPlanilhaProgramacao } from '../exportar'
@@ -57,8 +57,7 @@ const pctTexto = (v: number | null | undefined): string =>
 
 export function ProgramacaoSemanal(): ReactNode {
   const { obraId, obra } = useCurrentScope()
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const podePlanejar = role === 'god' || role === 'adm' || role === 'engenheiro'
+  const podePlanejar = usePermissao('acompanhamento').edita
   const [hoje] = useState(hojeLocalISO)
   const [aba, setAba] = useState<'semana' | 'executado'>('semana')
   const [inicio, setInicio] = useState(() => semanaPadrao(hoje))

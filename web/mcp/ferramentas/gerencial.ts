@@ -140,7 +140,12 @@ export const usuarios = ferramenta({
     'Usuários (só god e adm). Papéis: god, adm (empresa), engenheiro (obras liberadas), apoio (do engenheiro), ' +
     'cliente (só leitura), apontador (só o app de campo). acao: listar | criar (email, nome, papel, senha ≥ 10; ' +
     'sem SMTP, a senha é definida aqui) | editar (nome, papel, vínculos, ativo, nova senha) | excluir | ' +
-    'obras_do_usuario | conceder (libera a obra ao usuário) | revogar.',
+    'obras_do_usuario | conceder (libera a obra ao usuário) | revogar | permissoes (a matriz da empresa: o nível ' +
+    'do engenheiro e do apoio em cada módulo, com o padrão; só god e adm da empresa) | permissoes_definir ' +
+    '(celulas [{ perfil engenheiro|apoio, modulo orcamento|planejamento|acompanhamento|gerencial, nivel }]: ' +
+    'orçamento e planejamento nenhum|ver|editar, acompanhamento nenhum|ver|lancar|editar, gerencial nenhum|equipe ' +
+    '(só o engenheiro); o nível igual ao padrão volta a seguir o padrão; a 1ª chamada mostra o que muda, grava ' +
+    'com confirmar=true). Administrador fica no máximo; cliente e apontador não se configuram.',
   entrada: {
     acao: z.enum([
       'listar',
@@ -149,7 +154,9 @@ export const usuarios = ferramenta({
       'excluir',
       'obras_do_usuario',
       'conceder',
-      'revogar'
+      'revogar',
+      'permissoes',
+      'permissoes_definir'
     ]),
     id: z.string().uuid().optional().describe('usuário'),
     email: z.string().email().optional(),
@@ -161,11 +168,23 @@ export const usuarios = ferramenta({
     senha: z.string().min(10).optional(),
     ativo: z.boolean().optional(),
     obra_id: OBRA.optional(),
+    celulas: z
+      .array(
+        z.object({
+          perfil: z.enum(['engenheiro', 'apoio']),
+          modulo: z.enum(['orcamento', 'planejamento', 'acompanhamento', 'gerencial']),
+          nivel: z.enum(['nenhum', 'ver', 'lancar', 'editar', 'equipe'])
+        })
+      )
+      .optional()
+      .describe('permissoes_definir: as células que mudam'),
     confirmar: CONFIRMAR
   },
   destrutiva: true,
+  modulo: 'gerencial',
   cobre: {
-    tabelas: ['profiles', 'obra_permissoes'],
+    tabelas: ['profiles', 'obra_permissoes', 'empresa_permissao'],
+    rpcs: ['permissoes_empresa', 'permissoes_salvar'],
     funcoes: [
       'create-usuario',
       'update-usuario',
@@ -228,12 +247,50 @@ export const usuarios = ferramenta({
           obra_id: exigir(a.obra_id, 'obra_id', a.acao),
           user_id: id()
         })
+      case 'permissoes':
+        return rpc('permissoes_empresa', { _empresa_id: empresaDaMatriz(a.empresa_id) })
+      case 'permissoes_definir': {
+        const empresa = empresaDaMatriz(a.empresa_id)
+        const celulas = exigir(a.celulas, 'celulas', a.acao)
+        const atual = await rpc<{
+          celulas: Array<{ perfil: string; modulo: string; nivel: string; padrao: string }>
+        }>('permissoes_empresa', { _empresa_id: empresa })
+        const mudancas = celulas
+          .map((c) => {
+            const de = atual.celulas.find((x) => x.perfil === c.perfil && x.modulo === c.modulo)
+            return {
+              perfil: c.perfil,
+              modulo: c.modulo,
+              de: de?.nivel ?? null,
+              para: c.nivel,
+              padrao: de?.padrao ?? null
+            }
+          })
+          .filter((m) => m.de !== m.para)
+        if (mudancas.length === 0) return { nada_mudou: true, matriz: atual }
+        const pedido = pedirConfirmacao(a.confirmar, 'mudar as permissões por perfil da empresa', {
+          mudancas,
+          aviso:
+            'Vale na hora para todos os usuários desses perfis na empresa: o módulo em "nenhum" some do menu e ' +
+            'recusa gravação; em "ver" só consulta.'
+        })
+        if (pedido) return pedido
+        return rpc('permissoes_salvar', { _empresa_id: empresa, _celulas: celulas })
+      }
     }
   }
 })
 
+/** A empresa da matriz de permissões: a informada (god) ou a do usuário. */
+function empresaDaMatriz(informada: string | null | undefined): string {
+  const e = informada ?? ctxAtual().perfil.empresa_id
+  if (!e) throw new Error('Informe empresa_id (o administrador geral não tem empresa própria).')
+  return e
+}
+
 export const trechos = ferramenta({
   nome: 'trechos',
+  modulo: 'planejamento',
   titulo: 'Locais da obra (eixos e áreas)',
   descricao:
     'Locais da obra: eixos (com estaqueamento; posições em metros internos a partir do início) e áreas (OAE, ' +

@@ -33,6 +33,7 @@ async function obraTemplate(obraId: string) {
 
 export const orcamentoImportar = ferramenta({
   nome: 'orcamento_importar',
+  modulo: 'orcamento',
   titulo: 'Importar planilha orçamentária',
   descricao:
     'Sobe a planilha de venda da obra (etapas, receitas e o agrupamento das receitas em serviços com rateio), ' +
@@ -117,6 +118,7 @@ const TIPO_ITEM = z.enum(['etapa', 'receita'])
 
 export const orcamentoItens = ferramenta({
   nome: 'orcamento_itens',
+  modulo: 'orcamento',
   titulo: 'Planilha de venda (itens do orçamento)',
   descricao:
     'Itens da planilha de venda: etapas (agrupam) e receitas (têm unidade, quantidade e preço de venda). ' +
@@ -208,6 +210,7 @@ export const orcamentoItens = ferramenta({
 
 export const agrupadores = ferramenta({
   nome: 'agrupadores',
+  modulo: 'orcamento',
   titulo: 'Serviços (agrupadores) e rateio das receitas',
   descricao:
     'Serviços (servico_grupo) agrupam receitas da planilha de venda e ligam o custo a uma composição. ' +
@@ -369,6 +372,7 @@ export const agrupadores = ferramenta({
 
 export const orcamentoResumo = ferramenta({
   nome: 'orcamento_resumo',
+  modulo: 'orcamento',
   titulo: 'Resumo do orçamento (venda × custo)',
   descricao:
     'Consolidado do orçamento da obra: venda, custo e lucratividade por serviço (vw_orcamento_consolidado). acao: ler | recalcular (força o recálculo de custos do orçamento).',

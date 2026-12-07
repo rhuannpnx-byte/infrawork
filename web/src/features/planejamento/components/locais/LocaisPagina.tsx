@@ -28,7 +28,7 @@ import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { CadeiaTravaBanner } from '@/features/orcamento/components/CadeiaTravaBanner'
 import { useObra } from '@/features/gerencial/hooks'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { downloadBlob, nomeComStamp } from '@/lib/files/download'
 import { formatNumber } from '@/lib/format'
 import { gerarPlanilhaQuantidades } from '@/lib/quantidades/boq-xlsx'
@@ -77,8 +77,7 @@ const BOTAO_CELULA =
 export function LocaisPagina(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const readOnly = role === 'apoio'
+  const readOnly = !usePermissao('planejamento').edita
   const { data: trechos = [], isPending, error, refetch } = useObraTrechos(obraId)
   const { data: obra } = useObra(obraId)
   const { data: agrupadores = [] } = useAgrupadoresTrecho(obraId)
@@ -220,7 +219,7 @@ export function LocaisPagina(): ReactNode {
           </>
         }
       />
-      <CadeiaTravaBanner obraId={obraId} />
+      <CadeiaTravaBanner obraId={obraId} modulo="planejamento" />
       <div className="flex-1 overflow-auto">
         <div className="space-y-4 p-5">
           <p className="max-w-[75ch] text-sm text-text-muted">

@@ -40,6 +40,7 @@ const SEGMENTO = z.object({
 
 export const quantidadesLocais = ferramenta({
   nome: 'quantidades_locais',
+  modulo: 'planejamento',
   titulo: 'Quantidades por local (trechos)',
   descricao:
     'Quantidades de cada serviço distribuídas ao longo dos locais (eixos por estaca e áreas), como no DynaRoad. ' +
@@ -300,6 +301,7 @@ const DIA = z.object({ inicio: z.string().describe('HH:MM'), horas: z.number() }
 
 export const calendarios = ferramenta({
   nome: 'calendarios',
+  modulo: 'planejamento',
   titulo: 'Calendários de trabalho e chuvas',
   descricao:
     'Calendários da obra (semana-tipo de 7 dias começando na segunda: [{inicio "HH:MM", horas}], horas 0 = folga) ' +

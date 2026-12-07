@@ -11,7 +11,7 @@ import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { formatNumber } from '@/lib/format'
 import { contar, rotuloEstoqueStatus } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useAtivosEstoque } from '@/features/estoque/hooks/estoque'
 import { AtivoDialog } from '@/features/estoque/components/AtivoDialog'
 import { FichaAtivo } from '@/features/estoque/components/FichaAtivo'
@@ -68,9 +68,7 @@ type Dialogo =
 function Estoque(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const podeCadastrar = role === 'god' || role === 'adm' || role === 'engenheiro'
-  const podeLancar = podeCadastrar || role === 'apoio'
+  const { edita: podeCadastrar, lanca: podeLancar } = usePermissao('acompanhamento')
 
   const consulta = useAtivosEstoque(obraId)
   const todos = useMemo(() => consulta.data ?? [], [consulta.data])

@@ -27,7 +27,7 @@ import { Secao } from '@/components/ui/secao'
 import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
 import { Carregando, ErroConsulta } from '@/components/ui/estado'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useCpu, useCpus, usePublishCpu } from '@/features/orcamento/hooks/cpus'
 import { useRecursos } from '@/features/orcamento/hooks/recursos'
 import { useServicos } from '@/features/orcamento/hooks/servicos'
@@ -112,10 +112,9 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
   const navigate = useNavigate()
   const scope = useCurrentScope()
   const obraId = scope.obraId!
-  const role = useAuthStore((s) => s.profile?.role)
+  const podeOrcamento = usePermissao('orcamento').edita
   const { data: cadeiaTrava, isLoading: travaCarregando } = useCadeiaTrava(obraId)
-  const podeEditar =
-    (role === 'god' || role === 'adm' || role === 'engenheiro') && !travaCarregando && !cadeiaTrava
+  const podeEditar = podeOrcamento && !travaCarregando && !cadeiaTrava
   const isNew = !cpuId
 
   const { data: cpu, isLoading, error, refetch } = useCpu(cpuId)

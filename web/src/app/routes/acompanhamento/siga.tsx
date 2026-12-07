@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { Link2, RefreshCw, Unlink, UsersRound } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { RequireObra } from '@/components/layout/RequireObra'
-import { RequireRole } from '@/components/layout/RequireRole'
+import { RequirePermissao } from '@/components/layout/RequireRole'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo } from '@/components/ui/campo'
@@ -45,11 +45,11 @@ import {
  */
 export function AcompanhamentoSigaPage(): ReactNode {
   return (
-    <RequireRole allow={['god', 'adm', 'engenheiro']} pageTitle="Vínculo com o SIGA">
+    <RequirePermissao modulo="acompanhamento" nivel="editar" pageTitle="Vínculo com o SIGA">
       <RequireObra pageTitle="Vínculo com o SIGA">
         <Inner />
       </RequireObra>
-    </RequireRole>
+    </RequirePermissao>
   )
 }
 

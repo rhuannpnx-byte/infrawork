@@ -92,3 +92,21 @@ export function assertSameEmpresa(
   }
   return null
 }
+
+/**
+ * O engenheiro só cuida da própria equipe (apoio, apontadores, liberação de apontador na obra) com o Gerencial
+ * liberado para o perfil dele na empresa (Gerencial › Permissões, migração 0089). God e adm passam; os demais
+ * perfis já ficam de fora pelo `assertRole` de cada função. O nível vem do banco, com a sessão do caller.
+ */
+export async function assertGerencialEquipe(ctx: CallerContext): Promise<Response | null> {
+  if (ctx.caller.role !== 'engenheiro') return null
+  const { data, error } = await ctx.authed.rpc('nivel_modulo', { _modulo: 'gerencial' })
+  if (error) return json({ error: `Permissão: ${error.message}` }, 500)
+  if (data === 'nenhum' || !data) {
+    return json(
+      { error: 'O Gerencial não está liberado para o seu perfil nesta empresa. Peça ao administrador.' },
+      403
+    )
+  }
+  return null
+}

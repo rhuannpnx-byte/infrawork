@@ -21,7 +21,7 @@ import {
 import { Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '@/components/ui/dialog'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { usePlanOrc } from '@/features/orcamento/hooks/plan-orc'
 import {
   useAditivos,
@@ -68,8 +68,8 @@ const hojeISO = (): string => {
 function AditivosInner(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
-  const role = useAuthStore((s) => s.profile?.role)
-  const podeEditar = role === 'god' || role === 'adm' || role === 'engenheiro'
+  const podeOrcamento = usePermissao('orcamento').edita
+  const podeEditar = podeOrcamento
   const navigate = useNavigate()
 
   const consulta = useAditivos(obraId)

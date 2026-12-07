@@ -2,7 +2,7 @@ import { type ReactNode } from 'react'
 import { Navigate, useSearch } from '@tanstack/react-router'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { RequireObra } from '@/components/layout/RequireObra'
-import { RequireRole } from '@/components/layout/RequireRole'
+import { RequirePermissao } from '@/components/layout/RequireRole'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useIsMobile } from '@/hooks/useMediaQuery'
 import { cn } from '@/lib/utils'
@@ -20,11 +20,11 @@ interface BuscaLancar {
  */
 export function AcompanhamentoLancarPage(): ReactNode {
   return (
-    <RequireRole allow={['god', 'adm', 'engenheiro', 'apoio']} pageTitle="Lançar produção">
+    <RequirePermissao modulo="acompanhamento" nivel="lancar" pageTitle="Lançar produção">
       <RequireObra pageTitle="Lançar produção">
         <Inner />
       </RequireObra>
-    </RequireRole>
+    </RequirePermissao>
   )
 }
 

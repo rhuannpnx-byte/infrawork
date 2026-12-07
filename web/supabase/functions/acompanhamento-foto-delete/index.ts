@@ -3,9 +3,9 @@
 //
 // Soft delete (excluida_em/excluida_por) + remoção do arquivo no bucket.
 //
-// Permissão:
-//   - god/adm/engenheiro com acesso de escrita à obra: qualquer foto.
-//   - apoio: só fotos que ele mesmo enviou nas últimas 24 h (erro de campo).
+// Permissão (nível do perfil no Acompanhamento, Gerencial › Permissões):
+//   - editor do Acompanhamento na obra: qualquer foto.
+//   - lançador (o apoio, no padrão): só fotos que ele mesmo enviou nas últimas 24 h (erro de campo).
 
 import { handlePreflight, json } from '../_shared/cors.ts'
 import { assertRole, resolveCaller } from '../_shared/auth.ts'
@@ -41,23 +41,29 @@ Deno.serve(async (req) => {
   if (selErr) return json({ error: `Lookup: ${selErr.message}` }, 500)
   if (!fotos || fotos.length === 0) return json({ ok: true, removidas: 0, ja_excluidas: 0 })
 
+  // O editor do Acompanhamento remove qualquer foto da obra; quem só lança (o apoio, no padrão) remove as que
+  // enviou nas últimas 24 horas. O nível vem do banco (Gerencial › Permissões).
   const obrasUnicas = [...new Set(fotos.map((f) => f.obra_id as string))]
-  if (caller.role === 'apoio') {
-    for (const obraId of obrasUnicas) {
-      const accErr = await assertObraAccess(ctx, obraId, { write: false })
-      if (accErr) return accErr
-    }
+  const soAsProprias = new Set<string>()
+  for (const obraId of obrasUnicas) {
+    const naoGere = await assertObraAccess(ctx, obraId, { permissao: 'gerir' })
+    if (!naoGere) continue
+    const naoLanca = await assertObraAccess(ctx, obraId, { permissao: 'lancar' })
+    if (naoLanca) return naoLanca
+    soAsProprias.add(obraId)
+  }
+  if (soAsProprias.size > 0) {
     const limite = Date.now() - 24 * 60 * 60 * 1000
     const negadas = fotos.filter(
-      (f) => f.enviado_por !== caller.id || new Date(f.created_at as string).getTime() < limite
+      (f) =>
+        soAsProprias.has(f.obra_id as string) &&
+        (f.enviado_por !== caller.id || new Date(f.created_at as string).getTime() < limite)
     )
     if (negadas.length > 0) {
-      return json({ error: 'Apoio só pode remover fotos que enviou nas últimas 24 horas' }, 403)
-    }
-  } else {
-    for (const obraId of obrasUnicas) {
-      const accErr = await assertObraAccess(ctx, obraId, { write: true })
-      if (accErr) return accErr
+      return json(
+        { error: 'Quem lança remove só as fotos que enviou nas últimas 24 horas' },
+        403
+      )
     }
   }
 

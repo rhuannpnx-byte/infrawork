@@ -11,6 +11,7 @@ import { formatNumber } from '@/lib/format'
 import { dataBR, hojeLocalISO } from '@/lib/format/local-date'
 import { cn } from '@/lib/utils'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useAuthStore } from '@/stores/auth-store'
 import { useObraStore } from '@/stores/obra-store'
 import { useUIStore } from '@/stores/ui-store'
@@ -37,7 +38,6 @@ const PONTO_STATUS: Record<string, string> = {
   paralisado: 'bg-warn',
   concluido: 'bg-accent'
 }
-const PODE_LANCAR = ['god', 'adm', 'engenheiro', 'apoio']
 /** Sem lançamento por mais que isso, numa obra em andamento, pede atenção. */
 const DIAS_SEM_LANCAR = 7
 const DIAS_ATIVIDADE = 7
@@ -196,7 +196,7 @@ function Home(): ReactNode {
   const { obrasNaEmpresa, empresaId, obraId, isGod } = useCurrentScope()
   const { data: empresas = [] } = useEmpresas()
   const interno = !!role && role !== 'cliente'
-  const podeLancar = !!role && PODE_LANCAR.includes(role)
+  const podeLancar = usePermissao('acompanhamento').lanca
   const podeCadastrar = role === 'god' || role === 'adm'
   const hoje = hojeLocalISO()
   const [filtro, setFiltro] = useState<string>('todas')

@@ -32,7 +32,7 @@ import { contar, rotuloLado } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { kmDaPosicao, posicaoDoKm } from '@/lib/xlsx/conserva/layouts'
 import type { LocalMemoria } from '@/lib/xlsx/memoria/ler'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import type { ConservaMapaFiltro, PassoMapa } from '@/types/conserva-medicao'
 import { useFrentes, useServicosConserva } from '../../hooks'
 import { agruparDemandas, faixaDaPosicao, pontosMaisRepetidos } from '../agrupar'
@@ -78,8 +78,7 @@ const numCampo = (s: string): number | null => {
 
 export function MapaRodovia(): ReactNode {
   const { obraId } = useCurrentScope()
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const podePlanejar = role === 'god' || role === 'adm' || role === 'engenheiro'
+  const podePlanejar = usePermissao('acompanhamento').edita
   const trechos = useObraTrechos(obraId)
   const frentes = useFrentes(obraId)
   const servicos = useServicosConserva(obraId)

@@ -86,6 +86,7 @@ const COLUNAS_EXECUCAO =
 
 export const programacao = ferramenta({
   nome: 'programacao',
+  modulo: 'acompanhamento',
   titulo: 'Programação semanal das frentes de serviço',
   descricao:
     'Programação da semana (o cronograma que vai ao centro de operação do cliente), por frente, executor, local, ' +

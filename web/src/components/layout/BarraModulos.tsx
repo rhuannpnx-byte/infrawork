@@ -10,7 +10,7 @@ import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { moduleKeyForLocation, useActiveLocation, useTabsStore } from '@/stores/tabs-store'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { useResumoAlertas } from '@/features/acompanhamento/hooks/alertas'
-import { visibleFor, type ModuleConfig } from '@/types/module'
+import { moduloVisivel, visibleFor, type ModuleConfig } from '@/types/module'
 import { cn } from '@/lib/utils'
 
 const MODOS: { valor: ModoBarra; rotulo: string }[] = [
@@ -50,15 +50,14 @@ export function BarraModulos(): ReactNode {
   const pathname = useActiveLocation().split('?')[0]
   const ativo = moduleKeyForLocation(pathname) ?? 'home'
   const role = useAuthStore((s) => s.profile?.role ?? null)
+  const permissoes = useAuthStore((s) => s.permissoes)
   const tabs = useTabsStore((s) => s.tabs)
   const { obraId } = useCurrentScope()
   const alertas = useResumoAlertas(obraId, role !== 'cliente')
 
   const porChave = new Map<string, ModuleConfig>([
     [MODULO_INICIO.key, MODULO_INICIO],
-    ...MODULES.filter((m) => !m.requiredRoles || (role && m.requiredRoles.includes(role))).map(
-      (m) => [m.key, m] as const
-    )
+    ...MODULES.filter((m) => moduloVisivel(m, role, permissoes)).map((m) => [m.key, m] as const)
   ])
   const grupos = GRUPOS_BARRA.map((g) => ({
     ...g,
@@ -70,7 +69,9 @@ export function BarraModulos(): ReactNode {
     if (m.key === 'home') return '/'
     const aba = tabs.find((t) => t.moduleKey === m.key)
     if (aba) return aba.location
-    const primeira = visibleFor(m.sections, role).flatMap((s) => visibleFor(s.items, role))[0]
+    const primeira = visibleFor(m.sections, role).flatMap((s) =>
+      visibleFor(s.items, role, null, null, permissoes)
+    )[0]
     return primeira?.route ?? m.routePrefix
   }
   const abrir = (e: MouseEvent, m: ModuleConfig): void => {

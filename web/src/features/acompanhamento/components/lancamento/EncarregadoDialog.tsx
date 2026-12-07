@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import type { Encarregado } from '@/types/acompanhamento'
 import { useCreateEncarregado, useEncarregados, useUpdateEncarregado } from '../../hooks/lancamento'
 import { useEquipes, useVincularEquipesEncarregado } from '@/features/planejamento/hooks/equipes'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { mensagemErro } from '@/features/acompanhamento/lib/mensagem-erro'
 
 interface Props {
@@ -68,8 +68,7 @@ function FormDialog({
       : nomeRepetido !== null && nomeRepetido === nome.trim()
         ? 'Já existe um encarregado com esse nome nesta obra.'
         : null
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const podeVincular = role === 'god' || role === 'adm' || role === 'engenheiro'
+  const podeVincular = usePermissao('acompanhamento').edita
   const vincular = useVincularEquipesEncarregado()
   const { data: equipes = [], isSuccess: equipesProntas } = useEquipes(obraId)
   const { data: todos = [] } = useEncarregados(obraId, true)

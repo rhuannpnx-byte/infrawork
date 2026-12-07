@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ctxAtual } from '../contexto'
+import { ctxAtual, minhasPermissoes } from '../contexto'
 import { ferramenta } from '../ferramenta'
 import { ler, type Filtro } from '../lib/banco'
 import { LEGIVEIS } from '../cobertura'
@@ -8,20 +8,25 @@ export const quemSou = ferramenta({
   nome: 'quem_sou',
   titulo: 'Quem sou eu no InfraWork',
   descricao:
-    'Usuário conectado (nome, papel, empresa) e as obras que ele pode ver. Chame primeiro: quase todas as ' +
-    'ferramentas pedem obra_id. Papéis: god (tudo), adm (empresa), engenheiro (obras liberadas), apoio, ' +
-    'apontador (só lança), cliente (só lê).',
+    'Usuário conectado (nome, papel, empresa), as obras que ele pode ver e o nível dele em cada módulo ' +
+    '(permissoes: orcamento, planejamento, acompanhamento, gerencial = nenhum | ver | lancar | editar | equipe | ' +
+    'total, definidos pela empresa em Gerencial › Permissões). Chame primeiro: quase todas as ferramentas pedem ' +
+    'obra_id. Papéis: god (tudo), adm (empresa), engenheiro (obras liberadas), apoio, apontador (só lança), ' +
+    'cliente (só lê). Módulo em "nenhum": as ferramentas dele recusam; em "ver": só consulta.',
   entrada: {},
   leitura: true,
-  cobre: { tabelas: ['profiles', 'empresas', 'obras'] },
+  cobre: { tabelas: ['profiles', 'empresas', 'obras'], rpcs: ['minhas_permissoes'] },
   async executar() {
     const c = ctxAtual()
     const obras = await ler('obras', {
       colunas: 'id, codigo, nome, empresa_id, ativa, status',
       ordem: [{ coluna: 'codigo' }]
     })
-    const empresas = await ler('empresas', { colunas: 'id, nome' })
-    return { usuario: c.perfil, empresas, obras }
+    const [empresas, permissoes] = await Promise.all([
+      ler('empresas', { colunas: 'id, nome' }),
+      minhasPermissoes()
+    ])
+    return { usuario: c.perfil, permissoes, empresas, obras }
   }
 })
 

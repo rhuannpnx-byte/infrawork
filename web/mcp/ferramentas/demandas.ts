@@ -298,6 +298,7 @@ async function respostaXlsx(
 
 export const demandas = ferramenta({
   nome: 'demandas',
+  modulo: 'acompanhamento',
   titulo: 'Demandas do cliente: pedidos com prazo e atendimento',
   descricao:
     'Pedidos formais do cliente com prazo (termo de ocorrência do fiscal, levantamento de pontos, pedido do centro ' +
@@ -374,7 +375,7 @@ export const demandas = ferramenta({
     importacao_id: z.string().uuid().optional(),
     item_id: z.string().uuid().optional().describe('atender, reabrir e foto'),
     situacao_atendimento: SITUACAO_ITEM.optional().describe(
-      'atender: padrão atendido; cancelado só quem planeja'
+      'atender: padrão atendido; cancelado só o editor do Acompanhamento'
     ),
     obs: z.string().nullable().optional().describe('atender: observação do atendimento'),
     atendido_em: z.string().optional().describe('atender: quando foi feito (padrão agora)'),

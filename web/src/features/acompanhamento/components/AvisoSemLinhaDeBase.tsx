@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { AlertTriangle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useBaseline } from '@/features/planejamento/hooks'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 
 /**
  * O previsto (curva-S, previsto × realizado, avanço, alertas de prazo) vem só da linha de base vigente. Sem ela as
@@ -12,7 +12,7 @@ import { useAuthStore } from '@/stores/auth-store'
 export function AvisoSemLinhaDeBase({ obraId }: { obraId: string }): ReactNode {
   const navigate = useNavigate()
   const { data: lb, isLoading, error } = useBaseline(obraId)
-  const podePlanejar = useAuthStore((s) => !!s.profile && s.profile.role !== 'cliente')
+  const podePlanejar = usePermissao('planejamento').ve
   // o cliente não lê os planos: para ele a consulta vem vazia mesmo com linha de base vigente
   if (!podePlanejar || isLoading || error || (lb && !lb.provisoria)) return null
   return (

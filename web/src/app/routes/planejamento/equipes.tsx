@@ -5,7 +5,7 @@ import { EquipesEncarregados } from '@/features/planejamento/components/EquipesE
 export function PlanejamentoEquipesPage(): ReactNode {
   return (
     <RequireObra pageTitle="Equipes">
-      <EquipesEncarregados />
+      <EquipesEncarregados modulo="planejamento" />
     </RequireObra>
   )
 }

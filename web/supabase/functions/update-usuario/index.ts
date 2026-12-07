@@ -19,7 +19,7 @@
 // recalcula empresa_id/engenheiro_id de forma coerente com o role final.
 
 import { handlePreflight, json } from '../_shared/cors.ts'
-import { assertRole, resolveCaller, type Role } from '../_shared/auth.ts'
+import { assertGerencialEquipe, assertRole, resolveCaller, type Role } from '../_shared/auth.ts'
 
 type Body = {
   id?: string
@@ -49,6 +49,8 @@ Deno.serve(async (req) => {
   const { caller, admin } = ctx
   const roleErr = assertRole(caller, ['god', 'adm', 'engenheiro'])
   if (roleErr) return roleErr
+  const gerErr = await assertGerencialEquipe(ctx)
+  if (gerErr) return gerErr
 
   let body: Body
   try {

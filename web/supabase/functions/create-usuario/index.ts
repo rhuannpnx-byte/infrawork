@@ -23,7 +23,7 @@
 //   4. Em caso de falha no profile, deletar o auth.user (rollback manual)
 
 import { handlePreflight, json } from '../_shared/cors.ts'
-import { assertRole, resolveCaller, type Role } from '../_shared/auth.ts'
+import { assertGerencialEquipe, assertRole, resolveCaller, type Role } from '../_shared/auth.ts'
 
 type Body = {
   email?: string
@@ -52,6 +52,8 @@ Deno.serve(async (req) => {
   const { caller, admin } = ctx
   const roleErr = assertRole(caller, ['god', 'adm', 'engenheiro'])
   if (roleErr) return roleErr
+  const gerErr = await assertGerencialEquipe(ctx)
+  if (gerErr) return gerErr
 
   let body: Body
   try {

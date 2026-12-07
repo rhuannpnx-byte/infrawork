@@ -1,4 +1,13 @@
 import type { Capacidade } from '@/config/capacidades'
+import {
+  MODULOS_PERMISSAO,
+  nivelEdita,
+  nivelLanca,
+  nivelVe,
+  permissoesPadrao,
+  type ModuloPermissao,
+  type Permissoes
+} from '@/lib/permissoes'
 import type { Role } from './auth'
 import type { ObraModalidade } from './conserva'
 
@@ -22,6 +31,11 @@ export interface ModuleNavItem {
    * disponibilidade, as telas do plano saem do menu da obra de conserva). Sem a capacidade, nada muda.
    */
   ocultoPor?: { requer: Capacidade; modalidade: ObraModalidade[] }
+  /**
+   * Só aparece com este nível no módulo (Gerencial › Permissões): a tela que só serve a quem lança ou a quem edita.
+   * Vale junto com `requiredRoles`.
+   */
+  nivelMinimo?: { modulo: ModuloPermissao; nivel: 'lancar' | 'editar' }
 }
 
 export interface ModuleSection {
@@ -62,12 +76,14 @@ export function visibleFor<
     requer?: Capacidade
     modalidade?: ObraModalidade[]
     ocultoPor?: { requer: Capacidade; modalidade: ObraModalidade[] }
+    nivelMinimo?: { modulo: ModuloPermissao; nivel: 'lancar' | 'editar' }
   }
 >(
   items: T[],
   role: Role | null,
   capacidades?: Partial<Record<Capacidade, boolean>> | null,
-  modalidade?: ObraModalidade | null
+  modalidade?: ObraModalidade | null,
+  permissoes?: Permissoes | null
 ): T[] {
   // o que depende de capacidade só aparece com ela ligada; o que depende da modalidade, com a obra dela (enquanto
   // carrega, fica fora)
@@ -83,5 +99,35 @@ export function visibleFor<
       )
   )
   if (!role) return habilitados
-  return habilitados.filter((it) => !it.requiredRoles || it.requiredRoles.includes(role))
+  // sem os níveis da empresa (carregando), vale o padrão do perfil
+  const niveis = permissoes ?? permissoesPadrao(role)
+  return habilitados.filter(
+    (it) =>
+      (!it.requiredRoles || it.requiredRoles.includes(role)) &&
+      (!it.nivelMinimo ||
+        (it.nivelMinimo.nivel === 'editar'
+          ? nivelEdita(niveis[it.nivelMinimo.modulo])
+          : nivelLanca(niveis[it.nivelMinimo.modulo])))
+  )
+}
+
+/** O módulo da matriz de permissões que corresponde a um módulo do menu (Início e outros: nenhum). */
+export function moduloDaPermissao(chave: string): ModuloPermissao | null {
+  return (MODULOS_PERMISSAO as string[]).includes(chave) ? (chave as ModuloPermissao) : null
+}
+
+/**
+ * O módulo aparece para o usuário? O perfil precisa estar em `requiredRoles` (o que é do perfil, como o cliente só
+ * no Acompanhamento) e o nível da empresa no módulo não pode ser "sem acesso". Sem papel (carregando), esconde o que
+ * pede papel; sem os níveis, vale só o papel.
+ */
+export function moduloVisivel(
+  mod: { key: string; requiredRoles?: Role[] },
+  role: Role | null,
+  permissoes?: Permissoes | null
+): boolean {
+  if (mod.key === 'home') return true
+  if (mod.requiredRoles && (!role || !mod.requiredRoles.includes(role))) return false
+  const m = moduloDaPermissao(mod.key)
+  return !m || !permissoes || nivelVe(permissoes[m])
 }

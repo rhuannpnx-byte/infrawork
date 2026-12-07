@@ -15,7 +15,7 @@ import { DataTable } from '@/components/data-table/DataTable'
 import type { TableExportConfig } from '@/components/data-table/export-types'
 import { DateRangePopover } from '@/components/ui/DateRangePopover'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useProducao, type ProducaoFiltros } from '@/features/acompanhamento/hooks/producao'
 import { ProducaoDetailPanel } from '@/features/acompanhamento/components/producao/ProducaoDetailPanel'
 import {
@@ -51,8 +51,7 @@ function ProducaoInner(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
   const navigate = useNavigate()
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const podeLancar = role === 'god' || role === 'adm' || role === 'engenheiro' || role === 'apoio'
+  const podeLancar = usePermissao('acompanhamento').lanca
   const [filtros, setFiltros] = useState<ProducaoFiltros>({})
   const consulta = useProducao(obraId, filtros)
   const { data: rows = [], isLoading } = consulta

@@ -52,7 +52,8 @@ Deno.serve(async (req) => {
   const ctx = await resolveCaller(req)
   if (ctx instanceof Response) return ctx
   const { caller, admin } = ctx
-  const roleErr = assertRole(caller, ['god', 'adm', 'engenheiro'])
+  // quem edita o orçamento da obra decide o banco (pode_editar_orcamento, com o nível do perfil)
+  const roleErr = assertRole(caller, ['god', 'adm', 'engenheiro', 'apoio'])
   if (roleErr) return roleErr
 
   let body: {
@@ -76,7 +77,7 @@ Deno.serve(async (req) => {
   }
   if (itens.length > 5000) return json({ error: 'Limite de 5000 linhas por importação' }, 400)
 
-  const acc = await assertObraAccess(ctx, obra_id, { write: true })
+  const acc = await assertObraAccess(ctx, obra_id, { permissao: 'orcamento' })
   if (acc) return acc
 
   const t0 = Date.now()

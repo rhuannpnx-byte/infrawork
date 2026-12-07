@@ -4,6 +4,7 @@
  * para trás quando o sistema muda.
  */
 import { z } from 'zod'
+import type { ModuloPermissao } from './contexto'
 
 export interface Cobertura {
   tabelas?: string[]
@@ -21,6 +22,11 @@ export interface Ferramenta<S extends z.ZodRawShape = z.ZodRawShape> {
   /** apaga ou mexe em muita coisa: a 1ª chamada devolve o impacto; só grava com confirmar=true */
   destrutiva?: boolean
   cobre: Cobertura
+  /**
+   * Módulo do menu a que a ferramenta pertence: com o perfil "sem acesso" nele (Gerencial › Permissões), a
+   * ferramenta recusa, como a tela. A gravação o banco recusa de qualquer jeito, pelo nível.
+   */
+  modulo?: ModuloPermissao
   executar: (args: z.infer<z.ZodObject<S>>) => Promise<unknown>
 }
 

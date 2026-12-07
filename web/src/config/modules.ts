@@ -49,6 +49,18 @@ export const MODULES: ModuleConfig[] = [
             requiredRoles: ['god', 'adm']
           }
         ]
+      },
+      {
+        title: 'CONFIGURAÇÕES',
+        requiredRoles: ['god', 'adm'],
+        items: [
+          {
+            icon: 'key-round',
+            label: 'Permissões',
+            route: '/gerencial/permissoes',
+            requiredRoles: ['god', 'adm']
+          }
+        ]
       }
     ]
   },
@@ -139,7 +151,8 @@ export const MODULES: ModuleConfig[] = [
             label: 'Taxas',
             route: '/orcamento/taxas',
             requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro']
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            nivelMinimo: { modulo: 'orcamento', nivel: 'editar' }
           }
         ]
       }
@@ -380,7 +393,8 @@ export const MODULES: ModuleConfig[] = [
             label: 'Envio ao diário',
             route: '/acompanhamento/conserva/diario/envio',
             requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro'],
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            nivelMinimo: { modulo: 'acompanhamento', nivel: 'editar' },
             requer: 'diario_obra',
             modalidade: ['conserva']
           },
@@ -446,7 +460,8 @@ export const MODULES: ModuleConfig[] = [
             label: 'Vínculo com o SIGA',
             route: '/acompanhamento/siga',
             requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro'],
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            nivelMinimo: { modulo: 'acompanhamento', nivel: 'editar' },
             requer: 'integracao_siga'
           }
         ]

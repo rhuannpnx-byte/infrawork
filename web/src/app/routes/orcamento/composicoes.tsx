@@ -15,7 +15,7 @@ import { DataTable } from '@/components/data-table/DataTable'
 import { RequireObra } from '@/components/layout/RequireObra'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useCpus } from '@/features/orcamento/hooks/cpus'
 import { previewCascadeCpus } from '@/features/orcamento/hooks/cascade'
 import { supabase } from '@/lib/supabase/client'
@@ -39,7 +39,7 @@ export function ComposicoesPage(): ReactNode {
 function ComposicoesInner(): ReactNode {
   const navigate = useNavigate()
   const scope = useCurrentScope()
-  const role = useAuthStore((s) => s.profile?.role)
+  const podeOrcamento = usePermissao('orcamento').edita
   const obraId = scope.obraId!
 
   const { data: cpus = [], isLoading, error, refetch } = useCpus(obraId, null)
@@ -49,8 +49,7 @@ function ComposicoesInner(): ReactNode {
   const [bulkDeleting, setBulkDeleting] = useState(false)
 
   const { data: cadeiaTrava, isLoading: travaCarregando } = useCadeiaTrava(obraId)
-  const podeEditar =
-    (role === 'god' || role === 'adm' || role === 'engenheiro') && !travaCarregando && !cadeiaTrava
+  const podeEditar = podeOrcamento && !travaCarregando && !cadeiaTrava
 
   const handleBulkDelete = async (rows: CpuComServico[], clear: () => void): Promise<void> => {
     if (rows.length === 0) return

@@ -110,13 +110,13 @@ async function credencial(admin: Admin, empresa: string): Promise<{ integracao_i
   return d && cred ? { integracao_id: d.integracao_id, cred } : null
 }
 
-/** A obra, se quem chama planeja a obra (a regra é a do banco, perguntada com a sessão de quem chama). */
+/** A obra, se quem chama é editor do Acompanhamento dela (a regra é a do banco, perguntada com a sessão de quem chama). */
 async function daObra(
   ctx: CallerContext,
   obraId: string
 ): Promise<{ id: string; empresa_id: string; nome: string; codigo: string | null } | Response> {
   if (!obraId) return json({ ok: false, error: 'Informe a obra' }, 400)
-  const { data: pode, error } = await ctx.authed.rpc('pode_planejar_obra', { _obra_id: obraId })
+  const { data: pode, error } = await ctx.authed.rpc('pode_gerir_acompanhamento', { _obra_id: obraId })
   if (error) return json({ ok: false, error: `Permissão: ${error.message}` }, 500)
   if (pode !== true) return json({ ok: false, error: 'Sem permissão para o diário de obra desta obra' }, 403)
   const { data: obra } = await ctx.admin.from('obras').select('id, empresa_id, nome, codigo').eq('id', obraId).maybeSingle()

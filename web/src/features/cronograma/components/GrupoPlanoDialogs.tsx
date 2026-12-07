@@ -29,7 +29,7 @@ import { Calendar } from '@apex/calendar'
 import { segParaData, segParaTimestamp, isoParaSeg } from '../motor/tempo'
 import { fmtDataLonga, fmtDias } from '../visoes/formato'
 import { Campo, enterEnvia, useErroForm } from './campos'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 
 export type AlvoGrupo = { id: string } | { novo: true; pai: string | null }
 
@@ -242,10 +242,10 @@ function PlanoConteudo({
   const erro = useErroForm()
   const atualizar = useAtualizarPlano()
   const ro = somenteLeitura
-  const role = useAuthStore((s) => s.profile?.role ?? null)
+  const podePlanejar = usePermissao('planejamento').edita
   // linha de base: o cronograma é travado, mas a data de controle (uma leitura por cima dele) pode mudar
   const controle = p.modo === 'controle'
-  const roControle = role === null || role === 'apoio' || role === 'cliente'
+  const roControle = !podePlanejar
   const podeSalvar = p.is_baseline ? !roControle : !ro
 
   const salvar = async (): Promise<void> => {

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { RequireObra } from '@/components/layout/RequireObra'
-import { RequireRole } from '@/components/layout/RequireRole'
+import { RequirePermissao, RequireRole } from '@/components/layout/RequireRole'
 import { EmptyState } from '@/components/layout/EmptyState'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Carregando } from '@/components/ui/estado'
@@ -52,12 +52,12 @@ function RequireConectorDiario({ children }: { children: ReactNode }): ReactNode
 }
 
 /**
- * Envio ao sistema de diário de obra: o relatório do dia como vai lá, para conferir e aprovar. Quem planeja a obra
- * aprova e envia; a obra precisa estar ligada a uma obra de lá.
+ * Envio ao sistema de diário de obra: o relatório do dia como vai lá, para conferir e aprovar. O editor do
+ * Acompanhamento aprova e envia; a obra precisa estar ligada a uma obra de lá.
  */
 export function AcompanhamentoConservaDiarioEnvioPage(): ReactNode {
   return (
-    <RequireRole allow={['god', 'adm', 'engenheiro']} pageTitle="Envio ao diário">
+    <RequirePermissao modulo="acompanhamento" nivel="editar" pageTitle="Envio ao diário">
       <RequireObra pageTitle="Envio ao diário">
         <RequireConectorDiario>
           <RequireDiario>
@@ -65,6 +65,6 @@ export function AcompanhamentoConservaDiarioEnvioPage(): ReactNode {
           </RequireDiario>
         </RequireConectorDiario>
       </RequireObra>
-    </RequireRole>
+    </RequirePermissao>
   )
 }

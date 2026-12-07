@@ -37,6 +37,7 @@ function medidasDoTanque(dimensoes: unknown): {
 
 export const estoque = ferramenta({
   nome: 'estoque',
+  modulo: 'acompanhamento',
   titulo: 'Estoque (tanques e depósitos)',
   descricao:
     'Controle de estoque da obra. Ativo = tanque de material betuminoso (saldo em litros) ou depósito de agregado/' +

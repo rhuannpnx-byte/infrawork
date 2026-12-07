@@ -33,7 +33,7 @@ import { CadeiaTravaBanner } from '@/features/orcamento/components/CadeiaTravaBa
 import { useCadeiaTrava } from '@/features/planejamento/hooks/planejamentos'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useEmpresaAtual } from '@/hooks/useEmpresaAtual'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import {
   custoDoInsumo,
   custoPorMes,
@@ -176,11 +176,10 @@ function ItemValorFechado({
   voltar: ReactNode
   aoConverter: () => void
 }): ReactNode {
-  const role = useAuthStore((s) => s.profile?.role)
+  const podeOrcamento = usePermissao('orcamento').edita
   const { data: trava, isLoading: travaCarregando } = useCadeiaTrava(item.obra_id)
   const definir = useDefinirModoIndireto()
-  const pode =
-    (role === 'god' || role === 'adm' || role === 'engenheiro') && !travaCarregando && !trava
+  const pode = podeOrcamento && !travaCarregando && !trava
   const converter = async (): Promise<void> => {
     try {
       await definir.mutateAsync({ id: item.id, obra_id: item.obra_id, modo: 'analitico' })
@@ -234,13 +233,12 @@ function Editor({
   voltar: ReactNode
 }): ReactNode {
   const confirm = useConfirm()
-  const role = useAuthStore((s) => s.profile?.role)
+  const podeOrcamento = usePermissao('orcamento').edita
   const empresa = useEmpresaAtual()
   const scope = useCurrentScope()
   const obraId = item.obra_id
   const { data: trava, isLoading: travaCarregando } = useCadeiaTrava(obraId)
-  const podeEditar =
-    (role === 'god' || role === 'adm' || role === 'engenheiro') && !travaCarregando && !trava
+  const podeEditar = podeOrcamento && !travaCarregando && !trava
   const motivo = podeEditar
     ? undefined
     : travaCarregando

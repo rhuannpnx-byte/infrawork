@@ -7,7 +7,9 @@
 // da empresa não é ligada pela IA, esse caso roda inteiro com um usuário god e E2E_ANON (a chave pública do stack
 // local); sem isso, confere só as recusas. E as demandas do cliente (tipos, demanda com itens, importação, atendimento
 // com o lançamento e a foto, alerta de prazo e exclusão), na obra principal. E o diário de obra (proposta, rascunho,
-// aprovação, reabertura e exclusão; o conector do sistema de diário contra a API falsa, com god e E2E_ANON).
+// aprovação, reabertura e exclusão; o conector do sistema de diário contra a API falsa, com god e E2E_ANON). E as
+// permissões por perfil (Gerencial › Permissões): os níveis no quem_sou, a matriz da empresa, definir com
+// confirmação (e voltar ao que estava) e, com o apontador, a ferramenta de módulo sem acesso recusada.
 //
 //   node mcp/build.mjs --modo=local
 //   E2E_EMAIL=<adm> E2E_PASSWORD=<senha> [E2E_APONTADOR=<email> E2E_APONTADOR_SENHA=<senha>] [E2E_ANON=<chave>] //     node mcp/e2e-mcp.mjs
@@ -62,6 +64,55 @@ const guia = await c.readResource({ uri: 'infrawork://guia' })
 check('guia disponível', guia.contents[0].text.length > 500)
 const eu = await chamar('quem_sou')
 check('quem_sou', !!eu.usuario?.id && ['adm', 'god'].includes(eu.usuario.role), eu.usuario?.role)
+check(
+  'quem_sou: nível em cada módulo',
+  ['orcamento', 'planejamento', 'acompanhamento', 'gerencial'].every((m) => typeof eu.permissoes?.[m] === 'string'),
+  JSON.stringify(eu.permissoes)
+)
+
+// ── 0b. Permissões por perfil da empresa ──────────────────────────────────────────────────────────
+{
+  const EMPP = eu.usuario.empresa_id ?? eu.empresas[0]?.id
+  const m = await chamar('usuarios', { acao: 'permissoes', empresa_id: EMPP })
+  check('usuarios.permissoes: a matriz da empresa (3 perfis × 4 módulos)', m.celulas?.length === 12, String(m.celulas?.length))
+  const antes = m.celulas.find((x) => x.perfil === 'engenheiro' && x.modulo === 'orcamento')
+  const outro = antes.nivel === 'ver' ? 'editar' : 'ver'
+  const pedido = {
+    acao: 'permissoes_definir',
+    empresa_id: EMPP,
+    celulas: [{ perfil: 'engenheiro', modulo: 'orcamento', nivel: outro }]
+  }
+  const p = await chamar('usuarios', pedido)
+  const semMudar = await chamar('usuarios', { acao: 'permissoes', empresa_id: EMPP })
+  check(
+    'usuarios.permissoes_definir sem confirmar mostra o que muda e não grava',
+    p.precisa_confirmar === true &&
+      p.impacto?.mudancas?.length === 1 &&
+      semMudar.celulas.find((x) => x.perfil === 'engenheiro' && x.modulo === 'orcamento').nivel === antes.nivel,
+    JSON.stringify(p.impacto?.mudancas)
+  )
+  const g = await chamar('usuarios', { ...pedido, confirmar: true })
+  check(
+    'usuarios.permissoes_definir com confirmar grava',
+    g.celulas.find((x) => x.perfil === 'engenheiro' && x.modulo === 'orcamento').nivel === outro
+  )
+  const volta = await chamar('usuarios', {
+    ...pedido,
+    celulas: [{ perfil: 'engenheiro', modulo: 'orcamento', nivel: antes.nivel }],
+    confirmar: true
+  })
+  check(
+    'usuarios.permissoes_definir volta ao que estava',
+    volta.celulas.find((x) => x.perfil === 'engenheiro' && x.modulo === 'orcamento').nivel === antes.nivel
+  )
+  const inval = await tentar('usuarios', {
+    acao: 'permissoes_definir',
+    empresa_id: EMPP,
+    celulas: [{ perfil: 'apoio', modulo: 'gerencial', nivel: 'equipe' }],
+    confirmar: true
+  })
+  check('usuarios.permissoes_definir recusa nível que não vale', inval.erro && /não vale/.test(inval.texto), inval.texto.slice(0, 120))
+}
 
 // ── 1. Obra e local ────────────────────────────────────────────────────────────────────────────────
 const obra = await chamar('obras', {
@@ -2812,6 +2863,15 @@ try {
       r.erro && /permiss|policy|row-level|security/i.test(r.texto),
       r.texto.slice(0, 120)
     )
+    // o apontador não tem o Orçamento (fixo): a ferramenta do módulo recusa antes de ler
+    const o = await apt.tentar('orcamento_resumo', { obra_id: O })
+    check(
+      'apontador: ferramenta de módulo sem acesso recusada',
+      o.erro && /não está liberado/.test(o.texto),
+      o.texto.slice(0, 120)
+    )
+    const eu2 = await apt.chamar('quem_sou')
+    check('apontador: quem_sou com o Orçamento em nenhum', eu2.permissoes?.orcamento === 'nenhum', JSON.stringify(eu2.permissoes))
     await apt.c.close()
   }
 } finally {

@@ -274,6 +274,7 @@ function campos<T extends Record<string, unknown>>(a: T, chaves: readonly (keyof
 
 export const conserva = ferramenta({
   nome: 'conserva',
+  modulo: 'acompanhamento',
   titulo: 'Obra de conserva: contratos, frentes, serviços, equipamentos, mapa da rodovia e medição',
   descricao:
     'Cadastro da obra de conserva (obras.definir_modalidade "conserva"; a empresa precisa da capacidade conserva). ' +

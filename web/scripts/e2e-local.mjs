@@ -4493,6 +4493,210 @@ commit;`
   )
 }
 
+// ── 19. Permissões por perfil (migração 0089): a matriz da empresa vale no banco, nas funções e nas Edge Functions ─
+{
+  const { createClient: cc } = await import('@supabase/supabase-js')
+  const novoCliente = () => cc(URL, ANON, { auth: { persistSession: false, autoRefreshToken: false } })
+  const entrar = async (email, senha) => {
+    const c = novoCliente()
+    const { data, error } = await c.auth.signInWithPassword({ email, password: senha })
+    if (error) throw new Error(`login ${email}: ${error.message}`)
+    return { c, token: data.session.access_token }
+  }
+  const fnComo = async (tk, name, body) => {
+    const r = await fetch(`${URL}/functions/v1/${name}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tk}`, apikey: ANON, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {})
+    })
+    let j = null
+    try {
+      j = await r.json()
+    } catch {
+      /* corpo vazio */
+    }
+    return { status: r.status, j }
+  }
+  const SENHA = 'Senha-e2e-2026'
+  const mk = (papel, emp, extra = {}) =>
+    fn('create-usuario', {
+      email: `perm.${papel}.${STAMP}.${emp.id.slice(0, 4)}@e2e.local`,
+      nome: `${papel} permissões E2E`,
+      role: papel,
+      empresa_id: emp.id,
+      password: SENHA,
+      ...extra
+    })
+  const admP = await mk('adm', empresa)
+  const engP = await mk('engenheiro', empresa)
+  const apoioP = await mk('apoio', empresa, { engenheiro_id: engP.id })
+  const aptP = await mk('apontador', empresa)
+  const cliP = await mk('cliente', empresa)
+  const empOutra = await fn('create-empresa', { nome: `Permissões Outra ${STAMP}` })
+  const admOutra = await mk('adm', empOutra)
+  for (const p of [engP, aptP, cliP]) await fn('grant-obra-permissao', { obra_id: obraId, user_id: p.id })
+  const u = {}
+  for (const [k, p] of Object.entries({ admP, engP, apoioP, aptP, cliP, admOutra })) u[k] = await entrar(p.email, SENHA)
+  const niveis = async (k) => (await u[k].c.rpc('minhas_permissoes')).data
+  const definir = (celulas) => u.admP.c.rpc('permissoes_salvar', { _empresa_id: empresa.id, _celulas: celulas })
+  const PADRAO = {
+    engP: { orcamento: 'editar', planejamento: 'editar', acompanhamento: 'editar', gerencial: 'equipe' },
+    apoioP: { orcamento: 'ver', planejamento: 'ver', acompanhamento: 'lancar', gerencial: 'nenhum' },
+    aptP: { orcamento: 'nenhum', planejamento: 'nenhum', acompanhamento: 'lancar', gerencial: 'nenhum' },
+    cliP: { orcamento: 'nenhum', planejamento: 'nenhum', acompanhamento: 'ver', gerencial: 'nenhum' },
+    admP: { orcamento: 'editar', planejamento: 'editar', acompanhamento: 'editar', gerencial: 'total' }
+  }
+  const ordenado = (o) => JSON.stringify(Object.fromEntries(Object.entries(o ?? {}).sort(([a], [b]) => a.localeCompare(b))))
+  const igual = (a, b) => ordenado(a) === ordenado(b)
+
+  // 1. sem configuração, cada perfil recebe o padrão (o comportamento de antes da matriz); o /me também devolve
+  const semConfig = {}
+  for (const k of Object.keys(PADRAO)) semConfig[k] = await niveis(k)
+  const meEng = await fnComo(u.engP.token, 'me')
+  check(
+    'permissões: sem configuração cada perfil recebe o padrão, e o /me devolve os níveis',
+    Object.entries(PADRAO).every(([k, v]) => igual(semConfig[k], v)) && igual(meEng.j?.permissoes, PADRAO.engP),
+    JSON.stringify({ semConfig, me: meEng.j?.permissoes })
+  )
+
+  // 2. quem não é o administrador da empresa não lê nem muda a matriz; nível ou perfil que não vale é recusado
+  const celEng = [{ perfil: 'engenheiro', modulo: 'orcamento', nivel: 'ver' }]
+  const anonS = await novoCliente().rpc('permissoes_salvar', { _empresa_id: empresa.id, _celulas: celEng })
+  const anonL = await novoCliente().rpc('permissoes_empresa', { _empresa_id: empresa.id })
+  const anonN = await novoCliente().rpc('minhas_permissoes')
+  const outraS = await u.admOutra.c.rpc('permissoes_salvar', { _empresa_id: empresa.id, _celulas: celEng })
+  const outraL = await u.admOutra.c.rpc('permissoes_empresa', { _empresa_id: empresa.id })
+  const engS = await u.engP.c.rpc('permissoes_salvar', { _empresa_id: empresa.id, _celulas: celEng })
+  const engDireto = await u.engP.c.from('empresa_permissao').insert({ empresa_id: empresa.id, perfil: 'engenheiro', modulo: 'orcamento', nivel: 'ver' })
+  const admDireto = await u.admP.c.from('empresa_permissao').insert({ empresa_id: empresa.id, perfil: 'engenheiro', modulo: 'orcamento', nivel: 'ver' })
+  const invalido = await definir([{ perfil: 'apoio', modulo: 'gerencial', nivel: 'equipe' }])
+  const aptPerfil = await definir([{ perfil: 'apontador', modulo: 'acompanhamento', nivel: 'nenhum' }])
+  const cliPerfil = await definir([{ perfil: 'cliente', modulo: 'acompanhamento', nivel: 'nenhum' }])
+  const perfilNivelAnon = await novoCliente().rpc('nivel_modulo', { _modulo: 'orcamento' })
+  const perfilNivelEng = await u.engP.c.rpc('perfil_nivel', { _empresa: empresa.id, _perfil: 'engenheiro', _modulo: 'orcamento' })
+  check(
+    'permissões: sem login, outra empresa, o engenheiro, gravação direta, nível e perfil que não valem são recusados',
+    [anonS, anonL, anonN, outraS, outraL, engS, engDireto, admDireto, invalido, aptPerfil, cliPerfil, perfilNivelAnon, perfilNivelEng].every((r) => !!r.error),
+    [anonS, anonL, anonN, outraS, outraL, engS, engDireto, admDireto, invalido, aptPerfil, cliPerfil, perfilNivelAnon, perfilNivelEng].map((r) => r.error?.code ?? 'passou').join(',')
+  )
+
+  // 3. engenheiro visualizador do Orçamento e do Planejamento: lê, mas não grava (tabela, função e Edge Function)
+  const s3 = await definir([
+    { perfil: 'engenheiro', modulo: 'orcamento', nivel: 'ver' },
+    { perfil: 'engenheiro', modulo: 'planejamento', nivel: 'ver' }
+  ])
+  const n3 = await niveis('engP')
+  const itemUpd = await u.engP.c.from('item_orcamentario').update({ descricao: 'mudou' }).eq('id', wrapper.id).select('id')
+  const [recO] = await q('recurso', (t) => t.select('id, nome').eq('obra_id', obraId).limit(1))
+  const recUpd = await u.engP.c.from('recurso').update({ nome: 'mudou' }).eq('id', recO.id).select('id')
+  const planIns = await u.engP.c.from('planejamento').insert({ obra_id: obraId, nome: 'Plano do visualizador', data_referencia_inicio: '2026-11-02' }).select('id')
+  const planCop = await u.engP.c.rpc('planejamento_copiar', { _origem_id: plan.id, _nome: 'Cópia do visualizador', _inicio: null })
+  const impOrc = await fnComo(u.engP.token, 'import-orcamento', { obra_id: obraId, itens: [{ codigo: '9.9', descricao: 'x', unidade: 'm', quantidade: 1 }] })
+  const leItem = await u.engP.c.from('item_orcamentario').select('id').eq('obra_id', obraId).limit(1)
+  const lePlano = await u.engP.c.from('planejamento').select('id').eq('obra_id', obraId).limit(1)
+  const leRec = await u.engP.c.from('recurso').select('id').eq('obra_id', obraId).limit(1)
+  check(
+    'permissões: engenheiro visualizador do Orçamento e do Planejamento lê, mas não grava (tabela, função e importação)',
+    !s3.error && n3.orcamento === 'ver' && n3.planejamento === 'ver' &&
+      (itemUpd.error || (itemUpd.data ?? []).length === 0) && (recUpd.error || (recUpd.data ?? []).length === 0) &&
+      !!planIns.error && !!planCop.error && impOrc.status === 403 &&
+      (leItem.data ?? []).length === 1 && (lePlano.data ?? []).length === 1 && (leRec.data ?? []).length === 1,
+    JSON.stringify({ s3: s3.error?.message, n3, item: itemUpd.data?.length ?? itemUpd.error?.code, rec: recUpd.data?.length ?? recUpd.error?.code, plano: planIns.error?.code ?? 'gravou', copia: planCop.error?.code ?? 'copiou', imp: impOrc.status })
+  )
+
+  // 4. o mesmo engenheiro continua editor do Acompanhamento: equipe, frente, demanda, programação
+  const eqIns = await u.engP.c.from('equipe').insert({ obra_id: obraId, nome: `Equipe perm ${STAMP}`, tipo: 'Pavimentação', ordem: 99 }).select('id').single()
+  const frIns = await u.engP.c.from('obra_frente').insert({ obra_id: obraId, nome: `Frente perm ${STAMP}`, layout: 'contagem' }).select('id').single()
+  const tipoIns = await u.engP.c.rpc('demanda_tipos_salvar', { _obra_id: obraId, _tipos: [{ nome: `PERM${STAMP}`.slice(0, 20) }] })
+  const seg = new Date()
+  seg.setDate(seg.getDate() + ((8 - seg.getDay()) % 7 || 7))
+  const progIns = await u.engP.c.rpc('programacao_salvar', { _obra_id: obraId, _dados: { inicio: iso(seg) } })
+  check(
+    'permissões: o mesmo engenheiro ainda grava o que é do Acompanhamento (equipe, frente, tipo de demanda, programação)',
+    !eqIns.error && !frIns.error && !tipoIns.error && !progIns.error,
+    [eqIns.error?.message, frIns.error?.message, tipoIns.error?.message, progIns.error?.message].map((x) => x ?? 'ok').join(' / ')
+  )
+  if (eqIns.data) await sb.from('equipe').delete().eq('id', eqIns.data.id)
+  if (frIns.data) await sb.from('obra_frente').delete().eq('id', frIns.data.id)
+  if (progIns.data) await sb.from('programacao_semana').delete().eq('id', progIns.data)
+  const tipoCriado = (tipoIns.data ?? []).find((t) => t.nome?.startsWith('PERM'))
+  if (tipoCriado) await sb.rpc('demanda_tipos_salvar', { _obra_id: obraId, _tipos: [{ id: tipoCriado.id, remover: true }] })
+
+  // 5. lançador: lança, não programa nem cadastra frente, e só altera o que lançou
+  await definir([{ perfil: 'engenheiro', modulo: 'acompanhamento', nivel: 'lancar' }])
+  const reg = { obra_id: obraId, data: iso(ontem), item_orcamentario_id: wrapper.id, equipe_id: eqA.id, quantidade: 1, obs: `perm-${STAMP}` }
+  const meuLanc = await u.engP.c.rpc('producao_salvar', { _registros: [reg], _origem: 'app', _importacao_id: null })
+  const [doGod] = await q('acompanhamento_producao', (t) => t.insert({ ...reg, quantidade: 3 }).select('id'))
+  const meuId = meuLanc.data?.ids?.[0]
+  const altMeu = await u.engP.c.from('acompanhamento_producao').update({ quantidade: 2 }).eq('id', meuId).select('id')
+  const altOutro = await u.engP.c.from('acompanhamento_producao').update({ quantidade: 9 }).eq('id', doGod.id).select('id')
+  const exOutro = await u.engP.c.from('acompanhamento_producao').delete().eq('id', doGod.id).select('id')
+  const progLanc = await u.engP.c.rpc('programacao_salvar', { _obra_id: obraId, _dados: { inicio: iso(seg) } })
+  const frLanc = await u.engP.c.from('obra_frente').insert({ obra_id: obraId, nome: `Frente lançador ${STAMP}`, layout: 'contagem' })
+  check(
+    'permissões: lançador lança, altera o que lançou, não altera o dos outros, não programa nem cadastra frente',
+    !meuLanc.error && !!meuId && (altMeu.data ?? []).length === 1 && (altOutro.data ?? []).length === 0 && (exOutro.data ?? []).length === 0 &&
+      !!progLanc.error && !!frLanc.error,
+    JSON.stringify({ lanc: meuLanc.error?.message ?? meuId, meu: altMeu.data?.length, outro: altOutro.data?.length ?? altOutro.error?.code, ex: exOutro.data?.length, prog: progLanc.error?.code ?? 'gravou', frente: frLanc.error?.code ?? 'gravou' })
+  )
+  await sb.from('acompanhamento_producao').delete().in('id', [meuId, doGod.id].filter(Boolean))
+
+  // 6. visualizador do Acompanhamento (o apoio): lê, não lança e o app de campo não mostra a obra
+  const appAntes = (await u.apoioP.c.rpc('campo_obras')).data ?? []
+  await definir([{ perfil: 'apoio', modulo: 'acompanhamento', nivel: 'ver' }])
+  const leProd = await u.apoioP.c.from('acompanhamento_producao').select('id').eq('obra_id', obraId).limit(1)
+  const lancApoio = await u.apoioP.c.rpc('producao_salvar', { _registros: [reg], _origem: 'app', _importacao_id: null })
+  const appDepois = (await u.apoioP.c.rpc('campo_obras')).data ?? []
+  check(
+    'permissões: visualizador do Acompanhamento lê, não lança e a obra some do app de campo',
+    (leProd.data ?? []).length === 1 && !!lancApoio.error && appAntes.some((o) => o.id === obraId) && !appDepois.some((o) => o.id === obraId),
+    JSON.stringify({ le: leProd.data?.length, lanc: lancApoio.error?.code ?? 'lançou', antes: appAntes.length, depois: appDepois.length })
+  )
+
+  // 7. engenheiro sem o Gerencial: não cria usuário, não libera apontador na obra, não mexe na frota
+  await definir([{ perfil: 'engenheiro', modulo: 'gerencial', nivel: 'nenhum' }])
+  const criaApt = await fnComo(u.engP.token, 'create-usuario', { email: `perm.apt2.${STAMP}@e2e.local`, nome: 'Apontador 2', role: 'apontador', empresa_id: empresa.id, password: SENHA })
+  const libera = await fnComo(u.engP.token, 'grant-obra-permissao', { obra_id: obraId, user_id: aptP.id })
+  const revoga = await fnComo(u.engP.token, 'revoke-obra-permissao', { obra_id: obraId, user_id: aptP.id })
+  const frotaSem = await u.engP.c.from('frota_veiculo').insert({ empresa_id: empresa.id, prefixo: `PERM-${STAMP}`, tipo: 'basculante' })
+  await definir([{ perfil: 'engenheiro', modulo: 'gerencial', nivel: 'equipe' }])
+  const frotaCom = await u.engP.c.from('frota_veiculo').insert({ empresa_id: empresa.id, prefixo: `PERM-${STAMP}`, tipo: 'basculante' }).select('id').single()
+  check(
+    'permissões: engenheiro sem o Gerencial não cria usuário, não libera nem revoga apontador e não grava frota; com ele, grava',
+    criaApt.status === 403 && libera.status === 403 && revoga.status === 403 && !!frotaSem.error && !frotaCom.error,
+    JSON.stringify({ cria: criaApt.status, libera: libera.status, revoga: revoga.status, sem: frotaSem.error?.code ?? 'gravou', com: frotaCom.error?.message ?? 'ok' })
+  )
+  if (frotaCom.data) await sb.from('frota_veiculo').delete().eq('id', frotaCom.data.id)
+
+  // 8. apoio promovido a editor do Planejamento grava o plano
+  await definir([{ perfil: 'apoio', modulo: 'planejamento', nivel: 'editar' }])
+  const planApoio = await u.apoioP.c.from('planejamento').insert({ obra_id: obraId, nome: `Plano do apoio ${STAMP}`, data_referencia_inicio: '2026-11-02' }).select('id').single()
+  check('permissões: apoio promovido a editor do Planejamento grava o plano', !planApoio.error, planApoio.error?.message)
+  if (planApoio.data) await sb.from('planejamento').delete().eq('id', planApoio.data.id)
+
+  // 9. apontador e cliente não mudam com a configuração dos outros perfis
+  const [ap9, cl9] = [await niveis('aptP'), await niveis('cliP')]
+  check('permissões: apontador e cliente seguem fixos', igual(ap9, PADRAO.aptP) && igual(cl9, PADRAO.cliP), JSON.stringify({ ap9, cl9 }))
+
+  // 10. voltar ao padrão apaga as linhas: tudo como antes da matriz
+  const linhasAntes = (await u.admP.c.from('empresa_permissao').select('perfil, modulo, nivel').eq('empresa_id', empresa.id)).data ?? []
+  const volta = await definir([
+    { perfil: 'engenheiro', modulo: 'orcamento', nivel: 'editar' },
+    { perfil: 'engenheiro', modulo: 'planejamento', nivel: 'editar' },
+    { perfil: 'engenheiro', modulo: 'acompanhamento', nivel: 'editar' },
+    { perfil: 'apoio', modulo: 'acompanhamento', nivel: 'lancar' },
+    { perfil: 'apoio', modulo: 'planejamento', nivel: 'ver' }
+  ])
+  const linhasDepois = (await u.admP.c.from('empresa_permissao').select('perfil').eq('empresa_id', empresa.id)).data ?? []
+  const fim = {}
+  for (const k of Object.keys(PADRAO)) fim[k] = await niveis(k)
+  check(
+    'permissões: voltar ao padrão apaga as linhas e devolve o padrão a todos',
+    !volta.error && linhasAntes.length === 5 && linhasDepois.length === 0 && Object.entries(PADRAO).every(([k, v]) => igual(fim[k], v)),
+    JSON.stringify({ erro: volta.error?.message, antes: linhasAntes.length, depois: linhasDepois.length })
+  )
+}
+
 // ── 9. Excluir obra inteira: as travas de exclusão (aditivo aplicado, linha de base, cadeia) não impedem ────────
 const recDireto = await sb.from('recurso').delete().eq('obra_id', obraTr.id)
 check('fora da exclusão da obra, recurso usado em composição continua protegido', !!recDireto.error, recDireto.error?.message?.slice(0, 90))

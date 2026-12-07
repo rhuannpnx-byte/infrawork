@@ -42,7 +42,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Dropdown, DropdownItem, DropdownSeparator } from '@/components/ui/dropdown'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { cn } from '@/lib/utils'
 import { contar } from '@/lib/rotulos'
 import {
@@ -143,8 +143,7 @@ const ddmm = (d: number): string => {
 }
 
 export function CalendariosPagina({ obraId }: { obraId: string }): ReactNode {
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const ro = role === 'apoio' || role === 'cliente'
+  const ro = !usePermissao('planejamento').edita
   const q = useCalendariosObra(obraId)
   const [selId, setSelId] = useState<string | null>(null)
   const cals = q.data?.calendarios ?? []

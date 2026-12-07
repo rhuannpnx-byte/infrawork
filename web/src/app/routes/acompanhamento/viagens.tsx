@@ -17,6 +17,7 @@ import {
 } from '@/features/acompanhamento/lib/qdm-viagens'
 import { DateRangePopover } from '@/components/ui/DateRangePopover'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useAuthStore } from '@/stores/auth-store'
 import { formatNumber } from '@/lib/format'
 import { hojeLocalISO, dataBR as fmtBR } from '@/lib/format/local-date'
@@ -78,7 +79,7 @@ const menosDias = (iso: string, d: number): string => {
 function Inner(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
-  const role = useAuthStore((s) => s.profile?.role ?? null)
+  const { edita: editaTudo, lanca: podeLancar } = usePermissao('acompanhamento')
   const uid = useAuthStore((s) => s.profile?.id ?? null)
   const [de, setDe] = useState(menosDias(hojeLocalISO(), 6))
   const [ate, setAte] = useState(hojeLocalISO())
@@ -103,11 +104,7 @@ function Inner(): ReactNode {
     const t = trechos.find((x) => x.id === l?.trecho_id)
     return t && m !== null ? formatMarcadorCompacto(m, ctxObraTrecho(t)) : ''
   }
-  const podeEditar = (f: FichaViagens): boolean =>
-    role === 'god' ||
-    role === 'adm' ||
-    role === 'engenheiro' ||
-    (role === 'apoio' && f.criado_por === uid)
+  const podeEditar = (f: FichaViagens): boolean => editaTudo || (podeLancar && f.criado_por === uid)
 
   const linhas: LinhaTabela[] = (fichas.data ?? []).flatMap((f) =>
     f.viagens.map((v, i) => ({
@@ -369,7 +366,6 @@ function Inner(): ReactNode {
     }
   }
 
-  const podeLancar = role !== 'cliente'
   const novaFicha = podeLancar ? (
     <Button size="sm" onClick={() => setAberta({ ficha: null })}>
       <PlusCircle size={13} /> Nova ficha

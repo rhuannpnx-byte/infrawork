@@ -135,6 +135,7 @@ const salvar = async (registros: unknown[], origem: 'app' | 'importacao', import
 
 export const producao = ferramenta({
   nome: 'producao',
+  modulo: 'acompanhamento',
   titulo: 'Produção (lançamentos diários)',
   descricao:
     'Produção executada por dia, serviço, equipe, encarregado e local. acao: listar (período) | lancar | ' +
@@ -406,6 +407,7 @@ export const parametrosServico = ferramenta({
 
 export const transporte = ferramenta({
   nome: 'transporte',
+  modulo: 'acompanhamento',
   titulo: 'Locais de carga e descarga e distâncias fixas (DMT)',
   descricao:
     'Origens e destinos das viagens (jazida, pedreira, areal, usina, central, bota_fora, deposito, outro, e ' +
@@ -567,6 +569,7 @@ const VIAGEM = z.object({
 
 export const viagens = ferramenta({
   nome: 'viagens',
+  modulo: 'acompanhamento',
   titulo: 'Fichas de viagem (transporte)',
   descricao:
     'Ficha diária de um veículo com as viagens. Cada viagem: origem e destino (obrigatórios), estaca de carga ' +
@@ -648,6 +651,7 @@ export const viagens = ferramenta({
 
 export const frota = ferramenta({
   nome: 'frota',
+  modulo: 'gerencial',
   titulo: 'Frota (veículos) e FleetHub',
   descricao:
     'Veículos da empresa (caminhões, máquinas e tratores; tipo basculante, carreta, betoneira, pipa, caminhao, ' +
@@ -787,6 +791,7 @@ export const frota = ferramenta({
 
 export const alertas = ferramenta({
   nome: 'alertas',
+  modulo: 'acompanhamento',
   titulo: 'Alertas da obra',
   descricao:
     'Alertas automáticos (desvio de quantidade e de prazo, produtividade, sem foto, sem equipe, prazo de demanda do ' +
@@ -858,6 +863,7 @@ export const alertas = ferramenta({
 
 export const fotos = ferramenta({
   nome: 'fotos',
+  modulo: 'acompanhamento',
   titulo: 'Fotos da obra',
   descricao:
     'Relatório fotográfico. acao: listar (filtros de data, serviço, equipe, encarregado, produção, só com GPS; ' +

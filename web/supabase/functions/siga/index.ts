@@ -463,11 +463,11 @@ Deno.serve(async (req) => {
     }
   }
 
-  // ── ações da obra: quem planeja a obra ──
+  // ── ações da obra: o editor do Acompanhamento da obra ──
   if (ACOES_DA_OBRA.includes(acao)) {
     const obraId = String(body.obra_id ?? '')
     if (!obraId) return json({ ok: false, error: 'Informe a obra' }, 400)
-    const { data: pode, error: podeErr } = await ctx.authed.rpc('pode_planejar_obra', { _obra_id: obraId })
+    const { data: pode, error: podeErr } = await ctx.authed.rpc('pode_gerir_acompanhamento', { _obra_id: obraId })
     if (podeErr) return json({ ok: false, error: podeErr.message }, 500)
     if (pode !== true) return json({ ok: false, error: 'Sem permissão para vincular esta obra ao SIGA' }, 403)
     const { data: obra } = await admin.from('obras').select('empresa_id').eq('id', obraId).maybeSingle()

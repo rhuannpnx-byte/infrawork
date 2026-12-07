@@ -97,6 +97,7 @@ const nomeArquivoGrade = (codigo: string): string =>
 
 export const indiretos = ferramenta({
   nome: 'indiretos',
+  modulo: 'orcamento',
   titulo: 'Custos indiretos',
   descricao:
     'Itens de custo indireto da obra (mobilização, desmobilização, administração local, outros). Cada item tem ' +
@@ -405,6 +406,7 @@ export const indiretos = ferramenta({
 
 export const notasItem = ferramenta({
   nome: 'notas_item',
+  modulo: 'orcamento',
   titulo: 'Memória de cálculo, comentários e anexos de um item',
   descricao:
     'Documentação de um item do orçamento. acao: memoria (lê) | memoria_salvar (texto markdown e faixa de ' +
@@ -555,6 +557,7 @@ export const notasItem = ferramenta({
 
 export const aditivos = ferramenta({
   nome: 'aditivos',
+  modulo: 'orcamento',
   titulo: 'Aditivos contratuais',
   descricao:
     'Aditivos do contrato: depois do 1º aditivo, a planilha de venda só muda por aditivo. acao: listar | criar ' +
@@ -667,6 +670,7 @@ export const aditivos = ferramenta({
 
 export const reajustes = ferramenta({
   nome: 'reajustes',
+  modulo: 'orcamento',
   titulo: 'Reajustes de preço e data-base',
   descricao:
     'Reajuste da venda por índices. acao: data_base (define a data-base do orçamento) | listar | criar (data, ' +
@@ -807,6 +811,7 @@ export const reajustes = ferramenta({
 
 export const taxas = ferramenta({
   nome: 'taxas',
+  modulo: 'orcamento',
   titulo: 'Regimes de encargos e impostos',
   descricao:
     'Regimes de encargos/impostos da obra (ISS, PIS, COFINS, CSLL, IRPJ, CPRB, outros, em %). acao: listar | ' +

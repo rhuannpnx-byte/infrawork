@@ -37,6 +37,10 @@ Cada usuário tem um papel, e o papel decide o que ele vê. Itens de menu fora d
 
 Existe ainda o **administrador geral**, papel reservado à equipe do InfraWork, que cadastra as empresas clientes e atende todas elas.
 
+:::nota
+A tabela mostra o padrão do sistema. O administrador da empresa pode mudar o que o engenheiro e o apoio fazem em cada módulo em **Gerencial › Permissões** (veja Permissões, no capítulo Gerencial).
+:::
+
 ## O que você precisa para usar
 
 - Um computador com navegador atualizado: Google Chrome, Microsoft Edge, Firefox ou Safari.
@@ -271,7 +275,7 @@ Na página Início, o cliente vê os cartões das obras liberadas para ele, sem 
 
 # Gerencial
 
-O módulo **Gerencial** reúne os cadastros da empresa: usuários, obras, frota e integrações com outros sistemas. Ele é usado pelo administrador e, em parte, pelo engenheiro.
+O módulo **Gerencial** reúne os cadastros da empresa: usuários, obras, frota, integrações com outros sistemas e as permissões de cada perfil. Ele é usado pelo administrador e, em parte, pelo engenheiro.
 
 ## Visão geral do Gerencial
 
@@ -297,7 +301,7 @@ A lista mostra nome, papel, empresa, engenheiro responsável (no caso do apoio),
 Quem pode cadastrar:
 
 - o **administrador** cadastra administradores, engenheiros, apoios, clientes e apontadores;
-- o **engenheiro** cadastra os seus apoios e os apontadores, e pode redefinir a senha deles e liberar obras aos apontadores.
+- o **engenheiro** cadastra os seus apoios e os apontadores, e pode redefinir a senha deles e liberar obras aos apontadores, quando a empresa deixa o Gerencial liberado para ele (o padrão).
 
 ### Cadastrar um usuário
 
@@ -423,3 +427,36 @@ Para a empresa que também registra o diário de obra num sistema externo de di�
 3. [[Diagnóstico]] confere a conexão lendo o sistema externo, sem gravar nada lá.
 
 Com a empresa conectada, cada obra é ligada à obra correspondente de lá na própria página do diário. [[Desconectar]] apaga o token e desliga as obras; os diários continuam no InfraWork.
+
+## Permissões
+
+Em **Gerencial › Permissões** o administrador da empresa define o que o engenheiro e o apoio fazem em cada módulo. Sem nenhuma mudança vale o padrão do sistema, o da tabela de papéis do capítulo 1.
+
+![Permissões por perfil, com uma mudança ainda não salva](permissoes.jpg)
+
+| Módulo | Níveis que a empresa escolhe |
+|---|---|
+| Orçamento | Sem acesso, Visualizador, Editor |
+| Planejamento | Sem acesso, Visualizador, Editor |
+| Acompanhamento | Sem acesso, Visualizador, Lançador, Editor |
+| Gerencial (só o engenheiro) | Sem acesso, Só a própria equipe |
+
+- **Sem acesso:** o módulo some do menu e as páginas dele não abrem. Valores que outro módulo mostra continuam aparecendo, como o Acompanhamento em R$.
+- **Visualizador:** consulta tudo do módulo, sem alterar.
+- **Lançador** (Acompanhamento): lança produção, viagens, fotos e o diário, e corrige só o que lançou.
+- **Editor:** altera tudo do módulo. No Acompanhamento, também programa a semana, cadastra demandas, frentes, estoque e transporte, aprova o diário e mede a conserva.
+- **Só a própria equipe** (Gerencial): o engenheiro cadastra os seus apoios e apontadores, libera apontador nas obras e cuida da frota.
+
+Cada página segue o módulo do menu em que está: a programação, as demandas, o diário e a medição seguem o nível do Acompanhamento. **Equipes e encarregados** aparece no Planejamento e no Acompanhamento; em cada um vale o nível daquele módulo.
+
+Para mudar:
+
+1. Escolha o nível na coluna do perfil. Embaixo de cada campo aparece o que o nível permite e, quando ele foge do padrão, qual é o padrão.
+2. Confira a lista **O que muda ao salvar**.
+3. Clique em [[Salvar]]. A mudança vale na hora para todos os usuários do perfil na empresa; quem estiver com o sistema aberto vê o menu ajustado ao voltar para a janela.
+
+[[Restaurar o padrão]] volta todos os campos ao padrão do sistema, e é preciso salvar depois. [[Descartar]] desfaz o que ainda não foi salvo.
+
+:::nota
+O administrador fica sempre com acesso total, para a empresa não ficar sem quem configure. Cliente e apontador não se configuram. O app de campo segue o nível do Acompanhamento: quem é só visualizador não vê a obra no aplicativo.
+:::

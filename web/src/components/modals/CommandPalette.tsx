@@ -12,7 +12,8 @@ import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
 import { useModalidadeDoEscopo } from '@/features/conserva/modalidade'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { MODULES } from '@/config/modules'
-import { visibleFor } from '@/types/module'
+import { moduloVisivel, visibleFor } from '@/types/module'
+import { usePermissao } from '@/hooks/usePermissao'
 
 const GRUPO =
   '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.08em] [&_[cmdk-group-heading]]:text-text-dim'
@@ -40,6 +41,7 @@ export function CommandPalette(): ReactNode {
   const openModal = useUIStore((s) => s.openModal)
   const signOut = useAuthStore((s) => s.signOut)
   const role = useAuthStore((s) => s.profile?.role ?? null)
+  const permissoes = useAuthStore((s) => s.permissoes)
   const setObraId = useObraStore((s) => s.setObraId)
   const setEmpresaId = useObraStore((s) => s.setEmpresaId)
   const todasObras = useAuthStore((s) => s.obras)
@@ -52,6 +54,7 @@ export function CommandPalette(): ReactNode {
   const [busca, setBusca] = useState('')
   const caixa = useRef<HTMLDivElement>(null)
   useCamadaModal(open, caixa, { aoFechar: close, focoInicial: false })
+  const podeLancar = usePermissao('acompanhamento').lanca
 
   useEffect(() => {
     if (!open) {
@@ -66,8 +69,7 @@ export function CommandPalette(): ReactNode {
     close()
     fn()
   }
-  const modulos = visibleFor(MODULES, role)
-  const podeLancar = !!role && role !== 'cliente'
+  const modulos = MODULES.filter((m) => moduloVisivel(m, role, permissoes))
   // sem digitar, só as obras da empresa em uso; digitando, o god acha obra de qualquer empresa
   const obras = busca.trim() && isGod ? todasObras : obrasNaEmpresa
   const mostrarObras = busca.trim() ? obras.length > 0 : obrasNaEmpresa.length > 1 || !obraId
@@ -127,7 +129,7 @@ export function CommandPalette(): ReactNode {
               </Command.Item>
               {modulos.flatMap((m) =>
                 visibleFor(m.sections, role).flatMap((secao) =>
-                  visibleFor(secao.items, role, capacidades, modalidade).map((item) => {
+                  visibleFor(secao.items, role, capacidades, modalidade, permissoes).map((item) => {
                     const bloqueado = !!item.requiresObra && !obraId
                     return (
                       <Command.Item

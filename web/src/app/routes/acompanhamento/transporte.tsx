@@ -13,7 +13,7 @@ import { Secao } from '@/components/ui/secao'
 import { Select } from '@/components/ui/select'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import type { ObraTrecho } from '@/types/gerencial'
 import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
 import { ctxObraTrecho } from '@/features/planejamento/lib/trecho'
@@ -71,8 +71,7 @@ function lerEstaca(txt: string, t: ObraTrecho | undefined): { m: number | null; 
 function Inner(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const ro = !(role === 'god' || role === 'adm' || role === 'engenheiro')
+  const ro = !usePermissao('acompanhamento').edita
   const { data, isLoading, error, refetch } = useLocaisTransporte(obraId)
   const { data: trechos = [] } = useObraTrechos(obraId)
   const salvarLocal = useSalvarLocalTransporte()

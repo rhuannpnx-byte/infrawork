@@ -33,6 +33,7 @@ async function ctxTemplate(obraId: string) {
 
 export const recursos = ferramenta({
   nome: 'recursos',
+  modulo: 'orcamento',
   titulo: 'Recursos (insumos) e preços',
   descricao:
     'Insumos da obra: mão de obra (MO), máquinas e veículos (MVE), combustível, material e administração (ADM), ' +
@@ -197,6 +198,7 @@ const ITEM_COMPOSICAO = z.object({
 
 export const composicoes = ferramenta({
   nome: 'composicoes',
+  modulo: 'orcamento',
   titulo: 'Composições de custo (CPU)',
   descricao:
     'Composições (serviço de custo + CPU vigente + insumos). acao: listar | detalhe (insumos e custo ao vivo) | ' +
@@ -357,6 +359,7 @@ export const composicoes = ferramenta({
 
 export const servicosCatalogo = ferramenta({
   nome: 'servicos_catalogo',
+  modulo: 'orcamento',
   titulo: 'Catálogo de serviços de custo e vínculos de CPU',
   descricao:
     'Ajustes finos do catálogo de composições: editar um serviço de custo (nome, unidade, produção diária, ' +

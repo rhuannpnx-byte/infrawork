@@ -10,6 +10,7 @@ import {
 
 import { TabRoot } from './TabRoot'
 import { HomePage } from '@/app/routes/HomePage'
+import { RequireModulo } from '@/components/layout/RequireRole'
 
 // galeria dos componentes: só no servidor de desenvolvimento (o build de produção descarta o import)
 const GaleriaPage = import.meta.env.DEV
@@ -33,6 +34,10 @@ const GerencialFrotaPage = lazyRouteComponent(
 const GerencialIntegracoesPage = lazyRouteComponent(
   () => import('@/app/routes/gerencial/integracoes'),
   'GerencialIntegracoesPage'
+)
+const GerencialPermissoesPage = lazyRouteComponent(
+  () => import('@/app/routes/gerencial/permissoes'),
+  'GerencialPermissoesPage'
 )
 const ObrasPage = lazyRouteComponent(() => import('@/app/routes/gerencial/obras'), 'ObrasPage')
 const ObraDetailPage = lazyRouteComponent(
@@ -257,7 +262,11 @@ function buildRouteTree() {
   const gerencialLayout = createRoute({
     getParentRoute: () => rootRoute,
     path: 'gerencial',
-    component: () => <Outlet />
+    component: () => (
+      <RequireModulo modulo="gerencial">
+        <Outlet />
+      </RequireModulo>
+    )
   })
   const gerencialTree = gerencialLayout.addChildren([
     createRoute({ getParentRoute: () => gerencialLayout, path: '/', component: GerencialIndex }),
@@ -284,6 +293,11 @@ function buildRouteTree() {
     }),
     createRoute({
       getParentRoute: () => gerencialLayout,
+      path: 'permissoes',
+      component: GerencialPermissoesPage
+    }),
+    createRoute({
+      getParentRoute: () => gerencialLayout,
       path: 'obras/$id',
       component: ObraDetailPage
     })
@@ -293,7 +307,11 @@ function buildRouteTree() {
   const orcamentoLayout = createRoute({
     getParentRoute: () => rootRoute,
     path: 'orcamento',
-    component: () => <Outlet />
+    component: () => (
+      <RequireModulo modulo="orcamento">
+        <Outlet />
+      </RequireModulo>
+    )
   })
   const orcamentoObraLayout = createRoute({
     getParentRoute: () => orcamentoLayout,
@@ -373,7 +391,11 @@ function buildRouteTree() {
   const planejamentoLayout = createRoute({
     getParentRoute: () => rootRoute,
     path: 'planejamento',
-    component: () => <Outlet />
+    component: () => (
+      <RequireModulo modulo="planejamento">
+        <Outlet />
+      </RequireModulo>
+    )
   })
   // endereços antigos (abas salvas, favoritos) redirecionam para a tela atual
   const planejamentoTree = planejamentoLayout.addChildren([
@@ -475,7 +497,11 @@ function buildRouteTree() {
   const acompanhamentoLayout = createRoute({
     getParentRoute: () => rootRoute,
     path: 'acompanhamento',
-    component: () => <Outlet />
+    component: () => (
+      <RequireModulo modulo="acompanhamento">
+        <Outlet />
+      </RequireModulo>
+    )
   })
   const acompanhamentoTree = acompanhamentoLayout.addChildren([
     createRoute({

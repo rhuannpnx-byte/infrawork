@@ -14,7 +14,7 @@ import { ErroConsulta } from '@/components/ui/estado'
 import { Input } from '@/components/ui/input'
 import { Secao } from '@/components/ui/secao'
 import { Select } from '@/components/ui/select'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { formatNumber } from '@/lib/format/number'
 import { DESCRICAO_MODO_MEDICAO, contar, rotuloModoMedicao } from '@/lib/rotulos'
 import { MODOS_MEDICAO, quantidadeDigitada, type ModoMedicao } from '@/lib/medida/calculo'
@@ -73,8 +73,7 @@ function Marca({
 }
 
 export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode {
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const ro = role === 'apoio' || role === 'cliente'
+  const ro = !usePermissao('planejamento').edita
   const servicos = useServicosParametrizaveis(obraId)
   const parametros = useParametrosServicos(obraId)
   const materiais = useMateriaisObra(obraId)

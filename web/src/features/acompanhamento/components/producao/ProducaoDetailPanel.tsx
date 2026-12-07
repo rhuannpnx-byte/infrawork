@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { motivoDoErro } from '@/features/acompanhamento/lib/mensagem-erro'
 import { formatNumber, formatDateTimeShort } from '@/lib/format'
 import { contar } from '@/lib/rotulos'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useAuthStore } from '@/stores/auth-store'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useVinculoSiga } from '@/features/integracoes/hooks'
@@ -66,7 +67,7 @@ function Panel({
   const idBase = useId()
   const navigate = useNavigate()
   const confirm = useConfirm()
-  const role = useAuthStore((s) => s.profile?.role ?? null)
+  const { edita: editaTudo, lanca } = usePermissao('acompanhamento')
   const uid = useAuthStore((s) => s.profile?.id ?? null)
   const del = useDeleteLancamento()
   const { data: vinculoSiga } = useVinculoSiga(open ? p.obra_id : null)
@@ -81,10 +82,7 @@ function Panel({
     p.origem !== 'viagens' &&
     // o lançamento que veio do SIGA só muda aqui com a gravação ligada (a alteração vai para lá)
     (p.origem !== 'siga' || vinculoSiga?.gravacao === 'ligada') &&
-    (role === 'god' ||
-      role === 'adm' ||
-      role === 'engenheiro' ||
-      (role === 'apoio' && p.criado_por === uid))
+    (editaTudo || (lanca && p.criado_por === uid))
   const converteu = Number(p.fator_conversao ?? 1) !== 1
   const valor = converteu ? Number(p.qtd_convertida ?? 0) : Number(p.qtd ?? 0)
   const unidade = converteu ? p.unidade_plano : (p.unidade ?? p.unidade_plano)

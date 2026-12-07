@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { ErroConsulta } from '@/components/ui/estado'
 import { RequireObra } from '@/components/layout/RequireObra'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useIndireto, totalIndireto } from '@/features/orcamento/hooks/indireto'
 import { IndiretoTable } from '@/features/orcamento/components/IndiretoTable'
 import { NewIndiretoDialog } from '@/features/orcamento/modals/NewIndiretoDialog'
@@ -25,15 +25,14 @@ export function IndiretoPage(): ReactNode {
 
 function Indireto(): ReactNode {
   const scope = useCurrentScope()
-  const role = useAuthStore((s) => s.profile?.role)
+  const podeOrcamento = usePermissao('orcamento').edita
   const obraId = scope.obraId!
   const { data: indiretos = [], isLoading, error, refetch } = useIndireto(obraId)
   const [openNew, setOpenNew] = useState(false)
   const [editando, setEditando] = useState<ItemIndireto | null>(null)
 
   const { data: cadeiaTrava, isLoading: travaCarregando } = useCadeiaTrava(obraId)
-  const podeEditar =
-    (role === 'god' || role === 'adm' || role === 'engenheiro') && !travaCarregando && !cadeiaTrava
+  const podeEditar = podeOrcamento && !travaCarregando && !cadeiaTrava
   const total = totalIndireto(indiretos)
 
   const botaoNovo = podeEditar ? (

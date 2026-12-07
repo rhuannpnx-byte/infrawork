@@ -29,6 +29,7 @@ export const LEGIVEIS: string[] = [
   'empresas',
   'encargos_sociais_regime',
   'empresa_capacidade',
+  'empresa_permissao',
   'encarregado',
   'equipe',
   'fleet_obra',
@@ -168,6 +169,8 @@ export const RPCS_INDIRETAS: Record<string, string> = {
   excluir_obra: 'Edge Function delete-obra (obras.excluir)',
   planejamento_gravar_calculo: 'mcp/lib/motor.ts (recalcularPlano)',
   obra_equipes_vivas: 'carregarPlanoEntrada do web, dentro do motor',
+  minhas_permissoes:
+    'mcp/contexto.ts (minhasPermissoes): quem_sou e a checagem do módulo antes de cada ferramenta',
   acompanhamento_alertas_sincronizar:
     'Edge Function acompanhamento-alertas-recalcular (alertas.recalcular)'
 }
@@ -189,6 +192,12 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   pode_lancar_producao: RLS,
   pode_ver_acompanhamento: RLS,
   pode_ver_obra: RLS,
+  pode_operar_obra: RLS,
+  pode_gerir_acompanhamento: RLS,
+  nivel_modulo: RLS,
+  perfil_nivel: INTERNA,
+  permissao_padrao: INTERNA,
+  permissao_nivel_valido: INTERNA,
   recurso_obra: RLS,
   servico_obra: RLS,
   cpu_obra: RLS,

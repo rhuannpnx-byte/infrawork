@@ -23,7 +23,7 @@ import { formatNumber } from '@/lib/format'
 import { dataBR } from '@/lib/format/local-date'
 import { LAYOUTS } from '@/lib/xlsx/conserva/layouts'
 import { contar, rotuloFrenteExecutor, rotuloFrenteLayout, rotuloModoMedicao } from '@/lib/rotulos'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import type { ObraContrato } from '@/types/conserva'
 import { SecaoTiposDemanda } from '../demandas/components/TiposDemanda'
 import { SecaoItensMedicao } from '../disponibilidade/components/ItensMedicao'
@@ -61,8 +61,7 @@ type Dialogo =
 
 export function CadastroConserva(): ReactNode {
   const { obraId } = useCurrentScope()
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const ro = role === 'apoio' || role === 'cliente'
+  const ro = !usePermissao('acompanhamento').edita
   const contratos = useContratos(obraId)
   // a medição por disponibilidade é uma capacidade da empresa: sem ela, o cadastro fica como sempre foi
   const comDisp = useCapacidadesDoEscopo()?.conserva_disponibilidade === true
@@ -240,7 +239,7 @@ export function CadastroConserva(): ReactNode {
                   (c) => c.forma_medicao !== 'disponibilidade'
                 )}
                 servicos={servicos.data ?? []}
-                podeGravar={role === 'god' || role === 'adm' || role === 'engenheiro'}
+                podeGravar={!ro}
               />
             ) : null}
 
@@ -249,7 +248,7 @@ export function CadastroConserva(): ReactNode {
               <SecaoItensMedicao
                 obraId={obraId}
                 contratos={contratos.data ?? []}
-                podeGravar={role === 'god' || role === 'adm' || role === 'engenheiro'}
+                podeGravar={!ro}
               />
             ) : null}
 

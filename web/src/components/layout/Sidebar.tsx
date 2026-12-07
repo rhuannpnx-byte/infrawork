@@ -10,7 +10,7 @@ import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
 import { useModalidadeDoEscopo } from '@/features/conserva/modalidade'
 import { moduleKeyForLocation, useActiveLocation } from '@/stores/tabs-store'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
-import { visibleFor } from '@/types/module'
+import { moduloVisivel, visibleFor } from '@/types/module'
 import { storageKey } from '@/lib/storage-keys'
 import { cn } from '@/lib/utils'
 
@@ -34,6 +34,7 @@ export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }): ReactNode {
   const pathname = useActiveLocation().split('?')[0]
   const openModal = useUIStore((s) => s.openModal)
   const role = useAuthStore((s) => s.profile?.role ?? null)
+  const permissoes = useAuthStore((s) => s.permissoes)
   const { obraId } = useCurrentScope()
   const capacidades = useCapacidadesDoEscopo()
   const modalidade = useModalidadeDoEscopo()
@@ -59,9 +60,7 @@ export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }): ReactNode {
     }
   }
 
-  const visiveis = MODULES.filter(
-    (m) => !m.requiredRoles || (role && m.requiredRoles.includes(role))
-  )
+  const visiveis = MODULES.filter((m) => moduloVisivel(m, role, permissoes))
   const modulos = [
     ...visiveis.filter((m) => (m.category ?? 'engineering') === 'engineering'),
     ...visiveis.filter((m) => m.category === 'system')
@@ -111,16 +110,18 @@ export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }): ReactNode {
                           {frase(section.title)}
                         </div>
                       ) : null}
-                      {visibleFor(section.items, role, capacidades, modalidade).map((item) => (
-                        <ItemMenu
-                          key={item.route}
-                          rotulo={item.label}
-                          recuado
-                          ativo={pathname === item.route}
-                          bloqueado={!!item.requiresObra && !obraId}
-                          onClick={() => ir(item.route)}
-                        />
-                      ))}
+                      {visibleFor(section.items, role, capacidades, modalidade, permissoes).map(
+                        (item) => (
+                          <ItemMenu
+                            key={item.route}
+                            rotulo={item.label}
+                            recuado
+                            ativo={pathname === item.route}
+                            bloqueado={!!item.requiresObra && !obraId}
+                            onClick={() => ir(item.route)}
+                          />
+                        )
+                      )}
                     </div>
                   ))
                 : null}

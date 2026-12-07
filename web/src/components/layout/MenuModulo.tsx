@@ -6,7 +6,7 @@ import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
 import { useModalidadeDoEscopo } from '@/features/conserva/modalidade'
 import { moduleKeyForLocation, useActiveLocation } from '@/stores/tabs-store'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
-import { visibleFor, type ModuleConfig } from '@/types/module'
+import { moduloVisivel, visibleFor, type ModuleConfig } from '@/types/module'
 import { cn } from '@/lib/utils'
 
 const frase = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
@@ -27,16 +27,21 @@ export function rotaAtiva(caminho: string, rotas: readonly string[]): string | n
 export function MenuModulo(): ReactNode {
   const pathname = useActiveLocation().split('?')[0]
   const role = useAuthStore((s) => s.profile?.role ?? null)
+  const permissoes = useAuthStore((s) => s.permissoes)
   const { obraId } = useCurrentScope()
   const capacidades = useCapacidadesDoEscopo()
   const modalidade = useModalidadeDoEscopo()
   const chave = moduleKeyForLocation(pathname)
   const atual = chave ? getModuleByKey(chave) : undefined
-  const secoes = atual
-    ? visibleFor(atual.sections, role)
-        .map((s) => ({ ...s, items: visibleFor(s.items, role, capacidades, modalidade) }))
-        .filter((s) => s.items.length > 0)
-    : []
+  const secoes =
+    atual && moduloVisivel(atual, role, permissoes)
+      ? visibleFor(atual.sections, role)
+          .map((s) => ({
+            ...s,
+            items: visibleFor(s.items, role, capacidades, modalidade, permissoes)
+          }))
+          .filter((s) => s.items.length > 0)
+      : []
   const visivel = secoes.length > 0
 
   // Ao fechar, o conteúdo do último módulo fica até a coluna terminar de recolher.

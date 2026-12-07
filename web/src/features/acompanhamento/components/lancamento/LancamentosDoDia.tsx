@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { PulseBlock } from '@/components/ui/PulseBlock'
 import { ErroConsulta, Vazio } from '@/components/ui/estado'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useAuthStore } from '@/stores/auth-store'
 import { formatNumber } from '@/lib/format'
 import { contar } from '@/lib/rotulos'
@@ -28,14 +29,11 @@ export function LancamentosDoDia({ obraId, data, onEditar, compacto = false }: P
   const { data: rows = [], isLoading } = consulta
   const del = useDeleteLancamento()
   const confirm = useConfirm()
-  const role = useAuthStore((s) => s.profile?.role ?? null)
+  const { edita: editaTudo, lanca } = usePermissao('acompanhamento')
   const uid = useAuthStore((s) => s.profile?.id ?? null)
 
   const podeEditar = (p: ProducaoEnriquecida): boolean =>
-    role === 'god' ||
-    role === 'adm' ||
-    role === 'engenheiro' ||
-    (role === 'apoio' && p.criado_por === uid)
+    editaTudo || (lanca && p.criado_por === uid)
 
   const duplicados = useMemo(() => {
     const m = new Map<string, number>()

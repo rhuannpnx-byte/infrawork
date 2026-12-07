@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { RequireObra } from '@/components/layout/RequireObra'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { usePlanOrc } from '@/features/orcamento/hooks/plan-orc'
 import { previewCascadeItensOrcamentarios } from '@/features/orcamento/hooks/cascade'
 import { supabase } from '@/lib/supabase/client'
@@ -43,7 +43,7 @@ export function PlanOrcPage(): ReactNode {
 function PlanilhaOrcamentaria(): ReactNode {
   const scope = useCurrentScope()
   const navigate = useNavigate()
-  const role = useAuthStore((s) => s.profile?.role)
+  const podeOrcamento = usePermissao('orcamento').edita
   const obraId = scope.obraId!
 
   const { data: plan, isLoading, error, refetch } = usePlanOrc(obraId)
@@ -87,7 +87,7 @@ function PlanilhaOrcamentaria(): ReactNode {
     )
 
   const { data: cadeiaTrava, isLoading: travaCarregando } = useCadeiaTrava(obraId)
-  const podeRole = role === 'god' || role === 'adm' || role === 'engenheiro'
+  const podeRole = podeOrcamento
   const { data: aditivos = [] } = useAditivos(obraId)
   const temAditivo = aditivos.some((a) => a.status === 'aplicado')
   // cadeia editável (sem vigente e com plano em edição, ou antes de qualquer LB)

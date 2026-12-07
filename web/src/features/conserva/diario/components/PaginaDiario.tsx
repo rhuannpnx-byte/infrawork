@@ -18,6 +18,7 @@ import { useStatusDiarioObra } from '@/features/integracoes/diario-obra'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useEmpresaAtual } from '@/hooks/useEmpresaAtual'
 import { cn } from '@/lib/utils'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useAuthStore } from '@/stores/auth-store'
 import { useContratos } from '../../hooks'
 import { rotulosDosContratos } from '../gerar-pdf'
@@ -51,8 +52,7 @@ function vistaGuardada(): Vista {
 export function PaginaDiario(): ReactNode {
   const { obra } = useCurrentScope()
   const role = useAuthStore((s) => s.profile?.role ?? null)
-  const podePlanejar = role === 'god' || role === 'adm' || role === 'engenheiro'
-  const podeMontar = podePlanejar || role === 'apoio'
+  const { edita: podePlanejar, lanca: podeMontar } = usePermissao('acompanhamento')
   const capacidades = useCapacidadesDoEscopo()
   const comConector = !!capacidades?.diario_obra && podePlanejar
   const empresa = useEmpresaAtual()

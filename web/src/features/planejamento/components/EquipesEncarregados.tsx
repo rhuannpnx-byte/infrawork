@@ -8,7 +8,7 @@ import { EstadoConsulta } from '@/components/ui/estado'
 import { IconButton } from '@/components/ui/IconButton'
 import { Secao } from '@/components/ui/secao'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { formatNumber } from '@/lib/format'
 import { useEquipes, useReorderEquipes } from '@/features/planejamento/hooks/equipes'
 import { useTarefas } from '@/features/planejamento/hooks/tarefas'
@@ -34,11 +34,18 @@ const CABECALHO =
  * Equipes e encarregados da obra numa tela só (Planejamento › Equipes e Acompanhamento › Equipes e encarregados):
  * ordem (prioridade no cronograma), uso nas tarefas do plano, encarregado e lançamentos.
  */
-export function EquipesEncarregados(): ReactNode {
+export function EquipesEncarregados({
+  modulo
+}: {
+  /** O módulo do menu em que a tela está: é o nível dele que vale (no banco, o editor de qualquer um dos dois). */
+  modulo: 'planejamento' | 'acompanhamento'
+}): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const readOnlyEquipes = role === 'apoio'
+  const permissao = usePermissao(modulo)
+  const readOnlyEquipes = !permissao.edita
+  // encarregado: quem lança cria e corrige (também pelo formulário de lançamento); no Planejamento, o editor
+  const podeEncarregados = permissao.lanca
 
   const consultaEquipes = useEquipes(obraId, { incluirInativas: true })
   const consultaEncarregados = useEncarregados(obraId, true)
@@ -245,9 +252,11 @@ export function EquipesEncarregados(): ReactNode {
           titulo="Encarregados"
           semRecuo
           acoes={
-            <Button size="sm" variant="secondary" onClick={() => setNovoEnc(true)}>
-              <Plus size={12} /> Novo encarregado
-            </Button>
+            podeEncarregados ? (
+              <Button size="sm" variant="secondary" onClick={() => setNovoEnc(true)}>
+                <Plus size={12} /> Novo encarregado
+              </Button>
+            ) : null
           }
         >
           <div className="flex items-start gap-3 border-t border-border px-4 py-3">
@@ -327,15 +336,17 @@ export function EquipesEncarregados(): ReactNode {
                         </Badge>
                       </td>
                       <td className="px-2 py-1 text-right">
-                        <IconButton
-                          size="sm"
-                          variant="accent"
-                          onClick={() => setEditEnc(en)}
-                          aria-label={`Editar o encarregado ${en.nome}`}
-                          title="Editar o encarregado"
-                        >
-                          <Pencil size={14} />
-                        </IconButton>
+                        {podeEncarregados ? (
+                          <IconButton
+                            size="sm"
+                            variant="accent"
+                            onClick={() => setEditEnc(en)}
+                            aria-label={`Editar o encarregado ${en.nome}`}
+                            title="Editar o encarregado"
+                          >
+                            <Pencil size={14} />
+                          </IconButton>
+                        ) : null}
                       </td>
                     </tr>
                   ))}

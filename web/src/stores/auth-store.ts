@@ -1,15 +1,28 @@
 import { create } from 'zustand'
+import { lerPermissoes, type Permissoes } from '@/lib/permissoes'
 import { LINK_AUTH, supabase, SUPABASE_CONFIGURADO } from '@/lib/supabase/client'
 import { useTabsStore } from '@/stores/tabs-store'
 import type { AuthEmpresa, AuthObra, AuthProfile, MePayload, Role } from '@/types/auth'
 
 /**
- * Remove abas persistidas de módulos que o novo papel não pode acessar.
+ * Remove abas persistidas de módulos que o novo papel (ou o nível da empresa) não deixa acessar.
  * Segurança: abas de uma sessão god/adm não podem sobreviver ao login de um
  * cliente (que só acessa Acompanhamento).
  */
-function sanitizarAbasParaPapel(role: Role | null): void {
-  useTabsStore.getState().sanitizeForRole(role)
+function sanitizarAbasParaPapel(role: Role | null, permissoes: Permissoes | null): void {
+  useTabsStore.getState().sanitizeForRole(role, permissoes)
+}
+
+/** O estado da sessão a partir do /me: o perfil, a empresa, as obras e os níveis de cada módulo. */
+function estadoDoMe(
+  me: MePayload
+): Pick<AuthStore, 'profile' | 'empresa' | 'obras' | 'permissoes'> {
+  return {
+    profile: me.profile,
+    empresa: me.empresa,
+    obras: me.obras,
+    permissoes: lerPermissoes(me.permissoes, me.profile.role)
+  }
 }
 
 interface AuthStore {
@@ -17,6 +30,8 @@ interface AuthStore {
   profile: AuthProfile | null
   empresa: AuthEmpresa | null
   obras: AuthObra[]
+  /** Nível em cada módulo (matriz da empresa; o padrão do perfil enquanto o /me não traz). */
+  permissoes: Permissoes | null
   error: string | null
   /** Entrou por link de redefinição de senha: mostrar "Definir nova senha" antes do app. */
   recuperacaoSenha: boolean
@@ -27,6 +42,8 @@ interface AuthStore {
   signInWithPassword: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
   refreshMe: () => Promise<void>
+  /** Relê só os níveis (a empresa pode ter mudado a matriz): ao voltar o foco para a janela. */
+  atualizarPermissoes: () => Promise<void>
   enviarLinkRecuperacao: (email: string) => Promise<void>
   definirNovaSenha: (senha: string) => Promise<void>
   cancelarRecuperacao: () => Promise<void>
@@ -93,6 +110,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   profile: null,
   empresa: null,
   obras: [],
+  permissoes: null,
   error: null,
   recuperacaoSenha: false,
   avisoLogin: avisoDoLink(LINK_AUTH.erro),
@@ -100,7 +118,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   async bootstrap() {
     if (get().status !== 'idle') return
     if (!SUPABASE_CONFIGURADO) {
-      set({ status: 'guest', profile: null, empresa: null, obras: [] })
+      set({ status: 'guest', profile: null, empresa: null, obras: [], permissoes: null })
       return
     }
     set({ status: 'loading', error: null })
@@ -117,7 +135,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       }
       const { data } = await supabase.auth.getSession()
       if (!data.session) {
-        set({ status: 'guest', profile: null, empresa: null, obras: [] })
+        set({ status: 'guest', profile: null, empresa: null, obras: [], permissoes: null })
         return
       }
       const me = await fetchMe()
@@ -125,14 +143,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         set({ status: 'guest' })
         return
       }
-      set({
-        status: 'authenticated',
-        profile: me.profile,
-        empresa: me.empresa,
-        obras: me.obras,
-        error: null
-      })
-      sanitizarAbasParaPapel(me.profile.role)
+      const estado = estadoDoMe(me)
+      set({ status: 'authenticated', ...estado, error: null })
+      sanitizarAbasParaPapel(me.profile.role, estado.permissoes)
       void registrarAcessoEHeartbeat()
     } catch (e) {
       set({ status: 'guest', error: e instanceof Error ? e.message : String(e) })
@@ -153,17 +166,12 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     try {
       const me = await fetchMe()
       if (!me) {
-        set({ status: 'guest', profile: null, empresa: null, obras: [] })
+        set({ status: 'guest', profile: null, empresa: null, obras: [], permissoes: null })
         throw new Error('/me retornou vazio')
       }
-      set({
-        status: 'authenticated',
-        profile: me.profile,
-        empresa: me.empresa,
-        obras: me.obras,
-        error: null
-      })
-      sanitizarAbasParaPapel(me.profile.role)
+      const estado = estadoDoMe(me)
+      set({ status: 'authenticated', ...estado, error: null })
+      sanitizarAbasParaPapel(me.profile.role, estado.permissoes)
       void registrarAcessoEHeartbeat()
     } catch (e) {
       set({ status: 'guest', error: e instanceof Error ? e.message : String(e) })
@@ -176,7 +184,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     if (supabase) {
       await supabase.auth.signOut()
     }
-    set({ status: 'guest', profile: null, empresa: null, obras: [] })
+    set({ status: 'guest', profile: null, empresa: null, obras: [], permissoes: null })
     // Não deixa abas (e seus módulos) sobreviverem ao logout.
     useTabsStore.getState().resetToHome()
   },
@@ -204,22 +212,39 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     try {
       const me = await fetchMe()
       if (!me) {
-        set({ status: 'guest', profile: null, empresa: null, obras: [] })
+        set({ status: 'guest', profile: null, empresa: null, obras: [], permissoes: null })
         return
       }
-      set({
-        status: 'authenticated',
-        profile: me.profile,
-        empresa: me.empresa,
-        obras: me.obras,
-        error: null
-      })
-      sanitizarAbasParaPapel(me.profile.role)
+      const estado = estadoDoMe(me)
+      set({ status: 'authenticated', ...estado, error: null })
+      sanitizarAbasParaPapel(me.profile.role, estado.permissoes)
     } catch (e) {
       set({ error: e instanceof Error ? e.message : String(e) })
     }
+  },
+
+  async atualizarPermissoes() {
+    const { status, profile } = get()
+    if (!SUPABASE_CONFIGURADO || status !== 'authenticated' || !profile) return
+    const { data, error } = await supabase.rpc('minhas_permissoes')
+    if (error) return
+    const permissoes = lerPermissoes(data, profile.role)
+    const atual = get().permissoes
+    if (atual && JSON.stringify(atual) === JSON.stringify(permissoes)) return
+    set({ permissoes })
+    sanitizarAbasParaPapel(profile.role, permissoes)
   }
 }))
+
+// A empresa pode mudar a matriz com o app aberto: ao voltar à janela, relê os níveis (no máximo a cada minuto).
+let ultimaLeituraPermissoes = 0
+if (SUPABASE_CONFIGURADO && typeof window !== 'undefined') {
+  window.addEventListener('focus', () => {
+    if (Date.now() - ultimaLeituraPermissoes < 60_000) return
+    ultimaLeituraPermissoes = Date.now()
+    void useAuthStore.getState().atualizarPermissoes()
+  })
+}
 
 // Mantém a store sincronizada com o Supabase Auth: saída em outra aba e troca de usuário. Renovação do token e volta
 // à aba não mudam o perfil; o login e a abertura já carregam o perfil por conta própria.
@@ -227,7 +252,13 @@ if (SUPABASE_CONFIGURADO) {
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT' || !session) {
       pararHeartbeat()
-      useAuthStore.setState({ status: 'guest', profile: null, empresa: null, obras: [] })
+      useAuthStore.setState({
+        status: 'guest',
+        profile: null,
+        empresa: null,
+        obras: [],
+        permissoes: null
+      })
       useTabsStore.getState().resetToHome()
     } else if (event === 'SIGNED_IN') {
       const { status, profile } = useAuthStore.getState()

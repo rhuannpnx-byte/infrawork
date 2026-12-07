@@ -4,6 +4,7 @@ import { useUIStore } from '@/stores/ui-store'
 import { useTabsStore } from '@/stores/tabs-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { MODULES } from '@/config/modules'
+import { moduloVisivel } from '@/types/module'
 
 // Sequência "g + letra" → chave do módulo (não a rota), tirada do atalho declarado em config/modules.ts. Abre via
 // openModule, conferindo o papel, para ninguém pular para um módulo oculto (ex.: cliente). "g h" é o Início.
@@ -50,11 +51,10 @@ export function useShortcuts(): void {
       if (waitingForG.current) {
         const modKey = GO_SEQUENCE_MAP[e.key.toLowerCase()]
         if (modKey) {
-          const role = useAuthStore.getState().profile?.role ?? null
+          const { profile, permissoes } = useAuthStore.getState()
           const mod = MODULES.find((m) => m.key === modKey)
           const visivel =
-            modKey === 'home' ||
-            (!!mod && (!mod.requiredRoles || (!!role && mod.requiredRoles.includes(role))))
+            modKey === 'home' || (!!mod && moduloVisivel(mod, profile?.role ?? null, permissoes))
           if (visivel) {
             e.preventDefault()
             useUIStore.getState().setSidebarOpen(true)

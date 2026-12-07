@@ -11,7 +11,7 @@ import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
 import { DataTable } from '@/components/data-table/DataTable'
 import { RequireObra } from '@/components/layout/RequireObra'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { usePlanOrc } from '@/features/orcamento/hooks/plan-orc'
 import { useTaxas, useToggleAtivoTaxa, useTaxaVigente } from '@/features/orcamento/hooks/taxas'
 import { NewTaxaRegimeDialog } from '@/features/orcamento/modals/NewTaxaRegimeDialog'
@@ -40,7 +40,7 @@ const colunaPerc = (
 
 function TaxasInner(): ReactNode {
   const scope = useCurrentScope()
-  const role = useAuthStore((s) => s.profile?.role)
+  const podeOrcamento = usePermissao('orcamento').edita
   const obraId = scope.obraId!
   const { data: taxas = [], isLoading, error, refetch } = useTaxas(obraId)
   const { data: taxaVigente } = useTaxaVigente(obraId)
@@ -49,7 +49,7 @@ function TaxasInner(): ReactNode {
   const [openNew, setOpenNew] = useState(false)
   const [editando, setEditando] = useState<TaxaRegime | null>(null)
 
-  const podeEditar = role === 'god' || role === 'adm' || role === 'engenheiro'
+  const podeEditar = podeOrcamento
 
   // Totais da obra para mostrar o lucro real no rodapé
   const totalRaizVenda = (plan?.tree ?? []).reduce((acc, n) => acc + n.venda_total_calc, 0)

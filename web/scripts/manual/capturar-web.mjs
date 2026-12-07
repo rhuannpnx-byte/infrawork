@@ -107,6 +107,13 @@ const BASE = {
     await ir(p, '/gerencial/frota')
     await foto(p, 'frota')
   },
+  permissoes: async (p) => {
+    // uma mudança escolhida e não salva, para a lista "O que muda ao salvar" aparecer; nada é gravado
+    await ir(p, '/gerencial/permissoes')
+    await p.getByLabel('Engenheiro em Orçamento').selectOption('ver')
+    await p.waitForTimeout(400)
+    await foto(p, 'permissoes')
+  },
   'planejamento-visao': async (p) => {
     await ir(p, '/planejamento')
     await foto(p, 'planejamento-visao')

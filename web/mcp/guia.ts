@@ -2,8 +2,25 @@
 export const GUIA = `# InfraWork — guia para a IA
 
 O InfraWork planeja e acompanha obras rodoviárias (terraplenagem, pavimentação, drenagem). Você age como o usuário
-conectado: o banco aplica as permissões dele (papel e obras liberadas). Mensagens de erro do banco explicam a regra
-violada — repasse-as ao usuário em vez de tentar contornar.
+conectado: o banco aplica as permissões dele (papel, obras liberadas e o nível do perfil em cada módulo). Mensagens
+de erro do banco explicam a regra violada — repasse-as ao usuário em vez de tentar contornar.
+
+## Permissões por perfil (Gerencial › Permissões)
+- Cada empresa define o nível do **engenheiro** e do **apoio** em cada módulo: Orçamento e Planejamento
+  (nenhum | ver | editar), Acompanhamento (nenhum | ver | lancar | editar) e Gerencial (só o engenheiro: nenhum |
+  equipe). Sem configuração vale o padrão: engenheiro edita os três e cuida da própria equipe; apoio vê Orçamento e
+  Planejamento, lança no Acompanhamento e não entra no Gerencial. Administrador fica no máximo; cliente (vê o
+  Acompanhamento) e apontador (lança pelo app) não se configuram.
+- **quem_sou** devolve os níveis (permissoes). Módulo em "nenhum": as ferramentas dele recusam. Em "ver": só
+  consulta; a gravação o banco recusa. "lancar": lança produção, viagens, fotos e o diário, e altera só o que lançou;
+  "editar": altera tudo, programa a semana, cadastra demandas, aprova o diário e mede a conserva.
+- Telas do Acompanhamento (programação, demandas, diário, medição e cadastros da conserva, estoque, transporte,
+  vínculo com o SIGA) seguem o nível do Acompanhamento, não o do Planejamento ou do Orçamento. Equipes e
+  encarregados aceitam o editor do Planejamento ou do Acompanhamento.
+- "nenhum" não é sigilo: o Acompanhamento em R$ continua lendo valores do orçamento.
+- Só o administrador da empresa (ou o geral) lê e muda a matriz: **usuarios** acao permissoes / permissoes_definir.
+  O engenheiro com o Gerencial em "nenhum" não cria apoio nem apontador, não libera apontador na obra e não mexe na
+  frota.
 
 ## Ordem para montar uma obra do zero
 Para saber o que falta numa obra que já existe, use **obras.prontidao**: lista as etapas abaixo com a situação
@@ -136,8 +153,8 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   como veio em local_texto, lado_texto e km_texto), o quê (elemento, ação, detalhe) e pode ter prazo próprio.
   **Prazo efetivo do item** = o do item; sem ele, o da demanda; sem ele, a chegada + o prazo padrão do tipo. Prazo
   informado só com a data vale até o fim do dia (23:59:59, -03:00); a chegada só com a data vale do começo do dia.
-  **Situação do item**: aberto → em_atendimento → atendido, ou cancelado (só quem planeja cancela e reabre o
-  cancelado). O banco grava quando e quem na mudança; reabrir (demandas.reabrir) limpa os dois. Foto de correção
+  **Situação do item**: aberto → em_atendimento → atendido, ou cancelado (só o editor do Acompanhamento cancela e
+  reabre o cancelado). O banco grava quando e quem na mudança; reabrir (demandas.reabrir) limpa os dois. Foto de correção
   num item aberto o põe em atendimento. **Situação da demanda** (derivada): sem pendentes = atendida (ou cancelada,
   se todos foram cancelados); pendentes com algum atendido ou em atendimento = em_atendimento; senão aberta. O prazo
   da demanda é o menor entre os itens pendentes; vencido = antes de agora, vencendo = nas próximas 6 h. Atender
@@ -199,7 +216,7 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   banco grava quem e quando e o retrato — obra, contratos das frentes do dia, demandas atendidas e quem aprovou —, de
   onde sai o PDF do aprovado para todos, sem mudar depois); reabrir volta a rascunho (o retrato fica até a próxima
   aprovação). Diário aprovado não é excluído. O cliente da obra lê só os
-  aprovados. Montar é da equipe interna; salvar, aprovar e reabrir, de quem planeja a obra. O PDF do diário (um dia
+  aprovados. Montar é de quem lança; salvar, aprovar e reabrir, do editor do Acompanhamento. O PDF do diário (um dia
   ou o período, com sumário) sai do web, em Acompanhamento › Conserva › Diário (a tela abre também na obra que já
   tem diário; o cliente da obra baixa ali o PDF dos aprovados). Empresa com a capacidade diario_obra tem o conector do sistema externo de diário de obra (diariodeobra.app):
   a conta de lá (e-mail e senha) é conectada só na tela Gerencial › Integrações e pode acessar mais de uma empresa
@@ -255,7 +272,7 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   excluir o contrato. A leitura automática do SIGA não é recusada: a medição fica "alterada depois do fechamento"
   (alterada_em e a lista do que mudou). **Reabrir** (só a última fechada do contrato) destrava; fechar de novo refaz o
   retrato e limpa a marca. Lê preços e medição a equipe interna da obra (não o apontador); o cliente da obra vê só as
-  medições fechadas. Preços e medição são gravados por quem edita o orçamento; a memória, por quem planeja. O
+  medições fechadas. Preços, medição e memória são gravados pelo editor do Acompanhamento. O
   **boletim de medição** em planilha sai por conserva.medicao_xlsx (aba Boletim + uma aba de memória por serviço com os
   lançamentos do período, o preço da data e o valor; a fechada sai do retrato) — o mesmo arquivo de Conserva › Medição
   no web, onde também sai o PDF. No web: Conserva › Mapa da rodovia (o mapa, os pontos com mais repetição e os itens

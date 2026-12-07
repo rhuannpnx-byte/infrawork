@@ -11,7 +11,7 @@ import { PulseBlock } from '@/components/ui/PulseBlock'
 import { Button } from '@/components/ui/button'
 import { ErroConsulta } from '@/components/ui/estado'
 import { FaixaLinhaBase, SeletorPlano } from './planos/PlanosControle'
-import { useAuthStore } from '@/stores/auth-store'
+import { usePermissao } from '@/hooks/usePermissao'
 import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { fmtBRL } from '@/lib/money'
@@ -37,7 +37,7 @@ interface Props {
 }
 
 export function PaginaPlano({ obraId, titulo, corpo }: Props): ReactNode {
-  const role = useAuthStore((s) => s.profile?.role ?? null)
+  const podePlanejar = usePermissao('planejamento').edita
   const planoPorObra = useCronogramaUi((s) => s.planoPorObra)
   const escolherPlano = useCronogramaUi((s) => s.escolherPlano)
   const qc = useQueryClient()
@@ -52,7 +52,7 @@ export function PaginaPlano({ obraId, titulo, corpo }: Props): ReactNode {
     null
   const plano = planos.find((p) => p.id === planoId) ?? null
   const calc = useCalculoCronograma(planoId)
-  const podeGerir = role !== null && role !== 'apoio' && role !== 'cliente'
+  const podeGerir = podePlanejar
   const somenteLeitura = !plano || plano.is_baseline || !podeGerir
   const [novoPlano, setNovoPlano] = useState(false)
 
@@ -79,7 +79,7 @@ export function PaginaPlano({ obraId, titulo, corpo }: Props): ReactNode {
             title="Nenhum plano nesta obra"
             description="Crie um plano para programar as tarefas a partir dos serviços do orçamento."
             action={
-              role === 'apoio' || role === 'cliente' ? undefined : (
+              !podePlanejar ? undefined : (
                 <Button onClick={() => setNovoPlano(true)}>Criar plano</Button>
               )
             }

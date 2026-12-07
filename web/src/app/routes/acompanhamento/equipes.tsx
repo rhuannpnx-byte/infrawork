@@ -7,7 +7,7 @@ export function AcompanhamentoEquipesPage(): ReactNode {
   return (
     <RequireRole allow={['god', 'adm', 'engenheiro', 'apoio']} pageTitle="Equipes e encarregados">
       <RequireObra pageTitle="Equipes e encarregados">
-        <EquipesEncarregados />
+        <EquipesEncarregados modulo="acompanhamento" />
       </RequireObra>
     </RequireRole>
   )

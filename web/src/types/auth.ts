@@ -28,4 +28,6 @@ export interface MePayload {
   profile: AuthProfile
   empresa: AuthEmpresa | null
   obras: AuthObra[]
+  /** Nível em cada módulo (minhas_permissoes); ausente em /me antigo, quando vale o padrão do perfil. */
+  permissoes?: unknown
 }

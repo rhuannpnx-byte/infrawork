@@ -39,6 +39,7 @@ import { dataBR, hojeLocalISO } from '@/lib/format/local-date'
 import { fmtBRL } from '@/lib/money'
 import { contar, rotuloMedicaoSituacao } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
+import { usePermissao } from '@/hooks/usePermissao'
 import { useAuthStore } from '@/stores/auth-store'
 import type { MedicaoDisponibilidade, VwObraMedicao } from '@/types/conserva-medicao'
 import { BoletimDisponibilidade } from '../../disponibilidade/components/BoletimDisponibilidade'
@@ -68,7 +69,7 @@ export function PaginaMedicao(): ReactNode {
   const { obraId, obra } = useCurrentScope()
   const role = useAuthStore((s) => s.profile?.role ?? null)
   const cliente = role === 'cliente'
-  const podeGravar = role === 'god' || role === 'adm' || role === 'engenheiro'
+  const podeGravar = usePermissao('acompanhamento').edita
   const motivoGravar = cliente
     ? 'O cliente da obra lê as medições fechadas'
     : podeGravar

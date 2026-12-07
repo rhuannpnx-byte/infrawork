@@ -94,6 +94,7 @@ interface DiarioLinha {
 
 export const diario = ferramenta({
   nome: 'diario',
+  modulo: 'acompanhamento',
   titulo: 'Diário de obra (relatório diário, RDO)',
   descricao:
     'Diário de obra: o relatório de cada dia (clima por período, expediente, efetivo, equipamentos, atividades por ' +

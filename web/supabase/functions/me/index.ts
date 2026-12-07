@@ -6,7 +6,9 @@
 // {
 //   profile: { id, email, nome, role, empresa_id, engenheiro_id, ativo },
 //   empresa: { id, nome } | null,
-//   obras: Array<{ id, nome, codigo, status, empresa_id }>
+//   obras: Array<{ id, nome, codigo, status, empresa_id }>,
+//   permissoes: { orcamento, planejamento, acompanhamento, gerencial } | null  (nível do perfil em cada módulo,
+//     Gerencial › Permissões; null se o banco não respondeu — a tela usa o padrão do perfil)
 // }
 
 import { handlePreflight, json } from '../_shared/cors.ts'
@@ -78,9 +80,13 @@ Deno.serve(async (req) => {
     }
   }
 
+  // nível do perfil em cada módulo, com a sessão do próprio usuário (a mesma regra das políticas do banco)
+  const { data: permissoes } = await ctx.authed.rpc('minhas_permissoes')
+
   return json({
     profile: caller,
     empresa,
-    obras
+    obras,
+    permissoes: permissoes ?? null
   })
 })
