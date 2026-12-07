@@ -4622,6 +4622,17 @@ commit;`
       (leItem.data ?? []).length === 1 && (lePlano.data ?? []).length === 1 && (leRec.data ?? []).length === 1,
     JSON.stringify({ s3: s3.error?.message, n3, item: itemUpd.data?.length ?? itemUpd.error?.code, rec: recUpd.data?.length ?? recUpd.error?.code, plano: planIns.error?.code ?? 'gravou', copia: planCop.error?.code ?? 'copiou', imp: impOrc.status })
   )
+  // a Lucratividade (vw_orcamento_consolidado, 0090) roda com a permissão de quem lê: o visualizador e o apoio leem a
+  // taxa e o indireto da obra como antes da 0089 e veem o mesmo resultado do administrador
+  const colsLucro = 'custo_total, custo_indireto_total, custo_indireto_standalone, impostos, lucro_liquido'
+  const lucroComo = async (c) => (await c.from('vw_orcamento_consolidado').select(colsLucro).eq('obra_id', obraId).single()).data
+  const [lucroGod] = await q('vw_orcamento_consolidado', (t) => t.select(colsLucro).eq('obra_id', obraId))
+  const lucros = { adm: await lucroComo(u.admP.c), eng: await lucroComo(u.engP.c), apoio: await lucroComo(u.apoioP.c) }
+  check(
+    'permissões: o visualizador do Orçamento e o apoio veem a mesma Lucratividade do administrador',
+    Object.values(lucros).every((l) => JSON.stringify(l) === JSON.stringify(lucroGod)),
+    JSON.stringify({ god: lucroGod, ...lucros })
+  )
 
   // 4. o mesmo engenheiro continua editor do Acompanhamento: equipe, frente, demanda, programação
   const eqIns = await u.engP.c.from('equipe').insert({ obra_id: obraId, nome: `Equipe perm ${STAMP}`, tipo: 'Pavimentação', ordem: 99 }).select('id').single()
