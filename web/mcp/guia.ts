@@ -21,6 +21,10 @@ de erro do banco explicam a regra violada — repasse-as ao usuário em vez de t
 - Só o administrador da empresa (ou o geral) lê e muda a matriz: **usuarios** acao permissoes / permissoes_definir.
   O engenheiro com o Gerencial em "nenhum" não cria apoio nem apontador, não libera apontador na obra e não mexe na
   frota.
+- Senha: a que você define ao criar (usuarios criar) ou redefinir (usuarios editar com senha) é provisória. No próximo
+  acesso, no web ou no app, a pessoa cria a dela antes de qualquer tela (listar mostra trocar_senha=true enquanto
+  isso). A troca da própria senha é só na tela do próprio usuário: você não troca a senha de quem está conectado.
+  Quem entra no app com o usuário do SIGA não tem senha no InfraWork (troca no SIGA).
 
 ## Ordem para montar uma obra do zero
 Para saber o que falta numa obra que já existe, use **obras.prontidao**: lista as etapas abaixo com a situação

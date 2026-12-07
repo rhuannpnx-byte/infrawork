@@ -26,9 +26,9 @@ import { SUPABASE_CONFIGURADO } from '@/lib/supabase/client'
 import infraworkWordmark from '@/assets/infrawork-wordmark.png'
 import loginCover from '@/assets/login-cover.webp'
 import { LoginWallpaper } from './LoginWallpaper'
+import { campoDoErro, conferirSenhaNova, ErroSenha, SENHA_MINIMA } from '@/lib/senha'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const SENHA_MIN = 8
 
 /** Traduz o erro do Supabase (AuthApiError expõe `.code`/`.status`) para PT-BR. */
 function mapAuthError(err: unknown): string {
@@ -598,7 +598,8 @@ function LinkEnviado({ email, onVoltar }: { email: string; onVoltar: () => void 
         }
       />
       <p className="-mt-3 mb-6 text-xs leading-relaxed text-text-dim">
-        Não chegou? Confira a caixa de spam ou peça ajuda ao administrador da sua empresa.
+        Não chegou? Confira a caixa de spam ou peça ao administrador da sua empresa uma senha
+        provisória.
       </p>
       <BotaoPrincipal carregando={false} textoCarregando="">
         Voltar para o login
@@ -607,12 +608,14 @@ function LinkEnviado({ email, onVoltar }: { email: string; onVoltar: () => void 
   )
 }
 
-// ─── Nova senha (chegou pelo link do e-mail) ────────────────────────────────
+// ─── Nova senha: pelo link do e-mail ou no lugar da senha provisória ─────────
 
 export function RedefinirSenhaPage(): ReactNode {
   const definir = useAuthStore((s) => s.definirNovaSenha)
   const cancelar = useAuthStore((s) => s.cancelarRecuperacao)
   const emailConta = useAuthStore((s) => s.profile?.email)
+  // sem o link de recuperação, a página aparece porque a senha é provisória (dada por quem criou ou redefiniu)
+  const provisoria = !useAuthStore((s) => s.recuperacaoSenha)
 
   const [senha, setSenha] = useState('')
   const [confirmacao, setConfirmacao] = useState('')
@@ -626,20 +629,22 @@ export function RedefinirSenhaPage(): ReactNode {
   const onSubmit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
     setErro(null)
-    const sErr = senha.length < SENHA_MIN ? `Use pelo menos ${SENHA_MIN} caracteres.` : null
-    const cErr = !sErr && confirmacao !== senha ? 'As senhas não coincidem.' : null
-    setSenhaErro(sErr)
-    setConfErro(cErr)
-    if (sErr || cErr) {
+    const conferido = conferirSenhaNova(senha, confirmacao)
+    setSenhaErro(conferido.nova ?? null)
+    setConfErro(conferido.confirmacao ?? null)
+    if (conferido.nova || conferido.confirmacao) {
       setTremer(true)
       return
     }
     setLoading(true)
     try {
       await definir(senha)
-      toast.success('Senha alterada. Bem-vindo de volta!')
+      toast.success(
+        provisoria ? 'Senha definida. Use-a no web e no app de campo.' : 'Senha alterada.'
+      )
     } catch (err) {
-      setErro(mapAuthError(err))
+      if (err instanceof ErroSenha && campoDoErro(err.code) === 'nova') setSenhaErro(err.message)
+      else setErro(err instanceof ErroSenha ? err.message : mapAuthError(err))
       setTremer(true)
     } finally {
       setLoading(false)
@@ -650,9 +655,20 @@ export function RedefinirSenhaPage(): ReactNode {
     <LoginShell>
       <Cartao onSubmit={onSubmit} tremer={tremer} onTremido={() => setTremer(false)}>
         <Cabecalho
-          titulo="Criar nova senha"
+          titulo={provisoria ? 'Defina sua senha' : 'Criar nova senha'}
           subtitulo={
-            emailConta ? (
+            provisoria ? (
+              <>
+                A senha que você recebeu é provisória. Escolha uma só sua para continuar
+                {emailConta ? (
+                  <>
+                    {' '}
+                    (conta <span className="font-medium text-text">{emailConta}</span>)
+                  </>
+                ) : null}
+                .
+              </>
+            ) : emailConta ? (
               <>
                 Conta <span className="font-medium text-text">{emailConta}</span>
               </>
@@ -673,7 +689,7 @@ export function RedefinirSenhaPage(): ReactNode {
             acao={<BotaoMostrarSenha visivel={visivel} onToggle={() => setVisivel((v) => !v)} />}
             dica={
               !senhaErro ? (
-                <div className="text-xs text-text-dim">Mínimo de {SENHA_MIN} caracteres.</div>
+                <div className="text-xs text-text-dim">Mínimo de {SENHA_MINIMA} caracteres.</div>
               ) : null
             }
             onChange={(e) => {
@@ -703,10 +719,12 @@ export function RedefinirSenhaPage(): ReactNode {
         ) : null}
         <div className="mt-6 space-y-4">
           <BotaoPrincipal carregando={loading} textoCarregando="Salvando…">
-            Salvar nova senha
+            {provisoria ? 'Salvar e continuar' : 'Salvar nova senha'}
           </BotaoPrincipal>
           <div className="flex justify-center">
-            <LinkTexto onClick={() => void cancelar()}>Cancelar e sair</LinkTexto>
+            <LinkTexto onClick={() => void cancelar()}>
+              {provisoria ? 'Sair' : 'Cancelar e sair'}
+            </LinkTexto>
           </div>
         </div>
       </Cartao>

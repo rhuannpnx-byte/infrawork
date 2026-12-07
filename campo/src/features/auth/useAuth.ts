@@ -89,6 +89,7 @@ export function useAuth(): UseAuthResult {
           userEmail: r.email,
           role: r.role,
           empresaId: r.empresaId,
+          trocarSenha: r.trocarSenha,
           obraAtualId: mesmoUsuario ? anterior.obraAtualId : null,
         })
         if (navigator.storage?.persist) navigator.storage.persist().catch(() => {})

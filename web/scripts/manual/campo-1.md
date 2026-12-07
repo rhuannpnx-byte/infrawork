@@ -20,7 +20,7 @@ O aplicativo foi feito para o campo:
 ## O que você precisa
 
 - Um celular Android com o navegador Chrome, ou um iPhone com o Safari.
-- O e-mail e a senha fornecidos pelo administrador ou pelo engenheiro da obra. São os mesmos do sistema web.
+- O e-mail e a senha provisória fornecidos pelo administrador ou pelo engenheiro da obra. A conta é a mesma do sistema web; no primeiro acesso você cria a sua senha.
 - A obra liberada para você. O engenheiro libera em **Gerencial › Usuários**, no sistema web.
 - Internet na primeira vez, para baixar os dados da obra. Depois, o aplicativo trabalha sem sinal.
 
@@ -41,19 +41,29 @@ O aplicativo é aberto pelo navegador do celular, no endereço informado pela su
 2. Digite o **E-mail ou usuário** e a **Senha**.
 3. Toque em [[Entrar]].
 
+No primeiro acesso, e sempre que o administrador ou o engenheiro redefinir a sua senha, aparece a tela **Defina sua senha**: preencha **Nova senha** e **Confirmar nova senha**, com pelo menos 10 caracteres, e toque em [[Salvar e continuar]]. Essa etapa precisa de internet. A senha nova vale também no sistema web.
+
 As mensagens mais comuns ao entrar:
 
 | Mensagem | O que fazer |
 |---|---|
-| E-mail ou senha inválidos | Confira os dois campos. Se esqueceu a senha, peça ao engenheiro ou ao administrador para redefinir. |
+| E-mail ou senha inválidos | Confira os dois campos. Se esqueceu a senha, peça ao engenheiro ou ao administrador uma senha provisória. |
 | Muitas tentativas com a senha errada | Depois de 8 senhas erradas a entrada com aquele usuário fica bloqueada por 15 minutos. |
 | Usuário inativo | O seu acesso foi desligado. Fale com o administrador da empresa. |
 | Este usuário não lança produção | O usuário tem o papel Cliente, que não usa o aplicativo. |
 | Sem conexão. Verifique sua rede. | O primeiro acesso precisa de internet. |
 
 :::nota
-O aplicativo não tem a opção de recuperar a senha. Quem redefine a senha é o administrador ou o engenheiro, no sistema web.
+O aplicativo não tem a opção de recuperar a senha. Quem esqueceu pede ao administrador ou ao engenheiro uma senha provisória, dada no sistema web; no próximo acesso cria a sua.
 :::
+
+## Trocar a senha
+
+1. Na tela inicial, toque no seu nome, no alto.
+2. Na folha **Conta**, toque em [[Trocar senha]].
+3. Preencha **Senha atual**, **Nova senha** e **Confirmar nova senha** e toque em [[Salvar nova senha]].
+
+A troca precisa de internet e vale também no sistema web. Nos outros aparelhos em que você estiver conectado, entre de novo com a senha nova.
 
 ## Instalar no Android
 

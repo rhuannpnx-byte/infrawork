@@ -7,7 +7,7 @@
 //   empresa_id?: string | null (só God; ignorado p/ Adm — fica na própria empresa)
 //   engenheiro_id?: string | null (obrigatório quando role final = 'apoio')
 //   ativo?: boolean            (false também bloqueia o login no Auth; true desbloqueia)
-//   senha?: string             (nova senha, ≥ 10 — redefinição pelo administrador)
+//   senha?: string             (nova senha, ≥ 10 — redefinição pelo administrador; provisória para outra pessoa)
 // }
 //
 // Quem pode: God e Adm; Engenheiro só redefine a senha do seu apoio e dos apontadores das suas obras.
@@ -76,7 +76,21 @@ Deno.serve(async (req) => {
   const trocarSenha = async (): Promise<Response | null> => {
     if (body.senha === undefined) return null
     const { error } = await admin.auth.admin.updateUserById(id, { password: body.senha })
-    return error ? json({ error: 'Falha ao redefinir a senha', detalhe: error.message }, 400) : null
+    if (error) return json({ error: 'Falha ao redefinir a senha', detalhe: error.message }, 400)
+    // senha dada por outra pessoa é provisória: no próximo acesso o usuário define a dele (trocar-senha). Quem entra
+    // com o usuário do sistema da empresa não usa a senha do InfraWork e não recebe a marca.
+    if (id !== caller.id) {
+      const { data: externo } = await admin
+        .from('integracao_usuario')
+        .select('origem')
+        .eq('user_id', id)
+        .maybeSingle()
+      if (externo?.origem !== 'login') {
+        const { error: errMarca } = await admin.from('profiles').update({ trocar_senha: true }).eq('id', id)
+        if (errMarca) return json({ error: 'Falha ao marcar a senha como provisória', detalhe: errMarca.message }, 400)
+      }
+    }
+    return null
   }
 
   // ── Engenheiro: só a senha do seu apoio ou de apontador das obras dele ─────

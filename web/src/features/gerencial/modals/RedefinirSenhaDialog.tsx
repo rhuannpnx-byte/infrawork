@@ -31,7 +31,7 @@ interface Props {
   usuario: UsuarioComEmpresa | null
 }
 
-/** Redefinição de senha pelo administrador (sem e-mail: quem redefine repassa a senha ao usuário). */
+/** Redefinição de senha pelo administrador: a senha é provisória (quem redefine repassa; no próximo acesso o usuário cria a dele). */
 export function RedefinirSenhaDialog({ open, onOpenChange, usuario }: Props): ReactNode {
   const update = useUpdateUsuario()
   const [senha, setSenha] = useState('')
@@ -134,8 +134,8 @@ export function RedefinirSenhaDialog({ open, onOpenChange, usuario }: Props): Re
               </p>
             ) : (
               <p id="nova-senha-apoio" className="text-xs text-text-muted">
-                Mínimo de 10 caracteres. Passe a senha ao usuário; a sessão atual dele continua até
-                expirar.
+                Mínimo de 10 caracteres. É provisória: passe ao usuário. Ele sai dos aparelhos em
+                que estiver conectado e, ao entrar com ela, cria a dele.
               </p>
             )}
           </div>

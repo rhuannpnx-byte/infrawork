@@ -27,6 +27,8 @@ export interface Session {
   userEmail: string
   role: string
   empresaId: string | null
+  /** Senha provisória: a tela de definir a senha vem antes de tudo (até o servidor aceitar a nova). */
+  trocarSenha?: boolean
   /** Obra selecionada no Home (alvo de Produção, Viagens e Fotos). */
   obraAtualId: string | null
 }

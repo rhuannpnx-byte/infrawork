@@ -120,7 +120,7 @@ export function NewUsuarioDialog({ open, onOpenChange }: Props): ReactNode {
         ? 'Não há engenheiro ativo nesta empresa. Cadastre o engenheiro antes do apoio.'
         : 'Selecione o engenheiro responsável pelo apoio.'
   if (password.trim().length < 10)
-    erros.senha = 'Defina a senha inicial com pelo menos 10 caracteres.'
+    erros.senha = 'Defina a senha provisória com pelo menos 10 caracteres.'
   const erro = (c: CampoComErro): string | undefined => (tentou ? erros[c] : undefined)
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -169,7 +169,8 @@ export function NewUsuarioDialog({ open, onOpenChange }: Props): ReactNode {
         <DialogHeader>
           <DialogTitle>Novo usuário</DialogTitle>
           <DialogDescription>
-            O usuário entra com o e-mail e a senha inicial, no web ou no app de campo.
+            O usuário entra com o e-mail e a senha provisória, no web ou no app de campo, e no
+            primeiro acesso define a senha dele.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
@@ -258,7 +259,7 @@ export function NewUsuarioDialog({ open, onOpenChange }: Props): ReactNode {
 
           <div className="flex flex-col gap-1">
             <Label htmlFor="u-pwd">
-              Senha inicial
+              Senha provisória
               <span className="text-danger" aria-hidden>
                 {' '}
                 *
@@ -285,7 +286,8 @@ export function NewUsuarioDialog({ open, onOpenChange }: Props): ReactNode {
               </p>
             ) : (
               <p id="u-pwd-apoio" className="text-xs text-text-muted">
-                Mínimo de 10 caracteres. Passe a senha ao usuário.
+                Mínimo de 10 caracteres. Passe a senha ao usuário; no primeiro acesso ele cria a
+                dele.
               </p>
             )}
           </div>

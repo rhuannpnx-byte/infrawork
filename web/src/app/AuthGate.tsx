@@ -10,6 +10,7 @@ export function AuthGate({ children }: { children: ReactNode }): ReactNode {
   const status = useAuthStore((s) => s.status)
   const bootstrap = useAuthStore((s) => s.bootstrap)
   const recuperacaoSenha = useAuthStore((s) => s.recuperacaoSenha)
+  const senhaProvisoria = useAuthStore((s) => !!s.profile?.trocar_senha)
   const role = useAuthStore((s) => s.profile?.role ?? null)
   const signOut = useAuthStore((s) => s.signOut)
 
@@ -30,7 +31,8 @@ export function AuthGate({ children }: { children: ReactNode }): ReactNode {
     return <LoginPage />
   }
 
-  if (recuperacaoSenha) {
+  // link de recuperação, ou senha provisória (dada por quem criou ou redefiniu): a pessoa define a dela antes de tudo
+  if (recuperacaoSenha || senhaProvisoria) {
     return <RedefinirSenhaPage />
   }
 

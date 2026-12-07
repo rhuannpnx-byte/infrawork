@@ -8,6 +8,7 @@ import { useThemeStore, type TemaPreferencia } from '@/stores/theme-store'
 import { cn } from '@/lib/utils'
 import { rotuloPapel } from '@/lib/rotulos'
 import { Segmentado } from '@/components/ui/segmentado'
+import { TrocarSenhaForm } from './TrocarSenhaForm'
 
 type Tab = 'aparencia' | 'conta' | 'sobre'
 
@@ -130,6 +131,16 @@ export function SettingsDialog(): ReactNode {
               <p className="mt-4 text-sm text-text-muted">
                 Para mudar nome, papel ou obras liberadas, fale com o administrador da sua empresa.
               </p>
+              <div className="mt-6 border-t border-border pt-4">
+                <h3 className="text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim mb-1">
+                  Senha
+                </h3>
+                <p className="mb-3 text-sm text-text-muted">
+                  A mesma no web e no app de campo. Esqueceu? Peça ao administrador da sua empresa
+                  uma senha provisória: no próximo acesso você define a sua.
+                </p>
+                <TrocarSenhaForm />
+              </div>
             </>
           ) : (
             <div className="space-y-1 text-sm text-text-muted">

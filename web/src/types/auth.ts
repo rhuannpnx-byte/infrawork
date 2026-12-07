@@ -9,6 +9,8 @@ export interface AuthProfile {
   empresa_id: string | null
   engenheiro_id: string | null
   ativo: boolean
+  /** Senha provisória (dada por quem criou ou redefiniu): define a dele antes de qualquer tela. */
+  trocar_senha?: boolean
 }
 
 export interface AuthEmpresa {

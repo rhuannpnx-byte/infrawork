@@ -86,6 +86,8 @@ export interface LoginResultado {
   nome: string
   role: string
   empresaId: string | null
+  /** Senha provisória (dada por quem criou ou redefiniu): define a dele antes de lançar. */
+  trocarSenha: boolean
   accessToken: string
   expiresAtEpochMs: number
 }
@@ -156,7 +158,7 @@ export const authEndpoints = {
     }
     const { data: perfil, error } = await supabase
       .from('profiles')
-      .select('nome, role, empresa_id, ativo')
+      .select('nome, role, empresa_id, ativo, trocar_senha')
       .eq('id', s.user.id)
       .single()
     if (error || !perfil) throw paraApiError(error ?? new Error('Perfil não encontrado'))
@@ -175,12 +177,54 @@ export const authEndpoints = {
       nome: (perfil.nome as string) || email,
       role: perfil.role as string,
       empresaId: (perfil.empresa_id as string | null) ?? null,
+      // quem entra pelo sistema da empresa não tem senha no InfraWork
+      trocarSenha: !peloSistemaDaEmpresa && perfil.trocar_senha === true,
       accessToken: s.access_token,
       expiresAtEpochMs: (s.expires_at ?? 0) * 1000,
     }
   },
   async logout(): Promise<void> {
     await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
+  },
+  /**
+   * Define ou troca a senha de quem está no aparelho (Edge Function trocar-senha). Sem `senhaAtual` só vale com a
+   * senha provisória; o servidor confere. O erro traz o código para pôr a mensagem no campo certo. A troca encerra
+   * as sessões da pessoa nos outros aparelhos; este entra de novo com a senha nova.
+   */
+  async trocarSenha(senhaNova: string, senhaAtual?: string): Promise<void> {
+    const token = await tokenDaSessao()
+    const email = (await sessaoParaChamar()).data.session?.user.email
+    if (!email) throw new ApiError(401, 'Sua sessão terminou. Entre de novo.')
+    let resposta: Response
+    try {
+      resposta = await comPrazo(
+        fetch(`${SUPABASE_URL}/functions/v1/trocar-senha`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ senha_nova: senhaNova, ...(senhaAtual ? { senha_atual: senhaAtual } : {}) }),
+        }),
+        PRAZO_LEITURA,
+      )
+    } catch (e) {
+      throw e instanceof ApiError ? e : new ApiError(0, 'Sem conexão com o servidor')
+    }
+    if (resposta.ok) {
+      // trocar a senha encerra as sessões da pessoa em todos os aparelhos: este entra de novo com a nova (o token
+      // novo chega à sessão do app pelo SIGNED_IN, em authBridge)
+      const { error } = await supabase.auth.signInWithPassword({ email, password: senhaNova })
+      if (error) throw new ApiError(401, 'Senha trocada. Entre de novo com a nova senha.', 'entrar_de_novo')
+      return
+    }
+    const corpo = (await resposta.json().catch(() => null)) as { error?: string; code?: string } | null
+    throw new ApiError(
+      resposta.status,
+      corpo?.error ?? 'Não foi possível trocar a senha. Tente de novo.',
+      corpo?.code ?? 'falha',
+    )
   },
 }
 

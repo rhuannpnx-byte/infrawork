@@ -5,7 +5,7 @@
 //   role: 'god' | 'adm' | 'engenheiro' | 'apoio'
 //   empresa_id?: string   (obrigatório quando role != 'god'; força a empresa do caller p/ Adm/Eng)
 //   engenheiro_id?: string (obrigatório p/ role='apoio'; forçado a auth.uid() p/ Engenheiro)
-//   password: string       (obrigatória, ≥ 10; sem SMTP próprio o convite por e-mail não chega)
+//   password: string       (obrigatória, ≥ 10; provisória: no primeiro acesso a pessoa define a dela)
 // }
 //
 // Matriz aplicada:
@@ -147,7 +147,9 @@ Deno.serve(async (req) => {
       empresa_id: empresaId,
       engenheiro_id: role === 'apoio' ? engenheiroId : null,
       whatsapp: normWhatsapp(body.whatsapp),
-      ativo: true
+      ativo: true,
+      // a senha foi definida por quem criou: no primeiro acesso a pessoa define a dela (trocar-senha)
+      trocar_senha: true
     })
     .select('id, email, nome, role, empresa_id, engenheiro_id, ativo, whatsapp, created_at')
     .single()

@@ -4483,6 +4483,38 @@ commit;`
   const semObra = await devolta.c.rpc('campo_obras')
   check('engenheiro revoga e o apontador deixa de ver a obra', rev.status === 200 && !(semObra.data ?? []).some((o) => o.id === obraId), JSON.stringify(rev.j).slice(0, 80))
 
+  // 0092: senha provisória e troca da própria senha (Edge Function trocar-senha)
+  {
+    const marca = async (id) => (await q('profiles', (t) => t.select('trocar_senha').eq('id', id).single())).trocar_senha
+    const pessoa = await mk('apoio', empresa, { engenheiro_id: eng.id })
+    check('criado com senha provisória', (await marca(pessoa.id)) === true)
+    const semLoginTroca = await fnComo('x', 'trocar-senha', { senha_nova: 'Qualquer-2026-x' })
+    check('trocar-senha recusa sem sessão válida', semLoginTroca.status === 401, String(semLoginTroca.status))
+    const s1 = await entrar(pessoa.email, SENHA)
+    const curta = await fnComo(s1.token, 'trocar-senha', { senha_nova: 'curta' })
+    check('senha nova curta é recusada', curta.status === 400 && curta.j?.code === 'senha_curta', JSON.stringify(curta.j))
+    const burla = await s1.c.from('profiles').update({ trocar_senha: false }).eq('id', pessoa.id).select('id')
+    check('o usuário não tira a marca direto no banco', !!burla.error && (await marca(pessoa.id)) === true, burla.error?.message?.slice(0, 60))
+    const N1 = 'Minha-senha-2026-a'
+    const def = await fnComo(s1.token, 'trocar-senha', { senha_nova: N1 })
+    check('no lugar da provisória basta a nova, e a marca sai', def.status === 200 && (await marca(pessoa.id)) === false, JSON.stringify(def.j))
+    check('a provisória deixa de valer', !(await entrar(pessoa.email, SENHA)).token)
+    const s2 = await entrar(pessoa.email, N1)
+    const semAtual = await fnComo(s2.token, 'trocar-senha', { senha_nova: 'Outra-senha-2026-b' })
+    check('trocar sem a senha atual é recusado', semAtual.status === 400 && semAtual.j?.code === 'senha_atual_faltando', JSON.stringify(semAtual.j))
+    const errada = await fnComo(s2.token, 'trocar-senha', { senha_atual: 'errada-errada', senha_nova: 'Outra-senha-2026-b' })
+    check('senha atual errada é recusada', errada.status === 400 && errada.j?.code === 'senha_atual_errada', JSON.stringify(errada.j))
+    const igual = await fnComo(s2.token, 'trocar-senha', { senha_atual: N1, senha_nova: N1 })
+    check('nova igual à atual é recusada', igual.status === 400 && igual.j?.code === 'senha_igual', JSON.stringify(igual.j))
+    const tro = await fnComo(s2.token, 'trocar-senha', { senha_atual: N1, senha_nova: 'Outra-senha-2026-b' })
+    check('troca com a senha atual', tro.status === 200 && !!(await entrar(pessoa.email, 'Outra-senha-2026-b')).token, JSON.stringify(tro.j))
+    const antiga = await s2.c.auth.getUser(s2.token)
+    check('trocar a senha encerra as sessões abertas (os outros aparelhos saem)', !!antiga.error, antiga.error?.message ?? 'continuou')
+    const red = await fnComo(u.eng.token, 'update-usuario', { id: pessoa.id, senha: SENHA })
+    check('redefinida pelo engenheiro, volta a ser provisória', red.status === 200 && (await marca(pessoa.id)) === true, JSON.stringify(red.j).slice(0, 80))
+    for (const s of [s1, s2]) await s.c.auth.signOut({ scope: 'local' })
+  }
+
   // cliente e outra empresa
   const cliOrc = await u.cli.c.from('item_orcamentario').select('id').eq('obra_id', obraId).limit(1)
   check('cliente não lê o orçamento (preços)', (cliOrc.data ?? []).length === 0)

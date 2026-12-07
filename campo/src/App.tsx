@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { LoginRoute } from '@/routes/login'
+import { DefinirSenhaRoute } from '@/routes/definir-senha'
 import { HomeRoute } from '@/routes/home'
 import { ProducaoListRoute } from '@/routes/producao/list'
 import { ProducaoSetupRoute } from '@/routes/producao/setup'
@@ -128,6 +129,8 @@ export function App() {
   const ready = useReady()
   const authed = useIsAuthenticated()
   const tokenValid = useTokenValid()
+  // senha provisória (dada por quem criou ou redefiniu): a pessoa define a dela antes de qualquer tela
+  const senhaProvisoria = useSession()?.trocarSenha === true
 
   // Foreground sync ativo enquanto autenticado (Chrome+iOS).
   // No Chrome também temos Background Sync via SW; iOS depende disso aqui.
@@ -160,91 +163,95 @@ export function App() {
       {authed && <ToastReconnected />}
       {authed && <IosInstallBanner />}
       <ToastHost />
-      <Routes>
-        {/* /login: se já autenticado, redireciona pra home no nível de rota.
+      {authed && senhaProvisoria ? (
+        <DefinirSenhaRoute />
+      ) : (
+        <Routes>
+          {/* /login: se já autenticado, redireciona pra home no nível de rota.
             Sem isso, há um frame de flicker entre sessionStore.set e useAuth.navigate. */}
-        <Route
-          path="/login"
-          element={authed && tokenValid ? <Navigate to="/" replace /> : <LoginRoute />}
-        />
-        <Route path="/" element={authed ? <HomeRoute /> : <Navigate to="/login" replace />} />
-        <Route path="/producao" element={<ProducaoListRoute />} />
-        <Route path="/producao/setup" element={<ProducaoSetupRoute />} />
-        <Route path="/producao/session" element={<ProducaoSessionRoute />} />
-        <Route path="/carreteiro" element={<CarreteiroIndexRoute />} />
-        <Route path="/carreteiro/step0" element={<CarreteiroStep0Route />} />
-        <Route path="/carreteiro/step1" element={<CarreteiroStep1Route />} />
-        <Route path="/carreteiro/step2" element={<CarreteiroStep2Route />} />
-        <Route path="/carreteiro/success" element={<CarreteiroSuccessRoute />} />
-        {/* Carreteiro do SIGA: só nas obras ligadas ao SIGA (nelas o "Viagens" acima não aparece) */}
-        <Route path="/carreteiro-siga" element={<CarreteiroSigaIndexRoute />} />
-        <Route path="/carreteiro-siga/step0" element={<CarreteiroSigaStep0Route />} />
-        <Route path="/carreteiro-siga/step1" element={<CarreteiroSigaStep1Route />} />
-        <Route path="/carreteiro-siga/step2" element={<CarreteiroSigaStep2Route />} />
-        <Route path="/carreteiro-siga/success" element={<CarreteiroSigaSuccessRoute />} />
-        {/* Parte Diária do SIGA: só nas obras ligadas ao SIGA */}
-        <Route path="/parte-diaria-siga" element={<ParteDiariaSigaIndexRoute />} />
-        <Route path="/parte-diaria-siga/step0" element={<ParteDiariaSigaStep0Route />} />
-        <Route path="/parte-diaria-siga/step1" element={<ParteDiariaSigaStep1Route />} />
-        <Route path="/parte-diaria-siga/step2" element={<ParteDiariaSigaStep2Route />} />
-        <Route path="/parte-diaria-siga/success" element={<ParteDiariaSigaSuccessRoute />} />
-        {/* Demandas do cliente: só nas obras que têm tipos de demanda ou itens (o cartão da tela inicial) */}
-        <Route path="/demandas" element={<DemandasListRoute />} />
-        <Route path="/demandas/:itemId" element={<DemandaItemRoute />} />
-        {/* Programação semanal: só nas obras com itens na semana atual ou na próxima (o cartão da tela inicial) */}
-        <Route path="/programacao" element={<ProgramacaoRoute />} />
-        <Route path="/fotos" element={<FotosListRoute />} />
-        <Route path="/fotos/capture" element={<FotosCaptureRoute />} />
-        <Route
-          path="/painel"
-          element={
-            <RequirePainel>
-              <PainelResumoRoute />
-            </RequirePainel>
-          }
-        />
-        <Route
-          path="/painel/servicos"
-          element={
-            <RequirePainel>
-              <PainelServicosRoute />
-            </RequirePainel>
-          }
-        />
-        <Route
-          path="/painel/servicos/:id"
-          element={
-            <RequirePainel>
-              <PainelServicoRoute />
-            </RequirePainel>
-          }
-        />
-        <Route
-          path="/painel/producao"
-          element={
-            <RequirePainel>
-              <PainelProducaoRoute />
-            </RequirePainel>
-          }
-        />
-        <Route
-          path="/painel/equipes"
-          element={
-            <RequirePainel>
-              <PainelEquipesRoute />
-            </RequirePainel>
-          }
-        />
-        <Route
-          path="/painel/estoque"
-          element={
-            <RequirePainel>
-              <PainelEstoqueRoute />
-            </RequirePainel>
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+          <Route
+            path="/login"
+            element={authed && tokenValid ? <Navigate to="/" replace /> : <LoginRoute />}
+          />
+          <Route path="/" element={authed ? <HomeRoute /> : <Navigate to="/login" replace />} />
+          <Route path="/producao" element={<ProducaoListRoute />} />
+          <Route path="/producao/setup" element={<ProducaoSetupRoute />} />
+          <Route path="/producao/session" element={<ProducaoSessionRoute />} />
+          <Route path="/carreteiro" element={<CarreteiroIndexRoute />} />
+          <Route path="/carreteiro/step0" element={<CarreteiroStep0Route />} />
+          <Route path="/carreteiro/step1" element={<CarreteiroStep1Route />} />
+          <Route path="/carreteiro/step2" element={<CarreteiroStep2Route />} />
+          <Route path="/carreteiro/success" element={<CarreteiroSuccessRoute />} />
+          {/* Carreteiro do SIGA: só nas obras ligadas ao SIGA (nelas o "Viagens" acima não aparece) */}
+          <Route path="/carreteiro-siga" element={<CarreteiroSigaIndexRoute />} />
+          <Route path="/carreteiro-siga/step0" element={<CarreteiroSigaStep0Route />} />
+          <Route path="/carreteiro-siga/step1" element={<CarreteiroSigaStep1Route />} />
+          <Route path="/carreteiro-siga/step2" element={<CarreteiroSigaStep2Route />} />
+          <Route path="/carreteiro-siga/success" element={<CarreteiroSigaSuccessRoute />} />
+          {/* Parte Diária do SIGA: só nas obras ligadas ao SIGA */}
+          <Route path="/parte-diaria-siga" element={<ParteDiariaSigaIndexRoute />} />
+          <Route path="/parte-diaria-siga/step0" element={<ParteDiariaSigaStep0Route />} />
+          <Route path="/parte-diaria-siga/step1" element={<ParteDiariaSigaStep1Route />} />
+          <Route path="/parte-diaria-siga/step2" element={<ParteDiariaSigaStep2Route />} />
+          <Route path="/parte-diaria-siga/success" element={<ParteDiariaSigaSuccessRoute />} />
+          {/* Demandas do cliente: só nas obras que têm tipos de demanda ou itens (o cartão da tela inicial) */}
+          <Route path="/demandas" element={<DemandasListRoute />} />
+          <Route path="/demandas/:itemId" element={<DemandaItemRoute />} />
+          {/* Programação semanal: só nas obras com itens na semana atual ou na próxima (o cartão da tela inicial) */}
+          <Route path="/programacao" element={<ProgramacaoRoute />} />
+          <Route path="/fotos" element={<FotosListRoute />} />
+          <Route path="/fotos/capture" element={<FotosCaptureRoute />} />
+          <Route
+            path="/painel"
+            element={
+              <RequirePainel>
+                <PainelResumoRoute />
+              </RequirePainel>
+            }
+          />
+          <Route
+            path="/painel/servicos"
+            element={
+              <RequirePainel>
+                <PainelServicosRoute />
+              </RequirePainel>
+            }
+          />
+          <Route
+            path="/painel/servicos/:id"
+            element={
+              <RequirePainel>
+                <PainelServicoRoute />
+              </RequirePainel>
+            }
+          />
+          <Route
+            path="/painel/producao"
+            element={
+              <RequirePainel>
+                <PainelProducaoRoute />
+              </RequirePainel>
+            }
+          />
+          <Route
+            path="/painel/equipes"
+            element={
+              <RequirePainel>
+                <PainelEquipesRoute />
+              </RequirePainel>
+            }
+          />
+          <Route
+            path="/painel/estoque"
+            element={
+              <RequirePainel>
+                <PainelEstoqueRoute />
+              </RequirePainel>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      )}
     </>
   )
 }

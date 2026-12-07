@@ -45,7 +45,7 @@ A tabela mostra o padrão do sistema. O administrador da empresa pode mudar o qu
 
 - Um computador com navegador atualizado: Google Chrome, Microsoft Edge, Firefox ou Safari.
 - Conexão com a internet.
-- O endereço do sistema, seu e-mail e a senha inicial, que o administrador da sua empresa fornece.
+- O endereço do sistema, seu e-mail e a senha provisória, que o administrador da sua empresa fornece. No primeiro acesso você cria a sua.
 - Para importar e exportar planilhas, um programa que abra arquivos .xlsx, como o Microsoft Excel ou o LibreOffice.
 
 ## Conceitos que aparecem em todo o sistema
@@ -78,6 +78,8 @@ Abra o endereço do InfraWork no navegador. Quem ainda não entrou vê a tela de
 
 O sistema abre na página **Início**, com as obras da empresa. Clique numa obra para escolhê-la (veja também o capítulo 4).
 
+No primeiro acesso, e sempre que o administrador redefinir a sua senha, a senha que você recebeu é provisória: antes de qualquer página aparece a tela **Defina sua senha**. Preencha **Nova senha** e **Confirmar nova senha**, com pelo menos 10 caracteres, e clique em [[Salvar e continuar]]. A partir daí só você conhece a senha, que vale no web e no aplicativo de campo.
+
 :::dica
 Se aparecer o aviso **Caps Lock ativado**, desligue a tecla Caps Lock antes de digitar a senha.
 :::
@@ -96,13 +98,19 @@ As mensagens mais comuns ao entrar são:
 1. Na tela de acesso, clique em [[Esqueci minha senha]].
 2. Digite o seu **E-mail** e clique em [[Enviar link]].
 3. Abra o e-mail recebido e clique no link. Ele vale por 1 hora.
-4. Na tela **Criar nova senha**, preencha **Nova senha** e **Confirmar nova senha**, com pelo menos 8 caracteres, e clique em [[Salvar nova senha]].
+4. Na tela **Criar nova senha**, preencha **Nova senha** e **Confirmar nova senha**, com pelo menos 10 caracteres, e clique em [[Salvar nova senha]].
 
 :::nota
-Se o e-mail não chegar, confira a caixa de spam. O caminho mais rápido é pedir ao administrador da sua empresa que redefina a senha em **Gerencial › Usuários** (seção 6.3).
+Se o e-mail não chegar, confira a caixa de spam. O caminho mais rápido é pedir ao administrador da sua empresa uma senha provisória, em **Gerencial › Usuários** (seção 6.3): no próximo acesso você cria a sua.
 :::
 
-Não há tela para o próprio usuário trocar a senha depois de entrar: quem quiser uma senha nova usa o **Esqueci minha senha** ou pede ao administrador.
+## Trocar a senha
+
+1. Abra as **Configurações**, no rodapé da barra de módulos, e a aba **Conta**.
+2. Clique em [[Trocar senha]].
+3. Preencha **Senha atual**, **Nova senha** e **Confirmar nova senha**, com pelo menos 10 caracteres, e clique em [[Salvar nova senha]].
+
+A senha nova vale no web e no aplicativo de campo. A troca encerra o acesso nos outros computadores e celulares em que você estiver conectado: neles, entre de novo com a senha nova.
 
 ## Sair do sistema
 
@@ -120,7 +128,7 @@ Este capítulo resume, na ordem certa, tudo o que é preciso para levar uma obra
 
 ## Cadastros (administrador)
 
-1. **Usuários.** Em **Gerencial › Usuários**, cadastre os engenheiros, os apoios, os apontadores e, se houver, o cliente. Passe a cada pessoa o e-mail e a senha inicial (seção 6.3).
+1. **Usuários.** Em **Gerencial › Usuários**, cadastre os engenheiros, os apoios, os apontadores e, se houver, o cliente. Passe a cada pessoa o e-mail e a senha provisória (seção 6.3); no primeiro acesso ela cria a dela.
 2. **Obra.** Em **Gerencial › Obras**, crie a obra com código, nome e situação. Depois, em **Editar dados**, informe a rodovia, o trecho, a extensão e as datas (seção 6.4).
 3. **Acesso.** Na página da obra, use [[Conceder acesso]] para liberar a obra ao engenheiro e ao cliente. O apoio herda o acesso do seu engenheiro.
 4. **Frota.** Em **Gerencial › Frota**, conecte a FleetHub ou cadastre os caminhões e as máquinas de carga usados no transporte (seção 6.5).
@@ -224,7 +232,7 @@ O tema claro ou escuro troca pelo botão do sol e da lua, ao lado do avatar. O a
 As **Configurações**, no rodapé da barra de módulos, têm três abas:
 
 - **Aparência:** o tema e o **Tamanho do texto**. O tamanho **Compacto** mostra mais linhas por tela; o cronograma, o tempo-caminho e a planilha orçamentária usam sempre o compacto.
-- **Conta:** nome, e-mail, papel e empresa. Para mudar esses dados, fale com o administrador.
+- **Conta:** nome, e-mail, papel e empresa (para mudar esses dados, fale com o administrador) e o botão [[Trocar senha]] (seção 2.3).
 - **Sobre:** a versão do sistema.
 
 ![Configurações do sistema](configuracoes.jpg){pequena}
@@ -312,9 +320,9 @@ Quem pode cadastrar:
 3. Escolha o **Papel**.
 4. Se o papel for Apoio, escolha o **Engenheiro responsável**. O apoio herda o acesso às obras desse engenheiro.
 5. Se quiser, informe o **WhatsApp**, com DDI e DDD.
-6. Em **Senha inicial**, digite uma senha com pelo menos 10 caracteres ou clique em [[Gerar senha]].
+6. Em **Senha provisória**, digite uma senha com pelo menos 10 caracteres ou clique em [[Gerar senha]].
 7. Clique em [[Criar usuário]].
-8. Passe à pessoa o e-mail e a senha inicial. O sistema não envia convite por e-mail.
+8. Passe à pessoa o e-mail e a senha provisória. O sistema não envia convite por e-mail. No primeiro acesso, no web ou no aplicativo de campo, a pessoa cria a senha dela, e só ela passa a conhecê-la.
 
 :::dica
 A senha criada por **Gerar senha** tem 12 caracteres e evita letras e números que se confundem, como 0 e O, ou 1 e l, para ser fácil de ditar por telefone.
@@ -333,6 +341,8 @@ Marcar o usuário como **Inativo** impede a entrada no web e no aplicativo de ca
 1. Clique na chave da linha. A janela já traz uma senha nova gerada.
 2. Se quiser, use **Gerar outra senha**.
 3. Clique em [[Redefinir senha]]. A senha nova é copiada para a área de transferência; passe-a ao usuário.
+
+A senha redefinida também é provisória: o usuário sai dos aparelhos em que estiver conectado e, ao entrar com ela, cria a dele.
 
 ### Liberar obras para um apontador
 

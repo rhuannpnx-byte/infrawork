@@ -4,7 +4,7 @@
 //
 // Resposta:
 // {
-//   profile: { id, email, nome, role, empresa_id, engenheiro_id, ativo },
+//   profile: { id, email, nome, role, empresa_id, engenheiro_id, ativo, trocar_senha },
 //   empresa: { id, nome } | null,
 //   obras: Array<{ id, nome, codigo, status, empresa_id }>,
 //   permissoes: { orcamento, planejamento, acompanhamento, gerencial } | null  (nível do perfil em cada módulo,
@@ -83,8 +83,11 @@ Deno.serve(async (req) => {
   // nível do perfil em cada módulo, com a sessão do próprio usuário (a mesma regra das políticas do banco)
   const { data: permissoes } = await ctx.authed.rpc('minhas_permissoes')
 
+  // senha provisória: o web pede a senha nova antes de qualquer tela
+  const { data: marca } = await admin.from('profiles').select('trocar_senha').eq('id', caller.id).single()
+
   return json({
-    profile: caller,
+    profile: { ...caller, trocar_senha: !!marca?.trocar_senha },
     empresa,
     obras,
     permissoes: permissoes ?? null

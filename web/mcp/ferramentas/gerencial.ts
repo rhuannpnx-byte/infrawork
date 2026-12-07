@@ -138,8 +138,9 @@ export const usuarios = ferramenta({
   titulo: 'Usuários e acesso às obras',
   descricao:
     'Usuários (só god e adm). Papéis: god, adm (empresa), engenheiro (obras liberadas), apoio (do engenheiro), ' +
-    'cliente (só leitura), apontador (só o app de campo). acao: listar | criar (email, nome, papel, senha ≥ 10; ' +
-    'sem SMTP, a senha é definida aqui) | editar (nome, papel, vínculos, ativo, nova senha) | excluir | ' +
+    'cliente (só leitura), apontador (só o app de campo). acao: listar | criar (email, nome, papel, senha ≥ 10, ' +
+    'provisória: no 1º acesso a pessoa cria a dela) | editar (nome, papel, vínculos, ativo, nova senha provisória) | ' +
+    'excluir | ' +
     'obras_do_usuario | conceder (libera a obra ao usuário) | revogar | permissoes (a matriz da empresa: o nível ' +
     'do engenheiro e do apoio em cada módulo, com o padrão; só god e adm da empresa) | permissoes_definir ' +
     '(celulas [{ perfil engenheiro|apoio, modulo orcamento|planejamento|acompanhamento|gerencial, nivel }]: ' +
@@ -199,7 +200,7 @@ export const usuarios = ferramenta({
       case 'listar':
         return ler('profiles', {
           colunas:
-            'id, email, nome, role, empresa_id, engenheiro_id, ativo, whatsapp, created_at, last_access_at',
+            'id, email, nome, role, empresa_id, engenheiro_id, ativo, trocar_senha, whatsapp, created_at, last_access_at',
           ordem: [{ coluna: 'nome' }]
         })
       case 'criar':

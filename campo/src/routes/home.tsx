@@ -16,6 +16,7 @@ import { Button } from '@/core/ui/Button'
 import { useAuth } from '@/features/auth/useAuth'
 import { sessionStore, useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { DadosNoAparelhoSheet } from '@/features/common/DadosNoAparelhoSheet'
+import { ContaSheet } from '@/features/auth/ContaSheet'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
 import { AndroidInstallButton } from '@/features/install/AndroidInstallButton'
@@ -84,6 +85,7 @@ export function HomeRoute() {
   const agora = useAgora(60_000)
   const [showPicker, setShowPicker] = useState(false)
   const [showDados, setShowDados] = useState(false)
+  const [showConta, setShowConta] = useState(false)
   const [baixandoCatalogo, setBaixandoCatalogo] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [sincronizou, setSincronizou] = useState(false)
@@ -185,10 +187,17 @@ export function HomeRoute() {
         <h1 className="sr-only">InfraWork Campo</h1>
         <div className="flex items-center gap-3 py-2 pl-4 pr-2">
           <img src="/icon-288.webp" alt="" className="h-10 w-10 flex-shrink-0" decoding="async" />
-          {session?.userNome && (
-            <p className="min-w-0 flex-1 truncate border-l border-border pl-3 text-sm text-on-surface-dim">
+          {session?.userNome ? (
+            <button
+              type="button"
+              onClick={() => setShowConta(true)}
+              aria-label={`Conta de ${session.userNome}: senha`}
+              className="min-h-touch min-w-0 flex-1 truncate border-l border-border pl-3 text-left text-sm text-on-surface-dim hover:text-on-surface"
+            >
               {session.userNome}
-            </p>
+            </button>
+          ) : (
+            <span className="flex-1" />
           )}
           <div className="flex flex-shrink-0 items-center gap-1">
             <AndroidInstallButton />
@@ -443,6 +452,7 @@ export function HomeRoute() {
         emptyAction={{ label: 'Atualizar', onClick: () => void refreshCatalogs() }}
       />
       {showDados && <DadosNoAparelhoSheet onDismiss={() => setShowDados(false)} />}
+      {showConta && <ContaSheet onDismiss={() => setShowConta(false)} />}
     </main>
   )
 }

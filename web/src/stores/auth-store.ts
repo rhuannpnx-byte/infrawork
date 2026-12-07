@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { lerPermissoes, type Permissoes } from '@/lib/permissoes'
 import { queryClient } from '@/lib/query-client'
+import { trocarSenha } from '@/lib/senha'
 import { LINK_AUTH, supabase, SUPABASE_CONFIGURADO } from '@/lib/supabase/client'
 import { useObraStore } from '@/stores/obra-store'
 import { useTabsStore } from '@/stores/tabs-store'
@@ -60,7 +61,10 @@ interface AuthStore {
   /** Relê só os níveis (a empresa pode ter mudado a matriz): ao voltar o foco para a janela. */
   atualizarPermissoes: () => Promise<void>
   enviarLinkRecuperacao: (email: string) => Promise<void>
+  /** Senha nova pelo link de recuperação ou no lugar da provisória (sem a atual; o servidor confere). */
   definirNovaSenha: (senha: string) => Promise<void>
+  /** Troca a própria senha, conferindo a atual (Configurações › Conta). */
+  trocarMinhaSenha: (atual: string, nova: string) => Promise<void>
   cancelarRecuperacao: () => Promise<void>
 }
 
@@ -214,9 +218,23 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   },
 
   async definirNovaSenha(senha) {
-    const { error } = await supabase.auth.updateUser({ password: senha })
-    if (error) throw error
-    set({ recuperacaoSenha: false })
+    const { profile, recuperacaoSenha } = get()
+    if (recuperacaoSenha && !profile?.trocar_senha) {
+      // link de recuperação: o próprio Auth troca (a sessão do link prova o e-mail)
+      const { error } = await supabase.auth.updateUser({ password: senha })
+      if (error) throw error
+    } else {
+      // senha provisória (também quando ela chega pelo link): o servidor troca e tira a marca
+      await trocarSenha(senha)
+    }
+    set({
+      recuperacaoSenha: false,
+      profile: profile ? { ...profile, trocar_senha: false } : profile
+    })
+  },
+
+  async trocarMinhaSenha(atual, nova) {
+    await trocarSenha(nova, atual)
   },
 
   async cancelarRecuperacao() {
