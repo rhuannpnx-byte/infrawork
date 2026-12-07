@@ -12,6 +12,7 @@ import {
   parseGradeIndireto,
   type ContextoGradeIndireto
 } from '@/lib/xlsx/templates/indireto-grade'
+import { marcarVinculo, servicosComIndireto } from '../lib/indireto-planilha'
 
 const OBRA = z.string().uuid().describe('id da obra')
 
@@ -100,7 +101,11 @@ export const indiretos = ferramenta({
   modulo: 'orcamento',
   titulo: 'Custos indiretos',
   descricao:
-    'Itens de custo indireto da obra (mobilização, desmobilização, administração local, outros). Cada item tem ' +
+    'Itens de custo indireto da obra (mobilização, desmobilização, administração local, outros). Só entra no ' +
+    'custo e no lucro da obra o item ligado a um serviço da planilha (agrupador com indireto_id); o item sem ' +
+    'ligação é só cadastro e não entra no lucro. listar devolve a regra, os itens (cada um com ' +
+    'ligado_a_planilha, entra_no_lucro, servicos_da_planilha, custo_na_planilha e valor_na_obra) e os totais ' +
+    'ligado_a_planilha e sem_ligacao_fora_do_lucro; para lucro e margem use orcamento_resumo. Cada item tem ' +
     'um modo. Valor fechado (modo "valor", padrão): valor_total é informado; no cronograma é o valor por período ' +
     'do indireto contínuo e o total do pontual e do parcelado. Composição mês a mês (modo "analitico"): insumos ' +
     'do cadastro de recursos, de qualquer grupo e unidade, com a quantidade de cada mês da obra (Mês 1 = mês do ' +
@@ -187,15 +192,21 @@ export const indiretos = ferramenta({
   },
   destrutiva: true,
   cobre: {
-    tabelas: ['indireto_item', 'indireto_insumo', 'indireto_insumo_mes'],
+    tabelas: ['indireto_item', 'indireto_insumo', 'indireto_insumo_mes', 'item_orcamentario'],
     rpcs: ['indireto_analitico_json', 'indireto_grade_salvar', 'indireto_definir_modo']
   },
   async executar(a) {
-    if (a.acao === 'listar')
-      return ler('indireto_item', {
-        filtros: [eq('obra_id', exigir(a.obra_id, 'obra_id', a.acao))],
-        ordem: [{ coluna: 'codigo' }]
-      })
+    if (a.acao === 'listar') {
+      const obra = exigir(a.obra_id, 'obra_id', a.acao)
+      const [itens, servicos] = await Promise.all([
+        ler<ItemIndireto & { distribuicao_perc: number | null }>('indireto_item', {
+          filtros: [eq('obra_id', obra)],
+          ordem: [{ coluna: 'codigo' }]
+        }),
+        servicosComIndireto(obra)
+      ])
+      return marcarVinculo(itens, servicos)
+    }
     if (a.acao === 'excluir') {
       const id = exigir(a.id, 'id', a.acao)
       const pedido = pedirConfirmacao(a.confirmar, 'excluir indireto', { id })

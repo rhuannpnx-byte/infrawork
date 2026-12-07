@@ -10,8 +10,30 @@ import {
 } from '@/lib/xlsx/templates/orcamento'
 import { compararCodigo } from '@/lib/ordenar-codigo'
 import { receitasDentro, type NoPlanilha } from '@/features/orcamento/lib/selecao-grupo'
+import { REGRA_LUCRO, marcarVinculo, reais, servicosComIndireto } from '../lib/indireto-planilha'
 
 const OBRA = z.string().uuid().describe('id da obra (veja quem_sou)')
+
+/** Linha da vw_orcamento_consolidado (migração 0090). */
+interface Consolidado {
+  venda_total: number | null
+  custo_direto_calc: number | null
+  custo_direto_real: number | null
+  custo_indireto_vinculado: number | null
+  custo_indireto_standalone: number | null
+  aliquota_total_perc: number | null
+  impostos: number | null
+  lucro_liquido: number | null
+  lucratividade_perc: number | null
+}
+
+interface ItemIndiretoLido {
+  id: string
+  codigo: string | null
+  descricao: string | null
+  valor_total: number | null
+  distribuicao_perc: number | null
+}
 const ITEM_COLS =
   'id, parent_id, nivel, codigo, descricao, tipo, unidade, quantidade, venda_unitaria, venda_total_calc, ' +
   'servico_id, indireto_id, quantidade_referencia, unidade_referencia, qtd_ref_modo, ordem, ' +
@@ -373,18 +395,50 @@ export const agrupadores = ferramenta({
 export const orcamentoResumo = ferramenta({
   nome: 'orcamento_resumo',
   modulo: 'orcamento',
-  titulo: 'Resumo do orçamento (venda × custo)',
+  titulo: 'Resumo do orçamento (venda, custo e lucro)',
   descricao:
-    'Consolidado do orçamento da obra: venda, custo e lucratividade (vw_orcamento_consolidado). acao: ler | ' +
-    'recalcular (força o recálculo de custos do orçamento). Lucro = venda − custo dos serviços da planilha (com o ' +
-    'indireto ligado a um serviço) − impostos; custo_indireto_standalone é o indireto lançado sem ligação com a ' +
-    'planilha, só informativo (não entra no custo nem no lucro).',
+    'Resultado da obra, o mesmo da página Lucratividade e do rodapé da planilha orçamentária. Use esta ' +
+    'ferramenta para lucro e margem, sem refazer a conta. acao: ler | recalcular (força o recálculo de custos do ' +
+    'orçamento). ler devolve: venda; custo_da_planilha (custo dos serviços, já com o indireto ligado a um ' +
+    'serviço), separado em custo_direto e indireto_ligado_a_planilha; impostos (taxa vigente); lucro = venda − ' +
+    'custo_da_planilha − impostos; margem_perc; e indireto_sem_ligacao, o indireto lançado sem ligação com a ' +
+    'planilha, que NÃO entra no custo nem no lucro (só aviso: não some nem subtraia).',
   entrada: { acao: z.enum(['ler', 'recalcular']).optional(), obra_id: OBRA },
-  cobre: { rpcs: ['recalcular_orcamento'] },
+  cobre: { tabelas: ['indireto_item', 'item_orcamentario'], rpcs: ['recalcular_orcamento'] },
   async executar(a) {
     if (a.acao === 'recalcular') return rpc('recalcular_orcamento', { _obra_id: a.obra_id })
+    const [[c], itens, servicos] = await Promise.all([
+      ler<Consolidado>('vw_orcamento_consolidado', { filtros: [eq('obra_id', a.obra_id)] }),
+      ler<ItemIndiretoLido>('indireto_item', {
+        colunas: 'id, codigo, descricao, valor_total, distribuicao_perc',
+        filtros: [eq('obra_id', a.obra_id)]
+      }),
+      servicosComIndireto(a.obra_id)
+    ])
+    if (!c) throw new Error('Obra não encontrada ou sem acesso.')
+    const vinculo = marcarVinculo(itens, servicos)
     return {
-      linhas: await ler('vw_orcamento_consolidado', { filtros: [eq('obra_id', a.obra_id)] })
+      regra: REGRA_LUCRO,
+      venda: reais(c.venda_total),
+      custo_da_planilha: reais(c.custo_direto_calc),
+      custo_direto: reais(c.custo_direto_real),
+      indireto_ligado_a_planilha: reais(c.custo_indireto_vinculado),
+      aliquota_impostos_perc: Math.round(Number(c.aliquota_total_perc ?? 0) * 1e6) / 1e4,
+      impostos: reais(c.impostos),
+      lucro: reais(c.lucro_liquido),
+      margem_perc:
+        c.lucratividade_perc == null ? null : Math.round(Number(c.lucratividade_perc) * 1e4) / 100,
+      indireto_sem_ligacao: {
+        valor: reais(c.custo_indireto_standalone),
+        entra_no_lucro: false,
+        itens: vinculo.itens
+          .filter((i) => !i.ligado_a_planilha)
+          .map((i) => ({
+            codigo: i.codigo,
+            descricao: i.descricao,
+            valor_na_obra: i.valor_na_obra
+          }))
+      }
     }
   }
 })
