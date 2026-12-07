@@ -11,6 +11,8 @@ import type {
 } from '@/types/dtos'
 import type { CampoDemandasDto, DemandaRegistroDto } from '@/types/demandas'
 import type { CampoProgramacaoDto } from '@/types/programacao'
+import type { AtivoEstoqueDto, ConsumoDto } from '@/types/estoque'
+import { lerAtivoEstoque, lerConsumo } from '@/features/estoque/lib'
 import type {
   EnvioCarreteiroResposta,
   FichaCarreteiroSigaDto,
@@ -195,6 +197,36 @@ export const catalogEndpoints = {
   eixos: (obraId: string) => rpc<EixoDto[]>('campo_eixos', { _obra_id: obraId }, PRAZO_LEITURA),
   /** Visão estratégica da obra (só god, adm e engenheiro — o servidor confere). */
   painel: (obraId: string) => rpc<PainelDto>('campo_painel', { _obra_id: obraId }, PRAZO_LEITURA),
+  /**
+   * Tanques e depósitos em uso na obra, com saldo, nível, status e autonomia (`vw_estoque_saldo`, a mesma view do
+   * web; a regra de acesso do banco deixa a equipe da obra ler).
+   */
+  async estoque(obraId: string): Promise<AtivoEstoqueDto[]> {
+    try {
+      await sessaoParaChamar()
+      const { data, error } = await comPrazo(
+        supabase
+          .from('vw_estoque_saldo')
+          .select(
+            'id,tipo,nome,material,unidade,capacidade,estoque_minimo,saldo,nivel,ultimo_momento,leitura_momento,leitura_diferenca,saidas_14d,autonomia_dias,status',
+          )
+          .eq('obra_id', obraId)
+          .eq('ativo', true)
+          .order('nome')
+          .order('id'),
+        PRAZO_LEITURA,
+      )
+      if (error) throw error
+      return ((data ?? []) as Array<Record<string, unknown>>).map(lerAtivoEstoque)
+    } catch (e) {
+      throw paraApiError(e)
+    }
+  },
+  /** Consumo de materiais e combustível no período (pela composição × lançado × saída do estoque; migração 0091). */
+  consumo: async (obraId: string, de: string, ate: string): Promise<ConsumoDto> =>
+    lerConsumo(
+      await rpc<unknown>('consumo_materiais', { _obra_id: obraId, _de: de, _ate: ate }, PRAZO_LEITURA),
+    ),
   /**
    * Demandas do cliente na obra (migração 0082): os tipos e os itens pendentes e encerrados nos últimos 7 dias. Com a
    * versão guardada, o servidor responde só `sem_mudanca` quando nada mudou.

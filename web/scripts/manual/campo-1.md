@@ -516,7 +516,7 @@ A tela **Fotos a enviar** lista só as fotos que ainda não subiram. As já envi
 
 A **Visão estratégica** é um resumo da obra para o engenheiro e o administrador consultarem no celular, inclusive sem sinal, com os dados da última atualização. Apontadores e apoios não veem este módulo.
 
-No topo de cada tela aparecem a obra e a data dos dados, com um ponto verde (ou âmbar, quando os dados têm mais de 24 horas), e o botão de atualizar. As abas no rodapé levam a **Resumo**, **Serviços**, **Produção** e **Equipes**.
+No topo de cada tela aparecem a obra e a data dos dados, com um ponto verde (ou âmbar, quando os dados têm mais de 24 horas), e o botão de atualizar. As abas no rodapé levam a **Resumo**, **Serviços**, **Produção**, **Equipes** e **Estoque**.
 
 ## Resumo da obra
 
@@ -547,13 +547,26 @@ A tela **Produção diária** mostra, para o serviço, o encarregado e a equipe 
 
 ### O período
 
-As telas **Produção diária** e **Equipes** e o bloco **Quem produziu** do serviço somam a produção do **Período** escolhido, que é o mesmo nas três. Toque no campo **Período** e escolha uma das opções (últimos 7 dias, últimos 30 dias, este mês, mês passado ou tudo) ou **Escolher as datas**, informando as duas e tocando em [[Aplicar]]. O aplicativo guarda a produção dos últimos 90 dias; não dá para escolher datas mais antigas que isso.
+As telas **Produção diária** e **Equipes**, o bloco **Quem produziu** do serviço e o **Consumo** do Estoque usam o **Período** escolhido, que é o mesmo em todas. Toque no campo **Período** e escolha uma das opções (últimos 7 dias, últimos 30 dias, este mês, mês passado ou tudo) ou **Escolher as datas**, informando as duas e tocando em [[Aplicar]]. O aplicativo guarda a produção dos últimos 90 dias; não dá para escolher datas mais antigas que isso.
 
 ![Mapa de calor da produção diária](painel-producao.jpg){celular}
 
 ## Equipes
 
 A tela **Equipes e encarregados** mostra quem lançou hoje (ponto verde), quem trabalhou na semana (ponto âmbar) e quem está sem atividade (ponto cinza). O quadro **Sem lançamento hoje** lista as equipes que trabalharam na semana e ainda não têm produção lançada no dia. Tocar numa equipe mostra a produção por serviço e a coluna **Meta**, que compara a produção diária típica com a meta da composição: verde entre 90% e 110%, âmbar entre 70% e 130% e vermelho fora disso.
+
+## Estoque
+
+![Tanques e depósitos com o nível, o saldo e a autonomia](painel-estoque.jpg){celular}
+
+A tela **Estoque** mostra os tanques e depósitos em uso na obra, cadastrados no sistema web (Acompanhamento › Estoque), com o pior caso primeiro. Cada cartão traz a barra de nível e a situação na mesma cor do sistema web: vermelho no estoque mínimo ou abaixo dele, âmbar até 20% acima do mínimo e verde daí para cima. Embaixo vêm o saldo e a capacidade, o mínimo, a **Autonomia** (quantos dias o saldo dura na saída média dos últimos 14 dias), a saída média por dia e a última leitura, com a diferença que ela fez no saldo.
+
+O bloco **Consumo** compara, no período escolhido, o que a composição pede para a quantidade produzida com o que foi lançado como gasto e com o que saiu do estoque, como no Dashboard do sistema web:
+
+- **Materiais:** para cada material dos serviços que controlam material, **Pela composição**, **Lançado** e **Saiu do estoque**, com a diferença sobre a composição. Acima de 5%, para mais ou para menos, a diferença fica âmbar; acima de 10%, vermelha. **Por serviço e tanque** abre o que cada serviço produziu e gastou e a saída de cada tanque ou depósito.
+- **Combustível:** o que as composições dos serviços produzidos pedem e o que saiu dos tanques. A saída dos tanques inclui o que não passa pela produção, como os veículos de apoio e da administração.
+
+Os materiais sem produção, sem lançamento e sem saída no período aparecem numa linha só, no fim da lista. Sem sinal, a tela mostra o último estoque baixado e o consumo do último período consultado.
 
 # Trabalhar sem internet
 

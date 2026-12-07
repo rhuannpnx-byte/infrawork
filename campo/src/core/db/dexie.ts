@@ -4,6 +4,7 @@ import type {
   CatDemandaFoto,
   CatDemandas,
   CatEixo,
+  CatEstoque,
   CatObra,
   CatPainel,
   CatProgramacao,
@@ -46,6 +47,7 @@ class CampoDatabase extends Dexie {
   cat_demanda_foto!: EntityTable<CatDemandaFoto, 'id'>
   out_demanda!: EntityTable<OutDemanda, 'id'>
   cat_programacao!: EntityTable<CatProgramacao, 'obraId'>
+  cat_estoque!: EntityTable<CatEstoque, 'obraId'>
 
   constructor() {
     super('infrawork_campo')
@@ -99,6 +101,11 @@ class CampoDatabase extends Dexie {
     // apontador ver a semana e lançar pelo item sem sinal. Só acrescenta a tabela; filas e rascunhos ficam como estão.
     this.version(8).stores({
       cat_programacao: '&obraId',
+    })
+    // v9: o estoque da obra na Visão estratégica (tanques e depósitos com a autonomia e o consumo do último período
+    // pedido), para abrir sem sinal. Só leitura; só acrescenta a tabela.
+    this.version(9).stores({
+      cat_estoque: '&obraId',
     })
   }
 }

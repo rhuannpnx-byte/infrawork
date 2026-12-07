@@ -5,6 +5,7 @@ import type {
   CatDemandas,
   CatEixo,
   CatObra,
+  CatEstoque,
   CatPainel,
   CatProgramacao,
   DraftCarreteiroSiga,
@@ -44,6 +45,14 @@ export function useCatalogo(obraId: string | null | undefined): CatCatalogo | nu
 export function usePainel(obraId: string | null | undefined): CatPainel | null | undefined {
   return useLiveQuery(
     async () => (obraId ? ((await db.cat_painel.get(obraId)) ?? null) : null),
+    [obraId],
+  )
+}
+
+/** O estoque guardado da obra (Visão estratégica › Estoque). */
+export function useEstoque(obraId: string | null | undefined): CatEstoque | null | undefined {
+  return useLiveQuery(
+    async () => (obraId ? ((await db.cat_estoque.get(obraId)) ?? null) : null),
     [obraId],
   )
 }

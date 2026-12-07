@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, useNavigate } from 'react-router-dom'
-import { ArrowLeft, BarChart3, Flame, ListChecks, RefreshCw, Users } from 'lucide-react'
+import { ArrowLeft, BarChart3, Flame, Fuel, ListChecks, RefreshCw, Users } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useSession } from '@/core/auth/SessionStore'
 import { useObra, usePainel } from '@/core/db/daos'
@@ -12,18 +12,21 @@ import { idadeDados } from './lib'
 
 /**
  * Moldura das telas da visão estratégica: cabeçalho (voltar, título, Atualizar), faixa com a data do retrato
- * (amarela quando passou de 24 h), abas de baixo (Resumo · Serviços · Produção · Equipes) e os estados sem dados.
- * Ao abrir, renova o retrato se tiver mais de 1 min; o botão força.
+ * (amarela quando passou de 24 h), abas de baixo (Resumo · Serviços · Produção · Equipes · Estoque) e os estados
+ * sem dados. Ao abrir, renova o retrato se tiver mais de 1 min; o botão força. `aoAtualizar` é chamado pelo botão
+ * junto com o retrato (a tela que tem dados próprios, como o Estoque, renova os dela).
  */
 export function PainelShell({
   titulo,
   voltarPara = '/',
   semAbas,
+  aoAtualizar,
   children,
 }: {
   titulo: string
   voltarPara?: string
   semAbas?: boolean
+  aoAtualizar?: () => Promise<void>
   children: (p: CatPainel) => ReactNode
 }) {
   const session = useSession()
@@ -41,7 +44,10 @@ export function PainelShell({
       setAtualizando(true)
       setErro(null)
       try {
-        await refreshPainel(obraId, { seMaisAntigoQueMs: forcar ? 0 : 60_000 })
+        await Promise.all([
+          refreshPainel(obraId, { seMaisAntigoQueMs: forcar ? 0 : 60_000 }),
+          forcar && aoAtualizar ? aoAtualizar() : undefined,
+        ])
       } catch (e) {
         const offline = e instanceof ApiError ? e.isOffline : !navigator.onLine
         setErro({ msg: e instanceof Error ? e.message : String(e), offline })
@@ -50,7 +56,7 @@ export function PainelShell({
         setAgora(Date.now())
       }
     },
-    [obraId],
+    [obraId, aoAtualizar],
   )
 
   useEffect(() => {
@@ -173,6 +179,7 @@ function AbasPainel() {
     { to: '/painel/servicos', label: 'Serviços', icon: ListChecks, end: false },
     { to: '/painel/producao', label: 'Produção', icon: Flame, end: false },
     { to: '/painel/equipes', label: 'Equipes', icon: Users, end: false },
+    { to: '/painel/estoque', label: 'Estoque', icon: Fuel, end: false },
   ]
   return (
     <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-bg-panel pb-safe pl-safe pr-safe">

@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** O banco como cada versão anterior do app deixou no aparelho. */
-function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7): Dexie {
+function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8): Dexie {
   const antigo = new Dexie('infrawork_campo')
   antigo.version(1).stores({
     cat_obra: '&id, codigo',
@@ -42,6 +42,7 @@ function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7): Dexie {
       cat_demanda_foto: '&id, obraId, itemId',
       out_demanda: '&id, syncStatus, obraId, itemId, capturedAt',
     })
+  if (ate >= 8) antigo.version(8).stores({ cat_programacao: '&obraId' })
   return antigo
 }
 
@@ -56,7 +57,8 @@ afterEach(async () => {
 const TABELAS_DOS_PACOTES = ['pacote_siga', 'pacote_estado']
 const TABELAS_DAS_DEMANDAS = ['cat_demandas', 'cat_demanda_foto', 'out_demanda']
 const TABELAS_DA_PROGRAMACAO = ['cat_programacao']
-const VERSAO_ATUAL = 8
+const TABELAS_DO_ESTOQUE = ['cat_estoque']
+const VERSAO_ATUAL = 9
 
 describe('banco local: migrações', () => {
   it('quem tinha a versão 2 mantém as filas e ganha as tabelas do Carreteiro, da Parte Diária e dos pacotes', async () => {
@@ -107,6 +109,7 @@ describe('banco local: migrações', () => {
         'cat_eixo',
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
+        ...TABELAS_DO_ESTOQUE,
       ].sort(),
     )
     expect(await db.out_carreteiro_siga.count()).toBe(0)
@@ -209,6 +212,7 @@ describe('banco local: migrações', () => {
         'cat_eixo',
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
+        ...TABELAS_DO_ESTOQUE,
       ].sort(),
     )
     // nascem vazias e aceitam gravação pela chave composta (obra, módulo, parte)
@@ -285,7 +289,7 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, 'cat_eixo', ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO].sort(),
+      [...tabelasAntigas, 'cat_eixo', ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE].sort(),
     )
     // a fila de produção inteira, com a situação de cada lançamento, e consultável pelos índices do envio
     expect((await db.out_producao.get('p-pendente'))?.quantidade).toBe(12.5)
@@ -337,7 +341,7 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO].sort(),
+      [...tabelasAntigas, ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE].sort(),
     )
     // as filas inteiras, consultáveis pelos índices do envio
     expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
@@ -372,7 +376,7 @@ describe('banco local: migrações', () => {
     expect(await db.out_demanda.where('syncStatus').equals('PENDING').count()).toBe(1)
     expect(await db.out_demanda.where('itemId').equals('item-1').count()).toBe(1)
   })
-  it('quem tinha a versão 7 sobe para a 8 sem perder nenhuma fila, rascunho nem lista de demandas, e ganha a programação', async () => {
+  it('quem tinha a versão 7 sobe para a atual sem perder nenhuma fila, rascunho nem lista de demandas, e ganha a programação', async () => {
     const antigo = bancoAntigo(7)
     await antigo.open()
     expect(antigo.verno).toBe(7)
@@ -402,8 +406,10 @@ describe('banco local: migrações', () => {
 
     const { db } = await import('./dexie')
     await db.open()
-    expect(db.verno).toBe(8)
-    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, ...TABELAS_DA_PROGRAMACAO].sort())
+    expect(db.verno).toBe(VERSAO_ATUAL)
+    expect(db.tables.map((t) => t.name).sort()).toEqual(
+      [...tabelasAntigas, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE].sort(),
+    )
     // a fila de produção inteira, com a situação de cada lançamento, e consultável pelos índices do envio e da semana
     expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(2)
     expect((await db.out_producao.get('p-recusada'))?.failureReason).toBe('Informe o lado')
@@ -433,5 +439,31 @@ describe('banco local: migrações', () => {
     await db.cat_programacao.put({ obraId: 'o2', versao: null, semanas: [], geradoEm: null, fetchedAt: 4, semSuporte: true })
     expect((await db.cat_programacao.get('o1'))?.versao).toBe('v-prog')
     expect(await db.cat_programacao.where('obraId').anyOf(['o1', 'o2']).count()).toBe(2)
+  })
+  it('quem tinha a versão 8 sobe para a 9 sem perder nenhuma fila nem a programação, e ganha o estoque', async () => {
+    const antigo = bancoAntigo(8)
+    await antigo.open()
+    expect(antigo.verno).toBe(8)
+    await antigo.table('out_producao').put({ id: 'p1', syncStatus: 'PENDING', obraId: 'o1', dt: '2026-12-07', capturedAt: 'x' })
+    await antigo.table('out_foto').put({ id: 'f1', syncStatus: 'PENDING', obraId: 'o1', capturedAt: 'x', producaoId: 'p1' })
+    await antigo.table('out_demanda').put({ id: 'a1', syncStatus: 'PENDING', obraId: 'o1', itemId: 'i1', capturedAt: 'x' })
+    await antigo.table('cat_programacao').put({ obraId: 'o1', versao: 'v-prog', semanas: [], geradoEm: null, fetchedAt: 3 })
+    await antigo.table('cat_painel').put({ obraId: 'o1', versao: 'v-painel', fetchedAt: 1 })
+    const tabelasAntigas = antigo.tables.map((t) => t.name)
+    antigo.close()
+
+    const { db } = await import('./dexie')
+    await db.open()
+    expect(db.verno).toBe(9)
+    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, ...TABELAS_DO_ESTOQUE].sort())
+    expect(await db.out_producao.where('syncStatus').equals('PENDING').count()).toBe(1)
+    expect(await db.out_foto.where('producaoId').equals('p1').count()).toBe(1)
+    expect(await db.out_demanda.where('syncStatus').equals('PENDING').count()).toBe(1)
+    expect((await db.cat_programacao.get('o1'))?.versao).toBe('v-prog')
+    expect((await db.cat_painel.get('o1'))?.versao).toBe('v-painel')
+    // o estoque nasce vazio e é guardado por obra
+    expect(await db.cat_estoque.count()).toBe(0)
+    await db.cat_estoque.put({ obraId: 'o1', ativos: [], consumo: null, fetchedAt: 5 })
+    expect((await db.cat_estoque.get('o1'))?.fetchedAt).toBe(5)
   })
 })

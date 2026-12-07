@@ -70,6 +70,9 @@ const PainelProducaoRoute = lazy(() =>
 const PainelEquipesRoute = lazy(() =>
   import('@/routes/painel/equipes').then((m) => ({ default: m.PainelEquipesRoute })),
 )
+const PainelEstoqueRoute = lazy(() =>
+  import('@/routes/painel/estoque').then((m) => ({ default: m.PainelEstoqueRoute })),
+)
 
 /** Só engenheiro, adm e god entram na visão estratégica; os demais voltam para o início (o servidor também trava). */
 function RequirePainel({ children }: { children: ReactNode }) {
@@ -229,6 +232,14 @@ export function App() {
           element={
             <RequirePainel>
               <PainelEquipesRoute />
+            </RequirePainel>
+          }
+        />
+        <Route
+          path="/painel/estoque"
+          element={
+            <RequirePainel>
+              <PainelEstoqueRoute />
             </RequirePainel>
           }
         />

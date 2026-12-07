@@ -18,6 +18,7 @@ import type {
 } from '@/features/parteDiariaSiga/tipos'
 import type { DemandaItemDto, SituacaoAtendimento, TipoDemandaDto } from '@/types/demandas'
 import type { SemanaProgramadaDto } from '@/types/programacao'
+import type { AtivoEstoqueDto, ConsumoDto } from '@/types/estoque'
 
 /**
  * Entidades do banco local (IndexedDB via Dexie).
@@ -252,6 +253,18 @@ export interface CatDemandas {
   fetchedAt: number
   /** o servidor ainda não tem as demandas (anterior à migração 0082): sem cartão e fora da prontidão */
   semSuporte?: boolean
+}
+
+/**
+ * O estoque de uma obra na Visão estratégica: os tanques e depósitos e o consumo do último período pedido, como o
+ * servidor devolveu na última vez com rede (abre sem sinal com a data do retrato).
+ */
+export interface CatEstoque {
+  obraId: string
+  ativos: AtivoEstoqueDto[]
+  /** o consumo do último período pedido (null antes da primeira leitura) */
+  consumo: ConsumoDto | null
+  fetchedAt: number
 }
 
 /** A programação semanal de uma obra (a semana atual e a próxima), como `campo_programacao` devolveu. */

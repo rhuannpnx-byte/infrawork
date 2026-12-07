@@ -356,6 +356,10 @@ try {
     await eng.getByText('Produção', { exact: true }).last().click()
     await espera(eng, 2500)
     await foto(eng, 'painel-producao')
+    await eng.getByText('Estoque', { exact: true }).last().click()
+    await eng.waitForSelector('[data-testid="estoque-ativo"]', { timeout: 60000 })
+    await espera(eng, 2000)
+    await foto(eng, 'painel-estoque')
   }
 } catch (e) {
   console.log('FALHA:', String(e.message).split('\n')[0].slice(0, 200))
