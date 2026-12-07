@@ -1114,6 +1114,25 @@ check(
   JSON.stringify({ antesDeValer, depois: itemPreco.valor_total, esperado: totalGrade(gradeAgora), agr: cA2.custo_total_calc, vinculado: consInd.custo_indireto_vinculado })
 )
 
+// lucratividade (0090): só entra o indireto ligado à planilha; o solto é informativo e não muda o lucro
+const consCols = 'venda_total, custo_direto_calc, custo_total, custo_indireto_total, custo_indireto_vinculado, custo_indireto_standalone, impostos, lucro_liquido'
+const [consAntes] = await q('vw_orcamento_consolidado', (t) => t.select(consCols).eq('obra_id', obraInd.id))
+const [indSolto] = await q('indireto_item', (t) =>
+  t.insert({ obra_id: obraInd.id, codigo: 'IS-01', descricao: 'Indireto sem ligação', tipo: 'outros', valor_total: 50000 }).select()
+)
+const [consSolto] = await q('vw_orcamento_consolidado', (t) => t.select(consCols).eq('obra_id', obraInd.id))
+await q('indireto_item', (t) => t.delete().eq('id', indSolto.id))
+const n2 = (v) => Math.round(Number(v) * 100)
+check(
+  'lucratividade: o indireto sem ligação com a planilha é informativo; lucro = venda − custo dos serviços − impostos',
+  n2(consSolto.custo_indireto_standalone) - n2(consAntes.custo_indireto_standalone) === 5000000 &&
+    n2(consSolto.lucro_liquido) === n2(consAntes.lucro_liquido) &&
+    n2(consSolto.custo_total) === n2(consSolto.custo_direto_calc) &&
+    n2(consSolto.custo_indireto_total) === n2(consSolto.custo_indireto_vinculado) &&
+    Math.abs(n2(consSolto.lucro_liquido) - (n2(consSolto.venda_total) - n2(consSolto.custo_direto_calc) - n2(consSolto.impostos))) <= 1,
+  JSON.stringify({ antes: consAntes, solto: consSolto })
+)
+
 // plano em edição: os meses padrão vêm dele; item com tarefa no plano não muda de modo
 const [planInd] = await q('planejamento', (t) => t.insert({ obra_id: obraInd.id, nome: 'Rev 0', data_referencia_inicio: '2026-11-02', prazo: '2027-06-15' }).select())
 const cfgInd = { custo_periodicidade: 'mes', receita_modo: 'mesma_logica_custo' }

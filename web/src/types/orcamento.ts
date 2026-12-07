@@ -324,11 +324,11 @@ export const INDIRETO_TIPO_LABEL: Record<IndiretoTipo, string> = {
 
 export interface LucratividadeResumo {
   venda_total: number
-  /** Custo direto SEM indiretos vinculados (já isolados em custo_indireto). */
+  /** Custo dos serviços sem o indireto ligado a eles (que está em custo_indireto). */
   custo_direto: number
-  /** Custos indiretos totais = standalone + vinculados a agrupadores da planilha. */
+  /** Indireto que entra no custo: o ligado a um serviço da planilha (= custo_indireto_vinculado). */
   custo_indireto: number
-  /** Detalhamento opcional pra tooltip/breakdown na UI. */
+  /** Indireto lançado no catálogo sem ligação com a planilha: só informativo, não entra no custo nem no lucro. */
   custo_indireto_standalone: number
   custo_indireto_vinculado: number
   aliquota_total_perc: number

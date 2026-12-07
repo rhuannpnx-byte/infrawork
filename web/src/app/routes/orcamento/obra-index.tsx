@@ -98,7 +98,10 @@ function ObraDashboard(): ReactNode {
             carregando={indiretoQ.isLoading}
             aoClicar={() => void navigate({ to: '/orcamento/obra/indireto' })}
           >
-            <span>{contar(indiretos.length, 'lançamento', 'lançamentos')}</span>
+            <span>
+              {contar(indiretos.length, 'lançamento', 'lançamentos')}
+              {lucr ? `, ${fmtBRL(lucr.custo_indireto_vinculado)} ligados à planilha` : ''}
+            </span>
           </Indicador>
           <Indicador
             rotulo="Itens da planilha"
