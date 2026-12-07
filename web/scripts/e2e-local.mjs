@@ -4282,6 +4282,31 @@ commit;`
     check('siga: a área como medida do SIGA é recusada em serviço sem largura, e o de-para fica na quantidade (com a lista de avisos)',
       !!dpMedida.error && /largura/.test(dpMedida.error.message) && medidaGravada === 'quantidade' && Array.isArray(dp.data?.avisos),
       `${dpMedida.error?.message?.slice(0, 80) ?? 'gravou'} / ${medidaGravada} / ${JSON.stringify(dp.data ?? null).slice(0, 80)}`)
+    // 0093: regra do serviço por local. "Fora do orçamento" só no trecho mais usado do serviço: os lançamentos dele saem
+    // do serviço e os dos outros trechos ficam; sem a regra, todos voltam ao vínculo geral.
+    const cads = await fnComo(u.eng.token, 'siga', { acao: 'cadastros', obra_id: obraId })
+    const locPend = (cads.j?.servicos ?? []).find((s) => s.id === pend[0].externo_id)?.locais?.[0]
+    const doServico = async () => (await q('acompanhamento_producao', (t) => t.select('item_orcamentario_id, externo').eq('obra_id', obraId).eq('origem', 'siga').limit(5000)))
+      .filter((p) => Number(p.externo?.servico_id) === pend[0].externo_id)
+    const regra = await u.eng.c.rpc('siga_de_para_salvar', {
+      _obra_id: obraId,
+      _linhas: [{ tipo: 'servico', externo_id: pend[0].externo_id, externo_nome: pend[0].externo_nome, externo_local_id: locPend?.id, externo_local_nome: 'E2E', ignorado: true }]
+    })
+    const comRegra = await doServico()
+    const noLocal = comRegra.filter((p) => Number(p.externo?.trecho_id) === locPend?.id)
+    const foraDoLocal = comRegra.filter((p) => Number(p.externo?.trecho_id) !== locPend?.id)
+    const regraEquipe = await u.eng.c.rpc('siga_de_para_salvar', {
+      _obra_id: obraId, _linhas: [{ tipo: 'equipe', externo_id: 1, externo_nome: 'x', externo_local_id: locPend?.id }]
+    })
+    const semRegra = await u.eng.c.rpc('siga_de_para_salvar', {
+      _obra_id: obraId, _linhas: [{ tipo: 'servico', externo_id: pend[0].externo_id, externo_local_id: locPend?.id, remover: true }]
+    })
+    const depois = await doServico()
+    check('siga: regra por local vale só no trecho dela (só serviço tem), e removida volta ao vínculo geral',
+      !!locPend && !regra.error && noLocal.length === locPend.lancamentos && noLocal.every((p) => p.item_orcamentario_id === null) &&
+        foraDoLocal.every((p) => p.item_orcamentario_id === grupoComp.id) && !!regraEquipe.error && /serviço/.test(regraEquipe.error.message) &&
+        !semRegra.error && depois.every((p) => p.item_orcamentario_id === grupoComp.id),
+      `${regra.error?.message ?? ''} ${JSON.stringify(locPend ?? null)} ${noLocal.length}/${foraDoLocal.length} ${regraEquipe.error?.message?.slice(0, 40) ?? 'equipe gravou'}`)
     const altera = await u.eng.c.from('acompanhamento_producao').update({ quantidade: 1 }).eq('id', ligados[0].id).select('id')
     const apaga = await u.eng.c.from('acompanhamento_producao').delete().eq('id', ligados[0].id).select('id')
     const lancaAqui = await u.eng.c.from('acompanhamento_producao').insert({ obra_id: obraId, data: '2026-10-01', item_orcamentario_id: grupoComp.id, servico_nome: 'x', quantidade: 1 })

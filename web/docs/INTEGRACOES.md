@@ -67,13 +67,21 @@ InfraWork. O app de campo é o mesmo de todas as empresas: quem leva o lançamen
   `simulacao`, `ligada`). Enquanto a gravação não está ligada, a obra não recebe lançamento feito aqui.
 - `integracao_de_para`: serviço, equipe, encarregado e local do SIGA ↔ os do InfraWork, por obra. O serviço tem
   fator de conversão (quantidade aqui = quantidade do SIGA × fator) e pode ficar "fora do orçamento".
+- Vínculo do serviço por local (0093): `externo_local_id` é o trecho do SIGA em que a linha vale. Um serviço de lá
+  pode ter o vínculo geral (sem local) e uma regra por trecho, cada uma com o seu serviço daqui, fator e medida —
+  para o caso em que o SIGA lança um serviço genérico (a infraestrutura de OAE, em %) e o local diz a que serviço
+  daqui ele pertence (a infraestrutura de cada ponte). Na leitura vale a regra do trecho do lançamento, senão o
+  geral. Na gravação, o serviço daqui ligado só por regra vai ao SIGA no trecho da regra (lançado sem local, ou no
+  local daqui ligado a esse trecho; em outro local a trava recusa). As viagens do carreteiro usam só o geral. A
+  divisão entre as tarefas do serviço continua sendo a do plano. Na tela, "Vincular por local" abre uma linha por
+  trecho em que o serviço foi lançado (o conector devolve `servicos[].locais`).
 - A produção do SIGA entra em `acompanhamento_producao` com `origem = 'siga'`, `externo_id` e `externo` (o que
   veio em texto). Só `siga_aplicar_producao`, chamada pelo conector, grava essas linhas; o usuário não as
   altera nem exclui.
 - Criar um de-para reaplica nos lançamentos que já vieram. O que está sem vínculo aparece em
   `vw_siga_pendencias` e na tela **Acompanhamento › Vínculo com o SIGA** (item de menu com `requer`).
-- Funções do usuário: `siga_vincular_obra`, `siga_desvincular_obra`, `siga_de_para_salvar` (quem planeja a
-  obra). No MCP: ferramenta `integracoes`.
+- Funções do usuário: `siga_vincular_obra`, `siga_desvincular_obra`, `siga_de_para_salvar` (quem gere o
+  Acompanhamento da obra, desde a 0089). No MCP: ferramenta `integracoes`.
 
 ### Usuários
 

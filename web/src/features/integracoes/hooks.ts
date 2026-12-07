@@ -295,6 +295,9 @@ export interface DeParaSiga {
   medida: MedidaSiga
   principal: boolean
   ignorado: boolean
+  /** serviço: o trecho do SIGA em que este vínculo vale (regra por local); nulo = o vínculo geral */
+  externo_local_id: number | null
+  externo_local_nome: string | null
 }
 
 export function useDeParaSiga(
@@ -307,7 +310,7 @@ export function useDeParaSiga(
       const { data, error } = await supabase
         .from('integracao_de_para')
         .select(
-          'tipo, externo_id, externo_nome, externo_unidade, interno_id, fator_conversao, medida, principal, ignorado'
+          'tipo, externo_id, externo_nome, externo_unidade, interno_id, fator_conversao, medida, principal, ignorado, externo_local_id, externo_local_nome'
         )
         .eq('obra_id', obraId!)
         .order('externo_nome')
@@ -316,6 +319,7 @@ export function useDeParaSiga(
       return (data ?? []).map((d) => ({
         ...d,
         externo_id: Number(d.externo_id),
+        externo_local_id: d.externo_local_id == null ? null : Number(d.externo_local_id),
         fator_conversao: Number(d.fator_conversao),
         medida: (d.medida ?? 'quantidade') as MedidaSiga
       })) as DeParaSiga[]
@@ -334,6 +338,8 @@ export interface CadastroSiga {
   encarregado?: string | null
   /** Serviço do Carreteiro (viagens), e não da Produção: `lancamentos` conta as viagens. */
   carreteiro?: boolean
+  /** Serviço: os trechos do SIGA em que foi lançado, do mais usado ao menos (para o vínculo por local). */
+  locais?: Array<{ id: number; lancamentos: number }>
 }
 export interface CadastrosSiga {
   servicos: CadastroSiga[]

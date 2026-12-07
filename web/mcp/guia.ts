@@ -372,6 +372,11 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   O SIGA é a verdade: lançamento de origem "siga" não se altera nem se exclui aqui, e nessa obra o lançamento
   feito pelo InfraWork só entra quando a gravação estiver ligada. Sem de-para a produção entra com o nome do SIGA
   e vira pendência (integracoes.status). A conexão e a credencial são feitas só na tela Gerencial › Integrações.
+  Quando o mesmo serviço do SIGA é lançado em locais que aqui são serviços diferentes (a infraestrutura de cada
+  ponte lançada lá como um serviço só, em %, e o local dizendo a ponte), o vínculo do serviço ganha uma regra por
+  local (salvar_de_para com externo_local_id): o lançamento daquele trecho do SIGA vai para o serviço, o fator e a
+  medida da regra; os outros seguem o vínculo geral. A divisão entre as tarefas do serviço continua sendo a do
+  plano (posição no local, ou a ordem de início). Não crie serviços genéricos no orçamento para espelhar o SIGA.
   Quem lança em obra do SIGA precisa ser usuário de lá (o lançamento guarda o nome): o apontador entra no app de
   campo com o usuário e a senha do SIGA e recebe as obras dos projetos liberados para ele lá; engenheiro e apoio
   usam a conta do InfraWork ligada ao usuário do SIGA (integracoes.usuarios e integracoes.vincular_usuario).

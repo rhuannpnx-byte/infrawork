@@ -11,6 +11,20 @@ const DE_PARA = z.object({
   externo_id: z.number().int().describe('código do registro no SIGA (vem de "cadastros")'),
   externo_nome: z.string().optional().describe('nome no SIGA (obrigatório, salvo com remover)'),
   externo_unidade: z.string().optional().describe('serviço: unidade em que o SIGA lança'),
+  externo_local_id: z
+    .number()
+    .int()
+    .nullable()
+    .optional()
+    .describe(
+      'serviço: código do trecho do SIGA em que este vínculo vale (regra por local; os trechos de cada serviço vêm ' +
+        'em cadastros.servicos[].locais). Sem ele, é o vínculo geral (os locais sem regra e o lançamento sem local). ' +
+        'Com remover, apaga só a regra deste local'
+    ),
+  externo_local_nome: z
+    .string()
+    .optional()
+    .describe('serviço com externo_local_id: o nome do trecho no SIGA'),
   interno_id: z
     .string()
     .uuid()
@@ -36,7 +50,10 @@ const DE_PARA = z.object({
   principal: z
     .boolean()
     .optional()
-    .describe('entre os do SIGA ligados ao mesmo registro daqui, o que recebe a gravação'),
+    .describe(
+      'entre os do SIGA ligados ao mesmo registro daqui, o que recebe a gravação (na regra por local, use false: ' +
+        'o geral segue de gravação)'
+    ),
   ignorado: z
     .boolean()
     .optional()
@@ -70,7 +87,8 @@ export const integracoes = ferramenta({
     'SIGA, para escolher) | vincular (projeto_id, projeto_codigo, data_corte?: liga a obra ao projeto; trocar o ' +
     'projeto descarta o espelho e os de-para do anterior) | desvincular (tira da obra o que veio do SIGA) | ' +
     'cadastros (serviços, equipes com encarregado, encarregados e locais do projeto no SIGA, com quantos ' +
-    'lançamentos usam cada um) | de_para (o que já está ligado) | salvar_de_para (linhas: liga ou desliga; vale ' +
+    'lançamentos usam cada um; serviço traz locais: os trechos do SIGA em que foi lançado) | de_para (o que já ' +
+    'está ligado) | salvar_de_para (linhas: liga ou desliga; vale ' +
     'para os lançamentos que já vieram; em serviço com forma de medir, `medida` diz o número que vai ao SIGA, e a ' +
     'resposta traz `avisos` quando a unidade do serviço lá não é a da medida) | sincronizar (lê o SIGA agora) | ' +
     'usuarios (os usuários ativos do SIGA e ' +
@@ -96,6 +114,12 @@ export const integracoes = ferramenta({
     'envio; o lançamento que nunca chegou ao SIGA é excluído daqui). ' +
     'Um serviço do SIGA cai num agrupador do orçamento que tenha composição; sem vínculo, a produção entra com ' +
     'o nome do SIGA e fica como pendência (não conta no previsto e realizado). ' +
+    'Vínculo por local: quando o mesmo serviço do SIGA é lançado em locais diferentes que aqui são serviços ' +
+    'diferentes (a infraestrutura de cada ponte lançada como um só serviço lá, em %), salvar_de_para com ' +
+    'externo_local_id cria a regra daquele trecho do SIGA, com o seu serviço, fator e medida; vale a regra do ' +
+    'local do lançamento, senão o vínculo geral (que pode ficar sem serviço se todos os locais têm regra). Na ' +
+    'gravação, o serviço daqui ligado só por regra vai ao SIGA no trecho da regra (lançado sem local, ou no local ' +
+    'daqui ligado a esse trecho; noutro local é recusado). As viagens do carreteiro usam só o vínculo geral. ' +
     'Lançamento com forma de medir (conserva): vai ao SIGA o número da `medida` do de-para, a chuva do lançamento ' +
     'e, no começo da observação, o resumo do que o SIGA não tem ("[Sul · 4,00 m · TP 03 · ctr 10] texto"); a ' +
     'leitura tira o resumo de volta. Se alguém muda lá a quantidade (ou o serviço ou o trecho) de um lançamento ' +
@@ -228,7 +252,8 @@ export const integracoes = ferramenta({
       case 'de_para':
         return ler('integracao_de_para', {
           colunas:
-            'tipo, externo_id, externo_nome, externo_unidade, interno_id, fator_conversao, medida, principal, ignorado',
+            'tipo, externo_id, externo_local_id, externo_local_nome, externo_nome, externo_unidade, interno_id, ' +
+            'fator_conversao, medida, principal, ignorado',
           filtros: obra,
           ordem: [{ coluna: 'tipo' }, { coluna: 'externo_nome' }],
           limite: 1000

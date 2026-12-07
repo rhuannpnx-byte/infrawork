@@ -1198,6 +1198,13 @@ try {
       /SIGA/.test(carreteiroSem.texto),
     `${JSON.stringify(documentosSem).slice(0, 40)} / ${carreteiroSem.texto.slice(0, 80)}`
   )
+  // 0093: o de-para traz a regra por local (o trecho do SIGA em que o vínculo do serviço vale)
+  const deParaSem = await chamar('integracoes', { acao: 'de_para', obra_id: O })
+  check(
+    'integracoes: o de-para lê o vínculo com o local da regra (obra sem vínculo vem vazia)',
+    Array.isArray(deParaSem) && deParaSem.length === 0,
+    JSON.stringify(deParaSem).slice(0, 100)
+  )
   const usuariosSiga = await tentar('integracoes', { acao: 'usuarios', obra_id: O })
   check(
     'integracoes: usuários do SIGA em empresa sem a integração é recusado com o motivo',

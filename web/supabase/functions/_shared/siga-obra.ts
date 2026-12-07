@@ -86,6 +86,8 @@ export interface CadastrosSiga {
       material_unidade: string | null
       /** serviço do Carreteiro (viagens), e não da Produção: `lancamentos` conta as viagens */
       carreteiro?: boolean
+      /** os trechos do SIGA em que o serviço foi lançado (para o vínculo por local), do mais usado ao menos */
+      locais?: Array<{ id: number; lancamentos: number }>
     }
   >
   equipes: Array<CadastroSiga & { encarregado_id: number | null; encarregado: string | null }>
@@ -122,6 +124,26 @@ export async function listarCadastros(con: ConexaoSiga, projeto: number): Promis
     await uso('controle_producao_encarregado_id'),
     await uso('controle_producao_trecho_id')
   ]
+  // em que trechos cada serviço foi lançado: o vínculo do serviço pode ter uma regra por trecho
+  const usoServicoLocal = await consultar<{ sv: unknown; tr: unknown; n: unknown }>(
+    con,
+    `select p.controle_producao_servico_executado_id as sv, p.controle_producao_trecho_id as tr, count(*) as n
+       from pnj_controle_producao p
+      where p.controle_producao_projeto_id = ? and ${VIVO}
+        and p.controle_producao_servico_executado_id is not null and p.controle_producao_trecho_id is not null
+      group by p.controle_producao_servico_executado_id, p.controle_producao_trecho_id`,
+    [projeto]
+  )
+  const locaisDoServico = new Map<number, Array<{ id: number; lancamentos: number }>>()
+  for (const l of usoServicoLocal) {
+    const sv = cod(l.sv)
+    const tr = cod(l.tr)
+    if (sv == null || tr == null) continue
+    const lista = locaisDoServico.get(sv) ?? []
+    lista.push({ id: tr, lancamentos: Number(l.n ?? 0) })
+    locaisDoServico.set(sv, lista)
+  }
+  for (const lista of locaisDoServico.values()) lista.sort((a, b) => b.lancamentos - a.lancamentos || a.id - b.id)
   const ids = (m: Map<number, unknown>): number[] => (m.size > 0 ? [...m.keys()] : [0])
   const comUso = <T extends { id: number; nome: string }>(
     cadastro: T[],
@@ -227,7 +249,8 @@ export async function listarCadastros(con: ConexaoSiga, projeto: number): Promis
         ultimo: s.ultimo,
         unidade: txt(s.unidade),
         material: txt(s.material),
-        material_unidade: txt(s.material_unidade)
+        material_unidade: txt(s.material_unidade),
+        locais: locaisDoServico.get(s.id) ?? []
       })),
       ...limpo(doCarreteiro)
         .filter((s) => !jaListados.has(s.id))

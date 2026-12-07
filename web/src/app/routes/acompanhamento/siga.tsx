@@ -1,6 +1,14 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Link2, RefreshCw, Unlink, UsersRound } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  CornerDownRight,
+  Link2,
+  RefreshCw,
+  Unlink,
+  UsersRound
+} from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { RequireObra } from '@/components/layout/RequireObra'
 import { RequirePermissao } from '@/components/layout/RequireRole'
@@ -317,12 +325,33 @@ function Projeto({ obraId, vinculo }: { obraId: string; vinculo: VinculoSiga | n
 
 interface LinhaDePara {
   externo: CadastroSiga
+  /** o vínculo geral (em serviço, o que vale nos locais sem regra própria) */
   atual: DeParaSiga | null
+  /** serviço: as regras por local, pelo código do trecho no SIGA */
+  regras: Map<number, DeParaSiga>
+}
+
+/** Lançamentos do serviço que não caem em regra de local (os que o vínculo geral recebe). */
+function semRegra(l: LinhaDePara): number {
+  const comRegra = (l.externo.locais ?? [])
+    .filter((x) => l.regras.has(x.id))
+    .reduce((s, x) => s + x.lancamentos, 0)
+  return Math.max(0, l.externo.lancamentos - comRegra)
+}
+
+/** Os trechos do SIGA de um serviço: os que têm lançamento e os que têm regra (mesmo sem lançamento agora). */
+function locaisDoServico(l: LinhaDePara): Array<{ id: number; lancamentos: number }> {
+  const lista = [...(l.externo.locais ?? [])]
+  for (const id of l.regras.keys())
+    if (!lista.some((x) => x.id === id)) lista.push({ id, lancamentos: 0 })
+  return lista
 }
 
 /** Os cadastros do SIGA usados pelo projeto e o registro do InfraWork ligado a cada um. */
 function DePara({ obraId }: { obraId: string }): ReactNode {
   const [aba, setAba] = useState<TipoDePara>('servico')
+  // serviços abertos por local (os que já têm regra ficam sempre abertos)
+  const [abertos, setAbertos] = useState<Set<number>>(() => new Set())
   const cadastros = useCadastrosSiga(obraId, true)
   const dePara = useDeParaSiga(obraId)
   const internos = useInternosDaObra(obraId)
@@ -332,23 +361,28 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
   const porAba = useMemo(() => {
     const out = {} as Record<TipoDePara, LinhaDePara[]>
     for (const a of ABAS) {
+      const doTipo = (dePara.data ?? []).filter((d) => d.tipo === a.tipo)
       const gravados = new Map(
-        (dePara.data ?? []).filter((d) => d.tipo === a.tipo).map((d) => [d.externo_id, d])
+        doTipo.filter((d) => d.externo_local_id == null).map((d) => [d.externo_id, d])
       )
+      const regras = new Map<number, Map<number, DeParaSiga>>()
+      for (const d of doTipo) {
+        if (d.externo_local_id == null) continue
+        const doServico = regras.get(d.externo_id) ?? new Map<number, DeParaSiga>()
+        doServico.set(d.externo_local_id, d)
+        regras.set(d.externo_id, doServico)
+      }
       out[a.tipo] = (cadastros.data?.[a.lista] ?? []).map((externo) => ({
         externo,
-        atual: gravados.get(externo.id) ?? null
+        atual: gravados.get(externo.id) ?? null,
+        regras: regras.get(externo.id) ?? new Map<number, DeParaSiga>()
       }))
     }
     return out
   }, [cadastros.data, dePara.data])
   const faltam = (tipo: TipoDePara): number =>
     (porAba[tipo] ?? []).filter(
-      (l) =>
-        l.externo.lancamentos > 0 &&
-        !l.atual?.interno_id &&
-        !l.atual?.ignorado &&
-        !l.externo.carreteiro
+      (l) => semRegra(l) > 0 && !l.atual?.interno_id && !l.atual?.ignorado && !l.externo.carreteiro
     ).length
 
   if (cadastros.isLoading || dePara.isLoading || internos.isLoading)
@@ -406,6 +440,30 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
     ...mudanca,
     ...extra
   })
+  // a regra do serviço num trecho do SIGA: sem lançamento próprio de equipe ou de encarregado, só serviço
+  const regraDe = (
+    l: LinhaDePara,
+    local: number,
+    nomeLocal: string,
+    mudanca: Record<string, unknown>
+  ): Record<string, unknown> => {
+    const regra = l.regras.get(local) ?? null
+    return {
+      tipo: 'servico',
+      externo_id: l.externo.id,
+      externo_nome: l.externo.nome,
+      externo_unidade: l.externo.unidade ?? null,
+      externo_local_id: local,
+      externo_local_nome: nomeLocal,
+      interno_id: regra?.interno_id ?? null,
+      fator_conversao: regra?.fator_conversao ?? l.atual?.fator_conversao ?? 1,
+      medida: regra?.medida ?? 'quantidade',
+      // o vínculo geral segue sendo o de gravação do serviço daqui que ele também recebe
+      principal: regra?.principal ?? false,
+      ignorado: regra?.ignorado ?? false,
+      ...mudanca
+    }
+  }
   // equipes e encarregados do SIGA que ainda não existem aqui: cria todos de uma vez, já vinculados
   const trazer = (): void => {
     const novas = (tipo: TipoDePara, lista: keyof ListasSiga): Array<Record<string, unknown>> =>
@@ -430,6 +488,16 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
   }
   const linhas = porAba[aba] ?? []
   const opcoes = internos.data[aba]
+  const nomesLocais = new Map(cadastros.data.locais.map((x) => [x.id, x.nome]))
+  // a medida que vai ao SIGA só fica se o serviço novo também a der
+  const medidaQueFica = (destino: string, atual: MedidaSiga | undefined): MedidaSiga =>
+    destino &&
+    destino !== '__fora' &&
+    medidasDaForma(opcoes.find((o) => o.id === destino)?.modoMedicao).includes(
+      atual ?? 'quantidade'
+    )
+      ? (atual ?? 'quantidade')
+      : 'quantidade'
   const totalFaltam = ABAS.reduce((s, a) => s + faltam(a.tipo), 0)
 
   return (
@@ -476,7 +544,7 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
           >
             <thead>
               <tr className={CABECALHO}>
-                <th className="px-4 py-2 text-left font-semibold">No SIGA</th>
+                <th className="min-w-[230px] px-4 py-2 text-left font-semibold">No SIGA</th>
                 <th className="px-2 py-2 text-right font-semibold">Lançamentos</th>
                 <th className="w-[38%] px-2 py-2 text-left font-semibold">{info.destino}</th>
                 {aba === 'servico' ? (
@@ -505,142 +573,302 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
                 // serviço do carreteiro: as viagens só viram produção se o serviço daqui for lançado por viagens
                 const porViagens =
                   ligado && opcoes.some((o) => o.id === l.atual?.interno_id && o.porViagens)
+                // serviço lançado em trechos do SIGA: pode ter um vínculo por local
+                const temLocais =
+                  aba === 'servico' && !l.externo.carreteiro && locaisDoServico(l).length > 0
+                const porLocal = temLocais && (l.regras.size > 0 || abertos.has(l.externo.id))
                 return (
-                  <tr key={l.externo.id} className="border-b border-border last:border-b-0">
-                    <td className="px-4 py-2">
-                      <span className="font-medium text-text">{nome}</span>
-                      {l.externo.carreteiro ? (
-                        <Badge
-                          variant="outline"
-                          className="ml-2 align-middle"
-                          title="Serviço do Carreteiro: o número ao lado conta viagens. Ligado a um serviço do orçamento lançado por viagens, as viagens viram produção."
-                        >
-                          Carreteiro
-                        </Badge>
-                      ) : null}
-                      {l.externo.encarregado ? (
-                        <span className="block text-xs text-text-muted">
-                          Encarregado: {l.externo.encarregado}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-2 text-right tabular text-text-muted">
-                      {l.externo.lancamentos > 0
-                        ? l.externo.lancamentos.toLocaleString('pt-BR')
-                        : '—'}
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <Select
-                        aria-label={`${info.destino} de ${l.externo.nome}`}
-                        value={l.atual?.ignorado ? '__fora' : (l.atual?.interno_id ?? '')}
-                        disabled={acao.isPending}
-                        title={acao.isPending ? 'Gravando…' : undefined}
-                        onChange={(e) => {
-                          const v = e.target.value
-                          // a medida que vai ao SIGA só fica se o serviço novo também a der
-                          const medida: MedidaSiga =
-                            aba === 'servico' &&
-                            v &&
-                            v !== '__fora' &&
-                            medidasDaForma(opcoes.find((o) => o.id === v)?.modoMedicao).includes(
-                              l.atual?.medida ?? 'quantidade'
-                            )
-                              ? (l.atual?.medida ?? 'quantidade')
-                              : 'quantidade'
-                          gravar(
-                            [
-                              linhaDe(
-                                l,
-                                v === '__fora'
-                                  ? { interno_id: null, ignorado: true }
-                                  : { interno_id: v || null, ignorado: false },
-                                aba === 'servico'
-                                  ? { medida: v === '__fora' ? 'quantidade' : medida }
-                                  : {}
-                              )
-                            ],
-                            v === '__fora'
-                              ? `${l.externo.nome} fica fora do orçamento.`
-                              : v
-                                ? `${l.externo.nome} vinculado.`
-                                : `Vínculo de ${l.externo.nome} desfeito.`
-                          )
-                        }}
-                        className="h-8 w-full"
-                      >
-                        <option value="">Sem vínculo</option>
-                        {opcoes.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.nome}
-                          </option>
-                        ))}
-                        {aba === 'servico' ? (
-                          <option value="__fora">Fora do orçamento (não é pendência)</option>
-                        ) : null}
-                      </Select>
-                    </td>
-                    {aba === 'servico' ? (
-                      <td className="px-2 py-1.5 text-right">
-                        <Fator
-                          key={`${l.externo.id}:${l.atual?.fator_conversao ?? 1}`}
-                          nome={l.externo.nome}
-                          valor={l.atual?.fator_conversao ?? 1}
-                          desabilitado={!ligado || acao.isPending}
-                          aoMudar={(f) =>
-                            gravar(
-                              [linhaDe(l, { fator_conversao: f })],
-                              `Fator de ${l.externo.nome} alterado.`
-                            )
-                          }
-                        />
-                      </td>
-                    ) : null}
-                    {aba === 'servico' ? (
-                      <td className="px-2 py-1.5">
-                        <MedidaDoSiga
-                          nome={l.externo.nome}
-                          unidadeNoSiga={l.externo.unidade ?? l.atual?.externo_unidade ?? null}
-                          servico={
-                            ligado && !l.atual?.ignorado
-                              ? (opcoes.find((o) => o.id === l.atual?.interno_id) ?? null)
-                              : null
-                          }
-                          valor={l.atual?.medida ?? 'quantidade'}
-                          gravando={acao.isPending}
-                          aoMudar={(medida) =>
-                            gravar(
-                              [linhaDe(l, { medida })],
-                              `${l.externo.nome}: vai ao SIGA ${MEDIDAS_SIGA.find((m) => m.valor === medida)!.rotulo.toLowerCase()}.`
-                            )
-                          }
-                        />
-                      </td>
-                    ) : null}
-                    <td className="whitespace-nowrap px-4 py-2">
-                      {l.atual?.ignorado ? (
-                        <Badge variant="outline">Fora do orçamento</Badge>
-                      ) : l.externo.carreteiro && ligado ? (
-                        porViagens ? (
-                          <Badge variant="success">Vira produção</Badge>
-                        ) : (
+                  <Fragment key={l.externo.id}>
+                    <tr className="border-b border-border last:border-b-0">
+                      <td className="px-4 py-2">
+                        <span className="font-medium text-text">{nome}</span>
+                        {l.externo.carreteiro ? (
                           <Badge
-                            variant="warn"
-                            title="Para as viagens virarem produção, marque o serviço do orçamento como lançado por viagens em Planejamento › Parametrização."
+                            variant="outline"
+                            className="ml-2 align-middle"
+                            title="Serviço do Carreteiro: o número ao lado conta viagens. Ligado a um serviço do orçamento lançado por viagens, as viagens viram produção."
                           >
-                            Não vira produção
+                            Carreteiro
                           </Badge>
-                        )
-                      ) : l.externo.carreteiro ? (
-                        <span className="text-text-muted">Só no SIGA</span>
-                      ) : ligado ? (
-                        <Badge variant="success">Vinculado</Badge>
-                      ) : l.externo.lancamentos > 0 ? (
-                        <Badge variant="warn">Sem vínculo</Badge>
-                      ) : (
-                        <span className="text-text-muted">Sem uso</span>
-                      )}
-                    </td>
-                  </tr>
+                        ) : null}
+                        {l.externo.encarregado ? (
+                          <span className="block text-xs text-text-muted">
+                            Encarregado: {l.externo.encarregado}
+                          </span>
+                        ) : null}
+                        {l.regras.size > 0 ? (
+                          <span className="block text-xs text-text-muted">
+                            Vínculo geral: locais sem regra e lançamento sem local.
+                          </span>
+                        ) : temLocais ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="-ml-2.5 mt-0.5"
+                            aria-expanded={porLocal}
+                            onClick={() =>
+                              setAbertos((atual) => {
+                                const novo = new Set(atual)
+                                if (novo.has(l.externo.id)) novo.delete(l.externo.id)
+                                else novo.add(l.externo.id)
+                                return novo
+                              })
+                            }
+                            title="Quando o mesmo serviço do SIGA vai para serviços diferentes do orçamento conforme o local do lançamento"
+                          >
+                            {porLocal ? <ChevronDown size={12} /> : <ChevronRight size={12} />}{' '}
+                            Vincular por local
+                          </Button>
+                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular text-text-muted">
+                        {l.externo.lancamentos > 0
+                          ? l.externo.lancamentos.toLocaleString('pt-BR')
+                          : '—'}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <Select
+                          aria-label={`${info.destino} de ${l.externo.nome}`}
+                          value={l.atual?.ignorado ? '__fora' : (l.atual?.interno_id ?? '')}
+                          disabled={acao.isPending}
+                          title={acao.isPending ? 'Gravando…' : undefined}
+                          onChange={(e) => {
+                            const v = e.target.value
+                            const medida = medidaQueFica(v, l.atual?.medida)
+                            gravar(
+                              [
+                                linhaDe(
+                                  l,
+                                  v === '__fora'
+                                    ? { interno_id: null, ignorado: true }
+                                    : { interno_id: v || null, ignorado: false },
+                                  aba === 'servico'
+                                    ? { medida: v === '__fora' ? 'quantidade' : medida }
+                                    : {}
+                                )
+                              ],
+                              v === '__fora'
+                                ? `${l.externo.nome} fica fora do orçamento.`
+                                : v
+                                  ? `${l.externo.nome} vinculado.`
+                                  : `Vínculo de ${l.externo.nome} desfeito.`
+                            )
+                          }}
+                          className="h-8 w-full"
+                        >
+                          <option value="">Sem vínculo</option>
+                          {opcoes.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.nome}
+                            </option>
+                          ))}
+                          {aba === 'servico' ? (
+                            <option value="__fora">Fora do orçamento (não é pendência)</option>
+                          ) : null}
+                        </Select>
+                      </td>
+                      {aba === 'servico' ? (
+                        <td className="px-2 py-1.5 text-right">
+                          <Fator
+                            key={`${l.externo.id}:${l.atual?.fator_conversao ?? 1}`}
+                            nome={l.externo.nome}
+                            valor={l.atual?.fator_conversao ?? 1}
+                            desabilitado={!ligado || acao.isPending}
+                            aoMudar={(f) =>
+                              gravar(
+                                [linhaDe(l, { fator_conversao: f })],
+                                `Fator de ${l.externo.nome} alterado.`
+                              )
+                            }
+                          />
+                        </td>
+                      ) : null}
+                      {aba === 'servico' ? (
+                        <td className="px-2 py-1.5">
+                          <MedidaDoSiga
+                            nome={l.externo.nome}
+                            unidadeNoSiga={l.externo.unidade ?? l.atual?.externo_unidade ?? null}
+                            servico={
+                              ligado && !l.atual?.ignorado
+                                ? (opcoes.find((o) => o.id === l.atual?.interno_id) ?? null)
+                                : null
+                            }
+                            valor={l.atual?.medida ?? 'quantidade'}
+                            gravando={acao.isPending}
+                            aoMudar={(medida) =>
+                              gravar(
+                                [linhaDe(l, { medida })],
+                                `${l.externo.nome}: vai ao SIGA ${MEDIDAS_SIGA.find((m) => m.valor === medida)!.rotulo.toLowerCase()}.`
+                              )
+                            }
+                          />
+                        </td>
+                      ) : null}
+                      <td className="whitespace-nowrap px-4 py-2">
+                        {l.atual?.ignorado ? (
+                          <Badge variant="outline">Fora do orçamento</Badge>
+                        ) : l.externo.carreteiro && ligado ? (
+                          porViagens ? (
+                            <Badge variant="success">Vira produção</Badge>
+                          ) : (
+                            <Badge
+                              variant="warn"
+                              title="Para as viagens virarem produção, marque o serviço do orçamento como lançado por viagens em Planejamento › Parametrização."
+                            >
+                              Não vira produção
+                            </Badge>
+                          )
+                        ) : l.externo.carreteiro ? (
+                          <span className="text-text-muted">Só no SIGA</span>
+                        ) : ligado ? (
+                          <Badge variant="success">Vinculado</Badge>
+                        ) : semRegra(l) > 0 ? (
+                          <Badge variant="warn">Sem vínculo</Badge>
+                        ) : l.regras.size > 0 ? (
+                          <span className="text-text-muted">Por local</span>
+                        ) : (
+                          <span className="text-text-muted">Sem uso</span>
+                        )}
+                      </td>
+                    </tr>
+                    {porLocal
+                      ? locaisDoServico(l).map((x) => {
+                          const regra = l.regras.get(x.id) ?? null
+                          const nomeLocal =
+                            nomesLocais.get(x.id) ?? regra?.externo_local_nome ?? `Trecho ${x.id}`
+                          const rotulo = `${l.externo.nome} no local ${nomeLocal}`
+                          const ligadoAqui = !!regra?.interno_id && !regra.ignorado
+                          return (
+                            <tr
+                              key={`${l.externo.id}@${x.id}`}
+                              className="border-b border-border bg-bg-elevated/40 last:border-b-0"
+                              data-testid="siga-de-para-local"
+                            >
+                              <td className="py-1.5 pl-8 pr-4">
+                                <span className="inline-flex items-start gap-1.5 text-text">
+                                  <CornerDownRight
+                                    size={12}
+                                    aria-hidden
+                                    className="mt-1 shrink-0 text-text-muted"
+                                  />
+                                  <span>
+                                    <span className="sr-only">no local </span>
+                                    {nomeLocal}
+                                  </span>
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5 text-right tabular text-text-muted">
+                                {x.lancamentos > 0 ? x.lancamentos.toLocaleString('pt-BR') : '—'}
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <Select
+                                  aria-label={`${info.destino} de ${rotulo}`}
+                                  value={regra?.ignorado ? '__fora' : (regra?.interno_id ?? '')}
+                                  disabled={acao.isPending}
+                                  title={acao.isPending ? 'Gravando…' : undefined}
+                                  onChange={(e) => {
+                                    const v = e.target.value
+                                    if (!v) {
+                                      if (regra)
+                                        gravar(
+                                          [
+                                            {
+                                              tipo: 'servico',
+                                              externo_id: l.externo.id,
+                                              externo_local_id: x.id,
+                                              remover: true
+                                            }
+                                          ],
+                                          `${rotulo}: segue o vínculo geral.`
+                                        )
+                                      return
+                                    }
+                                    gravar(
+                                      [
+                                        regraDe(
+                                          l,
+                                          x.id,
+                                          nomeLocal,
+                                          v === '__fora'
+                                            ? {
+                                                interno_id: null,
+                                                ignorado: true,
+                                                medida: 'quantidade'
+                                              }
+                                            : {
+                                                interno_id: v,
+                                                ignorado: false,
+                                                medida: medidaQueFica(v, regra?.medida)
+                                              }
+                                        )
+                                      ],
+                                      v === '__fora'
+                                        ? `${rotulo} fica fora do orçamento.`
+                                        : `${rotulo} vinculado.`
+                                    )
+                                  }}
+                                  className="h-8 w-full"
+                                >
+                                  <option value="">Como o vínculo geral</option>
+                                  {opcoes.map((o) => (
+                                    <option key={o.id} value={o.id}>
+                                      {o.nome}
+                                    </option>
+                                  ))}
+                                  <option value="__fora">
+                                    Fora do orçamento (não é pendência)
+                                  </option>
+                                </Select>
+                              </td>
+                              <td className="px-2 py-1.5 text-right">
+                                <Fator
+                                  key={`${l.externo.id}@${x.id}:${regra?.fator_conversao ?? 1}`}
+                                  nome={rotulo}
+                                  valor={regra?.fator_conversao ?? 1}
+                                  desabilitado={!ligadoAqui || acao.isPending}
+                                  aoMudar={(f) =>
+                                    gravar(
+                                      [regraDe(l, x.id, nomeLocal, { fator_conversao: f })],
+                                      `Fator de ${rotulo} alterado.`
+                                    )
+                                  }
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <MedidaDoSiga
+                                  nome={rotulo}
+                                  unidadeNoSiga={
+                                    l.externo.unidade ?? regra?.externo_unidade ?? null
+                                  }
+                                  servico={
+                                    ligadoAqui
+                                      ? (opcoes.find((o) => o.id === regra?.interno_id) ?? null)
+                                      : null
+                                  }
+                                  valor={regra?.medida ?? 'quantidade'}
+                                  gravando={acao.isPending}
+                                  aoMudar={(medida) =>
+                                    gravar(
+                                      [regraDe(l, x.id, nomeLocal, { medida })],
+                                      `${rotulo}: vai ao SIGA ${MEDIDAS_SIGA.find((m) => m.valor === medida)!.rotulo.toLowerCase()}.`
+                                    )
+                                  }
+                                />
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-1.5">
+                                {regra?.ignorado ? (
+                                  <Badge variant="outline">Fora do orçamento</Badge>
+                                ) : ligadoAqui ? (
+                                  <Badge variant="success">Vinculado</Badge>
+                                ) : (
+                                  <span className="text-text-muted">Segue o geral</span>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })
+                      : null}
+                  </Fragment>
                 )
               })}
             </tbody>
