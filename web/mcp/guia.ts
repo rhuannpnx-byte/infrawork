@@ -68,8 +68,8 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
 - **Modo do plano**: não se escolhe. Plano em edição = programação; plano travado (linha de base) = controle, em
   que a produção lançada vira executado e término previsto (cronograma, acao "controle"). Se a obra for terminar
   depois do planejado, o indireto contínuo é projetado até o término previsto ("indireto a mais") e o mês a mês
-  repete o custo do último mês da grade a cada mês que o término previsto passa dela; o pontual e o parcelado não
-  mudam.
+  soma, por mês de atraso da obra, o custo do último mês cheio da grade antes do mês do término planejado; o
+  pontual e o parcelado não mudam.
 - **Indireto** (valor fechado): três distribuições; o analítico tem a quarta, mês a mês (abaixo). *Contínuo* (administração, padrão): custo = valor unitário × períodos enquanto
   durarem as diretas (± folgas). Receita: a mesma lógica (R$ por período) ou no ritmo dos serviços diretos
   (receita_modo "percentual_dos_servicos"): em cada período, a receita orçada do indireto × faturamento direto do
@@ -105,7 +105,10 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   planejada das semanas do período ÷ receita total). cronograma.ler traz o custo e a receita de cada mês e os
   avisos (meses de serviço sem indireto planejado, insumo sem preço, grade vazia). A linha de base congela a
   composição e o preço; mudou a grade depois de promover, a linha de base não volta a ser vigente (restaure-a). Obra
-  atrasada (controle): cada mês que o término previsto passa do último mês da grade repete o custo desse mês ("indireto a mais"); grade que já cobre o término previsto não gera indireto a mais.
+  atrasada (controle): o atraso conta do término planejado das diretas ao previsto, em meses como no contínuo (o
+  fim da grade não entra: o que ela tem depois do término é o planejado para depois da obra, não folga), e cada
+  mês de atraso custa o mês de referência, o último com custo antes do mês do término planejado (o mês do término é
+  parcial e concentra o encerramento) ("indireto a mais"; controle devolve mes_repetido = esse mês).
 - **Rateio**: a receita pode ir para vários serviços; "compõe" diz se a quantidade dela forma a quantidade do serviço.
   Receita agrupada não pode ser excluída sem remover a alocação.
 - **Cronograma (motor do ApeX/DynaRoad)**: duração = quantidade ÷ (produção da composição × coef_producao × nº de

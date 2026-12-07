@@ -372,7 +372,7 @@ describe('indireto mês a mês (analítico)', () => {
     expect(r.avisos!.some((a) => /linha de base/.test(a))).toBe(true)
   })
 
-  it('obra atrasada: dois meses de atraso = 2 × o custo do último mês planejado; sem atraso, nada', () => {
+  it('obra atrasada: dois meses de atraso = 2 × o último mês com custo antes do término; sem atraso, nada', () => {
     const e = planoA([analitica()])
     const planejados = calcularIndiretos(e, diretasA, cal)
     const fimPlan = seg('2027-04-30T15:00:00')
@@ -380,27 +380,64 @@ describe('indireto mês a mês (analítico)', () => {
     const [x] = projetarIndiretos(e, planejados, fimPlan, seg('2027-06-30T15:00:00'), cal)
     expect(x.periodicidade).toBe('mes')
     expect(x.periodos_extra).toBeCloseTo(2, 6)
-    // o último mês com quantidade é fevereiro (Mês 4): 18.500,01 por mês
+    // o término planejado cai no Mês 6 (abril); o último mês com custo antes dele é fevereiro (Mês 4): 18.500,01
     expect(x.mes_repetido).toBe(4)
     expect(x.custo_extra).toBe(37000.02)
-    expect(x.fim_previsto).toBe(seg('2027-06-30T15:00:00'))
+    // a barra (até 01/03) se estende pelo atraso da obra
+    expect(x.fim_previsto).toBe(planejados[0].fim + (seg('2027-06-30T15:00:00') - fimPlan))
   })
 
-  it('obra atrasada com a grade além do término planejado: só conta o que passa do fim da grade', () => {
+  it('obra atrasada com a grade além do término planejado: o atraso conta do término da obra, não do fim da grade', () => {
     const e = planoA([analitica()])
     const planejados = calcularIndiretos(e, diretasA, cal)
-    // a grade termina em 01/03; as diretas, planejadas até 01/02, passam a terminar em 31/03
+    expect(planejados[0].fim).toBe(seg('2027-03-01T00:00:00'))
+    // as diretas, planejadas até 01/02 (fim de janeiro, Mês 3), passam a terminar em 01/03: um mês a mais, mesmo
+    // com a grade indo até 01/03 (o que ela tem depois do término é o planejado para depois da obra)
     const fimPlan = seg('2027-02-01T00:00:00')
-    const fimGrade = planejados[0].fim
-    // previsto ainda dentro da grade: nada a mais
-    expect(projetarIndiretos(e, planejados, fimPlan, seg('2027-02-25T15:00:00'), cal)).toEqual([])
-    // previsto um mês depois do fim da grade: um mês a mais, não os dois meses de atraso das diretas
-    const fimPrev = seg('2027-04-01T00:00:00')
-    const [x] = projetarIndiretos(e, planejados, fimPlan, fimPrev, cal)
+    const [x] = projetarIndiretos(e, planejados, fimPlan, seg('2027-03-01T00:00:00'), cal)
     expect(x.periodos_extra).toBeCloseTo(1, 6)
+    // janeiro (Mês 3) não tem custo: vale dezembro (Mês 2), o último com custo antes do mês do término
+    expect(x.mes_repetido).toBe(2)
     expect(x.custo_extra).toBe(18500.01)
-    expect(x.fim_previsto).toBe(fimPrev)
-    expect(fimGrade).toBe(seg('2027-03-01T00:00:00'))
+  })
+
+  it('OB-222: o atraso de 22 dias custa 22 dias de um mês cheio, não 6 dias do mês de encerramento', () => {
+    // grade real da OB-222 (out/26 a abr/27): meio mês de mobilização, meses cheios e o mês de encerramento
+    const custos = [287882.1, 488749.84, 493349.84, 474749.84, 474749.84, 474749.84, 333910.73]
+    const g: ComposicaoAnalitica = {
+      meses: 7,
+      insumos: [
+        {
+          recurso_id: 'adm',
+          codigo: 'AD-01',
+          nome: 'Administração local',
+          grupo: 'ADM',
+          unidade: 'vb',
+          preco: 1,
+          qtd: custos
+        }
+      ]
+    }
+    const e = {
+      plano: { inicio: '2026-10-15', is_baseline: true },
+      tarefas: [{ id: 'd1', tipo_no: 'tarefa', quantidade: 1, venda_unitaria: 1000 }, analitica({}, g)]
+    } as PlanoEntrada
+    const fimPlan = seg('2027-04-14T15:00:00')
+    const fimPrev = seg('2027-05-06T15:00:00')
+    const planejados = calcularIndiretos(
+      e,
+      new Map([['d1', { inicio: seg('2026-10-15T07:00:00'), fim: fimPlan }]]),
+      cal
+    )
+    expect(planejados[0].custo_total).toBe(3028142.03)
+    expect(planejados[0].fim).toBe(seg('2027-05-01T00:00:00'))
+    const [x] = projetarIndiretos(e, planejados, fimPlan, fimPrev, cal)
+    // 22 dias (14/04 a 06/05) em meses, como no contínuo: 1 − 8/31
+    expect(x.periodos_extra).toBeCloseTo(1 - 8 / 31, 6)
+    // o mês de referência é março (Mês 6), o último cheio antes de abril, que é parcial e de encerramento
+    expect(x.mes_repetido).toBe(6)
+    expect(x.custo_extra).toBe(Math.round(474749.84 * (1 - 8 / 31) * 100) / 100)
+    expect(x.fim_previsto).toBe(seg('2027-05-23T00:00:00'))
   })
 
   it('reparte centavos pelo acumulado: fecha o total, sem parte negativa', () => {

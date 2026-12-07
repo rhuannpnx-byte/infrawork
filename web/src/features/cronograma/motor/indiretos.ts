@@ -23,7 +23,8 @@
  *     resto fica na última semana).
  *   - avisos: meses com serviço direto depois do último mês com quantidade, insumo sem preço, grade vazia (sem barra,
  *     custo zero) e, na linha de base, tarefa sem a composição congelada.
- *   - obra atrasada (controle): os meses além do último planejado repetem o custo do último mês ("indireto a mais").
+ *   - obra atrasada (controle): o atraso da obra (do término planejado ao previsto) custa, por mês, o último mês
+ *     com custo antes do mês do término planejado ("indireto a mais"; o mês do término é parcial e de encerramento).
  *
  * Correções em relação ao motor antigo (avaliação do cronograma): a folga "antes" era ignorada (somava dias úteis
  * negativos como zero) e a contagem de dias úteis ficava um dia curta; aqui a janela recua e avança pelo
@@ -117,18 +118,35 @@ export interface PrevisaoIndireto {
   periodicidade: 'dia' | 'mes' | 'ano'
   /** períodos a mais em relação ao planejado */
   periodos_extra: number
-  /** custo a mais: custo unitário × períodos a mais (no mês a mês, o custo do último mês planejado × meses) */
+  /** custo a mais: custo unitário × períodos a mais (no mês a mês, o custo do mês de referência × meses de atraso) */
   custo_extra: number
-  /** mês a mês: o mês que se repete (o último com quantidade na grade) */
+  /** mês a mês: o mês de referência, cujo custo vale para cada mês de atraso (`mesDeReferencia`) */
   mes_repetido?: number
 }
 
 const r2 = (x: number): number => Math.round(x * 100) / 100
 
 /**
+ * Mês da grade que representa um mês de operação, para o indireto a mais: o último mês com custo antes do mês do
+ * término planejado das diretas (`kFim`). O mês do término costuma ser parcial e concentrar o encerramento
+ * (desmobilização, rescisões), e o depois dele é o que se planejou para depois da obra. Sem mês com custo antes dele
+ * (obra curta), vale o último com custo até o do término e, por fim, o último com custo da grade.
+ */
+export function mesDeReferencia(meses: readonly MesIndireto[], kFim: number): MesIndireto | null {
+  const comCusto = meses.filter((m) => m.custo > 0)
+  const ultimo = (xs: MesIndireto[]): MesIndireto | null => xs[xs.length - 1] ?? null
+  return (
+    ultimo(comCusto.filter((m) => m.k < kFim)) ??
+    ultimo(comCusto.filter((m) => m.k <= kFim)) ??
+    ultimo(comCusto)
+  )
+}
+
+/**
  * Obra atrasada (modo controle): o indireto contínuo (administração: custo por período) segue correndo até o novo
- * término. Projeta, para cada um, os períodos e o custo a mais. No mês a mês, cada mês de atraso repete o custo do
- * último mês planejado da grade. O pontual e o parcelado têm valor fechado: não mudam com o atraso.
+ * término. Projeta, para cada um, os períodos e o custo a mais. No mês a mês, o atraso da obra (do término planejado
+ * ao previsto, em meses) custa o mês de referência da grade (`mesDeReferencia`: o último mês cheio antes do mês do
+ * término planejado). O pontual e o parcelado têm valor fechado: não mudam com o atraso.
  */
 export function projetarIndiretos(
   e: PlanoEntrada,
@@ -147,21 +165,20 @@ export function projetarIndiretos(
     if (!t || !cfg || cfg.distribuicao === 'parcela') continue
     if (cfg.distribuicao === 'analitico') {
       if (!(r.periodos > 0) || !(r.fim > r.inicio)) continue
-      // Os meses a mais são os que o término previsto passa do último mês planejado na grade. Se a grade terminava
-      // antes do término planejado das diretas, essa falta já é aviso do plano: conta só o atraso além dele. Grade
-      // que já cobre o término previsto não gera indireto a mais.
-      const desde = Math.max(r.fim, fimPlanejadoDiretas)
-      const atraso = periodosDaJanela('mes', desde, fimPrevistoDiretas, cal)
+      // O atraso é o da obra: do término planejado ao previsto das diretas, em meses como no contínuo. O fim da grade
+      // não entra: ela vai até o fim do mês do calendário, mas os dias depois do término planejado já estão pagos
+      // pelo que foi planejado para eles (meio mês de equipe, encerramento), não são folga para o atraso.
+      const atraso = periodosDaJanela('mes', fimPlanejadoDiretas, fimPrevistoDiretas, cal)
       if (!(atraso > 0)) continue
-      const u = mesDaObraDe(e.plano.inicio, r.fim - 1)
-      const custoU = r.meses?.find((m) => m.k === u)?.custo ?? 0
+      const ref = mesDeReferencia(r.meses ?? [], mesDaObraDe(e.plano.inicio, fimPlanejadoDiretas - 1))
       out.push({
         tarefa_id: r.tarefa_id,
-        fim_previsto: Math.max(r.fim, fimPrevistoDiretas),
+        // a barra do indireto se estende pelo atraso da obra
+        fim_previsto: r.fim + (fimPrevistoDiretas - fimPlanejadoDiretas),
         periodicidade: 'mes',
         periodos_extra: Math.round(atraso * 1e6) / 1e6,
-        custo_extra: r2(custoU * atraso),
-        mes_repetido: u
+        custo_extra: r2((ref?.custo ?? 0) * atraso),
+        mes_repetido: ref?.k ?? mesDaObraDe(e.plano.inicio, r.fim - 1)
       })
       continue
     }

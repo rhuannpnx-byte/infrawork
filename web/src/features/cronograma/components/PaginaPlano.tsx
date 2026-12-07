@@ -256,7 +256,7 @@ function RodapePlano({ calc }: { calc: CalculoCronograma }): ReactNode {
       {indiretoExtra > 0 ? (
         <span
           className="text-danger"
-          title="Com a obra terminando no previsto, o indireto contínuo (custo por período) segue correndo e o mês a mês repete o custo do último mês da grade a cada mês que o previsto passa dela; o pontual e o parcelado não mudam. Passe o mouse na parte hachurada da barra de cada item"
+          title="Com a obra terminando no previsto, o indireto contínuo (custo por período) segue correndo e o mês a mês soma, por mês de atraso, o custo do último mês cheio antes do mês do término planejado; o pontual e o parcelado não mudam. Passe o mouse na parte hachurada da barra de cada item"
         >
           Indireto a mais {fmtBRL(indiretoExtra)}
         </span>

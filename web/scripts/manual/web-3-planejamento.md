@@ -373,11 +373,7 @@ No gráfico, a parte executada aparece destacada dentro de cada barra, a linha t
 
 Quando a previsão passa do término planejado, o indireto **contínuo** continua correndo até o término previsto: a barra dele ganha um complemento hachurado em vermelho, a dica mostra os períodos e o custo a mais, e o rodapé soma o **Indireto a mais**. O pontual e o parcelado têm valor fechado e não mudam.
 
-No indireto **mês a mês**, cada mês que o término previsto passa do último mês com quantidade na grade repete o custo desse mês. Por exemplo, numa grade que termina no Mês 12, uma previsão que vai até o meio do Mês 14 soma um mês e meio do custo do Mês 12. Se a grade já cobre o término previsto, não há indireto a mais; se ela terminava antes do término planejado das diretas, essa falta já aparece como aviso no plano e só o atraso além dele entra na conta. A dica da barra diz qual mês se repete.
-
-:::nota
-Quando o último mês da grade é de desmobilização, com equipe reduzida, o indireto a mais sai menor do que o de um mês cheio. É a regra do sistema: o atraso repete o último mês planejado.
-:::
+No indireto **mês a mês**, o atraso é contado do término planejado das diretas até o término previsto, e cada mês de atraso custa o mesmo que o **último mês cheio** da grade antes do mês do término planejado. Por exemplo, numa obra planejada até 14 de abril, com a grade de outubro a abril, uma previsão até 6 de maio dá 22 dias de atraso, cerca de 0,74 mês, ao custo de março. Abril fica de fora da conta porque é parcial e concentra o encerramento (desmobilização, rescisões). O fim da grade não muda a conta: os dias de abril depois do dia 14 já estão pagos pelo que foi planejado para eles. A dica da barra diz qual mês serve de referência.
 
 :::nota
 No plano em edição (modo **Programação**), as colunas de execução e o término previsto não aparecem.

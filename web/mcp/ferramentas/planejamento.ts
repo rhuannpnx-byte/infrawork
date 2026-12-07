@@ -752,8 +752,8 @@ export const cronograma = ferramenta({
     'fim = término desejado → nº de equipes; dependencia = liga duas tarefas; compactar = puxa tudo para o mais ' +
     'cedo possível) | controle (só em linha de base, que fica sempre em modo controle: por tarefa, o executado, o ' +
     'grau, a taxa real e o término previsto pela produção lançada; o término previsto da obra; e, se a obra ' +
-    'atrasar, o indireto contínuo a mais até lá e, no mês a mês, o custo do último mês da grade repetido a ' +
-    'cada mês que o término previsto passa dela — o pontual e o parcelado têm valor fechado e não mudam). O ler traz também os indiretos ' +
+    'atrasar, o indireto contínuo a mais até lá e, no mês a mês, o custo do último mês cheio da grade antes do ' +
+    'mês do término planejado por mês de atraso da obra — o pontual e o parcelado têm valor fechado e não mudam). O ler traz também os indiretos ' +
     '(custo, receita, taxas e, no mês a mês, o custo e a receita de cada mês da obra e os avisos).',
   entrada: {
     acao: z.enum(['calcular', 'ler', 'comando', 'controle']),
@@ -856,7 +856,7 @@ export const cronograma = ferramenta({
           periodicidade: x.periodicidade,
           periodos_a_mais: x.periodos_extra,
           custo_a_mais: x.custo_extra,
-          // mês a mês: o mês planejado cujo custo se repete a cada mês de atraso
+          // mês a mês: o mês de referência (último cheio antes do término planejado), cujo custo vale por mês de atraso
           ...(x.mes_repetido
             ? { mes_repetido: rotuloMesDaObra(entrada.plano.inicio, x.mes_repetido) }
             : {})
