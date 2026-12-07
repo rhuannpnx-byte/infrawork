@@ -56,6 +56,13 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
 ## Regras do domínio
 - **Cadeia viva**: o custo de cada serviço do orçamento vem ao vivo da composição; mudar preço de recurso ou
   composição recalcula o orçamento no banco.
+- **Lucro da obra** (o mesmo na página Lucratividade, no rodapé da planilha e no relatório): lucro = venda − custo
+  da planilha − impostos da taxa vigente. O custo da planilha é o custo dos serviços (agrupadores) e já inclui o
+  indireto ligado a um serviço (agrupador com indireto_id). **Só entra o indireto ligado à planilha**: o item de
+  indireto sem ligação é só cadastro, não entra no custo nem no lucro; não some nem subtraia esse valor (nem quando
+  ler indireto_item ou a vw_orcamento_consolidado pelo consultar). Para lucro e margem use **orcamento_resumo**
+  (devolve lucro, margem_perc e, à parte, indireto_sem_ligacao); **indiretos.listar** marca cada item com
+  ligado_a_planilha. Para o indireto passar a contar, ligue-o a um serviço (agrupadores.editar com indireto_id).
 - **Travas**: com LB vigente o orçamento fica travado; depois do 1º aditivo a planilha de venda só muda por
   **aditivos**. Reajuste por índices em **reajustes** (12 meses da data-base e entre reajustes).
 - **Modo do plano**: não se escolhe. Plano em edição = programação; plano travado (linha de base) = controle, em

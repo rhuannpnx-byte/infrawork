@@ -511,6 +511,46 @@ try {
       !!semGrade.aviso,
     JSON.stringify(volta)
   )
+
+  // ── 3c. Só o indireto ligado à planilha entra no lucro (migração 0090) ──────────────────────────
+  {
+    const r0 = await chamar('orcamento_resumo', { obra_id: O })
+    const l0 = await chamar('indiretos', { acao: 'listar', obra_id: O })
+    const i0 = l0.itens.find((i) => i.id === ind.id)
+    check(
+      'indireto sem ligação: fora do lucro no resumo e marcado no listar',
+      !!r0.regra &&
+        r0.indireto_sem_ligacao.entra_no_lucro === false &&
+        r0.indireto_sem_ligacao.itens.some((i) => i.codigo === 'IA-01' && i.valor_na_obra === 61900.03) &&
+        Math.abs(r0.lucro - (r0.venda - r0.custo_da_planilha - r0.impostos)) <= 0.01 &&
+        i0.ligado_a_planilha === false &&
+        i0.entra_no_lucro === false &&
+        l0.totais.sem_ligacao_fora_do_lucro >= 61900.03,
+      JSON.stringify({ r0, i0 }).slice(0, 300)
+    )
+    const sInd = await chamar('agrupadores', {
+      acao: 'criar',
+      obra_id: O,
+      descricao: 'Administração local',
+      qtd_ref_modo: 'manual',
+      quantidade_referencia: 2,
+      unidade_referencia: 'mês'
+    })
+    await chamar('agrupadores', { acao: 'editar', id: sInd.id, indireto_id: ind.id })
+    const r1 = await chamar('orcamento_resumo', { obra_id: O })
+    const i1 = (await chamar('indiretos', { acao: 'listar', obra_id: O })).itens.find((i) => i.id === ind.id)
+    // valor fechado: custo do serviço = 2 × 61.900,03; o lucro cai exatamente isso
+    check(
+      'ligado a um serviço: entra no custo da planilha e no lucro, e sai do aviso',
+      i1.ligado_a_planilha === true &&
+        i1.custo_na_planilha === 123800.06 &&
+        Math.abs(r1.indireto_ligado_a_planilha - r0.indireto_ligado_a_planilha - 123800.06) <= 0.01 &&
+        Math.abs(r0.lucro - r1.lucro - 123800.06) <= 0.01 &&
+        !r1.indireto_sem_ligacao.itens.some((i) => i.codigo === 'IA-01'),
+      JSON.stringify({ i1, r0: r0.lucro, r1: r1.lucro }).slice(0, 300)
+    )
+    await chamar('agrupadores', { acao: 'excluir', id: sInd.id, confirmar: true })
+  }
   await chamar('indiretos', { acao: 'excluir', id: ind.id, confirmar: true })
 
   // ── 4. Planejamento e cronograma ───────────────────────────────────────────────────────────────
