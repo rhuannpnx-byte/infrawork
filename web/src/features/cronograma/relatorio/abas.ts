@@ -208,7 +208,12 @@ export function abaPremissas(wb: Workbook, d: DadosViabilidade): void {
       : [{ valores: ['Nenhum regime de taxas vigente na obra.'], estilo: 'sub' }]
   )
 
-  r = secao(ws, r + 1, 'Custo indireto cadastrado', 'Valor na obra = valor total × distribuição.')
+  r = secao(
+    ws,
+    r + 1,
+    'Custo indireto cadastrado',
+    'Valor na obra = valor total × distribuição. Só entra no resultado o indireto ligado a um serviço da planilha.'
+  )
   const totalIndireto = d.indiretoCadastro.reduce(
     (s, i) => s + Number(i.valor_total ?? 0) * Number(i.distribuicao_perc ?? 1),
     0
@@ -310,7 +315,7 @@ export function abaOrcamento(wb: Workbook, d: DadosViabilidade): void {
     ws,
     r + 1,
     'Planilha orçamentária',
-    'Resultado = venda − custo direto de cada item; a margem da obra, acima, já desconta indireto e impostos.'
+    'Resultado = venda − custo de cada item (com o indireto ligado à planilha); a margem da obra, acima, também desconta os impostos.'
   )
   const cabecalho = r
   tabela(

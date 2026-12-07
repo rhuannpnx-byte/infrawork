@@ -22,7 +22,7 @@ O custo de cada serviço vem de uma **composição**, que lista os recursos usad
 O **custo unitário** do serviço é o custo por dia dividido pela produção por dia. O custo total do serviço é o custo unitário vezes a quantidade do serviço, e ele é distribuído de volta às receitas na proporção da venda.
 
 :::nota
-A venda vem da planilha e é gravada exatamente como foi informada. O sistema não aplica BDI sobre o custo: o resultado da obra é a venda menos o custo direto, o indireto e os impostos.
+A venda vem da planilha e é gravada exatamente como foi informada. O sistema não aplica BDI sobre o custo: o resultado da obra é a venda menos o custo dos serviços da planilha (com o indireto ligado a eles) e os impostos.
 :::
 
 ### Quando o orçamento fica somente leitura
@@ -117,7 +117,7 @@ A página **Lucratividade** mostra o resultado previsto da obra: **Venda total**
 
 ![Resultado previsto por etapa](lucratividade.jpg)
 
-O lucro líquido é a venda menos o custo direto, menos o indireto lançado que não está ligado a serviços, menos os impostos da taxa em vigor.
+O lucro líquido é a venda menos o custo dos serviços da planilha e menos os impostos da taxa em vigor; é o mesmo resultado do rodapé da planilha orçamentária. O **Custo indireto** é só o indireto ligado a um serviço da planilha: o lançado em **Orçamento › Indireto** sem essa ligação não entra no resultado, e o cartão avisa quanto ficou de fora.
 
 ## Recursos
 
@@ -186,7 +186,7 @@ Com o orçamento somente leitura (seção 7.1), a página só mostra os custos, 
    - **Composição mês a mês**, para montar o custo com insumos e quantidades por mês. Em **Meses da grade**, informe quantos meses a grade terá; em branco, valem os meses do plano (do mês do início ao mês do término das tarefas ou, sem tarefas, do prazo) e, sem plano com datas, 12 meses.
 4. Clique em [[Criar custo indireto]] ou, na composição mês a mês, em [[Criar e abrir a grade]].
 
-A coluna **Modo** da lista mostra **Valor fechado** ou **Composição mês a mês**, com o número de meses. O **Valor efetivo** é o valor total vezes a distribuição, e os custos indiretos entram na lucratividade da obra. Quando um serviço da planilha tem o custo vindo do indireto, o custo é calculado pelo serviço, e o lançamento não é somado de novo.
+A coluna **Modo** da lista mostra **Valor fechado** ou **Composição mês a mês**, com o número de meses. O **Valor efetivo** é o valor total vezes a distribuição. O custo indireto só entra na lucratividade da obra quando está ligado a um serviço da planilha (o serviço com o custo vindo do indireto, seção 7.3): aí o custo é calculado pelo serviço e aparece na planilha. O indireto sem essa ligação fica só no cadastro e no cronograma.
 
 Para corrigir um custo indireto, clique no lápis da linha: ele abre o mesmo formulário preenchido; altere e clique em [[Salvar alterações]]. A lixeira da linha exclui o custo; na composição mês a mês, sai também a composição, e os recursos continuam no cadastro.
 

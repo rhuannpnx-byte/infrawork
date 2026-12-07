@@ -3,16 +3,13 @@ import { supabase } from '@/lib/supabase/client'
 import type { LucratividadeResumo } from '@/types/orcamento'
 
 /**
- * Lucratividade real-time da obra (sem duplicar indireto).
- *
- * Lê de `vw_orcamento_consolidado` (single source of truth server-side).
- *
- * Os campos retornados já apresentam o split correto pra UI:
- *   - custo_direto   = custo_direto_real (raízes - indireto vinculado embutido)
- *   - custo_indireto = standalone + vinculado (tudo que é indireto numa só métrica)
- *
- * Os indiretos vinculados continuam fazendo parte do rollup da planilha
- * (via FK item_orcamentario.indireto_id), mas a UI mostra a separação clara.
+ * Lucratividade da obra, lida de `vw_orcamento_consolidado` (a regra fica no banco, igual para a tela, o relatório
+ * e o MCP). Só entra o indireto ligado à planilha (migração 0090):
+ *   - custo_direto   = custo dos serviços sem o indireto ligado a eles
+ *   - custo_indireto = indireto ligado a um serviço da planilha (item_orcamentario.indireto_id)
+ *   - lucro_liquido  = venda − custo_direto − custo_indireto − impostos (o mesmo da planilha orçamentária)
+ * O indireto lançado no catálogo sem ligação com a planilha vem à parte (custo_indireto_standalone), só para
+ * avisar: não entra no custo nem no lucro.
  */
 /** Lê o resumo de lucratividade da obra em `vw_orcamento_consolidado`. */
 export async function carregarLucratividade(obraId: string): Promise<LucratividadeResumo> {
@@ -44,7 +41,7 @@ export async function carregarLucratividade(obraId: string): Promise<Lucrativida
   return {
     venda_total: Number(data?.venda_total ?? 0),
     custo_direto: Number(data?.custo_direto_real ?? 0),
-    custo_indireto: standalone + vinculado,
+    custo_indireto: vinculado,
     custo_indireto_standalone: standalone,
     custo_indireto_vinculado: vinculado,
     aliquota_total_perc: Number(data?.aliquota_total_perc ?? 0),

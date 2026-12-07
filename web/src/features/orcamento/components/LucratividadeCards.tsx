@@ -19,9 +19,10 @@ export function LucratividadeCards({ data }: Props): ReactNode {
       </Indicador>
       <Indicador rotulo="Custo indireto" valor={fmtBRL(data.custo_indireto)} tamanho="sm">
         <span>
-          {data.custo_indireto_vinculado > 0
-            ? `${fmtBRL(data.custo_indireto_vinculado)} pela planilha e ${fmtBRL(data.custo_indireto_standalone)} lançados em custos indiretos`
-            : 'Mobilização, administração local e outros'}
+          Ligado a serviços da planilha
+          {data.custo_indireto_standalone > 0
+            ? `; ${fmtBRL(data.custo_indireto_standalone)} lançados no Indireto sem ligação com a planilha não entram`
+            : ''}
         </span>
       </Indicador>
       <Indicador rotulo="Impostos" valor={fmtBRL(data.impostos)} tamanho="sm">

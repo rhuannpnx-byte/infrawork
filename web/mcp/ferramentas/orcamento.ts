@@ -371,7 +371,10 @@ export const orcamentoResumo = ferramenta({
   nome: 'orcamento_resumo',
   titulo: 'Resumo do orçamento (venda × custo)',
   descricao:
-    'Consolidado do orçamento da obra: venda, custo e lucratividade por serviço (vw_orcamento_consolidado). acao: ler | recalcular (força o recálculo de custos do orçamento).',
+    'Consolidado do orçamento da obra: venda, custo e lucratividade (vw_orcamento_consolidado). acao: ler | ' +
+    'recalcular (força o recálculo de custos do orçamento). Lucro = venda − custo dos serviços da planilha (com o ' +
+    'indireto ligado a um serviço) − impostos; custo_indireto_standalone é o indireto lançado sem ligação com a ' +
+    'planilha, só informativo (não entra no custo nem no lucro).',
   entrada: { acao: z.enum(['ler', 'recalcular']).optional(), obra_id: OBRA },
   cobre: { rpcs: ['recalcular_orcamento'] },
   async executar(a) {
