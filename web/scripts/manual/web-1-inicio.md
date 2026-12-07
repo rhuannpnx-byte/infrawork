@@ -451,7 +451,7 @@ Cada página segue o módulo do menu em que está: a programação, as demandas,
 
 Para mudar:
 
-1. Escolha o nível na coluna do perfil. Embaixo de cada campo aparece o que o nível permite e, quando ele foge do padrão, qual é o padrão.
+1. Escolha o nível na coluna do perfil.
 2. Confira a lista **O que muda ao salvar**.
 3. Clique em [[Salvar]]. A mudança vale na hora para todos os usuários do perfil na empresa; quem estiver com o sistema aberto vê o menu ajustado ao voltar para a janela.
 

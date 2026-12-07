@@ -44,32 +44,6 @@ export const ROTULO_NIVEL: Record<NivelPermissao, string> = {
   total: 'Administrador'
 }
 
-/** O que cada nível permite, por módulo (texto curto das opções da tela de permissões). */
-export const DESCRICAO_NIVEL: Record<ModuloPermissao, Partial<Record<NivelPermissao, string>>> = {
-  orcamento: {
-    nenhum: 'O módulo some do menu.',
-    ver: 'Consulta a planilha, as composições e os recursos, sem alterar.',
-    editar: 'Monta e altera o orçamento da obra.'
-  },
-  planejamento: {
-    nenhum: 'O módulo some do menu.',
-    ver: 'Consulta o cronograma, os locais e os calendários, sem alterar.',
-    editar: 'Monta e altera o plano, os locais, os calendários e a parametrização.'
-  },
-  acompanhamento: {
-    nenhum: 'O módulo some do menu e o app de campo não mostra a obra.',
-    ver: 'Consulta a produção, as viagens, o diário e a medição, sem lançar.',
-    lancar: 'Lança produção, viagens e fotos, e altera só o que lançou.',
-    editar:
-      'Lança e corrige tudo, programa a semana, cadastra demandas, aprova o diário e mede a conserva.'
-  },
-  gerencial: {
-    nenhum: 'O módulo some do menu.',
-    equipe: 'Cria o apoio e os apontadores dele, libera apontador na obra e cuida da frota.',
-    total: 'Usuários, obras, integrações e permissões da empresa.'
-  }
-}
-
 /** Os níveis que a empresa pode escolher em cada módulo (o administrador fica no máximo). */
 export const NIVEIS_DO_MODULO: Record<ModuloPermissao, NivelPermissao[]> = {
   orcamento: ['nenhum', 'ver', 'editar'],

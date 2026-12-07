@@ -10,7 +10,6 @@ import { Select } from '@/components/ui/select'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { formatDateTimeShort } from '@/lib/format/date'
 import {
-  DESCRICAO_NIVEL,
   MODULOS_PERMISSAO,
   ROTULO_MODULO,
   ROTULO_NIVEL,
@@ -259,7 +258,6 @@ function CelulaEditavel({
       <Select
         id={id}
         aria-label={`${ROTULO_PERFIL_MATRIZ[c.perfil]} em ${ROTULO_MODULO[c.modulo]}`}
-        aria-describedby={`${id}-desc`}
         value={nivel}
         disabled={desabilitada}
         title={desabilitada ? 'Aguarde: salvando as permissões.' : undefined}
@@ -271,15 +269,9 @@ function CelulaEditavel({
           </option>
         ))}
       </Select>
-      <p id={`${id}-desc`} className="text-xs leading-snug text-text-muted">
-        {DESCRICAO_NIVEL[c.modulo][nivel] ?? ''}
-      </p>
-      {alterada || nivel !== c.padrao ? (
-        <div className="flex flex-wrap gap-1">
-          {alterada ? <Badge variant="accent">Não salvo</Badge> : null}
-          {nivel !== c.padrao ? (
-            <Badge variant="outline">Padrão: {ROTULO_NIVEL[c.padrao]}</Badge>
-          ) : null}
+      {alterada ? (
+        <div>
+          <Badge variant="accent">Não salvo</Badge>
         </div>
       ) : null}
     </div>
