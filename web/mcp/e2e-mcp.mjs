@@ -2867,7 +2867,7 @@ try {
         })
         await chamar('diario', { acao: 'reabrir', obra_id: O, diario_id: salvo.id })
         check(
-          'diario: conector com a API falsa — empresas e obras de lá, vincular (trocar pede confirmação), relatórios, status, a prévia, o envio que pede confirmação, o dia ocupado lá que volta como escolha e "usar" que grava',
+          'diario: conector com a API falsa — empresas e obras de lá, vincular (trocar pede confirmação), relatórios, status, a prévia (com as fotos do dia fora do diário), o envio que pede confirmação, o dia ocupado lá que volta como escolha e "usar" que grava com as fotos do diário',
           con.status === 200 &&
             emps.empresas?.length === 2 &&
             obrasL.obras?.length === 2 &&
@@ -2884,19 +2884,23 @@ try {
             prev.relatorio?.data === dataLa &&
             prev.relatorio?.maoDeObra?.length === 2 &&
             (mont.equipamentos.length === 0 || prev.fora_do_modelo?.includes('Equipamentos')) &&
+            prev.fotos_fora?.length === Math.max(0, mont.fotos.length - 1) &&
             pedido.precisa_confirmar === true &&
             pedido.impacto?.relatorio?.data === dataLa &&
+            Array.isArray(pedido.impacto?.fotos_fora_do_diario) &&
             env409.enviado === false &&
             env409.codigo === 'RELATORIO_EXISTENTE' &&
             env.enviado === true &&
-            !!env.externo?.id,
+            !!env.externo?.id &&
+            env.fotos_enviadas === (mont.fotos[0] ? 1 : 0) &&
+            env.fotos_pendentes === 0,
           JSON.stringify({
             con: con.status,
             obras: obrasL.obras?.length,
             trocar: trocar.impacto,
-            prev: [prev.relatorio?.data, prev.fora_do_modelo, prev.avisos],
+            prev: [prev.relatorio?.data, prev.fora_do_modelo, prev.avisos, prev.fotos_fora?.length, mont.fotos.length],
             e409: env409,
-            env: [env.enviado, env.externo?.id, env.error]
+            env: [env.enviado, env.externo?.id, env.error, env.fotos_enviadas, env.fotos_pendentes]
           })
         )
       } finally {

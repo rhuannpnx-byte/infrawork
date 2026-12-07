@@ -2912,7 +2912,7 @@ let apiDiario = null
     const pr = prev.j?.relatorio
     const prevVazio = await fnD({ acao: 'previa', obra_id: OD, data: DV })
     check(
-      'diário/prévia: o diário aprovado no vocabulário de lá (horário com as horas, clima por período, mão de obra ligada ao cadastro de lá, equipamentos que o envio vai criar, atividades com a demanda concluída, ocorrências, comentários e fotos), com o destino e sem gravar nada; o dia sem diário mostra a proposta e avisa',
+      'diário/prévia: o diário aprovado no vocabulário de lá (horário com as horas, clima por período, mão de obra ligada ao cadastro de lá, equipamentos que o envio vai criar, atividades com a demanda concluída, ocorrências, comentários e fotos), com o destino, a foto do dia que ficou fora do diário (não vai) e sem gravar nada; o dia sem diário mostra a proposta e avisa',
       prev.status === 200 && prev.j?.origem === 'diario' && prev.j?.diario?.id === idD && prev.j?.vinculada === true && prev.j?.externo?.obra?.id === 'obra-100' &&
         prev.j?.externo?.modelo?.id === 'mod-100' && prev.j?.externo?.relatorios_do_dia?.length === 0 && prev.j?.fora_do_modelo?.length === 0 &&
         pr?.data === dataLa(D) && pr?.horarioDeTrabalho?.expedienteInicio === '07:00' && pr?.horarioDeTrabalho?.horasTrabalhadas === '10:00' && pr?.clima?.indicePluviometrico === 12.5 &&
@@ -2922,9 +2922,11 @@ let apiDiario = null
         pr?.atividades?.length === 4 && pr.atividades.filter((a) => a.status === 3).length === 1 && pr.atividades.some((a) => a.unidade === 'ha' && a.realizado > 0) &&
         pr?.ocorrencias?.join() === 'Chuva das 8h às 9h no km 100.' && pr?.comentarios?.join() === 'Reaberto para incluir a foto geral' &&
         pr?.fotos?.map((f) => f.descricao).join('|') === 'Sarjeta limpa|' && prev.j?.fotos?.every((f) => !!f.storage_key) &&
+        prev.j?.fotos_fora?.map((f) => f.foto_id).join() === fProd && prev.j.fotos_fora[0].legenda_sugerida === m1.fotos[0].legenda_sugerida && !!prev.j.fotos_fora[0].storage_key &&
         prevVazio.status === 200 && prevVazio.j?.origem === 'proposta' && prevVazio.j?.diario === null && prevVazio.j?.avisos?.some((a) => /ainda não foi salvo/.test(a)) &&
+        prevVazio.j?.fotos_fora?.length === 0 &&
         prevVazio.j?.avisos?.includes('Nenhuma atividade no dia.'),
-      JSON.stringify({ status: prev.status, erro: prev.j?.error, origem: prev.j?.origem, externo: prev.j?.externo, mao: pr?.maoDeObra, eqp: pr?.equipamentos, ativ: pr?.atividades?.map((a) => a.status), fotos: pr?.fotos, vazio: prevVazio.j?.avisos })
+      JSON.stringify({ status: prev.status, erro: prev.j?.error, origem: prev.j?.origem, externo: prev.j?.externo, mao: pr?.maoDeObra, eqp: pr?.equipamentos, ativ: pr?.atividades?.map((a) => a.status), fotos: pr?.fotos, fora: prev.j?.fotos_fora, vazio: prevVazio.j?.avisos })
     )
 
     // envio: o dia já tem um relatório feito no app → pergunta; completar grava nele; reenviar atualiza sem duplicar
@@ -2932,8 +2934,21 @@ let apiDiario = null
     const feitoLa = await la('POST', 'obras/obra-100/relatorios', { modeloDeRelatorioId: 'mod-100', data: dataLa(D) })
     const env409 = await fnD({ acao: 'enviar', obra_id: OD, diario_id: idD })
     const prev409 = await fnD({ acao: 'previa', obra_id: OD, diario_id: idD })
-    const env = await fnD({ acao: 'enviar', obra_id: OD, diario_id: idD, existente: 'usar' })
+    // as fotos sobem em rodadas: com max_fotos 1 a primeira rodada deixa uma pendente e "continuar" sobe o resto
+    const env = await fnD({ acao: 'enviar', obra_id: OD, diario_id: idD, existente: 'usar', max_fotos: 1 })
+    const [dEnv1] = await q('obra_diario', (t) => t.select('externo').eq('id', idD))
+    const relLa1 = await la('GET', `obras/obra-100/relatorios/${feitoLa._id}`)
+    const envC = await fnD({ acao: 'enviar', obra_id: OD, diario_id: idD, continuar: true })
+    const [execC] = await q('integracao_execucao', (t) => t.select('resumo').eq('id', envC.j?.execucao_id ?? crypto.randomUUID()))
     const relLa = await la('GET', `obras/obra-100/relatorios/${feitoLa._id}`)
+    check(
+      'diário/envio: as fotos sobem em rodadas (prazo ou max_fotos): a rodada deixa a que faltou como pendente no diário e "continuar" sobe o resto no mesmo relatório, sem refazer as atividades, a ocorrência e o comentário',
+      env.status === 200 && env.j?.fotos_enviadas === 1 && env.j?.fotos_pendentes === 1 && dEnv1?.externo?.fotos_pendentes === 1 && relLa1?.galeriaDeFotos?.length === 1 &&
+        envC.status === 200 && envC.j?.enviado === true && envC.j?.externo?.id === feitoLa._id && envC.j?.fotos_enviadas === 2 && envC.j?.fotos_pendentes === 0 &&
+        envC.j?.externo?.fotos_pendentes === 0 && JSON.stringify(envC.j?.externo?.itens?.atividades) === JSON.stringify(dEnv1?.externo?.itens?.atividades) &&
+        execC?.resumo?.continuacao === true && execC?.resumo?.fotos_nesta_rodada === 1 && !(execC?.resumo?.chamadas ?? []).some((c) => /atividade|ocorrencia|comentario/.test(c)),
+      JSON.stringify({ env: [env.status, env.j?.error, env.j?.fotos_enviadas, env.j?.fotos_pendentes], envC: [envC.status, envC.j?.error, envC.j?.fotos_enviadas, envC.j?.fotos_pendentes], fotos1: relLa1?.galeriaDeFotos?.length, resumo: execC?.resumo && { ...execC.resumo, chamadas: undefined } })
+    )
     const eqpLa = await la('GET', 'equipamentos')
     const [dEnv] = await q('obra_diario', (t) => t.select('situacao, externo').eq('id', idD))
     const [execEnv] = await q('integracao_execucao', (t) => t.select('acao, ok, erro, obra_id, resumo').eq('id', env.j?.execucao_id ?? crypto.randomUUID()))

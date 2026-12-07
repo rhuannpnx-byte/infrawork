@@ -252,6 +252,8 @@ type AcaoDiarioObra =
       aprovar?: boolean
       /** o dia já tem relatório lá: completar esse ou criar outro */
       existente?: 'usar' | 'novo'
+      /** a rodada anterior deixou fotos pendentes: sobe o resto sem refazer atividades e textos */
+      continuar?: boolean
     }
 
 export interface RespostaDiarioObra {
@@ -271,6 +273,12 @@ export interface RespostaDiarioObra {
   enviado?: boolean
   externo?: DiarioExterno
   cadastros_criados?: { equipamentos: number; maoDeObra: number }
+  /** fotos do diário que estão lá depois desta rodada */
+  fotos_enviadas?: number
+  /** fotos que ainda não subiram (o prazo da rodada acabou): enviar com continuar sobe o resto */
+  fotos_pendentes?: number
+  /** fotos do diário sem o arquivo no InfraWork */
+  fotos_sem_arquivo?: number
 }
 
 /** Uma ação do conector. A tela trata a recusa no próprio lugar (sem o aviso global). */

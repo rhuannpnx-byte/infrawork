@@ -222,7 +222,8 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   fotos candidatas (tiradas no dia, ligadas a um lançamento do dia ou de correção de item atendido no dia) com a
   legenda sugerida. O efetivo e o expediente vêm do último diário; sem ele, as equipes do dia (quantidade a informar)
   e o calendário padrão da obra. Mostre a proposta, ajuste com o usuário (o número de pessoas não existe no sistema:
-  pergunte) e grave com diario.salvar (rascunho; "fotos" troca a lista inteira). Aprovar trava conteúdo e fotos (o
+  pergunte) e grave com diario.salvar (rascunho; "fotos" troca a lista inteira; todas as fotos do dia vão no diário,
+  até 300, salvo as que o usuário tirar — como na tela, que já monta o diário com todas). Aprovar trava conteúdo e fotos (o
   banco grava quem e quando e o retrato — obra, contratos das frentes do dia, demandas atendidas e quem aprovou —, de
   onde sai o PDF do aprovado para todos, sem mudar depois); reabrir volta a rascunho (o retrato fica até a próxima
   aprovação). Diário aprovado não é excluído. O cliente da obra lê só os
@@ -237,12 +238,17 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   Chuvoso; Praticável ou Impraticável), mão de obra, equipamentos ("Modelo (PREFIXO)"), atividades (Em andamento;
   as demandas atendidas como Concluída), ocorrências, comentários e as fotos com legenda —, o que ainda não existe
   no cadastro de lá (o envio cria), as seções que o modelo de relatório da obra de lá não tem, o relatório que já
-  existe lá no dia e os avisos. Do diário salvo; sem ele, da proposta dos lançamentos. **Envio** (diario.enviar):
+  existe lá no dia e os avisos. Do diário salvo; sem ele, da proposta dos lançamentos (com todas as fotos do dia).
+  Foto do dia que não está no diário salvo (tirada ou sincronizada depois, ou tirada dele) NÃO vai: a prévia lista
+  em fotos_fora; avise o usuário e, se ele quiser, inclua com diario.salvar (as fotos do diário + estas; o aprovado
+  é reaberto antes e aprovado depois). **Envio** (diario.enviar):
   mostre a prévia e só grave com o ok do usuário (sem confirmar a ferramenta devolve a prévia e não grava nada); o
   diário precisa estar aprovado, ou aprovar: true salva a proposta (se o dia ainda não tem diário) e aprova antes,
   com as regras do banco. O envio cria o relatório do dia lá, o que falta no cadastro, as atividades, as
   ocorrências, os comentários e as fotos, e preenche horário, clima, mão de obra e equipamentos; reenviar atualiza o
-  mesmo relatório (o que o envio anterior criou é trocado, sem duplicar). Se o dia já tem relatório lá feito por
+  mesmo relatório (o que o envio anterior criou é trocado, sem duplicar). As fotos sobem uma a uma e, quando são
+  muitas, em rodadas (a função tem tempo limitado): a ferramenta continua sozinha até subir todas e a resposta diz
+  fotos_enviadas, fotos_pendentes (o que ficou para enviar de novo) e fotos_sem_arquivo. Se o dia já tem relatório lá feito por
   outro caminho, a resposta é enviado=false com codigo RELATORIO_EXISTENTE: pergunte ao usuário e repita com
   existente "usar" (completa esse) ou "novo" (cria outro). Falha no meio deixa lá o que já foi gravado e fica na
   última tentativa do diário: reenviar completa. Cada envio fica no histórico da integração. No web, a tela é

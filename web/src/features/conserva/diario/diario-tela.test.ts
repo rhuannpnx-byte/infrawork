@@ -23,6 +23,7 @@ import {
   hojeLocal,
   lancamentosPorDia,
   limitesDoMes,
+  LIMITE_FOTOS_DIARIO,
   linhaEfetivo,
   moverFoto,
   numeroDoCampo,
@@ -281,7 +282,11 @@ describe('mês do diário', () => {
 describe('formulário do dia', () => {
   it('a proposta vira o formulário e volta para o diario_salvar sem perder ids, faixas e unidades', () => {
     const f = formDaProposta(PROPOSTA)
-    expect(f.fotos).toEqual([])
+    // todas as fotos do dia já vêm no diário, na ordem da hora e com a legenda sugerida
+    expect(f.fotos.map((x) => [x.foto_id, x.legenda])).toEqual([
+      ['ft1', 'Roçada mecanizada · BR-060 km 166 · Sul'],
+      ['ft2', 'Correção TRO 1: SARJETA — LIMPAR · BR-060 km 102 · Sul']
+    ])
     expect(f.efetivo.map((l) => l.quantidade)).toEqual(['', ''])
     expect(f.atividades[0]!.quantidade).toBe('1,6')
     const p = paraSalvar(f, { data: '2026-11-25' })
@@ -310,7 +315,37 @@ describe('formulário do dia', () => {
     // cada atividade com a sua unidade: nada se soma
     expect(p.atividades?.map((a) => `${a.quantidade} ${a.unidade}`)).toEqual(['1.6 ha', '300 m'])
     expect(p.ocorrencias).toBeNull()
-    expect(p.fotos).toEqual([])
+    expect(p.fotos).toEqual([
+      { foto_id: 'ft1', legenda: 'Roçada mecanizada · BR-060 km 166 · Sul', ordem: 1 },
+      { foto_id: 'ft2', legenda: 'Correção TRO 1: SARJETA — LIMPAR · BR-060 km 102 · Sul', ordem: 2 }
+    ])
+  })
+
+  it('a proposta leva as fotos do dia até o limite do diário', () => {
+    const muitas = Array.from({ length: LIMITE_FOTOS_DIARIO + 5 }, (_, i) => ({
+      ...PROPOSTA.fotos[0]!,
+      foto_id: `f${i}`
+    }))
+    const f = formDaProposta({ ...PROPOSTA, fotos: muitas })
+    expect(f.fotos).toHaveLength(LIMITE_FOTOS_DIARIO)
+    expect(f.fotos[0]!.foto_id).toBe('f0')
+    expect(f.fotos.at(-1)!.foto_id).toBe(`f${LIMITE_FOTOS_DIARIO - 1}`)
+  })
+
+  it('a frase do envio avisa as fotos que ficaram por subir e as sem arquivo', () => {
+    const base = {
+      id: 'r1',
+      numero: 72,
+      enviado_em: '2026-12-03T19:05:52.714Z',
+      ultima_tentativa: { em: '2026-12-03T19:05:52.714Z', ok: true }
+    }
+    expect(frasePorTentativa(base)?.tom).toBe('success')
+    const pend = frasePorTentativa({ ...base, fotos_pendentes: 3 })
+    expect(pend?.tom).toBe('warn')
+    expect(pend?.texto).toMatch(/faltam 3 fotos: envie de novo para completar/)
+    const sem = frasePorTentativa({ ...base, fotos_sem_arquivo: 1 })
+    expect(sem?.tom).toBe('warn')
+    expect(sem?.texto).toMatch(/Uma foto do diário estava sem o arquivo no InfraWork e não foi/)
   })
 
   it('o número do campo é o texto da máscara ("1234,5", sem milhar)', () => {

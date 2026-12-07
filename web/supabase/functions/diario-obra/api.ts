@@ -41,11 +41,17 @@ export class ErroApi extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly codigo: string
+    readonly codigo: string,
+    /** o status HTTP que a API de lá respondeu (sem resposta: undefined) */
+    readonly http?: number
   ) {
     super(message)
   }
 }
+
+/** Falha que pode passar tentando de novo: sem conexão, tempo esgotado ou erro do servidor de lá (5xx). */
+export const passageira = (e: unknown): boolean =>
+  e instanceof ErroApi && (e.codigo === 'SEM_CONEXAO' || (e.http ?? 0) >= 500)
 
 type Json = Record<string, unknown>
 
@@ -99,7 +105,7 @@ function recusa(status: number, corpo: unknown): ErroApi {
   if (status === 404) return new ErroApi(`Não encontrado no sistema de diário de obra${sufixo}`, 404, 'NAO_ENCONTRADO')
   if (status === 429)
     return new ErroApi('O sistema de diário de obra pediu para esperar (limite de chamadas): tente em alguns minutos', 429, 'LIMITE')
-  return new ErroApi(`O sistema de diário de obra respondeu com erro (HTTP ${status})${sufixo}`, 502, 'ERRO_EXTERNO')
+  return new ErroApi(`O sistema de diário de obra respondeu com erro (HTTP ${status})${sufixo}`, 502, 'ERRO_EXTERNO', status)
 }
 
 // ── Credencial e login ──────────────────────────────────────────────────────────────────────────────────────────
@@ -208,19 +214,34 @@ export class ClienteDiario {
     return this.chamar<T>('GET', caminho, { consulta })
   }
 
-  /** Sobe uma foto para o relatório (multipart, campo "arquivo"). Devolve o que lá respondeu (o "arquivo" da foto). */
-  async enviarFoto(obra: string, relatorio: string, arquivo: Blob, nome: string, consulta: Consulta): Promise<Json> {
+  /**
+   * Sobe uma foto para o relatório (multipart, campo "arquivo", como o app web de lá). Devolve o "arquivo" com que a
+   * foto ficou lá. Falha passageira (rede, tempo, 5xx) tenta mais uma vez; resposta sem o "arquivo" é erro (sem ele
+   * o próximo envio não saberia que a foto já está lá e a subiria de novo).
+   */
+  async enviarFoto(obra: string, relatorio: string, arquivo: Blob, nome: string, consulta: Consulta): Promise<string> {
     const caminho = `obras/${encodeURIComponent(obra)}/relatorios/${encodeURIComponent(relatorio)}/fotos`
-    this.chamadas.push(`POST ${caminho} (foto)`)
-    const form = new FormData()
-    form.append('arquivo', arquivo, nome)
-    const { r, corpo } = await buscar(this.url(urlUpload(), caminho, consulta), {
-      method: 'POST',
-      headers: { token: this.sessao.token, 'App-Iss': APP_ISS, Accept: 'application/json' },
-      body: form
-    })
-    if (!r.ok) throw recusa(r.status, corpo)
-    return (corpo && typeof corpo === 'object' ? corpo : {}) as Json
+    for (let tentativa = 1; ; tentativa++) {
+      this.chamadas.push(`POST ${caminho} (foto)`)
+      const form = new FormData()
+      form.append('arquivo', arquivo, nome)
+      try {
+        const { r, corpo } = await buscar(this.url(urlUpload(), caminho, consulta), {
+          method: 'POST',
+          headers: { token: this.sessao.token, 'App-Iss': APP_ISS, Accept: 'application/json' },
+          body: form
+        })
+        if (!r.ok) throw recusa(r.status, corpo)
+        const o = (corpo && typeof corpo === 'object' ? corpo : {}) as Json
+        const guardado = textoDe(o.arquivo)
+        if (!guardado)
+          throw new ErroApi(`O sistema de diário de obra não confirmou a foto ${nome}`, 502, 'ERRO_EXTERNO')
+        return guardado
+      } catch (e) {
+        if (tentativa >= 2 || !passageira(e)) throw e
+        await new Promise((ok) => setTimeout(ok, 1500))
+      }
+    }
   }
 }
 

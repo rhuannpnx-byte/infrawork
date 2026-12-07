@@ -10,7 +10,8 @@
 //   - atividades, ocorrências e comentários têm rota própria (POST …/atividade, …/ocorrencia, …/comentario), com o id
 //     escolhido por quem cria (tarefaId e _id: UUID);
 //   - as fotos sobem uma a uma (multipart, campo "arquivo") em https://upload.diariodeobra.app/v2, com a legenda na
-//     consulta (descricao=…).
+//     consulta (descricao=…); a resposta traz o "arquivo" com que a foto ficou lá (conferido no app web de lá em
+//     07/12/2026: GaleriaFotos → fotoRelatorio, e PUT|DELETE …/fotos/{arquivo} para a legenda e a exclusão).
 
 export type Json = Record<string, unknown>
 
@@ -334,8 +335,11 @@ export function montarRelatorioDoApp(
 
 // ── Corpos das chamadas ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** Quantas fotos da proposta vão quando o diário do dia nasce no envio (as primeiras, na ordem da hora). */
-export const FOTOS_DA_PROPOSTA = 30
+/**
+ * Quantas fotos da proposta vão quando o diário do dia nasce no envio: todas as do dia, na ordem da hora, até o limite
+ * de fotos de um diário (o mesmo de diario_salvar).
+ */
+export const FOTOS_DA_PROPOSTA = 300
 
 const HORARIO_VAZIO = { inicio: null, fim: null, total: null, segundos: null, descricao: null }
 

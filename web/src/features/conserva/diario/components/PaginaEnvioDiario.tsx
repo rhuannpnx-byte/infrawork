@@ -3,10 +3,13 @@
  * o relatório como vai ficar lá (RelatorioDoApp). Quem planeja a obra confere e aprova: o InfraWork salva e aprova o
  * diário do dia (se ainda não estiver aprovado) e grava o relatório na obra ligada lá. Reenviar atualiza o mesmo
  * relatório; se o dia já tem relatório lá feito por outro caminho, a tela pergunta se completa esse ou cria outro.
+ * Foto do dia que não está no diário não vai: a tela avisa e inclui no diário com um clique. Muitas fotos sobem em
+ * rodadas (a função tem tempo limitado): a tela continua sozinha até subir todas.
  */
 import { useMemo, useState, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { BookCheck, NotebookPen, Send } from 'lucide-react'
+import { BookCheck, ImageOff, ImagePlus, NotebookPen, Send } from 'lucide-react'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
@@ -22,15 +25,18 @@ import {
   useStatusDiarioObra
 } from '@/features/integracoes/diario-obra'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import type { DiarioPreviaApp } from '@/types/diario'
-import { useDiariosDoMes, useLancamentosDoMes } from '../hooks'
+import { useAprovacaoDiario, useDiariosDoMes, useLancamentosDoMes, useSalvarDiario } from '../hooks'
+import { urlsAssinadas } from '../imagens'
 import {
   dataBR,
   diasComSituacao,
   frasePorTentativa,
   hojeLocal,
+  LIMITE_FOTOS_DIARIO,
   mesDoDia,
   resumoDoConector,
   somarMes,
@@ -270,6 +276,8 @@ function EnvioDoDia({
   const confirm = useConfirm()
   // o servidor recusou porque o dia já tem relatório lá (corrida com quem lançou lá no meio tempo)
   const [recusaExistente, setRecusaExistente] = useState<string | null>(null)
+  // as fotos que faltam subir enquanto o envio continua em rodadas
+  const [faltam, setFaltam] = useState<number | null>(null)
 
   const d = previa.diario
   const aprovado = d?.situacao === 'aprovado'
@@ -297,18 +305,41 @@ function EnvioDoDia({
     setRecusaExistente(null)
     aoEnviar(previa.data)
     try {
-      const r = await acao.mutateAsync({
+      let r = await acao.mutateAsync({
         acao: 'enviar',
         obra_id: obraId,
         ...(d ? { diario_id: d.id } : { data: previa.data }),
         ...(aprovado ? {} : { aprovar: true }),
         ...(existente ? { existente } : {})
       })
+      // muitas fotos sobem em rodadas: continua enquanto a rodada anterior avançou
+      for (let rodada = 0; (r.fotos_pendentes ?? 0) > 0 && rodada < 50; rodada++) {
+        const antes = r.fotos_pendentes ?? 0
+        setFaltam(antes)
+        r = await acao.mutateAsync({
+          acao: 'enviar',
+          obra_id: obraId,
+          data: previa.data,
+          continuar: true
+        })
+        if ((r.fotos_pendentes ?? 0) >= antes) break
+      }
+      setFaltam(null)
       const n = r.externo?.numero
-      toast.success(
-        `Diário de ${dataBR(previa.data)} gravado no sistema de diário${n != null && n !== '' ? ` (relatório nº ${String(n)})` : ''}.`
-      )
+      const relatorio = n != null && n !== '' ? ` (relatório nº ${String(n)})` : ''
+      const pendentes = r.fotos_pendentes ?? 0
+      if (pendentes > 0)
+        toast.warning(
+          `Diário de ${dataBR(previa.data)} gravado no sistema de diário${relatorio}, mas ${pendentes === 1 ? 'falta 1 foto' : `faltam ${pendentes} fotos`}: envie de novo para completar.`
+        )
+      else
+        toast.success(
+          `Diário de ${dataBR(previa.data)} gravado no sistema de diário${relatorio}${
+            r.fotos_enviadas ? `, com ${contar(r.fotos_enviadas, 'foto', 'fotos')}` : ''
+          }.`
+        )
     } catch (e) {
+      setFaltam(null)
       if (relatorioExistente(e)) {
         setRecusaExistente(e.message)
         return
@@ -346,7 +377,8 @@ function EnvioDoDia({
               title={motivo ?? undefined}
               onClick={() => void enviar()}
             >
-              <Send size={12} /> {ocupado ? 'Enviando…' : rotuloEnvio}
+              <Send size={12} />{' '}
+              {ocupado ? (faltam ? `Enviando as fotos… faltam ${faltam}` : 'Enviando…') : rotuloEnvio}
             </Button>
           )
         }
@@ -390,6 +422,9 @@ function EnvioDoDia({
                 <li key={a}>{a}</li>
               ))}
             </ul>
+          ) : null}
+          {previa.fotos_fora.length && d ? (
+            <FotosForaDoDiario obraId={obraId} previa={previa} diario={d} ocupado={ocupado} />
           ) : null}
           {previa.fora_do_modelo.length ? (
             <p className="rounded border border-warn/40 bg-warn/10 px-3 py-2 text-text">
@@ -437,6 +472,137 @@ function EnvioDoDia({
         </div>
       </Secao>
       <RelatorioDoApp previa={previa} />
+    </div>
+  )
+}
+
+/**
+ * As fotos do dia que não estão no diário (tiradas ou sincronizadas depois de salvo, ou tiradas dele): não vão ao
+ * sistema de diário. Incluir põe todas no fim do diário com a legenda sugerida; o diário aprovado é reaberto e
+ * aprovado de novo (com a sessão de quem pediu: as regras do banco valem).
+ */
+function FotosForaDoDiario({
+  obraId,
+  previa,
+  diario,
+  ocupado
+}: {
+  obraId: string
+  previa: DiarioPreviaApp
+  diario: NonNullable<DiarioPreviaApp['diario']>
+  /** o envio está em andamento */
+  ocupado: boolean
+}): ReactNode {
+  const qc = useQueryClient()
+  const confirm = useConfirm()
+  const salvar = useSalvarDiario()
+  const aprovacao = useAprovacaoDiario()
+  const fora = previa.fotos_fora
+  const vao = fora.slice(0, Math.max(0, LIMITE_FOTOS_DIARIO - previa.fotos.length))
+  const aprovado = diario.situacao === 'aprovado'
+  const trabalhando = salvar.isPending || aprovacao.isPending
+  const amostra = fora.slice(0, 8)
+  // miniatura que não carregou (o arquivo saiu do armazenamento, ou o redimensionamento falhou): fica o ícone
+  const [semMiniatura, setSemMiniatura] = useState<ReadonlySet<string>>(() => new Set())
+  const urls = useQuery({
+    queryKey: ['diario-obra', 'fotos-fora', amostra.map((f) => f.storage_key ?? '').join(',')],
+    staleTime: 30 * 60_000,
+    queryFn: () => urlsAssinadas(amostra, 'miniatura')
+  })
+
+  const incluir = async (): Promise<void> => {
+    if (aprovado) {
+      const ok = await confirm({
+        title: `Incluir ${contar(vao.length, 'foto', 'fotos')} no diário de ${dataBR(previa.data)}?`,
+        description:
+          'O diário está aprovado: ele é reaberto, as fotos entram no fim com a legenda sugerida e ele é aprovado de novo. Depois, envie ao sistema de diário.',
+        confirmLabel: 'Incluir e aprovar de novo'
+      })
+      if (!ok) return
+    }
+    const fotos = [
+      ...previa.fotos.map((f) => ({ foto_id: f.foto_id, legenda: f.descricao })),
+      ...vao.map((f) => ({ foto_id: f.foto_id, legenda: f.legenda_sugerida }))
+    ].map((f, i) => ({ ...f, ordem: i + 1 }))
+    try {
+      if (aprovado) await aprovacao.mutateAsync({ diarioId: diario.id, acao: 'reabrir' })
+      await salvar.mutateAsync({ obraId, dados: { id: diario.id, fotos } })
+      if (aprovado) await aprovacao.mutateAsync({ diarioId: diario.id, acao: 'aprovar' })
+      toast.success(
+        `${vao.length === 1 ? 'Foto incluída' : `${vao.length} fotos incluídas`} no diário de ${dataBR(previa.data)}.`
+      )
+    } catch (e) {
+      toast.error(`Não foi possível incluir as fotos. ${(e as Error).message}`)
+    } finally {
+      void qc.invalidateQueries({ queryKey: ['diario-obra'] })
+    }
+  }
+
+  return (
+    <div
+      className="space-y-2 rounded border border-warn/40 bg-warn/10 px-3 py-2"
+      role="group"
+      aria-label="Fotos do dia fora do diário"
+      data-testid="fotos-fora-do-diario"
+    >
+      <p className="text-text">
+        {fora.length === 1
+          ? 'Uma foto do dia não está no diário e não vai ao sistema de diário.'
+          : `${fora.length} fotos do dia não estão no diário e não vão ao sistema de diário.`}{' '}
+        {vao.length < fora.length
+          ? `O diário guarda até ${LIMITE_FOTOS_DIARIO} fotos: cabem mais ${vao.length}.`
+          : fora.length === 1
+            ? 'Inclua-a no diário para que vá junto.'
+            : 'Inclua-as no diário para que vão junto.'}
+      </p>
+      <ul className="flex flex-wrap items-center gap-2" aria-label="Fotos fora do diário">
+        {amostra.map((f, i) => {
+          const url =
+            f.storage_key && !semMiniatura.has(f.storage_key)
+              ? urls.data?.[f.storage_key]
+              : undefined
+          return (
+            <li
+              key={f.foto_id}
+              className="h-14 w-20 overflow-hidden rounded border border-border bg-bg-elevated"
+              title={[f.hora, f.legenda_sugerida].filter(Boolean).join(' · ') || undefined}
+            >
+              {url ? (
+                <img
+                  src={url}
+                  alt={f.legenda_sugerida ?? `Foto ${i + 1} fora do diário`}
+                  loading="lazy"
+                  className="h-full w-full object-cover"
+                  onError={() =>
+                    setSemMiniatura((s) => new Set(s).add(f.storage_key as string))
+                  }
+                />
+              ) : (
+                <span className="flex h-full items-center justify-center text-text-dim">
+                  {urls.isLoading ? null : <ImageOff size={14} aria-label="Foto sem miniatura" />}
+                </span>
+              )}
+            </li>
+          )
+        })}
+        {fora.length > amostra.length ? (
+          <li className="text-xs text-text-muted">e mais {fora.length - amostra.length}</li>
+        ) : null}
+      </ul>
+      {vao.length ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={trabalhando || ocupado}
+          title={ocupado ? 'Espere o envio terminar' : undefined}
+          onClick={() => void incluir()}
+        >
+          <ImagePlus size={12} />{' '}
+          {trabalhando
+            ? 'Incluindo…'
+            : `Incluir ${vao.length === 1 ? 'a foto' : `as ${vao.length} fotos`} no diário`}
+        </Button>
+      ) : null}
     </div>
   )
 }

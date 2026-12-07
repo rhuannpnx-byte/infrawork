@@ -407,7 +407,7 @@ No dia sem diário, clique em [[Montar a partir dos lançamentos]] ou em [[Come�
 - o **clima** de manhã e de tarde, pela chuva marcada nos lançamentos;
 - os **equipamentos** e as equipes com lançamento no dia;
 - as **demandas atendidas** no dia;
-- as **fotos** do dia: as tiradas no dia, as ligadas a um lançamento do dia e as de correção dos itens atendidos no dia, com a legenda sugerida;
+- as **fotos** do dia, todas já no diário (até 300), com a legenda sugerida: as tiradas no dia, as ligadas a um lançamento do dia e as de correção dos itens atendidos no dia;
 - o **efetivo** e o **expediente** do último diário; sem ele, as equipes do dia, com o número de pessoas a informar, e o horário do calendário da obra.
 
 ### Editar e salvar
@@ -426,7 +426,7 @@ Clique em [[Salvar]] para gravar o rascunho. A equipe interna da obra monta o di
 
 ### Fotos e legendas
 
-Em **Fotos**, escolha as fotos do relatório, a ordem e a legenda. As fotos **No diário** aparecem na ordem do relatório, com a legenda editável e os botões para subir, descer e tirar. Abaixo ficam as outras fotos do dia, para incluir com a legenda sugerida. Qualquer foto amplia com um clique. A foto de evidência que veio do cliente nunca entra no diário.
+Em **Fotos**, as fotos **No diário** aparecem na ordem do relatório, com a legenda editável e os botões para subir, descer e tirar: a montagem já traz todas as do dia, então tire as que não devem ir. Abaixo ficam as outras fotos do dia (as que chegaram depois da montagem e as que saíram do diário), para incluir com a legenda sugerida. Qualquer foto amplia com um clique. A foto de evidência que veio do cliente nunca entra no diário.
 
 ![Fotos do diário, na ordem do relatório e com a legenda](conserva-diario-fotos.jpg)
 

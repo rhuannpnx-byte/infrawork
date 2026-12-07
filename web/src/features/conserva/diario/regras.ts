@@ -510,7 +510,13 @@ export function formDoDiario(
   }
 }
 
-/** O formulário a partir da proposta do dia (dia ainda sem diário). Nenhuma foto vem marcada. */
+/** Quantas fotos um diário guarda (o banco recusa mais, em diario_salvar). */
+export const LIMITE_FOTOS_DIARIO = 300
+
+/**
+ * O formulário a partir da proposta do dia (dia ainda sem diário). Todas as fotos do dia já vêm no diário, na ordem
+ * da hora e com a legenda sugerida (até o limite): quem monta tira as que não devem ir.
+ */
 export function formDaProposta(p: DiarioProposta): FormDiario {
   return {
     clima: normalizarClima(p.clima),
@@ -522,7 +528,7 @@ export function formDaProposta(p: DiarioProposta): FormDiario {
     atividades: p.atividades.map(linhaAtividade),
     ocorrencias: '',
     comentarios: '',
-    fotos: []
+    fotos: p.fotos.slice(0, LIMITE_FOTOS_DIARIO).map(fotoDaCandidata)
   }
 }
 
@@ -740,11 +746,24 @@ export function frasePorTentativa(externo: DiarioExterno | null | undefined): {
           : ''
       }`
     }
-  if (relatorio)
+  if (relatorio) {
+    const gravado = `Gravado no sistema de diário em ${dataHoraBR(externo?.enviado_em ?? t?.em)} (${relatorio})`
+    const pendentes = Number(externo?.fotos_pendentes ?? 0)
+    const semArquivo = Number(externo?.fotos_sem_arquivo ?? 0)
+    if (pendentes > 0)
+      return {
+        tom: 'warn',
+        texto: `${gravado}, mas ${pendentes === 1 ? 'falta 1 foto' : `faltam ${pendentes} fotos`}: envie de novo para completar.`
+      }
     return {
-      tom: 'success',
-      texto: `Gravado no sistema de diário em ${dataHoraBR(externo?.enviado_em ?? t?.em)} (${relatorio}).`
+      tom: semArquivo > 0 ? 'warn' : 'success',
+      texto: `${gravado}.${
+        semArquivo > 0
+          ? ` ${semArquivo === 1 ? 'Uma foto do diário estava' : `${semArquivo} fotos do diário estavam`} sem o arquivo no InfraWork e não ${semArquivo === 1 ? 'foi' : 'foram'}.`
+          : ''
+      }`
     }
+  }
   return null
 }
 

@@ -17,15 +17,19 @@
 //   { acao: 'desvincular' }                              desliga
 //   { acao: 'relatorios', limite?, ordem?, relatorio_id? }  os relatórios de lá da obra ligada (ou um, com o conteúdo)
 //   { acao: 'previa', data | diario_id }                 o relatório como vai lá (do diário salvo ou, sem ele, da
-//                                                        proposta dos lançamentos), com o que o cadastro de lá já tem,
-//                                                        o relatório que já existe lá no dia e o que o modelo não tem
-//   { acao: 'enviar', diario_id | data, aprovar?, existente? }
+//                                                        proposta dos lançamentos, com todas as fotos do dia), com o
+//                                                        que o cadastro de lá já tem, o relatório que já existe lá no
+//                                                        dia, o que o modelo não tem e as fotos do dia que não estão
+//                                                        no diário (fotos_fora: não vão; a tela oferece incluir)
+//   { acao: 'enviar', diario_id | data, aprovar?, existente?, continuar?, max_fotos? }
 //        grava o diário aprovado lá: cria o relatório do dia (ou atualiza o que este diário já criou), as atividades,
 //        as ocorrências, os comentários, as fotos e, no relatório, o horário, o clima, a mão de obra e os
 //        equipamentos (o que falta no cadastro de lá é criado). Com aprovar: true, o diário do dia é salvo da proposta
 //        (se ainda não existe) e aprovado antes, com a sessão de quem pediu (as regras do banco valem). Se o dia já tem
 //        relatório lá feito por outro caminho, responde 409 RELATORIO_EXISTENTE; existente: 'usar' completa esse
-//        relatório e 'novo' cria outro no mesmo dia.
+//        relatório e 'novo' cria outro no mesmo dia. As fotos sobem até o prazo da rodada (a função tem tempo
+//        limitado) ou até max_fotos: o que faltar volta em fotos_pendentes, e continuar: true sobe o resto sem refazer
+//        as atividades, as ocorrências e os comentários.
 // Cada envio (com ou sem sucesso) e cada diagnóstico ficam em integracao_execucao. A empresa precisa da capacidade
 // `diario_obra` (status e desconectar respondem sem ela). A URL base vem de DIARIO_OBRA_API_URL (padrão: a oficial).
 
@@ -69,6 +73,11 @@ import {
 } from './api.ts'
 
 const TIPO = 'diario_obra'
+/**
+ * Até quando (desde o começo do envio) uma rodada ainda começa a subir outra foto. A chamada da Edge Function cai em
+ * 150 s; o que passar daqui fica para a próxima rodada (continuar).
+ */
+const PRAZO_DAS_FOTOS_MS = 100_000
 const CAPACIDADE = 'diario_obra'
 const SEM_CONEXAO = 'O sistema de diário de obra ainda não foi conectado: conecte em Gerencial › Integrações.'
 const SEM_CAPACIDADE = 'O sistema de diário de obra não está habilitado para esta empresa.'
@@ -408,6 +417,24 @@ function fotosDaProposta(p: Json): FotoParaEnvio[] {
   }))
 }
 
+/** Uma foto do dia que não está no diário (não vai no envio; a tela oferece incluir no diário). */
+interface FotoFora {
+  foto_id: string
+  legenda_sugerida: string | null
+  storage_bucket: string | null
+  storage_key: string | null
+  hora: string | null
+}
+
+const fotosFora = (cand: Json[]): FotoFora[] =>
+  cand.map((f) => ({
+    foto_id: String(f.foto_id),
+    legenda_sugerida: (f.legenda_sugerida as string | null) ?? null,
+    storage_bucket: (f.storage_bucket as string | null) ?? null,
+    storage_key: (f.storage_key as string | null) ?? null,
+    hora: (f.hora as string | null) ?? null
+  }))
+
 async function fotosDoDiario(admin: Admin, diarioId: string): Promise<FotoParaEnvio[]> {
   const { data } = await admin
     .from('vw_obra_diario_foto')
@@ -418,27 +445,44 @@ async function fotosDoDiario(admin: Admin, diarioId: string): Promise<FotoParaEn
   return (data ?? []) as FotoParaEnvio[]
 }
 
-/** O diário do dia no formato da montagem: o salvo (com as demandas do retrato ou da proposta) ou a proposta. */
+/**
+ * O diário do dia no formato da montagem: o salvo (com as demandas do retrato ou da proposta) ou a proposta. `fora`
+ * são as fotos do dia que não vão: as que não estão no diário salvo ou, na proposta, as que passam do limite.
+ */
 async function diarioDoDia(
   ctx: CallerContext,
   obraId: string,
   salvo: LinhaDiario | null,
   data: string
-): Promise<{ dia: DiarioDoDia; fotos: FotoParaEnvio[]; avisos: string[]; origem: 'diario' | 'proposta' }> {
+): Promise<{ dia: DiarioDoDia; fotos: FotoParaEnvio[]; fora: FotoFora[]; avisos: string[]; origem: 'diario' | 'proposta' }> {
   if (salvo) {
     const retratoDemandas = (salvo.retrato as Json | null)?.demandas
-    const demandas =
-      salvo.situacao === 'aprovado' && Array.isArray(retratoDemandas)
-        ? (retratoDemandas as Json[])
-        : ((await proposta(ctx, obraId, data)).demandas as Json[] | undefined) ?? []
+    const doRetrato = salvo.situacao === 'aprovado' && Array.isArray(retratoDemandas)
+    // a proposta do dia dá as demandas do rascunho e as fotos do dia (para dizer as que ficaram fora do diário)
+    const avisos: string[] = []
+    let p: Json | null = null
+    try {
+      p = await proposta(ctx, obraId, data)
+    } catch (e) {
+      if (!doRetrato) throw e
+      avisos.push(`Não foi possível conferir se há fotos do dia fora do diário: ${mensagem(e)}`)
+    }
+    const fotos = await fotosDoDiario(ctx.admin, salvo.id)
+    const no = new Set(fotos.map((f) => f.foto_id))
+    const cand = Array.isArray(p?.fotos) ? (p?.fotos as Json[]) : []
     return {
-      dia: { ...(salvo as unknown as DiarioDoDia), demandas },
-      fotos: await fotosDoDiario(ctx.admin, salvo.id),
-      avisos: [],
+      dia: {
+        ...(salvo as unknown as DiarioDoDia),
+        demandas: doRetrato ? (retratoDemandas as Json[]) : ((p?.demandas as Json[] | undefined) ?? [])
+      },
+      fotos,
+      fora: fotosFora(cand.filter((f) => !no.has(String(f.foto_id)))),
+      avisos,
       origem: 'diario'
     }
   }
   const p = await proposta(ctx, obraId, data)
+  const cand = Array.isArray(p.fotos) ? (p.fotos as Json[]) : []
   const dia: DiarioDoDia = {
     id: null,
     data,
@@ -456,23 +500,44 @@ async function diarioDoDia(
   return {
     dia,
     fotos: fotosDaProposta(p),
+    fora: fotosFora(cand.slice(FOTOS_DA_PROPOSTA)),
     avisos: Array.isArray(p.avisos) ? (p.avisos as string[]) : [],
     origem: 'proposta'
   }
 }
 
+/** Foto escolhida no diário cujo arquivo não existe mais no InfraWork: não tem o que subir. */
+const avisoSemArquivo = (n: number): string[] =>
+  n
+    ? [
+        `${n === 1 ? 'Uma foto do diário está' : `${n} fotos do diário estão`} sem o arquivo no InfraWork e não ${n === 1 ? 'vai' : 'vão'} ao sistema de diário.`
+      ]
+    : []
+
 /** Avisos da prévia sobre o conteúdo (o que fica de fora ou falta). */
-function avisosDoConteudo(dia: DiarioDoDia, r: RelatorioDoApp, origem: 'diario' | 'proposta', fotosCandidatas: number): string[] {
+function avisosDoConteudo(
+  dia: DiarioDoDia,
+  r: RelatorioDoApp,
+  origem: 'diario' | 'proposta',
+  fotosQueVao: number,
+  fotosFora: number
+): string[] {
   const avisos: string[] = []
   const semQtd = (dia.efetivo ?? []).filter((e) => e?.funcao && !(Number(e.quantidade) > 0)).length
   if (semQtd)
     avisos.push(
       `${semQtd === 1 ? 'Uma função' : `${semQtd} funções`} do efetivo sem quantidade não ${semQtd === 1 ? 'vai' : 'vão'} para a mão de obra: informe no diário do dia.`
     )
-  if (origem === 'proposta')
+  if (origem === 'proposta') {
+    const fotos = !fotosQueVao
+      ? ''
+      : fotosFora
+        ? ` e leva as ${fotosQueVao} primeiras das ${fotosQueVao + fotosFora} fotos do dia (o limite de um diário)`
+        : ` e leva ${fotosQueVao === 1 ? 'a foto do dia' : `as ${fotosQueVao} fotos do dia`}`
     avisos.push(
-      `O diário deste dia ainda não foi salvo: a prévia é a proposta dos lançamentos${fotosCandidatas ? ` e leva as ${Math.min(fotosCandidatas, FOTOS_DA_PROPOSTA)} primeiras fotos do dia` : ''}. Ajuste no Diário antes, se precisar.`
+      `O diário deste dia ainda não foi salvo: a prévia é a proposta dos lançamentos${fotos}. Ajuste no Diário antes, se precisar.`
     )
+  }
   if (!r.atividades.length) avisos.push('Nenhuma atividade no dia.')
   return avisos
 }
@@ -676,7 +741,7 @@ async function previa(
   salvo: LinhaDiario | null
 ): Promise<Response> {
   const { admin } = ctx
-  const { dia, fotos, avisos, origem } = await diarioDoDia(ctx, obra.id, salvo, data)
+  const { dia, fotos, fora: fotosForaDoDia, avisos, origem } = await diarioDoDia(ctx, obra.id, salvo, data)
   const vinc = await vinculoDaObra(admin, obra.id)
   let externo: Json | null = null
   let cadastros: LadoDeLa['cadastros'] = { maoDeObra: [], equipamentos: [] }
@@ -713,8 +778,15 @@ async function previa(
     externo,
     relatorio,
     fotos: fotos.map((f) => ({ foto_id: f.foto_id, descricao: f.legenda, storage_bucket: f.storage_bucket, storage_key: f.storage_key })),
+    // as fotos do dia que não estão no diário: não vão (a tela oferece incluir no diário antes de enviar)
+    fotos_fora: origem === 'diario' ? fotosForaDoDia : [],
     fora_do_modelo: fora,
-    avisos: [...avisosDoConteudo(dia, relatorio, origem, fotos.length), ...avisos, ...avisosDeLa]
+    avisos: [
+      ...avisosDoConteudo(dia, relatorio, origem, fotos.length, fotosForaDoDia.length),
+      ...avisoSemArquivo(fotos.filter((f) => !f.storage_bucket || !f.storage_key).length),
+      ...avisos,
+      ...avisosDeLa
+    ]
   })
 }
 
@@ -789,7 +861,12 @@ async function enviar(
   body: Json
 ): Promise<Response> {
   const { admin, caller } = ctx
+  const comeco = Date.now()
   const existente = body.existente === 'usar' || body.existente === 'novo' ? body.existente : null
+  // continuar: a rodada anterior deixou fotos pendentes; esta sobe o resto sem refazer atividades e textos
+  const continuar = body.continuar === true
+  const maxFotos =
+    typeof body.max_fotos === 'number' && Number.isInteger(body.max_fotos) && body.max_fotos > 0 ? body.max_fotos : Infinity
   const vinc = await vinculoDaObra(admin, obra.id)
   const c = await credencial(admin, obra.empresa_id)
   if (!c) return json({ ok: false, error: SEM_CONEXAO }, 400)
@@ -863,11 +940,19 @@ async function enviar(
       if (!relatorioId) throw new ErroApi('O sistema de diário não devolveu o relatório criado', 502, 'ERRO_EXTERNO')
     }
     const rel = (s = '') => rota(`/${enc(relatorioId!)}${s}`)
+    // continuação de um envio com fotos pendentes no mesmo relatório: atividades, ocorrências e comentários ficam
+    const soFotos = continuar && !!idAnterior && relatorioId === idAnterior
 
     // 2. os itens que este diário criou antes saem (as fotos ficam e são conferidas abaixo)
-    for (const id of anteriores.atividades) await apagar(cliente, rel(`/atividade/${enc(id)}`))
-    for (const id of anteriores.ocorrencias) await apagar(cliente, rel(`/ocorrencia/${enc(id)}`))
-    for (const id of anteriores.comentarios) await apagar(cliente, rel(`/comentario/${enc(id)}`))
+    if (soFotos) {
+      feitos.atividades = [...anteriores.atividades]
+      feitos.ocorrencias = [...anteriores.ocorrencias]
+      feitos.comentarios = [...anteriores.comentarios]
+    } else {
+      for (const id of anteriores.atividades) await apagar(cliente, rel(`/atividade/${enc(id)}`))
+      for (const id of anteriores.ocorrencias) await apagar(cliente, rel(`/ocorrencia/${enc(id)}`))
+      for (const id of anteriores.comentarios) await apagar(cliente, rel(`/comentario/${enc(id)}`))
+    }
     feitos.fotos = { ...anteriores.fotos }
 
     // 3. o que falta no cadastro de lá
@@ -892,26 +977,31 @@ async function enviar(
     }
 
     // 4. atividades, ocorrências e comentários
-    for (const a of r.atividades) {
-      const tarefaId = crypto.randomUUID()
-      await cliente.chamar('POST', rel('/atividade'), { corpo: corpoDaAtividade(a, tarefaId) })
-      feitos.atividades.push(tarefaId)
-    }
-    for (const o of r.ocorrencias) {
-      const id = crypto.randomUUID()
-      await cliente.chamar('POST', rel('/ocorrencia'), { corpo: corpoDaOcorrencia(o, id) })
-      feitos.ocorrencias.push(id)
-    }
-    for (const t of r.comentarios) {
-      const resp = objeto(await cliente.chamar('POST', rel('/comentario'), { corpo: corpoDoComentario(t) }))
-      const id = idDe(resp)
-      if (id) feitos.comentarios.push(id)
+    if (!soFotos) {
+      for (const a of r.atividades) {
+        const tarefaId = crypto.randomUUID()
+        await cliente.chamar('POST', rel('/atividade'), { corpo: corpoDaAtividade(a, tarefaId) })
+        feitos.atividades.push(tarefaId)
+      }
+      for (const o of r.ocorrencias) {
+        const id = crypto.randomUUID()
+        await cliente.chamar('POST', rel('/ocorrencia'), { corpo: corpoDaOcorrencia(o, id) })
+        feitos.ocorrencias.push(id)
+      }
+      for (const t of r.comentarios) {
+        const resp = objeto(await cliente.chamar('POST', rel('/comentario'), { corpo: corpoDoComentario(t) }))
+        const id = idDe(resp)
+        if (id) feitos.comentarios.push(id)
+      }
     }
 
-    // 5. fotos: a que saiu do diário sai de lá; a que ficou tem a legenda conferida; a nova sobe
+    // 5. fotos: a que saiu do diário sai de lá; a que ficou tem a legenda conferida (na continuação já foi); a nova
+    //    sobe. A rodada para no prazo (ou em max_fotos), sempre depois de subir pelo menos uma: o que faltar fica em
+    //    fotos_pendentes e o envio seguinte, com continuar, sobe o resto.
     const vao = new Map(r.fotos.map((f) => [f.foto_id, f.descricao]))
     for (const [fotoId, arquivo] of Object.entries(feitos.fotos)) {
       if (vao.has(fotoId)) {
+        if (soFotos) continue
         const d = vao.get(fotoId)
         await cliente.chamar('PUT', rel(`/fotos/${enc(arquivo)}`), {
           consulta: { salvarRelatorio: true, ...(d ? { descricao: d } : {}) }
@@ -922,19 +1012,28 @@ async function enviar(
       }
     }
     const porId = new Map(fotos.map((f) => [f.foto_id, f]))
+    let subidas = 0
+    let pendentes = 0
+    let semArquivo = 0
     for (const f of r.fotos) {
       if (feitos.fotos[f.foto_id]) continue
       const origem = porId.get(f.foto_id)
-      if (!origem?.storage_bucket || !origem.storage_key) continue
+      if (!origem?.storage_bucket || !origem.storage_key) {
+        semArquivo++
+        continue
+      }
+      if (subidas >= maxFotos || (subidas > 0 && Date.now() - comeco > PRAZO_DAS_FOTOS_MS)) {
+        pendentes++
+        continue
+      }
       const { data: blob, error } = await admin.storage.from(origem.storage_bucket).download(origem.storage_key)
       if (error || !blob) throw new ErroApi(`Não foi possível ler a foto ${f.descricao ?? f.foto_id}`, 500, 'FOTO')
       const nome = origem.storage_key.split('/').pop() || `${f.foto_id}.jpg`
-      const resp = await cliente.enviarFoto(obraExt, relatorioId, blob, nome, {
+      feitos.fotos[f.foto_id] = await cliente.enviarFoto(obraExt, relatorioId, blob, nome, {
         salvarRelatorio: true,
         ...(f.descricao ? { descricao: f.descricao } : {})
       })
-      const arquivo = typeof resp.arquivo === 'string' ? resp.arquivo : null
-      if (arquivo) feitos.fotos[f.foto_id] = arquivo
+      subidas++
     }
 
     // 6. o relatório (lido de novo, com os itens): horário, clima, mão de obra e equipamentos
@@ -962,6 +1061,10 @@ async function enviar(
         ocorrencias: feitos.ocorrencias.length,
         comentarios: feitos.comentarios.length,
         fotos: Object.keys(feitos.fotos).length,
+        fotos_nesta_rodada: subidas,
+        fotos_pendentes: pendentes,
+        fotos_sem_arquivo: semArquivo,
+        continuacao: soFotos,
         cadastros_criados: criados,
         chamadas: cliente.chamadas
       }
@@ -975,10 +1078,22 @@ async function enviar(
       obra_externa: obraExt,
       empresa_externa: la.cliente.empresaId,
       itens: feitos,
+      // fotos que ainda não subiram (o prazo da rodada acabou) e as do diário sem arquivo no InfraWork
+      fotos_pendentes: pendentes,
+      fotos_sem_arquivo: semArquivo,
       ultima_tentativa: { em: agora, ok: true, execucao_id: execucao }
     }
     await admin.from('obra_diario').update({ externo }).eq('id', salvo.id)
-    return json({ ok: true, enviado: true, externo, execucao_id: execucao, cadastros_criados: criados })
+    return json({
+      ok: true,
+      enviado: true,
+      externo,
+      execucao_id: execucao,
+      cadastros_criados: criados,
+      fotos_enviadas: Object.keys(feitos.fotos).length,
+      fotos_pendentes: pendentes,
+      fotos_sem_arquivo: semArquivo
+    })
   } catch (e) {
     const codigo = e instanceof ErroApi ? e.codigo : 'ERRO'
     const erro = mensagem(e)

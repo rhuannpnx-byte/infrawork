@@ -100,6 +100,10 @@ export interface DiarioExterno {
     comentarios: string[]
     fotos: Record<string, string>
   }
+  /** fotos que ainda não subiram (o prazo da rodada acabou): enviar de novo completa */
+  fotos_pendentes?: number
+  /** fotos do diário sem o arquivo no InfraWork (não têm o que subir) */
+  fotos_sem_arquivo?: number
   ultima_tentativa?: {
     em: string
     ok: boolean
@@ -469,6 +473,14 @@ export interface DiarioPreviaApp {
     descricao: string | null
     storage_bucket: string | null
     storage_key: string | null
+  }>
+  /** as fotos do dia que não estão no diário salvo: não vão (a tela oferece incluir no diário) */
+  fotos_fora: Array<{
+    foto_id: string
+    legenda_sugerida: string | null
+    storage_bucket: string | null
+    storage_key: string | null
+    hora: string | null
   }>
   /** seções com conteúdo que o modelo de relatório de lá não tem */
   fora_do_modelo: string[]

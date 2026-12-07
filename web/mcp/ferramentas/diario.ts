@@ -102,7 +102,7 @@ export const diario = ferramenta({
     'legenda). Um por obra e dia; rascunho → aprovado (travado até reabrir). Vale para qualquer obra. ' +
     'acao: montar (data: a proposta do dia a partir dos lançamentos, da chuva marcada neles, dos equipamentos e ' +
     'equipes, das demandas atendidas e das fotos do dia, com a legenda sugerida; NÃO grava — mostre ao usuário, ' +
-    'ajuste com ele e passe em salvar) | listar (de, ate, situacao) | detalhe (diario_id ou data: o diário, com o ' +
+    'ajuste com ele e passe em salvar, com TODAS as fotos do dia em fotos, salvo as que o usuário tirar) | listar (de, ate, situacao) | detalhe (diario_id ou data: o diário, com o ' +
     'retrato da última aprovação, e as fotos) | salvar (diario: { data ou id, clima, chuva_mm, ' +
     'expediente_inicio/fim, efetivo, equipamentos, atividades, ocorrencias, comentarios, fotos: [{ foto_id, ' +
     'legenda }] }; chave que não vem fica, nula limpa; fotos troca a lista) | aprovar (diario_id; o banco grava o ' +
@@ -114,12 +114,15 @@ export const diario = ferramenta({
     'andamento de lá) | vincular (externo_empresa_id + externo_obra_id) | desvincular | relatorios (limite, ordem ' +
     'asc/desc, relatorio_id: os relatórios de lá, para conferir) | previa (data ou diario_id: o relatório do dia ' +
     'como vai lá — horário, clima, mão de obra, equipamentos, atividades, ocorrências, comentários e fotos —, o ' +
-    'que falta no cadastro de lá, o relatório que já existe lá no dia e os avisos; NÃO grava) | enviar (diario_id ' +
+    'que falta no cadastro de lá, o relatório que já existe lá no dia, os avisos e fotos_fora: as fotos do dia ' +
+    'que não estão no diário salvo e NÃO vão — mostre ao usuário e, se ele quiser, inclua com salvar (fotos = as ' +
+    'do diário + estas; o aprovado precisa de reabrir antes e aprovar depois); NÃO grava) | enviar (diario_id ' +
     'ou data; grava o relatório na obra ligada lá; sem confirmar devolve a prévia e não grava; aprovar: true ' +
-    'salva a proposta do dia, se ainda não há diário, e aprova antes de enviar; reenviar atualiza o mesmo ' +
-    'relatório; se o dia já tem relatório lá feito por outro caminho, responde enviado=false com ' +
-    'codigo RELATORIO_EXISTENTE: pergunte ao usuário e repita com existente "usar" (completa esse) ou "novo" ' +
-    '(cria outro no dia)).',
+    'salva a proposta do dia (com todas as fotos do dia), se ainda não há diário, e aprova antes de enviar; ' +
+    'reenviar atualiza o mesmo relatório; muitas fotos sobem em rodadas e a ferramenta continua sozinha até ' +
+    'subir todas (fotos_enviadas, fotos_pendentes, fotos_sem_arquivo na resposta); se o dia já tem relatório lá ' +
+    'feito por outro caminho, responde enviado=false com codigo RELATORIO_EXISTENTE: pergunte ao usuário e repita ' +
+    'com existente "usar" (completa esse) ou "novo" (cria outro no dia)).',
   entrada: {
     acao: z.enum([
       'montar',
@@ -326,19 +329,34 @@ export const diario = ferramenta({
               aprova_antes: !!a.aprovar,
               existente: a.existente ?? null,
               relatorio: p.relatorio,
+              fotos_fora_do_diario: p.fotos_fora,
               fora_do_modelo: p.fora_do_modelo,
               avisos: p.avisos
             }
           )
         }
         try {
-          return await fn('diario-obra', {
+          let r = await fn<Record<string, unknown>>('diario-obra', {
             acao: 'enviar',
             obra_id: a.obra_id,
             ...dia,
             ...(a.aprovar ? { aprovar: true } : {}),
             ...(a.existente ? { existente: a.existente } : {})
           })
+          // muitas fotos sobem em rodadas (a função tem tempo limitado): continua enquanto a rodada avança
+          const pendentes = (x: Record<string, unknown>): number => Number(x.fotos_pendentes ?? 0)
+          for (let rodada = 0; pendentes(r) > 0 && rodada < 50; rodada++) {
+            const antes = pendentes(r)
+            // o diário já existe e está aprovado: o mesmo dia (diario_id ou data) acha o envio em andamento
+            r = await fn<Record<string, unknown>>('diario-obra', {
+              acao: 'enviar',
+              obra_id: a.obra_id,
+              ...dia,
+              continuar: true
+            })
+            if (pendentes(r) >= antes) break
+          }
+          return r
         } catch (e) {
           // o dia já tem relatório lá feito por outro caminho: é uma escolha do usuário, não um erro
           const msg = e instanceof Error ? e.message : String(e)
