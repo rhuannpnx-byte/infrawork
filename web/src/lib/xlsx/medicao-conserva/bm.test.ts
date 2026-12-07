@@ -324,7 +324,7 @@ function fixtura(): { m: MedicaoDisponibilidade; presenca: ContratoPresenca[] } 
       id: 'c1',
       numero: '10',
       nome: '010/2026 Conserva',
-      cliente: 'Rota Verde',
+      cliente: 'Cliente (teste)',
       vigencia_inicio: '2026-05-18',
       vigencia_fim: '2031-05-17',
       forma_medicao: 'disponibilidade',

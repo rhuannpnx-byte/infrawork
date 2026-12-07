@@ -6,12 +6,12 @@ product
 
 ## Users
 
-**Persona primária: Engenheiro de obra (TecPav)**
+**Persona primária: Engenheiro de obra**
 Profissional técnico que entra todo dia no app. Trabalha **híbrido — escritório no monitor grande, notebook em canteiro/reunião**. Conhece intimamente a terminologia: CPU, BDI, fator de conversão, baseline, snapshot, indireto, planejamento ativo. Não precisa que o app explique conceitos básicos; precisa que ele exiba os números certos rápido.
 
 **Personas secundárias:**
 - **Apoio / Coordenador de Planejamento**: passa muito tempo lançando/editando orçamento e cronograma, baixando relatórios, preparando medições. Densidade de tabela importa pra ele.
-- **Gestor / Administrador (você, diretoria TecPav)**: usa principalmente o Dashboard pra ver avanços, alertas críticos, indicadores. Pouca edição, muito olhar.
+- **Gestor / Administrador (diretoria da empresa)**: usa principalmente o Dashboard pra ver avanços, alertas críticos, indicadores. Pouca edição, muito olhar.
 
 **Contexto físico**: monitor 27" em escritório → notebook 14" em obra. Mesmo design funciona nos dois sem requalificar.
 

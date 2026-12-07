@@ -116,7 +116,7 @@ function pacote(p: {
     configs: { difKm: 1600, difHora: 22, horaInicioFim: 24, diasRetroativo: 270 },
     mves: p.mves ?? [mve()],
     obras: [
-      { id: 1, codigo: '6.508', nome: 'Rota Verde', projetoId: 174, projetoCmve: false },
+      { id: 1, codigo: '6.508', nome: 'Obra rodoviária', projetoId: 174, projetoCmve: false },
       { id: 2, codigo: '6.508-U', nome: 'Travessia', projetoId: 174, projetoCmve: false },
     ],
     servicos: [

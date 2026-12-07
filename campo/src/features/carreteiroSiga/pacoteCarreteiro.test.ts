@@ -34,7 +34,7 @@ const bruto = {
   sem_acesso: null,
   permissoes: { admin: false, chefeSessao: 2, terceiro: true, proprio: true, inibeRetroativo: false, diasRetroativo: 270 },
   obras: [
-    { id: 1, codigo: '6.508', nome: 'Rota Verde', tipo: 'R', tipoNome: 'Rodoviária' },
+    { id: 1, codigo: '6.508', nome: 'Obra rodoviária', tipo: 'R', tipoNome: 'Rodoviária' },
     { id: 2, codigo: '6.508-U', nome: 'Travessia', tipo: 'U', tipoNome: 'Urbana' },
     { id: 3, codigo: '6.508-X', nome: 'Canteiro', tipo: null, tipoNome: 'Edificação' },
   ],

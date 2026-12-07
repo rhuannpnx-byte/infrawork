@@ -7,7 +7,7 @@
 --   4. Travas: lançamento do SIGA só muda pela sincronização; em obra vinculada, o lançamento feito aqui só entra
 --      com a gravação ligada (a fila de saída é a próxima migração).
 --
--- O SIGA é a verdade: o que está aqui com origem `siga` é espelho. Obra sem vínculo (todas as da Ética) não muda.
+-- O SIGA é a verdade: o que está aqui com origem `siga` é espelho. Obra sem vínculo não muda.
 
 -- ── 1. Produção e fotos: de onde veio ────────────────────────────────────────────────────────────────────────
 alter table public.acompanhamento_producao drop constraint chk_acomp_prod_origem;

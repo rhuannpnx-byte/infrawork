@@ -39,7 +39,7 @@ Capacidade nova: uma entrada no catálogo; se o banco precisa conferir, a chamad
   usuário. A Edge Function testa a conexão antes de guardar a credencial.
 - A FleetHub nasceu antes dessas tabelas e continua nas dela (`fleethub_config`, `fleet_sync_execucao`).
 
-## SIGA (Tecpav)
+## SIGA
 
 O SIGA é um MySQL que não podemos alterar. A produção e as fotos da empresa moram nele
 (`pnj_controle_producao`, `pnj_foto`, cadastros `cdt_*`); orçamento, cronograma, equipes e viagens continuam no
@@ -166,7 +166,7 @@ adm):
   da obra (ver "Usuários"), e o serviço, a equipe, o encarregado e o local do lançamento precisam ter de-para. A
   recusa acontece na hora de lançar, com o motivo; o conector confere o perfil de novo no SIGA antes de gravar, e o
   envio de quem perdeu o perfil fica com o motivo. A produção não pede permissão de método do SIGA: o app de
-  campo é o canal de lançamento combinado com a Tecpav, e quase nenhum chefe tem a permissão da tela de produção
+  campo é o canal de lançamento combinado com a empresa, e quase nenhum chefe tem a permissão da tela de produção
   do SIGA web.
 - **Vários cadastros do SIGA para um daqui**: vale o que o lançamento já tem lá; no lançamento novo, o marcado
   como principal.

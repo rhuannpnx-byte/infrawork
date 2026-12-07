@@ -381,7 +381,7 @@ export async function enviarFila(
         if (!item.usuario) throw new Recusa('Quem lançou não está ligado a um usuário do SIGA.')
         // Quem pode: o usuário ativo, com perfil para lançar e com o projeto da obra (o dele, ou o do chefe dele).
         // A permissão do método da tela de produção do SIGA web não é exigida: o app de campo é o canal de
-        // lançamento de produção combinado com a Tecpav, e quase nenhum chefe de equipe tem a permissão daquela tela.
+        // lançamento de produção combinado com a empresa, e quase nenhum chefe de equipe tem a permissão daquela tela.
         const noSiga = await cat.usuario(item.usuario.externo_id)
         if (!noSiga.ativo || !noSiga.perfil) throw new Recusa(`O usuário ${item.usuario.nome} está inativo no SIGA.`)
         if (noSiga.perfil.semAcesso)

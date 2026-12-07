@@ -2,7 +2,7 @@
 
 Versão web do InfraWork: orçamento, composições,
 cronograma (motor do ApeX) e acompanhamento de produção, sem integrações
-proprietárias (não usa SIGA, nem a planilha de planejamento da TecPav).
+proprietárias (não depende de sistema nem de planilha de cliente).
 
 - SPA em **Vite + React 19 + TypeScript + Tailwind** (`web/src`).
 - Backend **Supabase** (`web/supabase`): Postgres + RLS, Edge Functions (Deno),

@@ -166,7 +166,7 @@ try {
     /Início 520 /i.test(medicao) && /Sugerido pelo SIGA/.test(medicao),
     medicao.slice(-200)
   )
-  await escolher(/^Obra/, /Rota Verde/, folha())
+  await escolher(/^Obra/, /6\.508(?!-)/, folha())
   await escolher(/^Serviço/, /Escavacao de material/, folha())
   await escolher(/^Equipe/, /Escavacao 01/, folha())
   await page.getByLabel('Término').fill('528')
@@ -266,7 +266,7 @@ try {
   )
   await continuar.click()
   await page.waitForURL(`${BASE}/parte-diaria-siga/step1`)
-  await escolher(/^Obra/, /Rota Verde/)
+  await escolher(/^Obra/, /6\.508(?!-)/)
   await escolher(/^Serviço/, /Compactacao manual/)
   await foto('8_periodo')
   await axe('período')

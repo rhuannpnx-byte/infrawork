@@ -1,4 +1,4 @@
--- Cadastro do projeto 175 (6.509 - CON, a conserva da Rota Verde) na cópia local do SIGA, como está no dump de
+-- Cadastro do projeto 175 (6.509 - CON, a conserva) na cópia local do SIGA, como está no dump de
 -- produção de 12/08/2026 (sistema/database/sigaobras_producao.sql): os trechos BR-452 (327) e BR-060 (328), os
 -- serviços do projeto e três equipes com o encarregado. A recuperação de drenagem (838, m) e a roçada cerca a cerca
 -- (874, m2) existem no SIGA, mas ainda não estão ligadas ao projeto em produção: aqui já ficam ligadas, como o

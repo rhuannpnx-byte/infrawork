@@ -1,6 +1,6 @@
 # SIGA: mapeamento das tabelas e regras do conector
 
-Fonte: a leitura da estrutura feita pela conexão da Tecpav em 27/11/2026 (guardada em
+Fonte: a leitura da estrutura feita pela conexão da empresa em 27/11/2026 (guardada em
 `integracao_execucao.resumo`) e o código do Monito Mobile, que é quem grava nessas tabelas hoje. O SIGA é um
 MySQL 5.7 (`sigaobras_producao`); não alteramos tabela nem cadastro dele. Não há gatilhos nas tabelas abaixo.
 
@@ -90,7 +90,7 @@ cadastrado do local.
   | Produção | nenhum | — |
 
   A produção não pede permissão de método: o app de campo é o canal de lançamento de produção combinado com a
-  Tecpav, e quase nenhum chefe de equipe tem a permissão da tela de produção do SIGA web.
+  empresa, e quase nenhum chefe de equipe tem a permissão da tela de produção do SIGA web.
 - Administrador temporário: quem tem `mvtCarreteiroActionAdministradorTemporario`,
   `mvtMveActionAdministradorTemporario` ou `mvtEquipamentoPequenoActionAdministradorTemporario` age como `AS`
   naquele módulo (e só nele): transferência 2, sem prazo retroativo, sem bloqueio de chefe. A permissão do

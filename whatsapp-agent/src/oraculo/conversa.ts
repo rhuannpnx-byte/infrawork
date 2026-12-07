@@ -99,7 +99,7 @@ export function acharObra(
  * código). Determinístico — não depende do LLM chamar mudar_obra, evitando
  * responder da obra errada. Retorna a obra única casada, ou null (nenhuma /
  * ambígua / número que não é código de obra). NÃO casa por nome (ambíguo:
- * várias "Rota Verde") — nome fica a cargo do mudar_obra do LLM.
+ * várias obras com o mesmo nome) — nome fica a cargo do mudar_obra do LLM.
  */
 export function detectarObraCitada(texto: string, obras: ObraRef[]): ObraRef | null {
   const t = texto.trim().toLowerCase()

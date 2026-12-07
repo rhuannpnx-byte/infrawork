@@ -141,7 +141,7 @@ try {
 
   await page.getByRole('button', { name: 'Nova ficha' }).click()
   await page.waitForURL(`${BASE}/carreteiro-siga/step0`)
-  await escolher(/Obra do SIGA/, /Rota Verde/)
+  await escolher(/Obra do SIGA/, /6\.508(?!-)/)
   check(
     'ficha: tipo e chefe vêm do SIGA',
     (await visivel('Ficha rodoviária')) && (await visivel('Chefe Administrativo'))

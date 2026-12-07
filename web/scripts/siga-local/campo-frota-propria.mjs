@@ -180,7 +180,7 @@ try {
   await page.waitForURL(`${BASE}/carreteiro-siga`)
   await page.getByRole('button', { name: 'Nova ficha' }).click()
   await page.waitForURL(`${BASE}/carreteiro-siga/step0`)
-  await escolher(/Obra do SIGA/, /Rota Verde/)
+  await escolher(/Obra do SIGA/, /6\.508(?!-)/)
   await page.getByRole('button', { name: /Caminhão/ }).click()
   const proprio = seletor().getByRole('button', { name: /CB-10/ })
   await proprio.waitFor()
@@ -322,7 +322,7 @@ try {
       (await folha.getByLabel(/ficha/i).count()) === 0,
     textoDaFolha.slice(-320)
   )
-  await escolher(/^Obra/, /Rota Verde/, folha)
+  await escolher(/^Obra/, /6\.508(?!-)/, folha)
   await escolher(/^Serviço/, /Transporte com caminhao proprio/, folha)
   if (await folha.getByRole('button', { name: /^Equipe/ }).count())
     await escolher(/^Equipe/, /Escavacao 01/, folha)

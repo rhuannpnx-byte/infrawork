@@ -127,7 +127,7 @@ const kmDoTexto = (t) => {
 async function cadastrar() {
   cad.empresa = await fn('create-empresa', { nome: `Conserva E2E ${STAMP}` })
   await q('empresa_capacidade', (t) => t.upsert({ empresa_id: cad.empresa.id, chave: 'conserva', valor: true }).select())
-  cad.obra = await fn('create-obra', { empresa_id: cad.empresa.id, nome: `Conserva Rota Verde (teste ${STAMP})`, codigo: `CONS-${STAMP}` })
+  cad.obra = await fn('create-obra', { empresa_id: cad.empresa.id, nome: `Conserva (teste ${STAMP})`, codigo: `CONS-${STAMP}` })
   const OC = cad.obra.id
   await rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'conserva' })
 

@@ -27,7 +27,7 @@ function ficha(
     id,
     obraId: 'obra-1',
     obraSigaId: 1,
-    obraSigaNome: 'Rota Verde',
+    obraSigaNome: 'Obra rodoviária',
     tipo: 'R',
     mveId: 601,
     mvePrefixo: 'CB-10',

@@ -79,7 +79,7 @@ export function metrosParaTextoDoMarcador(metros: number, eixo: EixoDoLocal): st
 }
 
 /**
- * A estaca da linha do SIGA pela posição do lançamento no eixo, como o app antigo da Tecpav gravava: a faixa
+ * A estaca da linha do SIGA pela posição do lançamento no eixo, como o app antigo gravava: a faixa
  * "190+500 - 191+200" e as pontas ("190+500" e "191+200"), do menor para o maior marcador, como se lê na pista.
  * `umaPosicao` (serviço com forma de medir): quando as duas pontas dão o mesmo marcador (contagem num ponto), vai só a
  * inicial. Null quando o eixo não escreve a posição (fica o texto digitado).
