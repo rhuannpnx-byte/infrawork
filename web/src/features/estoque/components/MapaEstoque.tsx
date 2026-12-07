@@ -4,11 +4,14 @@
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { loadLeaflet } from '@/lib/leaflet/carregar'
 import { addBaseMapEsri } from '@/lib/leaflet/tiles'
+import { posicionarCartoes, type CartaoNoMapa } from '@/lib/leaflet/cartoes-afastados'
 import {
   COR_TRACADO_FUNDO,
   desenharMarcacao,
   htmlAlfinete,
   htmlMarcadorEstoque,
+  medirCartao,
+  posicionarCartao,
   prepararPainelMarcacoes
 } from '@/lib/leaflet/marcador-estoque'
 import { cn } from '@/lib/utils'
@@ -104,10 +107,22 @@ function useMarcacoesDoTracado(
   }, [pronto, marcacoes, mapRef, LRef])
 }
 
-function enquadrar(L: Leaflet, map: Mapa, pontos: Ponto[]): void {
-  if (pontos.length === 0) map.setView(BRASIL.centro, BRASIL.zoom)
-  else if (pontos.length === 1) map.setView(pontos[0], 16)
-  else map.fitBounds(L.latLngBounds(pontos), { padding: [36, 36], maxZoom: 17 })
+/** Folga do enquadramento quando os pontos levam cartão em cima: espaço para o cartão acima e dos lados. */
+const FOLGA_DOS_CARTOES = {
+  paddingTopLeft: [110, 140] as Ponto,
+  paddingBottomRight: [110, 40] as Ponto
+}
+
+function enquadrar(L: Leaflet, map: Mapa, pontos: Ponto[], comCartoes = false): void {
+  // sem animação: logo depois o mapa da página mede os cartões no zoom novo
+  if (pontos.length === 0) map.setView(BRASIL.centro, BRASIL.zoom, { animate: false })
+  else if (pontos.length === 1) map.setView(pontos[0], 16, { animate: false })
+  else
+    map.fitBounds(L.latLngBounds(pontos), {
+      ...(comCartoes ? FOLGA_DOS_CARTOES : { padding: [36, 36] as Ponto }),
+      maxZoom: 17,
+      animate: false
+    })
 }
 
 /** Texto do nível no marcador: "61%", ou vazio quando o ativo ainda não tem saldo. */
@@ -123,6 +138,77 @@ function desenhoDoAtivo(a: AtivoEstoque): DesenhoArame {
   )
 }
 
+/** Um marcador desenhado na página, com o ponto do ativo. */
+interface MarcadorDoAtivo {
+  id: string
+  lat: number
+  lng: number
+  marcador: import('leaflet').Marker
+}
+
+/** Folga entre os cartões e a borda do mapa (px). */
+const MARGEM_CARTOES = 12
+
+/**
+ * Afasta os cartões que se cobririam: mede cada cartão, calcula as posições no zoom atual (cada fileira de um grupo
+ * cabe na largura do mapa) e leva cada um, com a sua linha-guia, para o lugar. Com o mapa ainda sem tamanho não faz
+ * nada; o evento resize chama de novo.
+ */
+function afastarCartoes(map: Mapa, marcadores: MarcadorDoAtivo[]): void {
+  const cartoes: CartaoNoMapa[] = []
+  for (const m of marcadores) {
+    const medida = medirCartao(m.marcador.getElement())
+    if (!medida) return
+    const p = map.latLngToLayerPoint([m.lat, m.lng])
+    cartoes.push({ id: m.id, x: p.x, y: p.y, ...medida })
+  }
+  const larguraMax = map.getSize().x - 2 * MARGEM_CARTOES
+  const posicoes = posicionarCartoes(cartoes, larguraMax > 0 ? larguraMax : Infinity)
+  for (const m of marcadores) {
+    const p = posicoes.get(m.id)
+    if (p) posicionarCartao(m.marcador.getElement(), p)
+  }
+}
+
+/** Caixa, em px da tela, que junta os cartões e os pontos desenhados; null se não há nada medido. */
+function caixaDosCartoes(
+  marcadores: MarcadorDoAtivo[]
+): { x0: number; y0: number; x1: number; y1: number } | null {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const m of marcadores)
+    for (const el of m.marcador.getElement()?.querySelectorAll('[data-cartao], [data-ponto]') ??
+      []) {
+      const r = el.getBoundingClientRect()
+      if (r.width === 0) continue
+      x0 = Math.min(x0, r.left)
+      y0 = Math.min(y0, r.top)
+      x1 = Math.max(x1, r.right)
+      y1 = Math.max(y1, r.bottom)
+    }
+  return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null
+}
+
+/** Quanto deslocar o mapa num eixo para a faixa [a0, a1] caber em [t0, t1] (centra se não couber). */
+function deslocamento(a0: number, a1: number, t0: number, t1: number): number {
+  if (a1 - a0 + 2 * MARGEM_CARTOES > t1 - t0) return (a0 + a1) / 2 - (t0 + t1) / 2
+  if (a0 - MARGEM_CARTOES < t0) return a0 - MARGEM_CARTOES - t0
+  if (a1 + MARGEM_CARTOES > t1) return a1 + MARGEM_CARTOES - t1
+  return 0
+}
+
+/**
+ * O enquadramento olha os pontos, mas um grupo de cartões afastados ocupa mais que eles: depois de enquadrar,
+ * desloca o mapa para os cartões aparecerem inteiros (afastar o zoom não ajuda: junta mais pontos no mesmo grupo).
+ */
+function mostrarCartoesInteiros(map: Mapa, marcadores: MarcadorDoAtivo[]): void {
+  const c = caixaDosCartoes(marcadores)
+  const tela = map.getContainer().getBoundingClientRect()
+  if (!c || tela.width === 0) return
+  const dx = deslocamento(c.x0, c.x1, tela.left, tela.right)
+  const dy = deslocamento(c.y0, c.y1, tela.top, tela.bottom)
+  if (dx !== 0 || dy !== 0) map.panBy([dx, dy], { animate: false })
+}
+
 interface MapaEstoqueProps {
   obraId: string
   ativos: AtivoEstoque[]
@@ -131,7 +217,11 @@ interface MapaEstoqueProps {
   className?: string
 }
 
-/** Mapa da página: cada tanque e depósito no seu ponto, com o nome, o nível e o status. */
+/**
+ * Mapa da página: cada tanque e depósito no seu ponto, com o nome, o nível e o status. Cartões que se cobririam
+ * (ativos vizinhos) se afastam em volta dos pontos, ligados a eles por uma linha-guia; aproximando, voltam para cima
+ * do ponto.
+ */
 export function MapaEstoque({
   obraId,
   ativos,
@@ -143,6 +233,7 @@ export function MapaEstoque({
   const mapRef = useRef<Mapa | null>(null)
   const LRef = useRef<Leaflet | null>(null)
   const camadaRef = useRef<import('leaflet').LayerGroup | null>(null)
+  const marcadoresRef = useRef<MarcadorDoAtivo[]>([])
   const enquadradoRef = useRef<string>('')
   const selecionarRef = useRef(aoSelecionar)
   useEffect(() => {
@@ -180,6 +271,17 @@ export function MapaEstoque({
     }
   }, [])
 
+  // a cada zoom os pontos se aproximam ou se afastam na tela: refaz a posição dos cartões
+  useEffect(() => {
+    const map = mapRef.current
+    if (!pronto || !map) return
+    const refazer = (): void => afastarCartoes(map, marcadoresRef.current)
+    map.on('zoomend resize', refazer)
+    return () => {
+      map.off('zoomend resize', refazer)
+    }
+  }, [pronto])
+
   function desenhar(): void {
     const L = LRef.current
     const map = mapRef.current
@@ -193,6 +295,7 @@ export function MapaEstoque({
         opacity: 0.85,
         interactive: false
       }).addTo(camada)
+    const marcadores: MarcadorDoAtivo[] = []
     for (const a of ativos) {
       const marcador = L.marker([a.lat, a.lng], {
         icon: L.divIcon({
@@ -213,14 +316,19 @@ export function MapaEstoque({
       })
       marcador.on('click', () => selecionarRef.current(a.id))
       marcador.addTo(camada)
+      marcadores.push({ id: a.id, lat: a.lat, lng: a.lng, marcador })
     }
+    marcadoresRef.current = marcadores
     // enquadra de novo só quando muda o conjunto de ativos ou o traçado (clicar num ativo não mexe no mapa)
     const chave = `${ativos.map((a) => `${a.id}:${a.lat}:${a.lng}`).join('|')}#${tracados.length}`
-    if (chave !== enquadradoRef.current) {
+    const enquadrarAgora = chave !== enquadradoRef.current
+    if (enquadrarAgora) {
       enquadradoRef.current = chave
       const pontos = ativos.map((a) => [a.lat, a.lng] as Ponto)
-      enquadrar(L, map, pontos.length > 0 ? pontos : tracados.flat())
+      enquadrar(L, map, pontos.length > 0 ? pontos : tracados.flat(), pontos.length > 0)
     }
+    afastarCartoes(map, marcadores)
+    if (enquadrarAgora) mostrarCartoesInteiros(map, marcadores)
   }
 
   useEffect(() => {
