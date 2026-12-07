@@ -48,3 +48,12 @@ export function lembrarCabecalho(obraId: string, c: CabecalhoLembrado): void {
     // sem armazenamento (janela privada): só não lembra
   }
 }
+
+/** Outro usuário entrou no aparelho: os caminhões e motoristas lembrados eram do anterior. */
+export function esquecerCabecalhos(): void {
+  try {
+    window.localStorage.removeItem(CHAVE)
+  } catch {
+    // sem armazenamento: nada a esquecer
+  }
+}

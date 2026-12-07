@@ -11,6 +11,7 @@ import { useParteDiariaSigaStore } from '@/features/parteDiariaSiga/parteDiariaS
 import { refreshAllCatalogs } from '@/core/sync/catalogSync'
 import { sincronizarPacotes } from '@/core/offline/pacotesSync'
 import { esquecerConferencias } from '@/features/parteDiariaSiga/useParteDiariaSiga'
+import { esquecerCabecalhos } from '@/features/carreteiro/ultimoCabecalho'
 import { contar, plural } from '@/lib/texto'
 
 async function limparDadosLocais() {
@@ -31,6 +32,7 @@ async function limparDadosLocais() {
   useCarreteiroSigaStore.getState().reset()
   useParteDiariaSigaStore.getState().reset()
   esquecerConferencias()
+  esquecerCabecalhos()
   try {
     localStorage.removeItem(CHAVE_RASCUNHO_PRODUCAO)
   } catch {

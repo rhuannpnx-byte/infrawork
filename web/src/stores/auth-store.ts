@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { lerPermissoes, type Permissoes } from '@/lib/permissoes'
+import { queryClient } from '@/lib/query-client'
 import { LINK_AUTH, supabase, SUPABASE_CONFIGURADO } from '@/lib/supabase/client'
+import { useObraStore } from '@/stores/obra-store'
 import { useTabsStore } from '@/stores/tabs-store'
 import type { AuthEmpresa, AuthObra, AuthProfile, MePayload, Role } from '@/types/auth'
 
@@ -11,6 +13,19 @@ import type { AuthEmpresa, AuthObra, AuthProfile, MePayload, Role } from '@/type
  */
 function sanitizarAbasParaPapel(role: Role | null, permissoes: Permissoes | null): void {
   useTabsStore.getState().sanitizeForRole(role, permissoes)
+}
+
+/**
+ * Esquece tudo o que a sessão anterior carregou: as consultas em memória (a lista de usuários, as obras, os
+ * orçamentos…), as abas e a obra escolhida. As chaves das consultas não dizem de quem é o dado, então, sem isso, quem
+ * entra depois na mesma aba vê o que o anterior carregou (um adm via a lista de usuários de todas as empresas que o
+ * god tinha aberto) até a consulta ser refeita.
+ */
+function esquecerSessaoAnterior(): void {
+  void queryClient.cancelQueries()
+  queryClient.clear()
+  useTabsStore.getState().resetToHome()
+  useObraStore.getState().clear()
 }
 
 /** O estado da sessão a partir do /me: o perfil, a empresa, as obras e os níveis de cada módulo. */
@@ -156,6 +171,8 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     // Sem status 'loading' aqui: o AuthGate trocaria a tela de login pelo
     // "Carregando…" e, se o login falhar, a mensagem de erro se perderia.
     set({ error: null, avisoLogin: null })
+    // a sessão anterior pode ter acabado sem "Sair" (vencida, ou encerrada em outra aba): nada dela fica na tela
+    esquecerSessaoAnterior()
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) {
       set({ status: 'guest', error: error.message })
@@ -185,8 +202,8 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       await supabase.auth.signOut()
     }
     set({ status: 'guest', profile: null, empresa: null, obras: [], permissoes: null })
-    // Não deixa abas (e seus módulos) sobreviverem ao logout.
-    useTabsStore.getState().resetToHome()
+    // Nada da sessão (consultas em memória, abas, obra escolhida) sobrevive à saída.
+    esquecerSessaoAnterior()
   },
 
   async enviarLinkRecuperacao(email) {
@@ -246,11 +263,12 @@ if (SUPABASE_CONFIGURADO && typeof window !== 'undefined') {
   })
 }
 
-// Mantém a store sincronizada com o Supabase Auth: saída em outra aba e troca de usuário. Renovação do token e volta
-// à aba não mudam o perfil; o login e a abertura já carregam o perfil por conta própria.
+// Mantém a store sincronizada com o Supabase Auth: saída em outra aba, sessão vencida e troca de usuário. Renovação do
+// token e volta à aba não mudam o perfil; o login e a abertura já carregam o perfil por conta própria. Na saída e na
+// troca, o que estava em memória era de outra pessoa: vai embora antes de o novo usuário ver qualquer tela.
 if (SUPABASE_CONFIGURADO) {
   supabase.auth.onAuthStateChange((event, session) => {
-    if (event === 'SIGNED_OUT' || !session) {
+    const semSessao = (): void => {
       pararHeartbeat()
       useAuthStore.setState({
         status: 'guest',
@@ -259,11 +277,20 @@ if (SUPABASE_CONFIGURADO) {
         obras: [],
         permissoes: null
       })
-      useTabsStore.getState().resetToHome()
+      esquecerSessaoAnterior()
+    }
+    if (event === 'SIGNED_OUT' || !session) {
+      semSessao()
     } else if (event === 'SIGNED_IN') {
       const { status, profile } = useAuthStore.getState()
       if (status === 'authenticated' && profile?.id !== session.user.id) {
-        void useAuthStore.getState().refreshMe()
+        semSessao()
+        void useAuthStore
+          .getState()
+          .refreshMe()
+          .then(() => {
+            if (useAuthStore.getState().status === 'authenticated') iniciarHeartbeat()
+          })
       }
     }
   })

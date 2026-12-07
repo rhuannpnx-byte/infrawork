@@ -56,18 +56,25 @@ export function useCreateEmpresa(): ReturnType<
 export function useUsuarios(opts?: {
   refetchInterval?: number
 }): ReturnType<typeof useQuery<UsuarioComEmpresa[]>> {
+  const quem = useAuthStore((s) => s.profile)
+  const ehGod = quem?.role === 'god'
+  const empresaId = quem?.empresa_id ?? null
   return useQuery({
-    queryKey: ['gerencial', 'usuarios'],
+    // a chave diz de quem é a lista: a de um usuário nunca aparece para outro na mesma aba
+    queryKey: ['gerencial', 'usuarios', quem?.id ?? null],
+    enabled: !!quem && (ehGod || !!empresaId),
     // refetch periódico mantém "Online agora" atualizado (só ligado p/ God na UI).
     refetchInterval: opts?.refetchInterval,
     queryFn: async (): Promise<UsuarioComEmpresa[]> => {
-      // RLS filtra: God vê tudo, Adm vê própria empresa, Eng vê os Apoios dele.
-      const { data, error } = await supabase
+      // A regra do banco filtra (god vê todos; adm, engenheiro e apoio, os da empresa deles; os demais, só a si).
+      // Fora o god, a consulta também pede só a empresa do usuário: a lista nunca passa da empresa dele.
+      let q = supabase
         .from('profiles')
         .select(
           'id, email, nome, role, empresa_id, engenheiro_id, ativo, whatsapp, created_at, acessos_count, last_access_at, last_seen_at, empresa:empresa_id(id, nome), engenheiro:engenheiro_id(id, nome)'
         )
-        .order('created_at', { ascending: false })
+      if (!ehGod) q = q.eq('empresa_id', empresaId!)
+      const { data, error } = await q.order('created_at', { ascending: false })
       if (error) throw error
       return (data ?? []) as unknown as UsuarioComEmpresa[]
     }
