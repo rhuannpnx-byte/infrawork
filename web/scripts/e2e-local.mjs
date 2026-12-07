@@ -929,6 +929,92 @@ check(
 )
 await q('viagem_ficha', (t) => t.delete().eq('id', fichaEmp).select())
 await q('transporte_local', (t) => t.delete().in('id', [emp.id, pedreira.id]).select())
+
+// migração 0091: consumo de materiais e combustível do período. A Base pede 1,2 m³ de brita e 0,05 t de CM-30 por m³;
+// o aterro, 0,1 m³ de brita (sem controlar brita: "outros serviços") e o diesel do equipamento (3 × 10 L/h × 8 h ÷
+// 400 m³/dia = 0,6 L/m³). Estoque: depósito de brita em "m3", tanque de CM-30 com densidade e tanque de diesel.
+{
+  await rpc('importar_recursos', { _obra_id: obraCampo.id, _linhas: [
+    { row: 2, grupo: 'COMBUSTIVEL', codigo: 'CB-01', nome: 'Diesel S10', unidade: 'L', preco: 6.4 },
+    { row: 3, grupo: 'MATERIAL', codigo: 'MT-03', nome: 'Asfalto diluído CM-30', unidade: 't', preco: 5200 }
+  ], _opcoes: {} })
+  const recs = await q('recurso', (t) => t.select('id, codigo').eq('obra_id', obraCampo.id))
+  const rid = (c) => recs.find((r) => r.codigo === c).id
+  const svIds = Object.fromEntries((await q('item_orcamentario', (t) => t.select('id, servico_id').in('id', [svBase.id, svAterro.id]))).map((i) => [i.id, i.servico_id]))
+  const cpuDe = async (itemId) => (await q('cpu', (t) => t.select('id').eq('servico_id', svIds[itemId]).eq('is_vigente', true)))[0].id
+  const cpuBase = await cpuDe(svBase.id)
+  const cpuAterro = await cpuDe(svAterro.id)
+  await q('cpu_item', (t) => t.update({ consumo_combustivel_lh: 10 }).eq('cpu_id', cpuAterro).eq('grupo', 'EQUIPAMENTO').select())
+  await q('cpu_item', (t) => t.insert([
+    { cpu_id: cpuAterro, grupo: 'COMBUSTIVEL', recurso_id: rid('CB-01'), quantidade: 0, consumo_material_por_unid: null },
+    { cpu_id: cpuAterro, grupo: 'MATERIAL', recurso_id: rid('MT-01'), quantidade: 0, consumo_material_por_unid: 0.1 },
+    { cpu_id: cpuBase, grupo: 'MATERIAL', recurso_id: rid('MT-03'), quantidade: 0, consumo_material_por_unid: 0.05 }
+  ]).select())
+  // CM-30 lançado no lançamento do campo (a Base não controla CM-30): 1.100 kg e 0,5 m³ (não converte para t)
+  await q('acompanhamento_producao_material', (t) => t.insert([
+    { producao_id: campoRows[0].id, nome: 'CM-30', recurso_id: rid('MT-03'), quantidade: 1100, unidade: 'kg' },
+    { producao_id: campoRows[0].id, nome: 'CM-30', recurso_id: rid('MT-03'), quantidade: 0.5, unidade: 'm³' }
+  ]).select())
+  const tanque = (nome, recurso, extra = {}) => ({
+    obra_id: obraCampo.id, tipo: 'tanque', nome, recurso_id: recurso, unidade: 'x', capacidade: 1, lat: -16.5, lng: -49.2,
+    forma: 'retangular', dimensoes: { forma: 'retangular', comprimento: 100, largura: 100, altura: 5 },
+    tabela: [0, 1000, 2000, 3000, 4000, 5000], tabela_versao: 1, ...extra
+  })
+  await q('estoque_ativo', (t) => t.insert([
+    tanque('Tanque CM-30', rid('MT-03'), { densidade_kg_l: 0.92 }),
+    tanque('Tanque diesel', rid('CB-01')),
+    { obra_id: obraCampo.id, tipo: 'deposito', nome: 'Pilha de brita', recurso_id: rid('MT-01'), unidade: 'm3', capacidade: 500, lat: -16.5, lng: -49.2 }
+  ], { defaultToNull: false }).select())
+  const ativos = await q('estoque_ativo', (t) => t.select('id, nome').eq('obra_id', obraCampo.id))
+  const ativo = (n) => ativos.find((a) => a.nome === n).id
+  const depDiesel = await sb.from('estoque_ativo').insert({ obra_id: obraCampo.id, tipo: 'deposito', nome: 'Diesel no chão', recurso_id: rid('CB-01'), unidade: 'L', capacidade: 100, lat: -16.5, lng: -49.2 })
+  const dezDias = new Date(hoje)
+  dezDias.setDate(hoje.getDate() - 10)
+  const as = (d, h) => `${iso(d)}T${h}:00-03:00`
+  await q('estoque_movimento', (t) => t.insert([
+    { ativo_id: ativo('Pilha de brita'), obra_id: obraCampo.id, tipo: 'entrada', quantidade: 200, momento: as(ontem, '07:00') },
+    { ativo_id: ativo('Pilha de brita'), obra_id: obraCampo.id, tipo: 'saida', quantidade: 30, momento: as(ontem, '10:00') },
+    { ativo_id: ativo('Pilha de brita'), obra_id: obraCampo.id, tipo: 'saida', quantidade: 99, momento: as(dezDias, '10:00') },
+    { ativo_id: ativo('Tanque CM-30'), obra_id: obraCampo.id, tipo: 'saida', quantidade: 1000, densidade_kg_l: 0.9, momento: as(ontem, '11:00') },
+    { ativo_id: ativo('Tanque CM-30'), obra_id: obraCampo.id, tipo: 'saida', quantidade: 500, momento: as(hoje, '08:00') },
+    { ativo_id: ativo('Tanque diesel'), obra_id: obraCampo.id, tipo: 'saida', quantidade: 20, momento: as(hoje, '23:30') }
+  ], { defaultToNull: false }).select())
+
+  const prodAterro = (await q('acompanhamento_producao', (t) => t.select('quantidade, fator_conversao').eq('item_orcamentario_id', svAterro.id).gte('data', iso(ontem)).lte('data', iso(hoje))))
+    .reduce((s, p) => s + Number(p.quantidade) * Number(p.fator_conversao), 0)
+  const cm = await rpc('consumo_materiais', { _obra_id: obraCampo.id, _de: iso(ontem), _ate: iso(hoje) })
+  const perto = (a, b) => a !== null && a !== undefined && Math.abs(Number(a) - b) < 1e-3
+  const mat = (c) => cm.materiais.find((m) => m.codigo === c)
+  const brita = mat('MT-01')
+  const solo = mat('MT-02')
+  const cm30 = mat('MT-03')
+  const sBase = brita?.servicos?.find((s) => s.item_orcamentario_id === svBase.id)
+  check(
+    'consumo: brita da Base = 20 m³ × 1,2 = 24 pela composição, 13 lançados, 1 lançamento sem material; o aterro entra em "outros serviços"; a saída do depósito em "m3" conta só no período',
+    prodAterro > 0 && perto(sBase?.produzido, 20) && perto(sBase?.composicao, 24) && perto(sBase?.lancado, 13) && sBase?.producoes === 2 &&
+      sBase?.producoes_sem_material === 1 && perto(brita?.outros?.composicao, prodAterro * 0.1) && brita?.outros?.servicos === 1 &&
+      perto(brita?.composicao, 24 + prodAterro * 0.1) && perto(brita?.lancado, 13) && perto(brita?.estoque, 30) && brita?.tem_estoque === true,
+    JSON.stringify({ prodAterro, brita })
+  )
+  check('consumo: o solo do aterro, controlado, sem tanque nem depósito',
+    perto(solo?.composicao, prodAterro) && solo?.estoque === null && solo?.tem_estoque === false && solo?.servicos?.[0]?.controla === true,
+    JSON.stringify(solo))
+  check(
+    'consumo: CM-30 lançado sem controle entra com o serviço; kg vira t e m³ fica à parte; os litros do tanque viram t pela densidade da saída (0,9) ou do tanque (0,92)',
+    perto(cm30?.composicao, 1) && perto(cm30?.lancado, 1.1) && cm30?.servicos?.[0]?.controla === false &&
+      cm30?.servicos?.[0]?.lancado_sem_conversao?.[0]?.unidade === 'm³' && perto(cm30?.estoque, 0.9 + 0.46),
+    JSON.stringify(cm30)
+  )
+  const diesel = cm.combustiveis.find((x) => x.codigo === 'CB-01')
+  check(
+    'consumo: diesel pelas composições = aterro × 0,6 L/m³; a saída das 23h30 de hoje (hora local) conta hoje; depósito de combustível é recusado',
+    perto(diesel?.composicao, prodAterro * 0.6) && perto(diesel?.estoque, 20) && diesel?.servicos?.length === 1 &&
+      diesel.servicos[0].item_orcamentario_id === svAterro.id && /tanque/.test(depDiesel.error?.message ?? ''),
+    JSON.stringify({ diesel, deposito: depDiesel.error?.message })
+  )
+  const invertido = await sb.rpc('consumo_materiais', { _obra_id: obraCampo.id, _de: iso(hoje), _ate: iso(ontem) })
+  check('consumo: período invertido é recusado', /período/.test(invertido.error?.message ?? ''), invertido.error?.message)
+}
 }
 
 // ── 10b. Indireto analítico (0076 e 0077): composição mês a mês no orçamento e no plano, em obra própria ──────────
@@ -4056,6 +4142,18 @@ commit;`
   check('estoque: outra empresa não lança e o cliente não altera o cadastro',
     !!movB.error && (ativoCli.data ?? []).length === 0, `${movB.error?.code ?? 'passou'} / ${ativoCli.data?.length}`)
   await u.eng.c.from('estoque_ativo').delete().eq('id', idTanque)
+
+  // 0091: consumo de materiais. Quem vê a obra lê (menos o cliente); a outra empresa e quem não entrou, não.
+  const consumoComo = async (c) =>
+    (await c.rpc('consumo_materiais', { _obra_id: obraId, _de: '2026-01-01', _ate: '2026-12-31' })).error?.code ?? 'passou'
+  const consumoPor = { eng: await consumoComo(u.eng.c), cli: await consumoComo(u.cli.c), admB: await consumoComo(u.admB.c), anon: await consumoComo(novoCliente()) }
+  const consumoInternas = [
+    (await u.eng.c.rpc('consumo_converter', { _q: 1, _de: 't', _para: 'kg', _densidade_kg_l: null })).error?.code ?? 'passou',
+    (await u.eng.c.rpc('consumo_unidade', { _u: 't' })).error?.code ?? 'passou'
+  ]
+  check('consumo de materiais: o engenheiro da obra lê; o cliente, a outra empresa e quem não entrou são recusados; as funções internas também',
+    consumoPor.eng === 'passou' && ['cli', 'admB', 'anon'].every((k) => consumoPor[k] !== 'passou') && consumoInternas.every((c) => c !== 'passou'),
+    JSON.stringify({ consumoPor, consumoInternas }))
 
   // 0070: capacidades e integrações. Só o god liga o que a empresa tem; a conexão com sistema externo é gravada
   // pelo servidor depois de testada, e a credencial não sai por nenhum caminho do usuário.

@@ -118,7 +118,8 @@ function Formulario({
   const salvar = useSalvarAtivo()
   const excluir = useExcluirAtivo()
   const confirmar = useConfirm()
-  const { data: materiais = [] } = useMateriaisObra(obraId)
+  const { data: materiais = [] } = useMateriaisObra(obraId, { comCombustivel: ehTanque })
+  const combustiveis = materiais.filter((m) => m.grupo === 'COMBUSTIVEL')
 
   const [nome, setNome] = useState(ativo?.nome ?? '')
   const [recursoId, setRecursoId] = useState(ativo?.recurso_id ?? '')
@@ -162,7 +163,10 @@ function Formulario({
 
   const erros: Partial<Record<CampoComErro, string>> = {}
   if (nome.trim().length < 2) erros.nome = 'Informe o nome.'
-  if (!recursoId) erros.material = 'Escolha o material guardado.'
+  if (!recursoId)
+    erros.material = ehTanque
+      ? 'Escolha o material ou o combustível guardado.'
+      : 'Escolha o material guardado.'
   if (!ponto) erros.local = 'Marque no mapa onde ele fica.'
   else if (Math.abs(ponto.lat) > 90 || Math.abs(ponto.lng) > 180)
     erros.local = 'Latitude ou longitude fora do possível.'
@@ -282,7 +286,7 @@ function Formulario({
             />
           </Campo>
           <Campo
-            rotulo="Material guardado"
+            rotulo={ehTanque ? 'Material ou combustível guardado' : 'Material guardado'}
             obrigatorio
             erro={erro('material')}
             dica={
@@ -293,11 +297,32 @@ function Formulario({
           >
             <Select value={recursoId} onChange={(e) => setRecursoId(e.target.value)}>
               <option value="">Selecionar…</option>
-              {materiais.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.nome} ({m.unidade})
-                </option>
-              ))}
+              {combustiveis.length > 0 ? (
+                <>
+                  <optgroup label="Materiais">
+                    {materiais
+                      .filter((m) => m.grupo !== 'COMBUSTIVEL')
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.nome} ({m.unidade})
+                        </option>
+                      ))}
+                  </optgroup>
+                  <optgroup label="Combustíveis">
+                    {combustiveis.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.nome} ({m.unidade})
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                materiais.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.nome} ({m.unidade})
+                  </option>
+                ))
+              )}
             </Select>
           </Campo>
 

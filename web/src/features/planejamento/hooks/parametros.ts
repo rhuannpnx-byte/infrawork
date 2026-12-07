@@ -61,6 +61,7 @@ export interface MaterialObra {
   codigo: string | null
   nome: string
   unidade: string
+  grupo: 'MATERIAL' | 'COMBUSTIVEL'
 }
 
 export interface ConsumoMaterial {
@@ -142,18 +143,21 @@ export function parametroDe(
   return mapa?.get(itemId) ?? { item_orcamentario_id: itemId, ...PARAMETRO_PADRAO }
 }
 
+/** Materiais da obra; com `comCombustivel`, também os combustíveis (o tanque do estoque guarda os dois). */
 export function useMateriaisObra(
-  obraId: string | null | undefined
+  obraId: string | null | undefined,
+  opcoes: { comCombustivel?: boolean } = {}
 ): ReturnType<typeof useQuery<MaterialObra[]>> {
+  const grupos = opcoes.comCombustivel ? ['MATERIAL', 'COMBUSTIVEL'] : ['MATERIAL']
   return useQuery({
-    queryKey: [CHAVE, 'materiais', obraId],
+    queryKey: [CHAVE, 'materiais', obraId, grupos.join(',')],
     enabled: !!obraId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('recurso')
-        .select('id, codigo, nome, unidade')
+        .select('id, codigo, nome, unidade, grupo')
         .eq('obra_id', obraId!)
-        .eq('grupo', 'MATERIAL')
+        .in('grupo', grupos)
         .eq('ativo', true)
         .order('nome')
       if (error) throw error

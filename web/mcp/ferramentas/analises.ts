@@ -110,8 +110,11 @@ export const analises = ferramenta({
     'referência é a linha de base vigente) | medicao_xlsx (a planilha de medição do período em base64: aba ' +
     'Medição, memória por serviço — QDM de viagens nos serviços por viagens — e fotos) | performance (produção ' +
     'por equipe/encarregado e histórico de produtividade de outras obras para os códigos de serviço) | painel ' +
-    '(retrato da visão estratégica do app, engenheiro/adm/god) | cliente (visões do papel cliente). Período ' +
-    'padrão: mês atual.',
+    '(retrato da visão estratégica do app, engenheiro/adm/god) | cliente (visões do papel cliente) | ' +
+    'consumo_materiais (de, ate: por material dos serviços com controle de material, o que o produzido pede pela ' +
+    'composição × o lançado na produção × o que saiu do estoque, com os serviços, "outros serviços" que consomem ' +
+    'o material pela composição sem controlá-lo e os tanques/depósitos; por combustível, o que as composições dos ' +
+    'serviços produzidos pedem × o que saiu dos tanques; tudo na unidade do recurso). Período padrão: mês atual.',
   entrada: {
     acao: z.enum([
       'resumo',
@@ -121,7 +124,8 @@ export const analises = ferramenta({
       'medicao_xlsx',
       'performance',
       'painel',
-      'cliente'
+      'cliente',
+      'consumo_materiais'
     ]),
     obra_id: OBRA,
     de: DATA.optional(),
@@ -137,7 +141,8 @@ export const analises = ferramenta({
       'campo_painel',
       'cliente_producao',
       'cliente_curva_s',
-      'cliente_previsto_realizado'
+      'cliente_previsto_realizado',
+      'consumo_materiais'
     ],
     funcoes: ['acompanhamento-dashboard-resumo']
   },
@@ -248,6 +253,8 @@ export const analises = ferramenta({
         ])
         return { producao, curva_s: curva, previsto_realizado: pxr }
       }
+      case 'consumo_materiais':
+        return rpc('consumo_materiais', { _obra_id: a.obra_id, _de: de, _ate: ate })
     }
     return exigir(null, 'acao', 'desconhecida')
   }

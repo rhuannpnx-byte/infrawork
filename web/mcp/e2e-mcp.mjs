@@ -1048,6 +1048,42 @@ try {
     `${wb.worksheets.map((w) => w.name).join(', ')}`
   )
 
+  // consumo de materiais e combustível (0091): tanque de diesel pela ferramenta estoque e a ação consumo_materiais.
+  // Base: (1 × 8 h × 18 L/h × 0,8 + 1 × 8 h × 12 L/h) ÷ 200 m³/dia = 1,056 L/m³ × 150 m³ = 158,4 L
+  const dieselRec = recursos.find((r) => r.codigo === 'CB-01')
+  const tqDiesel = await chamar('estoque', {
+    acao: 'salvar_tanque',
+    obra_id: O,
+    nome: 'Tanque de diesel e2e',
+    recurso_id: dieselRec.id,
+    lat: -16.5,
+    lng: -49.2,
+    dimensoes: { forma: 'retangular', comprimento: 200, largura: 100, altura: 100 }
+  })
+  await chamar('estoque', {
+    acao: 'saida',
+    id: tqDiesel.id,
+    quantidade: 170,
+    terceiro: 'Rolo e motoniveladora',
+    momento: `${ontem}T12:00:00-03:00`
+  })
+  const consumo = await chamar('analises', {
+    acao: 'consumo_materiais',
+    obra_id: O,
+    de: ontem,
+    ate: ontem
+  })
+  const cDiesel = consumo.combustiveis?.find((c) => c.recurso_id === dieselRec.id)
+  const cDieselBase = cDiesel?.servicos?.find((x) => x.item_orcamentario_id === sBase.id)
+  check(
+    'consumo: o tanque aceita diesel; a Base pede 158,4 L pela composição e a saída de 170 L entra no estoque',
+    tqDiesel.unidade === 'L' &&
+      Math.abs(Number(cDieselBase?.composicao) - 158.4) < 0.01 &&
+      Math.abs(Number(cDiesel?.estoque) - 170) < 0.01,
+    JSON.stringify(cDiesel)
+  )
+  await chamar('estoque', { acao: 'excluir_ativo', id: tqDiesel.id, confirmar: true })
+
   // ── 8. Alertas ─────────────────────────────────────────────────────────────────────────────────
   // chave estável: a rodada seguinte não recria; silenciado continua calado; "sem foto" é um por serviço
   const recalc = async () =>

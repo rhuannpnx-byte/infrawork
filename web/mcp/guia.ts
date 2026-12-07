@@ -42,7 +42,7 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
 9. **planos.promover** trava o plano como linha de base (LB). A LB vigente é a régua do previsto.
 10. Execução: **parametros_servico** (como cada serviço é lançado), **producao**, **transporte** (origens/destinos e
     DMT), **viagens** (fichas), **fotos**. Análises: **analises** (previsto × realizado, curva S, valor agregado,
-    medição em xlsx).
+    medição em xlsx, consumo de materiais e combustível).
 
 Obra de conserva (contrato recorrente) segue outra ordem: obras.criar → obras.definir_modalidade → trechos (as
 rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.equipamento_salvar → conserva
@@ -302,13 +302,25 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   meses o saldo dura, a série das medições, a prévia do mês com a disponibilidade por grupo (medido nos dias úteis ÷
   equipe completa), extras, a produção das equipes ligadas aos grupos (equipe_id) e os alertas. Com a capacidade, na
   obra de conserva o menu esconde cronograma, curva S, valor agregado e previsto e realizado.
-- **Estoque** (ferramenta estoque): tanques de material betuminoso e depósitos da obra, cada um num ponto do mapa.
+- **Estoque** (ferramenta estoque): tanques de material betuminoso ou de combustível e depósitos da obra, cada um
+  num ponto do mapa. Combustível (recurso do grupo COMBUSTIVEL) só em tanque; o depósito guarda material.
   O saldo do tanque é em litros; o do depósito, na unidade do material. A leitura que ajusta é o ponto de partida:
   saldo = quantidade dessa leitura + entradas − saídas depois dela. A diferença de cada leitura (medido − o que os
   movimentos davam) é calculada, nunca lançada: não crie "ajuste" como entrada ou saída. A primeira leitura dá o
   saldo inicial. No tanque, a leitura é o número da régua (leitura_cm) e o banco converte em litros pela tabela de
   arqueação, calculada das medidas internas. Nota em toneladas: lance a entrada com unidade "t" e a densidade.
   O estoque não baixa sozinho pela produção nem pelas viagens.
+- **Consumo de materiais e combustível** (analises, acao consumo_materiais; bloco "Materiais e combustível" do
+  dashboard): para o material dos serviços com controle de material (parametros_servico), compara no período o que o
+  produzido pede pela composição, o material lançado na produção e as saídas do estoque daquele material. Produzido =
+  quantidade × fator de conversão; composição = as vinculadas ao serviço (fator e operação) ou a vigente; por unidade,
+  a conta do custo: material = consumo por unidade ou quantidade ÷ produção diária; combustível = litros por dia do
+  item (a quantidade informada nele ou Σ equipamentos quantidade × L/h × horas/dia × índice) ÷ produção diária. A
+  saída do estoque não diz o serviço: a comparação com o estoque é por material, e os serviços que consomem o material
+  pela composição sem controlá-lo aparecem como "outros serviços". Tudo na unidade do recurso (t↔kg, m³↔L; litros do
+  tanque viram massa pela densidade do movimento ou do tanque; sem densidade, a saída fica à parte). Combustível: as
+  composições de todos os serviços produzidos × as saídas dos tanques de combustível (que incluem apoio e
+  administração). Diferença acima de 5% pede atenção; acima de 10%, alerta.
 - **Encarregado**: com a equipe informada e sem encarregado, o banco grava o encarregado da equipe (produção e
   ficha de viagens). Informe o encarregado só quando for outro. A obra pode desligar o apontamento do encarregado
   (equipes, acao "apontar_encarregado", aponta false): o app de campo passa a pedir só a equipe no lançamento, e a

@@ -40,9 +40,9 @@ export const estoque = ferramenta({
   modulo: 'acompanhamento',
   titulo: 'Estoque (tanques e depósitos)',
   descricao:
-    'Controle de estoque da obra. Ativo = tanque de material betuminoso (saldo em litros) ou depósito de agregado/' +
-    'solo (saldo na unidade do material), cada um num ponto do mapa (lat, lng) e ligado a um recurso do grupo ' +
-    'MATERIAL. Saldo: a leitura que ajusta é o ponto de partida; saldo = quantidade dessa leitura + entradas − ' +
+    'Controle de estoque da obra. Ativo = tanque de material betuminoso ou de combustível (saldo em litros) ou ' +
+    'depósito de agregado/solo (saldo na unidade do material), cada um num ponto do mapa (lat, lng) e ligado a um ' +
+    'recurso da obra: grupo MATERIAL, ou COMBUSTIVEL só no tanque. Saldo: a leitura que ajusta é o ponto de partida; saldo = quantidade dessa leitura + entradas − ' +
     'saídas depois dela. A diferença de cada leitura é calculada, nunca gravada. A primeira leitura é o saldo ' +
     'inicial. Saldo negativo não é bloqueado. ' +
     'acao: listar (ativos com saldo, nível, status normal|baixo|zerado|negativo|sem_saldo, última leitura e ' +
@@ -80,7 +80,7 @@ export const estoque = ferramenta({
       .string()
       .uuid()
       .optional()
-      .describe('material guardado (recurso MATERIAL da obra)'),
+      .describe('material guardado (recurso MATERIAL da obra; no tanque, também COMBUSTIVEL)'),
     lat: z.number().optional(),
     lng: z.number().optional(),
     estoque_minimo: z.number().optional().describe('abaixo ou igual a ele o ativo fica "baixo"'),

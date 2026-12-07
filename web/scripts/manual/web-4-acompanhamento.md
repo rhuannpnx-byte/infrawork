@@ -137,14 +137,14 @@ O lápis **Ajustar a DMT** permite digitar outra distância numa viagem; a calcu
 
 ## Estoque
 
-A página **Estoque** controla o material guardado na obra: os **tanques** de material betuminoso e os **depósitos** de agregado, solo e outros materiais a granel. Cada um fica num ponto do mapa.
+A página **Estoque** controla o material e o combustível guardados na obra: os **tanques** de material betuminoso ou de combustível e os **depósitos** de agregado, solo e outros materiais a granel. Cada um fica num ponto do mapa.
 
 A tela tem o resumo no alto (quantos estão em uso, quantos estão abaixo do mínimo, quantos estão zerados e a menor autonomia em dias), o mapa à esquerda e a lista à direita, com a barra de nível de cada um. No mapa, cada tanque aparece desenhado no formato do cadastro e cada depósito, como um monte; o desenho fica cheio na proporção do estoque e toma a cor da situação: verde com folga, amarelo quando o saldo está até 20% acima do estoque mínimo e vermelho quando está no mínimo ou abaixo dele. A barra da lista e a ficha usam as mesmas cores. O traçado da obra aparece ao fundo com as marcações definidas em cada local (km, estaca ou a unidade própria), que se adensam conforme o mapa é aproximado; elas também aparecem no mapa de marcar o ponto, no cadastro. Clicar num nome ou num desenho abre a ficha, com o saldo, os botões de lançamento e o extrato.
 
 ### Cadastrar um tanque
 
 1. Clique em [[Novo tanque]].
-2. Informe o **Nome** e o **Material guardado**, entre os materiais da obra (Orçamento › Recursos).
+2. Informe o **Nome** e o **Material ou combustível guardado**, entre os recursos da obra (Orçamento › Recursos). Combustível fica sempre em tanque.
 3. Escolha o **Formato do tanque** pelo desenho, informe as medidas **internas**, em centímetros, e escolha também pelo desenho os **Tampos** (as pontas do tanque deitado) ou o **Fundo** (do tanque em pé).
 4. Confira a **Capacidade calculada** com a placa do tanque.
 5. Em **A régua mede**, diga se a régua mede o líquido (do fundo para cima) ou o vazio (da boca de medição para baixo). No segundo caso, informe a altura da boca até o fundo.
@@ -191,7 +191,7 @@ A **autonomia** é o saldo dividido pela média diária das saídas dos últimos
 
 Na ficha do tanque, clique em [[Imprimir tabela]]. Sai uma folha de uma página só, para ficar ao lado do tanque, com as medidas, o ábaco (a curva da régua pelos litros) e a tabela centímetro a centímetro, com os litros acumulados e os litros por centímetro. Em tanque muito alto a tabela sai de 2 em 2 cm, para caber na página. Quando a régua mede o vazio, a tabela é montada pelo número do vazio.
 
-O estoque não baixa sozinho pela produção nem pelas viagens: as saídas são lançadas nesta página.
+O estoque não baixa sozinho pela produção nem pelas viagens: as saídas são lançadas nesta página. O que a produção pede pela composição, comparado com as saídas, aparece no Dashboard, no bloco **Materiais e combustível**.
 
 ## Dashboard
 
@@ -203,11 +203,34 @@ O **Dashboard** é o painel gerencial da obra.
 - **Indicadores:** avanço físico, dias com produção, equipes que lançaram hoje e na semana, cobertura de fotos e alertas críticos. Com um serviço escolhido, aparecem a produção no período e o ritmo por dia.
 - **Prazo e avanço:** a curva S, os alertas abertos e a faixa da obra, que mostra onde cada serviço já foi executado ao longo do eixo.
 - **Serviços:** o previsto e realizado até hoje e no período, a aderência de cada serviço ao plano e o quadro de previsto e realizado por serviço, com a quantidade total, a planejada e a realizada.
+- **Materiais e combustível:** o consumo pela composição, o lançado e o que saiu do estoque (veja abaixo).
 - **Equipes:** a produtividade de cada equipe contra a meta da composição.
 - **Registros de campo:** os últimos lançamentos, o calendário de cobertura de fotos e o mapa das fotos.
 
 :::nota
 Na aderência à meta, entre 90% e 110% a equipe está no alvo; entre 70% e 89% ou entre 111% e 130%, pede atenção; abaixo de 70%, está atrasada; acima de 130%, vale revisar a produtividade da composição.
+:::
+
+### Materiais e combustível
+
+O bloco **Materiais e combustível** compara, no período do filtro, o que a produção deveria ter consumido com o que a obra consumiu.
+
+![Materiais e combustível no Dashboard](dashboard-consumo.jpg)
+
+- **Materiais:** os materiais dos serviços com **controle de material** (Planejamento › Parametrização), um por linha. **Pela composição** é o que a produção do período pede pela composição de cada serviço; **Lançado** é o material informado nos lançamentos de produção; **Saiu do estoque** são as saídas dos tanques e depósitos desse material. As duas últimas colunas dão a diferença do lançado e do estoque sobre a composição.
+- **Combustível:** o que as composições de todos os serviços produzidos pedem e o que saiu dos tanques de combustível.
+
+Clique na seta ao lado do nome para abrir o detalhe: os serviços, com a quantidade produzida, os lançamentos sem o material e o que cada um pede pela composição; os outros serviços que consomem o material pela composição sem controlá-lo; e cada tanque ou depósito, com a saída.
+
+Como as contas são feitas:
+
+- A conta da composição é a mesma do custo do serviço. No material, o consumo por unidade informado na composição ou, sem ele, a quantidade por dia dividida pela produção diária. No combustível, os litros por dia do item de combustível ou, sem quantidade nele, os dos equipamentos (quantidade × consumo em L/h × horas por dia × índice), divididos pela produção diária.
+- A saída do estoque não diz para qual serviço foi. Por isso a comparação com o estoque é por material e soma os serviços que controlam o material e os outros que o consomem pela composição.
+- Tudo fica na unidade do material: toneladas e quilos se convertem entre si, assim como metros cúbicos e litros. A saída do tanque, em litros, vira massa pela densidade informada na saída ou, sem ela, pela do tanque; sem densidade, a saída aparece à parte, em litros.
+- A saída de combustível inclui o que não passa pela produção, como os veículos de apoio e da administração.
+
+:::nota
+Até 5% de diferença sobre a composição, o número fica neutro; acima de 5%, para mais ou para menos, aparece em amarelo; acima de 10%, em vermelho.
 :::
 
 ## Calendário de produção

@@ -130,7 +130,8 @@ export const LEGIVEIS: string[] = [
 
 /** Tabelas/views fora da `consultar`, com o motivo. */
 export const NAO_LEGIVEIS: Record<string, string> = {
-  demanda_item_registro: 'controle interno do envio do app (só app_uuid e item): não tem leitura para o usuário',
+  demanda_item_registro:
+    'controle interno do envio do app (só app_uuid e item): não tem leitura para o usuário',
   estoque_ativo:
     'traz a tabela de arqueação do tanque (centenas de números por linha): os ativos são lidos por vw_estoque_saldo e a tabela, em resumo, pela ferramenta estoque',
   fleethub_config: 'credencial da FleetHub (só o status de conexão aparece pela ferramenta frota)',
@@ -182,6 +183,8 @@ const CAMPO = 'API do app de campo; o MCP grava as mesmas tabelas pelas ferramen
 /** RPCs que nenhuma ferramenta chama, com o motivo. */
 export const RPCS_IGNORADAS: Record<string, string> = {
   estoque_volume_na_tabela: INTERNA,
+  consumo_unidade: INTERNA,
+  consumo_converter: INTERNA,
   auth_role: RLS,
   auth_empresa_id: RLS,
   auth_engenheiro_id: RLS,
@@ -305,12 +308,16 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'interna: a conta da medição por produção (a da 0085), chamada por fn_medicao_calcular conforme a forma de medir do contrato',
   fn_contrato_dias:
     'interna: os dias do período com o tipo (útil, sábado, domingo, feriado pelo calendário da obra) e o peso do contrato',
-  fn_contrato_dias_uteis: 'interna: os dias úteis do período (segunda a sexta de trabalho no calendário da obra)',
-  fn_disp_periodo: 'interna: a presença ponderada de cada item no período, usada pela conta da medição',
-  fn_contrato_item_preco: 'interna: o preço exato do item na data (com o fator de reajuste da receita do orçamento)',
+  fn_contrato_dias_uteis:
+    'interna: os dias úteis do período (segunda a sexta de trabalho no calendário da obra)',
+  fn_disp_periodo:
+    'interna: a presença ponderada de cada item no período, usada pela conta da medição',
+  fn_contrato_item_preco:
+    'interna: o preço exato do item na data (com o fator de reajuste da receita do orçamento)',
   fn_contrato_medicao_fechada_em:
     'interna: diz se um dia do contrato está numa medição fechada (as travas da presença, dos materiais e dos itens)',
-  fn_numero_texto: 'interna: lê número em texto ou JSON ("1.234,56", 1234.56) nas funções da medição por disponibilidade',
+  fn_numero_texto:
+    'interna: lê número em texto ou JSON ("1.234,56", 1234.56) nas funções da medição por disponibilidade',
   fn_medicao_calcular:
     'interna: a conta da medição do contrato num período, sem conferir permissão; a IA usa conserva.medicao (conserva_medicao), que confere',
   registrar_acesso: 'presença no web (contagem de acessos)',
@@ -366,4 +373,3 @@ export const FUNCOES_IGNORADAS: Record<string, string> = {
   'siga-login':
     'entrada do apontador no app de campo com o usuário e a senha do SIGA: não é operação de IA (e a senha nunca passa por ela)'
 }
-

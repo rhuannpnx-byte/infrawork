@@ -44,6 +44,7 @@ import { CalendarHeatmap } from '@/features/acompanhamento/components/dashboard/
 import { AlertasLateral } from '@/features/acompanhamento/components/dashboard/AlertasLateral'
 import { PrevistoRealizadoPainel } from '@/features/acompanhamento/components/dashboard/PrevistoRealizadoPainel'
 import { AderenciaServicos } from '@/features/acompanhamento/components/dashboard/AderenciaServicos'
+import { ConsumoMateriaisPainel } from '@/features/acompanhamento/components/dashboard/ConsumoMateriais'
 import { PainelContratos } from '@/features/conserva/disponibilidade/components/PainelContrato'
 import { usePainelConserva } from '@/features/conserva/disponibilidade/hooks'
 import { useModalidadeDoEscopo } from '@/features/conserva/modalidade'
@@ -409,6 +410,10 @@ function DashboardAcompanhamento(): ReactNode {
               )}
             </Grupo>
           )}
+
+          <Grupo titulo="Materiais e combustível">
+            <ConsumoMateriaisPainel obraId={obraId} de={janela.de} ate={janela.ate} />
+          </Grupo>
 
           <Grupo titulo="Equipes">
             {comResumo(

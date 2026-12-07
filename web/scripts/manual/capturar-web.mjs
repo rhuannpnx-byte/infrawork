@@ -220,6 +220,25 @@ const BASE = {
     await assentar(p, 2500)
     await foto(p, 'dashboard')
   },
+  // a seção aberta é mais alta que a tela: janela alta e a seção no meio, abaixo da barra de filtros
+  'dashboard-consumo': async (p) => {
+    await p.setViewportSize({ width: 1440, height: 1800 })
+    await ir(p, '/acompanhamento')
+    await p.getByRole('radio', { name: '90 dias' }).click()
+    const bloco = p.locator('section[aria-label="Materiais e combustível"]')
+    await bloco.scrollIntoViewIfNeeded()
+    await assentar(p, 2500)
+    // abre o detalhe de cada linha (o botão aberto passa a se chamar "Fechar o detalhe…")
+    const abrir = bloco.getByRole('button', { name: /^Abrir o detalhe/ })
+    for (let i = 0; i < 8 && (await abrir.count()) > 0; i++) {
+      await abrir.first().click()
+      await p.waitForTimeout(300)
+    }
+    await bloco.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await p.waitForTimeout(400)
+    await foto(p, 'dashboard-consumo', bloco)
+    await p.setViewportSize({ width: 1440, height: 900 })
+  },
   'calendario-producao': async (p) => {
     await ir(p, '/acompanhamento/calendario')
     await foto(p, 'calendario-producao')
