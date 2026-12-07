@@ -136,7 +136,6 @@ export function SettingsDialog(): ReactNode {
               <div className="text-sm text-text font-semibold mb-2">InfraWork</div>
               <div>Versão {__APP_VERSION__}</div>
               <div>Orçamento, planejamento e acompanhamento de obras rodoviárias.</div>
-              <div className="mt-3 text-text-dim">© 2026 TECPAV. Todos os direitos reservados.</div>
             </div>
           )}
         </div>
