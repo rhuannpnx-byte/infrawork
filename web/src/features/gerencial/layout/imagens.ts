@@ -60,10 +60,14 @@ function dimensoes(img: HTMLImageElement): [number, number] {
   return [img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1]
 }
 
-/** Logo: cabe em 800 × 270 px, mantém a transparência. */
-export async function prepararLogo(img: HTMLImageElement): Promise<Blob> {
+/**
+ * Logo: cabe em 800 × 270 px, mantém a transparência. Imagem comum só diminui; desenho vetorial (SVG) é desenhado
+ * no maior tamanho que cabe, porque o tamanho que o navegador informa para ele é pequeno (300 px de largura) e a
+ * logo sairia borrada.
+ */
+export async function prepararLogo(img: HTMLImageElement, vetorial = false): Promise<Blob> {
   const [w, h] = dimensoes(img)
-  const escala = Math.min(1, 800 / w, 270 / h)
+  const escala = Math.min(vetorial ? Infinity : 1, 800 / w, 270 / h)
   const [c, ctx] = tela(Math.max(1, Math.round(w * escala)), Math.max(1, Math.round(h * escala)))
   ctx.drawImage(img, 0, 0, c.width, c.height)
   return paraPng(c)

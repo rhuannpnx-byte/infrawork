@@ -115,6 +115,11 @@ async function imagemDaFonte(
   return null
 }
 
+/** imagem escolhida agora em SVG: a logo é desenhada no tamanho máximo, sem borrar */
+function vetorial(f: FonteImagem): boolean {
+  return f.tipo === 'arquivo' && f.arquivo.type === 'image/svg+xml'
+}
+
 async function apagarVersao(empresaId: string, versao: string): Promise<void> {
   const pasta = `${empresaId}/${versao}`
   const { data } = await supabase.storage.from(BUCKET).list(pasta, { limit: 100 })
@@ -139,8 +144,10 @@ export function useSalvarMarca(): ReturnType<typeof useMutation<MarcaEmpresa, Er
         imagemDaFonte(v.icone, v.anterior, ARQUIVOS.icone)
       ])
       const envios: Array<[string, Blob]> = []
-      if (logo) envios.push([ARQUIVOS.logo, await prepararLogo(logo)])
-      if (logoEscuro) envios.push([ARQUIVOS.logoEscuro, await prepararLogo(logoEscuro)])
+      if (logo) envios.push([ARQUIVOS.logo, await prepararLogo(logo, vetorial(v.logo))])
+      if (logoEscuro) {
+        envios.push([ARQUIVOS.logoEscuro, await prepararLogo(logoEscuro, vetorial(v.logo_escuro))])
+      }
       if (icone) envios.push([ARQUIVOS.icone, await prepararIcone(icone)])
       const icones = await gerarIcones(icone ?? logo, v.cor, v.nome_curto)
       envios.push(
