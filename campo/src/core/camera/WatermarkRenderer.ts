@@ -2,7 +2,7 @@ import piexif, { type ExifIFD } from 'piexifjs'
 import { nomeDoSistema } from '@/lib/marca/local'
 
 /**
- * Pipeline: Blob JPEG cru → canvas com overlay (3 linhas + retângulo semitransparente
+ * Pipeline: Blob JPEG cru → canvas com overlay (as linhas, quebradas na largura, + retângulo semitransparente
  * no canto inferior direito) → JPEG com EXIF GPS injetado.
  *
  * Substitui `WatermarkRenderer.kt` do Android. Diferenças:
@@ -22,8 +22,10 @@ export interface WatermarkInput {
   quando?: Date
   /** "TRO 22712026 · item 1": a demanda do cliente que a foto da correção responde */
   demanda?: string | null
-  /** "BR-060 km 388,200 Sul": o local, o km e o lado da foto de um lançamento (foto avulsa não tem) */
+  /** o nome do local, numa linha só para ele: "BR-060" */
   local?: string | null
+  /** o km e o lado, na linha de baixo do local: "km 388,200 · Sul" (área, ou eixo sem km, não tem) */
+  posicao?: string | null
   servico?: string | null
   encarregado?: string | null
   equipe?: string | null
@@ -132,7 +134,6 @@ function drawWatermarkOverlay(
   h: number,
   input: WatermarkInput,
 ) {
-  const lines = buildLines(input)
   // Tamanho proporcional à foto: ~2% da altura
   const fontSize = Math.max(18, Math.round(h * 0.022))
   const padding = Math.round(fontSize * 0.6)
@@ -141,6 +142,9 @@ function drawWatermarkOverlay(
   // carregado quando a foto for tirada (cold start → captura imediata).
   ctx.font = `bold ${fontSize}px "Archivo Variable", system-ui, -apple-system, sans-serif`
   ctx.textBaseline = 'top'
+  // nome grande de local, serviço ou equipe quebra em mais linhas em vez de esticar a caixa pela foto
+  const larguraMax = Math.round(Math.max(w * 0.6, fontSize * 14))
+  const lines = quebrarLinhas(buildLines(input), larguraMax, (s) => ctx.measureText(s).width)
 
   // Mede largura máxima
   let maxWidth = 0
@@ -180,7 +184,9 @@ export function buildLines(input: WatermarkInput): string[] {
   const lines: string[] = []
   lines.push(input.data)
   if (input.demanda) lines.push(input.demanda)
+  // o local numa linha e o km na de baixo: nome comprido não empurra o km para longe
   if (input.local) lines.push(input.local)
+  if (input.local && input.posicao) lines.push(input.posicao)
   if (input.servico) lines.push(input.servico)
   // Encarregado e equipe na mesma linha quando os dois estão presentes (economiza pixel)
   if (input.encarregado && input.equipe) {
@@ -195,6 +201,40 @@ export function buildLines(input: WatermarkInput): string[] {
     lines.push(`${input.lat.toFixed(5)}, ${input.lng.toFixed(5)}${acc}`)
   }
   return lines
+}
+
+/**
+ * Quebra as linhas que passam da largura: primeiro nos " · " (encarregado · equipe vira duas linhas), depois
+ * entre as palavras. Uma palavra sozinha maior que a largura fica inteira. `medir` dá a largura do texto.
+ */
+export function quebrarLinhas(linhas: string[], larguraMax: number, medir: (s: string) => number): string[] {
+  const saida: string[] = []
+  for (const linha of linhas) {
+    if (medir(linha) <= larguraMax) {
+      saida.push(linha)
+      continue
+    }
+    let atual = ''
+    for (const parte of linha.split(' · ')) {
+      const junto = atual ? `${atual} · ${parte}` : parte
+      if (medir(junto) <= larguraMax) {
+        atual = junto
+        continue
+      }
+      if (atual) saida.push(atual)
+      atual = ''
+      for (const palavra of parte.split(/\s+/).filter(Boolean)) {
+        const j = atual ? `${atual} ${palavra}` : palavra
+        if (!atual || medir(j) <= larguraMax) atual = j
+        else {
+          saida.push(atual)
+          atual = palavra
+        }
+      }
+    }
+    if (atual) saida.push(atual)
+  }
+  return saida
 }
 
 // ----------------------------------------------------------------------------

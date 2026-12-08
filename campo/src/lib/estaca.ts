@@ -150,11 +150,18 @@ export function kmParaLer(t: LocalDto, metros: number | null | undefined): strin
   return formatMarcador(metros, ctx)
 }
 
-/** A linha da marca d'água da foto: "BR-060 km 388,200 Sul". */
+/** O local e o km numa linha, para a tela e a lista de fotos: "BR-060 km 388,200 Sul". */
 export function linhaDoKm(t: LocalDto, metros: number | null | undefined, lado?: string | null): string | null {
   const km = kmParaLer(t, metros)
   if (!km) return null
   return [t.nome, km, lado?.trim() || null].filter(Boolean).join(' ')
+}
+
+/** A linha do km na marca d'água, embaixo do nome do local: "km 388,200 · Sul", "EST 12+16,40". */
+export function posicaoNaFoto(t: LocalDto, metros: number | null | undefined, lado?: string | null): string | null {
+  const km = kmParaLer(t, metros)
+  if (!km) return null
+  return [km, lado?.trim() || null].filter(Boolean).join(' · ')
 }
 
 export type LocalResolvido =

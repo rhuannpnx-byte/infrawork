@@ -36,6 +36,7 @@ import {
   estacaParaMetros,
   linhaDoKm,
   nomePosicao,
+  posicaoNaFoto,
   rotuloLocal,
   tecladoPosicao,
   textoDaPosicao,
@@ -511,10 +512,14 @@ function FormMode({
       ? erroPosicaoFora(local)
       : null
   const ladoNome = localId && localId === contexto?.localId ? (contexto?.ladoNome ?? null) : null
-  // a linha da marca d'água ("BR-060 km 388,200 Sul"); área, ou eixo ainda sem estaca, só o nome do local
+  // o local e o km numa linha, para a tela e a lista ("BR-060 km 388,200 Sul"); área, ou eixo ainda sem km, só o
+  // nome do local
   const linhaLocal = local
     ? ((metros != null ? linhaDoKm(local, metros, ladoNome) : null) ?? local.nome)
     : null
+  // na marca d'água, o nome do local numa linha e o km embaixo ("km 388,200 · Sul")
+  const nomeLocal = local?.nome ?? null
+  const posicaoLocal = local && metros != null ? posicaoNaFoto(local, metros, ladoNome) : null
 
   // Re-renderiza watermark sempre que metadados mudam (debounced)
   useEffect(() => {
@@ -530,7 +535,8 @@ function FormMode({
           data: formatBR(quando),
           quando,
           demanda: linhaDemanda,
-          local: linhaLocal,
+          local: nomeLocal,
+          posicao: posicaoLocal,
           servico: servicoNome,
           encarregado: encarregadoNome,
           equipe: equipeNome,
@@ -562,7 +568,7 @@ function FormMode({
     }, 300)
 
     return () => clearTimeout(handle)
-  }, [rawBlob, servicoNome, encarregadoNome, equipeNome, position, quando, linhaLocal, linhaDemanda])
+  }, [rawBlob, servicoNome, encarregadoNome, equipeNome, position, quando, nomeLocal, posicaoLocal, linhaDemanda])
 
   // Cleanup do URL ao desmontar
   useEffect(() => {

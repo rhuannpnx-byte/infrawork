@@ -4,6 +4,7 @@ import {
   estacaParaMetros,
   kmParaLer,
   linhaDoKm,
+  posicaoNaFoto,
   resolverLocal,
   textoDaPosicao,
 } from './estaca'
@@ -126,6 +127,13 @@ describe('o km pela posição do celular, no campo e na foto', () => {
     expect(linhaDoKm(br060, 224200)).toBe('BR-060 km 388,200')
     expect(linhaDoKm(br060, null, 'Sul')).toBeNull()
     expect(kmParaLer(eixo('estaca'), 256.4)).toBe('EST 12+16,40')
+  })
+
+  it('posicaoNaFoto: o km e o lado, para a linha embaixo do nome do local', () => {
+    expect(posicaoNaFoto(br060, 224200, 'Sul')).toBe('km 388,200 · Sul')
+    expect(posicaoNaFoto(br060, 224200, '  ')).toBe('km 388,200')
+    expect(posicaoNaFoto(eixo('estaca'), 256.4)).toBe('EST 12+16,40')
+    expect(posicaoNaFoto(br060, null, 'Sul')).toBeNull()
   })
 })
 

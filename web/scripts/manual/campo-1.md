@@ -291,7 +291,7 @@ Na frente em que a roçada é feita nos três lados na mesma passada, a folha pe
 
 ### A foto com o km
 
-O ícone de câmera no cartão do lançamento abre a câmera como nos outros lançamentos. Na obra de conserva, a marca d'água ganha uma linha com a rodovia, o km e o lado, como "BR-060 km 297,251 Norte". O km é o do ponto onde a foto foi tirada, pela posição do celular; longe da rodovia ou sem GPS, vale o km do lançamento.
+O ícone de câmera no cartão do lançamento abre a câmera como nos outros lançamentos. Na obra de conserva, a marca d'água ganha a rodovia numa linha e, embaixo, o km e o lado, como "km 297,251 · Norte". O km é o do ponto onde a foto foi tirada, pela posição do celular; longe da rodovia ou sem GPS, vale o km do lançamento.
 
 ![Foto do lançamento com a linha do km na marca d'água](conserva-foto-km.jpg){celular}
 
@@ -339,7 +339,7 @@ Toque no item para ver:
 ## Atender
 
 1. Ao chegar ao ponto, toque em [[Iniciar atendimento]]. O item passa a **Em atendimento**, e o escritório vê que alguém começou.
-2. Feito o serviço, toque em [[Fotografar a correção]]. A câmera abre como nas outras fotos, e a marca d'água ganha a linha do item, com o tipo, o número da demanda, a rodovia, o km e o lado. Toque em [[Salvar foto]].
+2. Feito o serviço, toque em [[Fotografar a correção]]. A câmera abre como nas outras fotos, e a marca d'água ganha a linha do item, com o tipo e o número da demanda, e embaixo a rodovia, o km e o lado. Toque em [[Salvar foto]].
 3. Se o serviço entra na produção, toque em [[Lançar a produção]]. A sessão de produção abre com a frente e a equipe do item, quando ele tem, e o formulário vem com o local, o km e o lado dele. Os lançamentos feitos nessa sessão ficam ligados ao item.
 4. Toque em [[Marcar como atendido]], escreva a **Observação**, se quiser, e confirme em [[Marcar como atendido]].
 
@@ -513,7 +513,7 @@ O botão à esquerda do disparo abre a galeria do celular. A foto da galeria usa
 
 ## A marca d'água
 
-No canto inferior direito da foto ficam a data e a hora, o serviço, o encarregado e a equipe, a linha do local com o km, como "BR-060 km 165,982", e as coordenadas com a precisão. Na foto de um lançamento da obra de conserva, a linha do local traz também o lado. O local e o km vão junto com a foto para o sistema web. A localização e a data também vão gravadas nos dados internos da imagem. A foto é reduzida para no máximo 1920 pixels, para economizar dados.
+No canto inferior direito da foto ficam a data e a hora, o nome do local e, na linha de baixo, o km, como "km 165,982", o serviço, o encarregado e a equipe e as coordenadas com a precisão. Na foto de um lançamento da obra de conserva, a linha do km traz também o lado, como "km 165,982 · Norte". Nome longo de local, serviço ou equipe continua na linha de baixo, sem cobrir a foto. O local e o km vão junto com a foto para o sistema web. A localização e a data também vão gravadas nos dados internos da imagem. A foto é reduzida para no máximo 1920 pixels, para economizar dados.
 
 ## Fotos a enviar
 
