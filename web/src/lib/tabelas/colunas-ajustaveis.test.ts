@@ -3,6 +3,7 @@ import {
   LARGURA_MINIMA,
   assinaturaCabecalho,
   comLargura,
+  encherLargura,
   larguraPorColuna,
   normalizarRota
 } from './colunas-ajustaveis'
@@ -32,6 +33,29 @@ describe('largura das colunas', () => {
         { largura: 240, span: 2 }
       ])
     ).toEqual([200, 120, 120])
+  })
+
+  it('a tabela que ocupa a largura toda mede para baixo, para a soma não passar da área', () => {
+    expect(larguraPorColuna([{ largura: 120.6, span: 1 }])).toEqual([121])
+    expect(
+      larguraPorColuna(
+        [
+          { largura: 120.6, span: 1 },
+          { largura: 99.999, span: 1 }
+        ],
+        (n) => Math.floor(n + 0.01)
+      )
+    ).toEqual([120, 100])
+  })
+
+  it('estreitar uma coluna com a tabela cheia passa a sobra para a vizinha', () => {
+    // 1ª coluna de 300 para 250 numa área de 1000: a 2ª fica com os 50
+    expect(encherLargura([250, 300, 400], 0, 1000)).toEqual([250, 350, 400])
+    // a última coluna não tem vizinha à direita: a da esquerda fica com a sobra
+    expect(encherLargura([300, 300, 350], 2, 1000)).toEqual([300, 350, 350])
+    // colunas que somam a área ou mais: nada muda (a tabela rola)
+    expect(encherLargura([300, 300, 450], 0, 1000)).toEqual([300, 300, 450])
+    expect(encherLargura([300], 0, 1000)).toEqual([300])
   })
 
   it('nenhuma coluna fica abaixo do mínimo', () => {

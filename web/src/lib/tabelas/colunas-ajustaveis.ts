@@ -4,6 +4,10 @@
  * com ela em foco) muda a largura; duplo clique volta a tabela às larguras automáticas. A largura fica guardada no
  * navegador, por tela e pela assinatura do cabeçalho, e volta ao abrir a tela de novo.
  *
+ * A tabela que no automático ocupa a largura disponível continua ocupando depois do ajuste (`table-layout: fixed`,
+ * `width: 100%` e `min-width` igual à soma das colunas): as colunas esticam na proporção quando sobra espaço, e a
+ * tabela rola quando elas somam mais que a área. Estreitar uma coluna com a tabela cheia passa a sobra para a vizinha.
+ *
  * Para ficar de fora (colunas fixas com deslocamento calculado, grades com largura própria), a tabela ou um
  * ancestral leva `data-sem-ajuste`.
  */
@@ -35,13 +39,19 @@ export function assinaturaCabecalho(textos: string[]): string {
     .join('¦')
 }
 
-/** Largura de cada coluna a partir das células do cabeçalho (a célula que junta colunas divide a largura). */
-export function larguraPorColuna(celulas: Array<{ largura: number; span: number }>): number[] {
+/**
+ * Largura de cada coluna a partir das células do cabeçalho (a célula que junta colunas divide a largura). Por padrão
+ * arredonda para cima: a medida tem fração de pixel, e um pixel a menos já corta o texto com reticências. A tabela que
+ * ocupa a largura toda mede para baixo, senão a soma passa da área e aparece rolagem de um ou dois pixels.
+ */
+export function larguraPorColuna(
+  celulas: Array<{ largura: number; span: number }>,
+  arredondar: (n: number) => number = Math.ceil
+): number[] {
   const out: number[] = []
   for (const c of celulas) {
     const span = Math.max(1, c.span)
-    // para cima: a medida tem fração de pixel, e um pixel a menos já corta o texto com reticências
-    for (let i = 0; i < span; i++) out.push(Math.max(LARGURA_MINIMA, Math.ceil(c.largura / span)))
+    for (let i = 0; i < span; i++) out.push(Math.max(LARGURA_MINIMA, arredondar(c.largura / span)))
   }
   return out
 }
@@ -50,6 +60,20 @@ export function larguraPorColuna(celulas: Array<{ largura: number; span: number 
 export function comLargura(larguras: number[], i: number, largura: number): number[] {
   return larguras.map((l, j) => (j === i ? Math.max(LARGURA_MINIMA, Math.round(largura)) : l))
 }
+
+/**
+ * Tabela que ocupa a largura toda: se as colunas somam menos que `total` depois de a coluna `i` estreitar, a vizinha
+ * da direita (na última coluna, a da esquerda) fica com a diferença. A borda arrastada acompanha o ponteiro e a
+ * tabela continua cheia, sem esticar as outras colunas.
+ */
+export function encherLargura(larguras: number[], i: number, total: number): number[] {
+  const falta = Math.floor(total) - larguras.reduce((s, l) => s + l, 0)
+  if (falta <= 0 || larguras.length < 2) return larguras
+  const vizinha = i + 1 < larguras.length ? i + 1 : i - 1
+  return larguras.map((l, j) => (j === vizinha ? l + falta : l))
+}
+
+const paraBaixo = (n: number): number => Math.floor(n + 0.01)
 
 // ─── Larguras guardadas ─────────────────────────────────────────────────────
 
@@ -81,6 +105,8 @@ function gravarGuardadas(chave: string, larguras: number[] | null): void {
 interface Estado {
   chave: string
   aplicada: boolean
+  /** No automático a tabela ocupava a largura disponível (medido antes do primeiro ajuste). */
+  preenche?: boolean
 }
 const estados = new WeakMap<HTMLTableElement, Estado>()
 
@@ -119,28 +145,79 @@ function colunasDe(tabela: HTMLTableElement, n: number): HTMLTableColElement[] |
   return Array.from(grupo.children) as HTMLTableColElement[]
 }
 
-function larguras(tabela: HTMLTableElement, n: number): number[] | null {
-  const cols = colunasDe(tabela, n)
-  if (!cols) return null
-  const ja = cols.map((c) => parseFloat(c.style.width))
-  if (tabela.dataset.colunasAjustadas && ja.every((l) => Number.isFinite(l))) return ja
+/** Largura útil do elemento que contém a tabela (sem a borda, a rolagem e o recuo interno). */
+function larguraDisponivel(tabela: HTMLTableElement): number | null {
+  const pai = tabela.parentElement
+  if (!pai || pai.clientWidth <= 0) return null
+  const cs = getComputedStyle(pai)
+  return pai.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
+}
+
+/**
+ * A tabela ocupa a largura disponível? Medido uma vez, no automático (antes de aplicar larguras), para respeitar o
+ * que a tela pediu: `w-full` continua cheia; a grade de períodos com largura própria continua do tamanho das colunas.
+ * `offsetWidth` não sofre com a animação de escala ao abrir um diálogo.
+ */
+function preenche(tabela: HTMLTableElement, est: Estado | undefined): boolean {
+  if (!est) return false
+  if (est.preenche == null && !tabela.dataset.colunasAjustadas && tabela.offsetWidth > 0) {
+    const d = larguraDisponivel(tabela)
+    est.preenche = d != null && tabela.offsetWidth >= d - 2
+  }
+  return est.preenche ?? false
+}
+
+function medidas(tabela: HTMLTableElement, arredondar?: (n: number) => number): number[] | null {
   const linha = linhaCabecalho(tabela)
   if (!linha) return null
   return larguraPorColuna(
     Array.from(linha.cells).map((c) => ({
       largura: c.getBoundingClientRect().width,
       span: c.colSpan
-    }))
+    })),
+    arredondar
   )
+}
+
+/**
+ * Ponto de partida de um ajuste: as larguras como estão na tela e, na tabela que ocupa a largura toda, quanto as
+ * colunas somam com a tabela exatamente do tamanho da área (`total`).
+ */
+function partida(
+  tabela: HTMLTableElement,
+  n: number
+): { ls: number[]; total: number | null } | null {
+  if (preenche(tabela, estados.get(tabela))) {
+    // a medida, e não a largura guardada: com sobra de espaço as colunas estão esticadas
+    if (!colunasDe(tabela, n)) return null
+    const ls = medidas(tabela, paraBaixo)
+    if (!ls || ls.length !== n) return null
+    const d = larguraDisponivel(tabela)
+    const passa = d == null ? 0 : Math.max(0, tabela.offsetWidth - d)
+    return { ls, total: ls.reduce((s, l) => s + l, 0) - passa }
+  }
+  const cols = colunasDe(tabela, n)
+  if (!cols) return null
+  const ja = cols.map((c) => parseFloat(c.style.width))
+  if (tabela.dataset.colunasAjustadas && ja.every((l) => Number.isFinite(l)))
+    return { ls: ja, total: null }
+  const ls = medidas(tabela)
+  return ls ? { ls, total: null } : null
 }
 
 function aplicar(tabela: HTMLTableElement, ls: number[]): void {
   const cols = colunasDe(tabela, ls.length)
   if (!cols) return
   cols.forEach((c, i) => (c.style.width = `${ls[i]}px`))
+  const soma = ls.reduce((s, l) => s + l, 0)
   tabela.style.tableLayout = 'fixed'
-  tabela.style.width = `${ls.reduce((s, l) => s + l, 0)}px`
-  tabela.style.minWidth = '0'
+  if (preenche(tabela, estados.get(tabela))) {
+    tabela.style.width = '100%'
+    tabela.style.minWidth = `${soma}px`
+  } else {
+    tabela.style.width = `${soma}px`
+    tabela.style.minWidth = '0'
+  }
   tabela.dataset.colunasAjustadas = '1'
   atualizarAlcas(tabela, ls)
 }
@@ -173,10 +250,10 @@ function atualizarAlcas(tabela: HTMLTableElement, ls: number[]): void {
 function ajustar(tabela: HTMLTableElement, i: number, largura: (atual: number) => number): void {
   const linha = linhaCabecalho(tabela)
   if (!linha) return
-  const n = totalColunas(linha)
-  const ls = larguras(tabela, n)
-  if (!ls) return
-  const novas = comLargura(ls, i, largura(ls[i]))
+  const p = partida(tabela, totalColunas(linha))
+  if (!p) return
+  let novas = comLargura(p.ls, i, largura(p.ls[i]))
+  if (p.total != null) novas = encherLargura(novas, i, p.total)
   aplicar(tabela, novas)
   const est = estados.get(tabela)
   if (est) gravarGuardadas(est.chave, novas)
@@ -223,9 +300,9 @@ function criarAlca(
     e.stopPropagation()
     const linha = linhaCabecalho(tabela)
     if (!linha) return
-    const n = totalColunas(linha)
-    const inicial = larguras(tabela, n)
-    if (!inicial) return
+    const p = partida(tabela, totalColunas(linha))
+    if (!p) return
+    const inicial = p.ls
     aplicar(tabela, inicial)
     const x0 = e.clientX
     const l0 = inicial[coluna]
@@ -235,7 +312,9 @@ function criarAlca(
     document.body.style.userSelect = 'none'
     let atuais = inicial
     const mover = (ev: PointerEvent): void => {
-      atuais = comLargura(atuais, coluna, l0 + ev.clientX - x0)
+      // sempre a partir do início do arraste: a vizinha que ganhou a sobra volta ao alargar de novo
+      atuais = comLargura(inicial, coluna, l0 + ev.clientX - x0)
+      if (p.total != null) atuais = encherLargura(atuais, coluna, p.total)
       aplicar(tabela, atuais)
     }
     const soltar = (): void => {
@@ -280,6 +359,7 @@ function preparar(tabela: HTMLTableElement): void {
   // larguras guardadas: só com a tabela visível (aba escondida mede zero)
   if (!est.aplicada && tabela.offsetWidth > 0) {
     est.aplicada = true
+    preenche(tabela, est)
     const guardadas = lerGuardadas()[chave]
     if (guardadas && guardadas.length === totalColunas(linha)) aplicar(tabela, guardadas)
   }

@@ -323,9 +323,10 @@ export function PlanOrcTree({
               ) : null}
             </Popover>
           </div>
+          {/* a descrição fica com a sobra da largura: a grade ocupa a área toda e as ações ficam no fim */}
           <div
-            className="px-2 py-1.5 relative shrink-0 overflow-hidden celula-ajustavel"
-            style={{ width: w.item }}
+            className="px-2 py-1.5 relative overflow-hidden celula-ajustavel"
+            style={{ flex: `1 0 ${w.item}px` }}
           >
             Item
             <AlcaColuna
@@ -407,7 +408,7 @@ export function PlanOrcTree({
               aoRestaurar={restaurar}
             />
           </div>
-          <div className="px-2 py-1.5 text-center flex-1" style={{ minWidth: 80 }}>
+          <div className="px-2 py-1.5 text-center shrink-0" style={{ width: 80 }}>
             Ações
           </div>
         </div>
@@ -641,8 +642,8 @@ const PlanOrcRow = memo(function PlanOrcRow({
       </div>
       {/* Código + descrição (com indentação) */}
       <div
-        className="px-2 flex shrink-0 items-center gap-1 truncate"
-        style={{ width: w.item, paddingLeft: `${node.depth * 14 + 4}px` }}
+        className="px-2 flex items-center gap-1 truncate"
+        style={{ flex: `1 0 ${w.item}px`, paddingLeft: `${node.depth * 14 + 4}px` }}
       >
         {isEtapa ? (
           <button
@@ -772,8 +773,8 @@ const PlanOrcRow = memo(function PlanOrcRow({
 
       {/* Ações */}
       <div
-        className="px-2 text-center flex items-center justify-center gap-1 flex-1"
-        style={{ minWidth: 80 }}
+        className="px-2 text-center flex items-center justify-center gap-1 shrink-0"
+        style={{ width: 80 }}
       >
         {podeEditar ? (
           <>

@@ -3,8 +3,14 @@ import { LARGURA_MINIMA } from '@/lib/tabelas/colunas-ajustaveis'
 
 /**
  * Alça na borda direita do título de uma coluna de grade própria: arrastar, setas com ela em foco, duplo clique
- * volta às larguras padrão. O título leva `relative celula-ajustavel`.
+ * volta às larguras padrão. O título leva `relative celula-ajustavel`. O ajuste parte da largura que o título tem na
+ * tela: a coluna que fica com a sobra da grade (`flex: 1 0 <largura>px`) está mais larga que a guardada.
  */
+function naTela(alca: HTMLElement, largura: number): number {
+  const titulo = alca.parentElement
+  return titulo ? Math.round(titulo.getBoundingClientRect().width) : largura
+}
+
 export function AlcaColuna({
   rotulo,
   largura,
@@ -24,7 +30,7 @@ export function AlcaColuna({
     e.stopPropagation()
     const alca = e.currentTarget
     const x0 = e.clientX
-    const l0 = largura
+    const l0 = naTela(alca, largura)
     let ultima = l0
     alca.setPointerCapture(e.pointerId)
     setArrastando(true)
@@ -52,7 +58,7 @@ export function AlcaColuna({
     e.preventDefault()
     e.stopPropagation()
     const passo = (e.shiftKey ? 4 : 1) * 16
-    aoMudar(largura + (e.key === 'ArrowRight' ? passo : -passo), true)
+    aoMudar(naTela(e.currentTarget, largura) + (e.key === 'ArrowRight' ? passo : -passo), true)
   }
 
   return (
