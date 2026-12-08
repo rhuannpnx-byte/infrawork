@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Image as ImageIcon, Layers } from 'lucide-react'
-import { getSignedUrls } from '../../hooks/fotos'
+import { getSignedUrls, useTextoLocalFoto } from '../../hooks/fotos'
 import { formatDateTimeShort } from '@/lib/format'
 
 export interface PinFoto {
@@ -9,6 +9,10 @@ export interface PinFoto {
   captured_at: string | null
   servico_display_nome: string | null
   servico_nome: string | null
+  /** o local da foto (migração 0098) */
+  trecho_id?: string | null
+  posicao_m?: number | null
+  local_nome?: string | null
 }
 
 interface Props {
@@ -72,7 +76,9 @@ function SingleContent({
   foto: PinFoto | undefined
   url: string | undefined
 }): ReactNode {
+  const localDe = useTextoLocalFoto()
   if (!foto) return null
+  const local = localDe(foto)
   return (
     <>
       {url ? (
@@ -95,6 +101,7 @@ function SingleContent({
           {foto.servico_display_nome ?? foto.servico_nome ?? '—'}
         </div>
         <div className="text-xs text-text-muted tabular">{fmtDate(foto.captured_at)}</div>
+        {local && <div className="text-xs text-text tabular truncate">{local}</div>}
       </div>
     </>
   )

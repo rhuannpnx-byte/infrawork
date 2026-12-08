@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useFotosInfinite } from '@/features/acompanhamento/hooks/fotos'
 import { useProducao } from '@/features/acompanhamento/hooks/producao'
+import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
 import {
   useFotosFiltrosStore,
   type FotosViewMode
@@ -38,6 +39,8 @@ function Inner(): ReactNode {
   const setSomenteGeo = useFotosFiltrosStore((s) => s.setSomenteGeo)
   const setViewMode = useFotosFiltrosStore((s) => s.setViewMode)
   const setServicos = useFotosFiltrosStore((s) => s.setServicos)
+  const setLocais = useFotosFiltrosStore((s) => s.setLocais)
+  const { data: locais = [] } = useObraTrechos(obraId)
 
   const efFiltros: FotosListarFiltros = useMemo(
     () => ({
@@ -46,6 +49,7 @@ function Inner(): ReactNode {
       item_ids: filtros.item_ids.length ? filtros.item_ids : undefined,
       equipe_ids: filtros.equipe_ids.length ? filtros.equipe_ids : undefined,
       encarregado_ids: filtros.encarregado_ids.length ? filtros.encarregado_ids : undefined,
+      trecho_ids: filtros.trecho_ids.length ? filtros.trecho_ids : undefined,
       frente: filtros.frente ?? undefined,
       somente_geo: filtros.somente_geo || undefined
     }),
@@ -167,6 +171,14 @@ function Inner(): ReactNode {
           selecionados={filtros.item_ids}
           aoMudar={setServicos}
         />
+        {locais.length > 0 && (
+          <FiltroMulti
+            rotulo="Locais"
+            opcoes={locais.map((l) => ({ valor: l.id, rotulo: l.nome }))}
+            selecionados={filtros.trecho_ids}
+            aoMudar={setLocais}
+          />
+        )}
         <label className="flex items-center gap-2 text-sm text-text cursor-pointer">
           <input
             type="checkbox"

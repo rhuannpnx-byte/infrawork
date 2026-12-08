@@ -7,6 +7,7 @@
 //     item_ids?: string[],       // item_orcamentario_id
 //     equipe_ids?: string[],
 //     encarregado_ids?: string[],
+//     trecho_ids?: string[],     // o local da foto (migração 0098)
 //     producao_id?: string,      // fotos de um lançamento específico
 //     frente?: string,
 //     somente_geo?: boolean,
@@ -34,6 +35,7 @@ interface Body {
     item_ids?: string[]
     equipe_ids?: string[]
     encarregado_ids?: string[]
+    trecho_ids?: string[]
     producao_id?: string
     frente?: string
     somente_geo?: boolean
@@ -81,7 +83,8 @@ Deno.serve(async (req) => {
         'storage_bucket, storage_key, obs, mime, size_bytes, width, height, ' +
         'servico_nome, servico_display_nome, servico_codigo, ' +
         'encarregado_id, encarregado_display_nome, equipe_id, equipe_display_nome, equipe_display_cor, ' +
-        'correlacao_producao, producao_inferida_id, frente, enviado_por, created_at',
+        'correlacao_producao, producao_inferida_id, frente, enviado_por, created_at, ' +
+        'trecho_id, posicao_m, local_nome, local_km, local_unidade',
       { count: 'exact' }
     )
     .eq('obra_id', body.obra_id)
@@ -93,6 +96,7 @@ Deno.serve(async (req) => {
   if (Array.isArray(f.item_ids) && f.item_ids.length > 0) q = q.in('item_orcamentario_id', f.item_ids)
   if (Array.isArray(f.equipe_ids) && f.equipe_ids.length > 0) q = q.in('equipe_id', f.equipe_ids)
   if (Array.isArray(f.encarregado_ids) && f.encarregado_ids.length > 0) q = q.in('encarregado_id', f.encarregado_ids)
+  if (Array.isArray(f.trecho_ids) && f.trecho_ids.length > 0) q = q.in('trecho_id', f.trecho_ids)
   if (f.producao_id) q = q.eq('producao_id', f.producao_id)
   if (f.frente) q = q.eq('frente', f.frente)
   if (f.somente_geo) { q = q.not('lat', 'is', null).not('lng', 'is', null) }

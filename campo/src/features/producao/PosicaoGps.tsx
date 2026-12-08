@@ -36,6 +36,10 @@ type Estado =
  * e devolve o km para o campo, com a leitura (lat, lng, precisão, posição no eixo e hora) para o lançamento. Mostra a
  * precisão e a distância ao eixo. Acima de 300 m do eixo avisa "longe da rodovia" e não preenche. Sem local escolhido
  * (ou longe dele e perto de outro), escolhe o local mais perto entre os que têm eixo.
+ *
+ * Na foto ("Usar a posição da foto"), `posicaoDaFoto` traz as coordenadas da própria foto (as do momento da captura
+ * ou as do arquivo da galeria): o botão projeta essas, sem ler o GPS de novo. Foto sem coordenadas (`null`): o botão
+ * fica desligado e diz o motivo.
  */
 export function PosicaoGps({
   rotulo,
@@ -43,6 +47,7 @@ export function PosicaoGps({
   locais,
   eixos,
   ponto,
+  posicaoDaFoto,
   onPosicao,
 }: {
   /** "km inicial", "km final", "km": entra no nome acessível do botão */
@@ -54,8 +59,11 @@ export function PosicaoGps({
   eixos: CatEixo[]
   /** a leitura já registrada neste campo (lançamento reaberto) */
   ponto: GpsPontoDto | null | undefined
+  /** foto: as coordenadas dela (null = foto sem coordenadas); ausente = lê o GPS do celular agora */
+  posicaoDaFoto?: FixedPosition | null
   onPosicao: (r: PosicaoLida) => void
 }) {
+  const daFoto = posicaoDaFoto !== undefined
   const [estado, setEstado] = useState<Estado>({ tipo: 'parado' })
   const [ms, setMs] = useState<number | null>(null)
   const parar = useRef<(() => void) | null>(null)
@@ -69,7 +77,9 @@ export function PosicaoGps({
         : 'O eixo dos locais ainda não está no aparelho (o traçado vem do web).'
       : local && !comEixo.some((l) => l.id === local.id)
         ? `O local ${local.nome} não tem o traçado do eixo: digite o km.`
-        : null
+        : daFoto && !posicaoDaFoto
+          ? 'A foto não tem coordenadas: escolha o local e digite o km.'
+          : null
 
   function usar(fix: FixedPosition) {
     const t0 = performance.now()
@@ -125,6 +135,10 @@ export function PosicaoGps({
   }
 
   function buscar() {
+    if (posicaoDaFoto) {
+      usar(posicaoDaFoto)
+      return
+    }
     parar.current?.()
     parar.current = null
     setEstado({ tipo: 'buscando', precisao: null })
@@ -176,7 +190,7 @@ export function PosicaoGps({
         className="w-full gap-2"
         onClick={buscar}
         disabled={!!semEixo || estado.tipo === 'buscando'}
-        aria-label={`Usar minha posição no ${rotulo}`}
+        aria-label={`Usar ${daFoto ? 'a posição da foto' : 'minha posição'} no ${rotulo}`}
         title={semEixo ?? undefined}
       >
         {estado.tipo === 'buscando' ? (
@@ -184,7 +198,11 @@ export function PosicaoGps({
         ) : (
           <Crosshair className="h-4 w-4" aria-hidden />
         )}
-        {estado.tipo === 'buscando' ? 'Buscando a posição…' : 'Usar minha posição'}
+        {estado.tipo === 'buscando'
+          ? 'Buscando a posição…'
+          : daFoto
+            ? 'Usar a posição da foto'
+            : 'Usar minha posição'}
       </Button>
       <p
         role="status"
@@ -199,7 +217,7 @@ export function PosicaoGps({
               ? `Precisão ±${estado.precisao} m, esperando melhorar…`
               : 'Esperando o GPS…'
             : estado.tipo === 'ok'
-              ? `${estado.km} · precisão ±${estado.precisao} m · a ${estado.afastamento} m do eixo${estado.trocouLocal ? ` · local trocado para ${estado.trocouLocal}` : ''}`
+              ? `${estado.km}${estado.precisao > 0 ? ` · precisão ±${estado.precisao} m` : ''} · a ${estado.afastamento} m do eixo${estado.trocouLocal ? ` · local trocado para ${estado.trocouLocal}` : ''}`
               : estado.tipo === 'longe'
                 ? `Longe da rodovia: a ${estado.afastamento.toLocaleString('pt-BR')} m do eixo da ${estado.local}. Digite o km.`
                 : estado.tipo === 'erro'

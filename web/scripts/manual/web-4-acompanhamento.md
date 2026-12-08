@@ -304,7 +304,7 @@ A página **Fotos e mapa** mostra as fotos da obra em grade, no mapa ou nas duas
 
 ![Fotos da obra no mapa](fotos.jpg)
 
-- **Filtros:** período, serviços e **Só fotos com GPS**.
+- **Filtros:** período, serviços, **Locais** e **Só fotos com GPS**. O local e o km da foto, escolhidos no aplicativo de campo, aparecem na grade, no cartão do mapa e na foto ampliada, como "BR-060 · km 165,982".
 - **Mapa:** camadas de satélite, rodovias, os trechos da obra e a **Sequência de ataque**, que liga a primeira à última foto do dia de cada frente. Os trechos são os eixos com traçado e as áreas com contorno vinculados em **Planejamento › Locais** (seção 8.6); as áreas aparecem preenchidas na cor do local. Os pontos das fotos ficam sempre por cima do traçado e podem ter a cor da equipe ou do serviço. Fotos muito próximas se juntam num círculo com a contagem; clique nele para aproximar.
 - Clique numa foto para ampliá-la.
 

@@ -10,6 +10,8 @@ export interface FotosFiltros {
   item_ids: string[]
   equipe_ids: string[]
   encarregado_ids: string[]
+  /** o local da foto */
+  trecho_ids: string[]
   frente: string | null
   somente_geo: boolean
   view_mode: FotosViewMode
@@ -23,6 +25,7 @@ interface FotosFiltrosStore extends FotosFiltros {
   setEquipes: (ids: string[]) => void
   toggleEncarregado: (id: string) => void
   setEncarregados: (ids: string[]) => void
+  setLocais: (ids: string[]) => void
   setFrente: (f: string | null) => void
   setSomenteGeo: (v: boolean) => void
   setViewMode: (m: FotosViewMode) => void
@@ -35,6 +38,7 @@ const initial: FotosFiltros = {
   item_ids: [],
   equipe_ids: [],
   encarregado_ids: [],
+  trecho_ids: [],
   frente: null,
   somente_geo: false,
   view_mode: 'split'
@@ -53,13 +57,14 @@ export const useFotosFiltrosStore = create<FotosFiltrosStore>((set) => ({
   setEquipes: (ids) => set({ equipe_ids: ids }),
   toggleEncarregado: (id) => set((s) => ({ encarregado_ids: toggle(s.encarregado_ids, id) })),
   setEncarregados: (ids) => set({ encarregado_ids: ids }),
+  setLocais: (ids) => set({ trecho_ids: ids }),
   setFrente: (f) => set({ frente: f }),
   setSomenteGeo: (v) => set({ somente_geo: v }),
   setViewMode: (m) => set({ view_mode: m }),
   reset: () => set(initial)
 }))
 
-// serviços, equipes e encarregados são da obra: ao trocar de obra os filtros voltam ao padrão (a visualização fica)
+// serviços, equipes, encarregados e locais são da obra: ao trocar de obra os filtros voltam ao padrão (a visualização fica)
 useObraStore.subscribe((s, antes) => {
   if (s.currentObraId === antes.currentObraId) return
   const { view_mode } = useFotosFiltrosStore.getState()

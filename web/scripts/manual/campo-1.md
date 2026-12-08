@@ -496,9 +496,10 @@ O módulo **Fotos** registra o andamento da obra com data, local e uma marca d'�
 1. Toque em [[Fotos]] e depois em [[Tirar foto]].
 2. Aguarde o selo do GPS no topo ficar com boa precisão, como **GPS ±8 m ✓**. O botão de disparo libera com precisão de até 150 m; o ideal é até 50 m.
 3. Toque no botão de disparo.
-4. Na tela **Conferir a foto**, escolha o **Serviço**, o **Encarregado** e a **Equipe**. Eles entram na marca d'água.
-5. Se quiser, escreva **Observações**.
-6. Toque em [[Salvar foto]], ou em [[Refazer]] para tirar outra.
+4. Na tela **Conferir a foto**, escolha o **Serviço**, o **Encarregado**, a **Equipe** e o **Local**. Eles entram na marca d'água.
+5. No local com eixo, digite o km ou a estaca, ou toque em [[Usar a posição da foto]]: o aplicativo acha, pelas coordenadas da foto, o local com eixo mais próximo e o km. A até 300 m do eixo, ele preenche o **Local** e o km; mais longe, ou na foto sem coordenadas, escolha o local e digite o km.
+6. Se quiser, escreva **Observações**.
+7. Toque em [[Salvar foto]], ou em [[Refazer]] para tirar outra.
 
 ![Conferência da foto com a marca d'água](fotos-conferir.jpg){celular}
 
@@ -512,7 +513,7 @@ O botão à esquerda do disparo abre a galeria do celular. A foto da galeria usa
 
 ## A marca d'água
 
-No canto inferior direito da foto ficam a data e a hora, o serviço, o encarregado e a equipe e as coordenadas com a precisão. Na foto de um lançamento da obra de conserva entra também a linha com a rodovia, o km e o lado. A localização e a data também vão gravadas nos dados internos da imagem. A foto é reduzida para no máximo 1920 pixels, para economizar dados.
+No canto inferior direito da foto ficam a data e a hora, o serviço, o encarregado e a equipe, a linha do local com o km, como "BR-060 km 165,982", e as coordenadas com a precisão. Na foto de um lançamento da obra de conserva, a linha do local traz também o lado. O local e o km vão junto com a foto para o sistema web. A localização e a data também vão gravadas nos dados internos da imagem. A foto é reduzida para no máximo 1920 pixels, para economizar dados.
 
 ## Fotos a enviar
 

@@ -310,6 +310,12 @@ export interface FotoMetaDto {
   /** foto da correção de um item de demanda (migração 0082); só vai nessas fotos */
   demanda_item_id?: string
   papel?: 'correcao'
+  /**
+   * o local da foto e a posição no eixo, em metros internos (migração 0098); null = sem local. Vão sempre, mesmo
+   * null: o banco anterior à 0098 ignora as duas chaves.
+   */
+  trecho_id: string | null
+  posicao_m: number | null
 }
 
 // ── Visão estratégica (campo_painel) — só god, adm e engenheiro ─────────────────────────────────────────────────

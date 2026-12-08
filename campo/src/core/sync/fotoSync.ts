@@ -141,5 +141,7 @@ export function meta(f: OutFoto): FotoMetaDto {
     width: f.width,
     height: f.height,
     obs: f.obs,
+    trecho_id: f.trechoId ?? null,
+    posicao_m: f.trechoId ? (f.posicaoM ?? null) : null,
   }
 }

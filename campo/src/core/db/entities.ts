@@ -207,6 +207,11 @@ export interface OutFoto {
   demandaItemId?: string | null
   /** "TRO 22712026 · item 1": o item da foto, para as listas */
   demandaRotulo?: string | null
+  /** o local da foto (obra_trecho) e a posição no eixo, em metros internos; ausentes nas fotos de antes */
+  trechoId?: string | null
+  posicaoM?: number | null
+  /** "BR-060 km 388,200 Sul": a linha do local na marca d'água, para a lista */
+  localRotulo?: string | null
   servicoId: string | null
   servicoNome: string | null
   encarregadoId: string | null

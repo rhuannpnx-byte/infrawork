@@ -903,6 +903,23 @@ const f1 = (await sbAp.rpc('campo_registrar_foto', { _meta: meta })).data
 const f2 = (await sbAp.rpc('campo_registrar_foto', { _meta: meta })).data
 const [fotoRow] = await q('acompanhamento_foto', (t) => t.select('producao_id, item_orcamentario_id').eq('app_uuid', fotoUuid))
 check('foto registrada uma vez, ligada ao lançamento do campo', f1?.duplicada === false && f2?.duplicada === true && fotoRow?.producao_id === campoRows[0].id && fotoRow?.item_orcamentario_id === svBase.id, JSON.stringify({ f1, f2, fotoRow }))
+// migração 0098: a foto com o local e a estaca; o local que sumiu não segura a foto do app (entra sem ele), e a
+// posição que não cabe no local entra vazia; quem grava direto na tabela (MCP, web) é recusado
+const fotoComLocal = async (extra) => {
+  const u = uuid()
+  await sbAp.rpc('campo_registrar_foto', { _meta: { app_uuid: u, obra_id: obraCampo.id, storage_key: `${empresa.id}/${obraCampo.id}/avulsa/${u}.jpg`, ...extra } })
+  return (await q('acompanhamento_foto', (t) => t.select('id, trecho_id, posicao_m').eq('app_uuid', u)))[0]
+}
+const fLocal = await fotoComLocal({ trecho_id: pista.id, posicao_m: 1050 })
+const fSumiu = await fotoComLocal({ trecho_id: uuid(), posicao_m: 1050 })
+const fFora = await fotoComLocal({ trecho_id: pista.id, posicao_m: 9e7 })
+const [fGaleria] = await q('vw_acompanhamento_foto_enriquecida', (t) => t.select('local_nome, local_km, local_unidade').eq('id', fLocal?.id))
+const fDireta = await sb.from('acompanhamento_foto').insert({ obra_id: obraCampo.id, storage_key: 'k-direta', trecho_id: pista.id, posicao_m: 9e7 })
+check(
+  'foto do app com o local e a estaca; local que sumiu entra sem local; posição fora entra vazia; gravação direta fora do local é recusada; a galeria traz o local',
+  fLocal?.trecho_id === pista.id && Number(fLocal?.posicao_m) === 1050 && fSumiu?.trecho_id === null && fSumiu?.posicao_m === null && fFora?.trecho_id === pista.id && fFora?.posicao_m === null && /fora do local/.test(fDireta.error?.message ?? '') && fGaleria?.local_nome === pista.nome && fGaleria?.local_km != null,
+  JSON.stringify({ fLocal, fSumiu, fFora, direta: fDireta.error?.message, fGaleria })
+)
 await sbAp.auth.signOut()
 
 // migração 0086: o empréstimo é um local por eixo, sem estaca nem acesso; a viagem informa a estaca de carga

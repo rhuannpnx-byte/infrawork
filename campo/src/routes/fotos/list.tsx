@@ -146,6 +146,9 @@ function PendingFotoCard({ foto }: { foto: OutFoto }) {
         <p className="truncate text-xs text-on-surface-dim">
           {[foto.encarregadoNome, foto.equipeNome].filter(Boolean).join(' · ') || '—'}
         </p>
+        {foto.localRotulo && (
+          <p className="tabular truncate text-xs text-on-surface-dim">{foto.localRotulo}</p>
+        )}
         <p className="tabular mt-1 text-xs text-on-surface-muted">
           {foto.lat != null && foto.lng != null
             ? `GPS ${foto.lat.toFixed(4)}, ${foto.lng.toFixed(4)}${foto.accuracy ? ` ±${Math.round(foto.accuracy)} m` : ''}`

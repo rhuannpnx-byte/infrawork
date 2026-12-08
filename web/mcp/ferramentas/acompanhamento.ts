@@ -6,6 +6,9 @@ import { contar, eq, gravar, ler } from '../lib/banco'
 import { ARQUIVO, abrirPlanilha, resumoParse, validas } from '../lib/planilha'
 import { parseProducao, producaoToInputs } from '@/lib/xlsx/templates/producao'
 import { normalizeTxt } from '@/lib/xlsx/parse-sheet'
+import { formatMarcadorCompacto, parseMarcador } from '@/lib/format/posicao'
+import { comprimentoEfetivo, ctxObraTrecho } from '@/features/planejamento/lib/trecho'
+import type { ObraTrecho } from '@/types/gerencial'
 
 const OBRA = z.string().uuid().describe('id da obra')
 const DATA = z.string().describe('AAAA-MM-DD')
@@ -861,15 +864,50 @@ export const alertas = ferramenta({
   }
 })
 
+/**
+ * A posição da foto no eixo do local, pela estaca no padrão dele (a mesma leitura da tela). Área ou sem estaca: sem
+ * posição. O banco confere de novo que o local é da obra e que a posição cabe nele.
+ */
+async function posicaoDaFoto(
+  obraId: string,
+  trechoId: string | null,
+  estaca: string | null
+): Promise<number | null> {
+  if (!trechoId) {
+    if (estaca?.trim()) throw new Error('Informe o local (trecho_id) para dizer a estaca da foto.')
+    return null
+  }
+  const [t] = await ler<ObraTrecho>('obra_trecho', {
+    colunas:
+      'id, nome, tipo, comprimento_m, geometry_comprimento_m, unidade_espaco_padrao, unidade_custom_label, ' +
+      'unidade_custom_divisor_m, marcador_valor_inicial, geometry_sentido',
+    filtros: [eq('id', trechoId), eq('obra_id', obraId)]
+  })
+  if (!t) throw new Error('Local de outra obra.')
+  if (t.tipo === 'area' || !estaca?.trim()) return null
+  const ctx = ctxObraTrecho(t)
+  const r = parseMarcador(estaca.trim(), ctx)
+  if (r.metros == null) {
+    const fim = comprimentoEfetivo(t)
+    throw new Error(
+      `Estaca "${estaca}" inválida ou fora do local ${t.nome} (${formatMarcadorCompacto(0, ctx)} a ` +
+        `${fim > 0 ? formatMarcadorCompacto(fim, ctx) : '—'}).`
+    )
+  }
+  return r.metros
+}
+
 export const fotos = ferramenta({
   nome: 'fotos',
   modulo: 'acompanhamento',
   titulo: 'Fotos da obra',
   descricao:
-    'Relatório fotográfico. acao: listar (filtros de data, serviço, equipe, encarregado, produção, só com GPS; ' +
-    'com links assinados de 1 h) | links (por ids) | enviar (JPEG em base64, ligado a uma produção ou avulso, ' +
-    'com GPS opcional) | excluir. A foto de evidência das demandas do cliente fica fora da galeria (veja ' +
-    'demandas.detalhe); a de correção aparece aqui.',
+    'Relatório fotográfico. acao: listar (filtros de data, serviço, equipe, encarregado, local, produção, só com ' +
+    'GPS; com links assinados de 1 h; cada foto traz o local: local_nome, local_km na unidade do local e ' +
+    'local_unidade) | links (por ids) | enviar (JPEG em base64, ligado a uma produção ou avulso, com GPS opcional ' +
+    'e o local: trecho_id e estaca no padrão do local, "388+200", "EST 125+10" ou só o número do marcador) | ' +
+    'excluir. A foto de evidência das demandas do cliente fica fora da galeria (veja demandas.detalhe); a de ' +
+    'correção aparece aqui.',
   entrada: {
     acao: z.enum(['listar', 'links', 'enviar', 'excluir']),
     obra_id: OBRA,
@@ -878,8 +916,11 @@ export const fotos = ferramenta({
     item_ids: z.array(z.string().uuid()).optional(),
     equipe_ids: z.array(z.string().uuid()).optional(),
     encarregado_ids: z.array(z.string().uuid()).optional(),
+    trecho_ids: z.array(z.string().uuid()).optional(),
     producao_id: z.string().uuid().nullable().optional(),
     somente_geo: z.boolean().optional(),
+    trecho_id: z.string().uuid().nullable().optional(),
+    estaca: z.string().nullable().optional(),
     pagina: z.number().int().min(0).optional(),
     por_pagina: z.number().int().min(1).max(100).optional(),
     foto_ids: z.array(z.string().uuid()).optional(),
@@ -911,6 +952,7 @@ export const fotos = ferramenta({
             item_ids: a.item_ids,
             equipe_ids: a.equipe_ids,
             encarregado_ids: a.encarregado_ids,
+            trecho_ids: a.trecho_ids,
             producao_id: a.producao_id ?? undefined,
             somente_geo: a.somente_geo
           },
@@ -930,6 +972,7 @@ export const fotos = ferramenta({
           'base64'
         )
         if (bytes.length > 15 * 1024 * 1024) throw new Error('Foto acima de 15 MB.')
+        const posicao = await posicaoDaFoto(a.obra_id, a.trecho_id ?? null, a.estaca ?? null)
         const [o] = await ler<{ empresa_id: string }>('obras', {
           colunas: 'empresa_id',
           filtros: [eq('id', a.obra_id)]
@@ -951,7 +994,9 @@ export const fotos = ferramenta({
             mime: 'image/jpeg',
             size_bytes: bytes.length,
             width: a.largura ?? null,
-            height: a.altura ?? null
+            height: a.altura ?? null,
+            trecho_id: a.trecho_id ?? null,
+            posicao_m: posicao
           })
         )[0]
       }

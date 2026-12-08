@@ -56,4 +56,14 @@ describe('caminho no bucket e registro da foto', () => {
     expect(comum).not.toHaveProperty('papel')
     expect(comum.producao_app_uuid).toBe('p1')
   })
+
+  it('o registro leva o local e a posição; sem local, os dois vão nulos', () => {
+    expect(meta(foto({ trechoId: 't1', posicaoM: 2508.5 }))).toMatchObject({
+      trecho_id: 't1',
+      posicao_m: 2508.5,
+    })
+    // posição sem local não vale; foto gravada antes da versão nova (sem os campos) vai sem local
+    expect(meta(foto({ posicaoM: 10 }))).toMatchObject({ trecho_id: null, posicao_m: null })
+    expect(meta(foto({}))).toMatchObject({ trecho_id: null, posicao_m: null })
+  })
 })

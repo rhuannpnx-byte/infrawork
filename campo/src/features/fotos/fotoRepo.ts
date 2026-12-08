@@ -15,6 +15,10 @@ export interface SaveFotoInput {
   demandaItemId?: string | null
   /** "TRO 22712026 · item 1" */
   demandaRotulo?: string | null
+  /** o local da foto e a posição no eixo (metros internos); a linha dele na marca d'água */
+  trechoId?: string | null
+  posicaoM?: number | null
+  localRotulo?: string | null
   servicoId: string | null
   servicoNome: string | null
   encarregadoId: string | null
@@ -52,6 +56,9 @@ export async function saveFoto(
     ...(input.demandaItemId
       ? { demandaItemId: input.demandaItemId, demandaRotulo: input.demandaRotulo ?? null }
       : {}),
+    trechoId: input.trechoId ?? null,
+    posicaoM: input.trechoId ? (input.posicaoM ?? null) : null,
+    localRotulo: input.localRotulo ?? null,
     servicoId: input.servicoId,
     servicoNome: input.servicoNome,
     encarregadoId: input.encarregadoId,

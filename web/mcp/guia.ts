@@ -54,7 +54,8 @@ locais de transporte sem estaca de acesso). Comece por ela antes de sugerir pró
    quantidades_locais.criar_tarefas) → **dependencias_marcos** → o cronograma é recalculado sozinho a cada mudança.
 9. **planos.promover** trava o plano como linha de base (LB). A LB vigente é a régua do previsto.
 10. Execução: **parametros_servico** (como cada serviço é lançado), **producao**, **transporte** (origens/destinos e
-    DMT), **viagens** (fichas), **fotos**. Análises: **analises** (previsto × realizado, curva S, valor agregado,
+    DMT), **viagens** (fichas), **fotos** (cada foto pode ter o local e a estaca: no app, escolhidos ou pela posição
+    da foto no eixo). Análises: **analises** (previsto × realizado, curva S, valor agregado,
     medição em xlsx, consumo de materiais e combustível).
 
 Obra de conserva (contrato recorrente) segue outra ordem: obras.criar → obras.definir_modalidade → trechos (as

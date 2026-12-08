@@ -5,8 +5,11 @@ import {
   useQueryClient,
   type InfiniteData
 } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { adminApi } from '@/lib/supabase/functions'
+import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
+import { textoLocalFoto } from '../lib/foto-local'
 import type {
   FotosListarFiltros,
   FotosListarResposta,
@@ -221,6 +224,18 @@ export function useDeleteFotos(): ReturnType<
       void qc.invalidateQueries({ queryKey: ['acompanhamento', 'dashboard'] })
     }
   })
+}
+
+/** O texto do local de cada foto ("Vicinal · km 12,346"), com o cadastro dos locais da obra atual. */
+export function useTextoLocalFoto(): (
+  f: Pick<FotoEnriquecida, 'trecho_id' | 'posicao_m' | 'local_nome'>
+) => string | null {
+  const { obraId } = useCurrentScope()
+  const { data: trechos } = useObraTrechos(obraId)
+  return useMemo(() => {
+    const m = new Map((trechos ?? []).map((t) => [t.id, t]))
+    return (f) => textoLocalFoto(f, m)
+  }, [trechos])
 }
 
 export function useSignedUrls(ids: string[]): {

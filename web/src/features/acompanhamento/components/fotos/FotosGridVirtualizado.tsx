@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Image as ImageIcon, MapPin } from 'lucide-react'
-import { getSignedUrls } from '@/features/acompanhamento/hooks/fotos'
+import { getSignedUrls, useTextoLocalFoto } from '@/features/acompanhamento/hooks/fotos'
 import type { FotoEnriquecida } from '@/types/acompanhamento'
 import { Vazio } from '@/components/ui/estado'
 
@@ -27,6 +27,7 @@ export function FotosGridVirtualizado({ fotos, onPick, loading, cols = 2 }: Prop
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [hover, setHover] = useState<HoverState | null>(null)
+  const localDe = useTextoLocalFoto()
 
   // grid: cada "row" do virtualizer corresponde a `cols` thumbnails
   const rows = useMemo(() => {
@@ -146,7 +147,7 @@ export function FotosGridVirtualizado({ fotos, onPick, loading, cols = 2 }: Prop
                     }}
                     onMouseLeave={() => setHover((cur) => (cur?.fotoId === f.id ? null : cur))}
                     type="button"
-                    aria-label={`Abrir foto: ${f.servico_display_nome ?? f.servico_nome ?? 'serviço não informado'}${f.captured_date ? `, ${dataBR(f.captured_date)}` : ''}`}
+                    aria-label={`Abrir foto: ${f.servico_display_nome ?? f.servico_nome ?? 'serviço não informado'}${f.captured_date ? `, ${dataBR(f.captured_date)}` : ''}${localDe(f) ? `, ${localDe(f)}` : ''}`}
                     className="group relative rounded overflow-hidden bg-bg-elevated border border-border hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors"
                     style={{ height: THUMB_HEIGHT }}
                   >
@@ -235,6 +236,9 @@ export function FotosGridVirtualizado({ fotos, onPick, loading, cols = 2 }: Prop
                 {fotoHover.encarregado_display_nome ?? 'Sem encarregado'} ·{' '}
                 <span className="tabular">{dataBR(fotoHover.captured_date) || '—'}</span>
               </div>
+              {localDe(fotoHover) && (
+                <div className="text-xs text-text tabular truncate">{localDe(fotoHover)}</div>
+              )}
               {fotoHover.lat != null && fotoHover.lng != null && (
                 <div className="text-xs text-text-muted tabular">
                   {Number(fotoHover.lat).toFixed(5)}, {Number(fotoHover.lng).toFixed(5)}

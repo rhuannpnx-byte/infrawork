@@ -226,6 +226,15 @@ export interface FotoEnriquecida {
   /** migração 0082: foto de correção de um item de demanda (a de evidência não entra na galeria) */
   demanda_item_id?: string | null
   papel?: 'correcao' | null
+  /**
+   * migração 0098: o local da foto e a posição no eixo (metros internos); o nome, o km na unidade do local e a
+   * unidade, para quem lê sem o cadastro do local. Fotos de antes: sem local.
+   */
+  trecho_id?: string | null
+  posicao_m?: number | null
+  local_nome?: string | null
+  local_km?: number | null
+  local_unidade?: string | null
 }
 
 // ─── Comparativo previsto × realizado ────────────────────────────────────
@@ -482,6 +491,8 @@ export interface FotosListarFiltros {
   item_ids?: string[]
   equipe_ids?: string[]
   encarregado_ids?: string[]
+  /** o local da foto (migração 0098) */
+  trecho_ids?: string[]
   producao_id?: string
   frente?: string
   somente_geo?: boolean

@@ -246,7 +246,10 @@ export function MapaFotosSatelite({
     id: f.id,
     captured_at: f.captured_at,
     servico_display_nome: f.servico_display_nome,
-    servico_nome: f.servico_nome
+    servico_nome: f.servico_nome,
+    trecho_id: f.trecho_id,
+    posicao_m: f.posicao_m,
+    local_nome: f.local_nome
   })
   const corDaFoto = (v: Valida, cp: string): string =>
     cp === 'servico'

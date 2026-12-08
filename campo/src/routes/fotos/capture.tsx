@@ -30,8 +30,19 @@ import {
 import { releaseWakeLock, requestScreenWakeLock } from '@/core/platform/wakeLock'
 import { servicosLancaveis, useCatalogo, useEixos, useObra } from '@/core/db/daos'
 import { longeDaRodovia, projetarNoEixo } from '@/lib/eixoGps'
-import { linhaDoKm } from '@/lib/estaca'
+import {
+  erroPosicaoFora,
+  estacaInicialTexto,
+  estacaParaMetros,
+  linhaDoKm,
+  nomePosicao,
+  rotuloLocal,
+  tecladoPosicao,
+  textoDaPosicao,
+} from '@/lib/estaca'
+import { LabeledInput } from '@/features/common/fields'
 import { PickerSheet } from '@/features/common/PickerSheet'
+import { PosicaoGps } from '@/features/producao/PosicaoGps'
 import { cn } from '@/lib/cn'
 import {
   apontaEncarregado,
@@ -46,7 +57,7 @@ import { saveFoto } from '@/features/fotos/fotoRepo'
  *
  *   1. 'live':  câmera ao vivo + botão shutter.
  *   2. 'form':  preview da foto JÁ COM watermark queimado + pickers (serviço,
- *               encarregado, equipe) + obs + GPS + botões "Refazer" / "Salvar".
+ *               encarregado, equipe, local) + estaca + obs + GPS + botões "Refazer" / "Salvar".
  *
  * O blob fica em useState local — sem Zustand atravessando rotas, sem state
  * volátil sobrevivendo a navegação acidental.
@@ -460,7 +471,7 @@ function FormMode({
   const equipes = aponta ? equipesDoEncarregado(todasEquipes, encarregadoId) : todasEquipes
   const [obs, setObs] = useState('')
 
-  const [picker, setPicker] = useState<'servico' | 'encarregado' | 'equipe' | null>(null)
+  const [picker, setPicker] = useState<'servico' | 'encarregado' | 'equipe' | 'local' | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -476,18 +487,34 @@ function FormMode({
   // a linha do item de demanda (foto da correção)
   const linhaDemanda = contexto?.demanda?.linha ?? null
 
-  // A linha do km (foto de lançamento com local): o km onde a foto foi tirada, pela posição do celular no eixo do
-  // local (o que a câmera do campo carimba); sem GPS perto do eixo, o km do lançamento
-  const localDaFoto = contexto?.localId
-    ? ((catalogo?.locais ?? []).find((l) => l.id === contexto.localId) ?? null)
-    : null
-  const linhaKm = useMemo(() => {
-    if (!localDaFoto) return null
-    const eixo = (eixos ?? []).find((e) => e.trechoId === localDaFoto.id)
+  // Local e estaca da foto (migração 0098): o seletor do local, a estaca digitada e "Usar a posição da foto", como no
+  // lançamento da conserva. A foto de um lançamento começa no local dele, com a estaca pela posição do celular no
+  // eixo (o que a câmera do campo carimba) ou, sem GPS perto do eixo, a do lançamento.
+  const locais = useMemo(() => catalogo?.locais ?? [], [catalogo])
+  const [localId, setLocalId] = useState<string | null>(contexto?.localId ?? null)
+  const local = localId ? (locais.find((l) => l.id === localId) ?? null) : null
+  const kmDoLancamento = useMemo(() => {
+    const l = contexto?.localId ? locais.find((x) => x.id === contexto.localId) : null
+    if (!l || l.tipo !== 'eixo') return ''
+    const eixo = (eixos ?? []).find((e) => e.trechoId === l.id)
     const p = eixo && position ? projetarNoEixo(eixo, position.lat, position.lng) : null
-    const posicao = p && !longeDaRodovia(p) ? p.posicao_m : (contexto?.posicaoM ?? null)
-    return linhaDoKm(localDaFoto, posicao, contexto?.ladoNome)
-  }, [localDaFoto, eixos, position, contexto?.posicaoM, contexto?.ladoNome])
+    const m = p && !longeDaRodovia(p) ? Math.round(p.posicao_m) : (contexto?.posicaoM ?? null)
+    return m == null ? '' : (textoDaPosicao(l, m) ?? '')
+  }, [locais, eixos, position, contexto?.localId, contexto?.posicaoM])
+  // o que foi digitado ou veio da posição; null = ainda o do lançamento
+  const [kmEditado, setKmEditado] = useState<string | null>(null)
+  const kmTexto = kmEditado ?? (localId === (contexto?.localId ?? null) ? kmDoLancamento : '')
+  const metros =
+    local && local.tipo === 'eixo' && kmTexto.trim() ? estacaParaMetros(local, kmTexto) : null
+  const erroKm =
+    local && local.tipo === 'eixo' && kmTexto.trim() && metros === null
+      ? erroPosicaoFora(local)
+      : null
+  const ladoNome = localId && localId === contexto?.localId ? (contexto?.ladoNome ?? null) : null
+  // a linha da marca d'água ("BR-060 km 388,200 Sul"); área, ou eixo ainda sem estaca, só o nome do local
+  const linhaLocal = local
+    ? ((metros != null ? linhaDoKm(local, metros, ladoNome) : null) ?? local.nome)
+    : null
 
   // Re-renderiza watermark sempre que metadados mudam (debounced)
   useEffect(() => {
@@ -503,7 +530,7 @@ function FormMode({
           data: formatBR(quando),
           quando,
           demanda: linhaDemanda,
-          local: linhaKm,
+          local: linhaLocal,
           servico: servicoNome,
           encarregado: encarregadoNome,
           equipe: equipeNome,
@@ -535,7 +562,7 @@ function FormMode({
     }, 300)
 
     return () => clearTimeout(handle)
-  }, [rawBlob, servicoNome, encarregadoNome, equipeNome, position, quando, linhaKm, linhaDemanda])
+  }, [rawBlob, servicoNome, encarregadoNome, equipeNome, position, quando, linhaLocal, linhaDemanda])
 
   // Cleanup do URL ao desmontar
   useEffect(() => {
@@ -545,7 +572,7 @@ function FormMode({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const canSave = stampedBlob != null && !saving && !rendering
+  const canSave = stampedBlob != null && !saving && !rendering && !erroKm
 
   async function handleSave() {
     if (!stampedBlob || !dims) return
@@ -573,6 +600,9 @@ function FormMode({
         width: dims.width,
         height: dims.height,
         obs: obs.trim() || null,
+        trechoId: local?.id ?? null,
+        posicaoM: metros,
+        localRotulo: linhaLocal,
       })
       onSaved()
     } catch (e) {
@@ -676,6 +706,50 @@ function FormMode({
             }
           />
 
+          <PickerField
+            label="Local"
+            value={
+              locais.length === 0 ? 'Sem locais na obra' : local ? rotuloLocal(local) : 'Sem local'
+            }
+            onClick={() => setPicker('local')}
+            disabled={locais.length === 0}
+            onClear={
+              local
+                ? () => {
+                    setLocalId(null)
+                    setKmEditado('')
+                  }
+                : undefined
+            }
+          />
+
+          {(!local || local.tipo === 'eixo') && locais.some((l) => l.tipo === 'eixo') && (
+            <div>
+              {local && (
+                <LabeledInput
+                  label={nomePosicao(local)}
+                  value={kmTexto}
+                  onChange={setKmEditado}
+                  placeholder={estacaInicialTexto(local)}
+                  inputMode={tecladoPosicao(local)}
+                  erro={erroKm}
+                />
+              )}
+              <PosicaoGps
+                rotulo={local ? nomePosicao(local).toLowerCase() : 'km'}
+                local={local}
+                locais={locais}
+                eixos={eixos ?? []}
+                ponto={null}
+                posicaoDaFoto={position}
+                onPosicao={(r) => {
+                  setLocalId(r.local.id)
+                  setKmEditado(r.texto)
+                }}
+              />
+            </div>
+          )}
+
           <div>
             <label className="rotulo" htmlFor="foto-obs">
               Observações
@@ -699,9 +773,9 @@ function FormMode({
               {linhaDemanda}
             </p>
           )}
-          {linhaKm && (
+          {linhaLocal && (
             <p className="tabular text-xs text-on-surface-dim" data-testid="linha-km">
-              {linhaKm}
+              {linhaLocal}
             </p>
           )}
           {position ? (
@@ -745,6 +819,28 @@ function FormMode({
           onDismiss={() => setPicker(null)}
           searchHint="Buscar serviço"
           emptyMessage="Sem serviços na obra"
+        />
+      )}
+
+      {picker === 'local' && (
+        <PickerSheet
+          open
+          title="Selecionar local"
+          items={locais}
+          label={(l) => rotuloLocal(l)}
+          sublabel={(l) =>
+            (eixos ?? []).some((e) => e.trechoId === l.id) ? 'km pela posição da foto' : null
+          }
+          onPick={(l) => {
+            if (l.id !== localId) {
+              setLocalId(l.id)
+              setKmEditado('')
+            }
+            setPicker(null)
+          }}
+          onDismiss={() => setPicker(null)}
+          searchHint="Buscar local"
+          emptyMessage="Sem locais na obra"
         />
       )}
 

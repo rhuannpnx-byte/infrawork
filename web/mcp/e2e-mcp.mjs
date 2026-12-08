@@ -910,6 +910,55 @@ try {
     futura.texto.slice(0, 90)
   )
 
+  // 0098: foto com o local e a estaca (no padrão do local); a galeria devolve o local e filtra por ele
+  const JPEG_1PX =
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0' +
+    'Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8A' +
+    'Kp//2Q=='
+  const fotoLocal = await chamar('fotos', {
+    acao: 'enviar',
+    obra_id: O,
+    arquivo_base64: JPEG_1PX,
+    trecho_id: principal.id,
+    estaca: '2+500'
+  })
+  const fotoFora = await tentar('fotos', {
+    acao: 'enviar',
+    obra_id: O,
+    arquivo_base64: JPEG_1PX,
+    trecho_id: principal.id,
+    estaca: '9+000'
+  })
+  const fotoArea = await chamar('fotos', {
+    acao: 'enviar',
+    obra_id: O,
+    arquivo_base64: JPEG_1PX,
+    trecho_id: patio.id,
+    estaca: '1+000'
+  })
+  const galeria = await chamar('fotos', { acao: 'listar', obra_id: O, trecho_ids: [principal.id] })
+  const naGaleria = galeria.fotos.find((f) => f.id === fotoLocal.id)
+  check(
+    'fotos: enviar com o local e a estaca (km 2+500 → 2.500 m); fora do eixo recusa; área fica sem posição; listar filtra por local e traz local_nome e local_km',
+    Number(fotoLocal.posicao_m) === 2500 &&
+      fotoLocal.trecho_id === principal.id &&
+      fotoFora.erro &&
+      /fora do local/i.test(fotoFora.texto) &&
+      fotoArea.trecho_id === patio.id &&
+      fotoArea.posicao_m === null &&
+      galeria.fotos.every((f) => f.trecho_id === principal.id) &&
+      naGaleria?.local_nome === 'Eixo principal' &&
+      Number(naGaleria?.local_km) === 2.5 &&
+      naGaleria?.local_unidade === 'km',
+    JSON.stringify({ pos: fotoLocal.posicao_m, fora: fotoFora.texto?.slice(0, 80), area: fotoArea.posicao_m, galeria: naGaleria && [naGaleria.local_nome, naGaleria.local_km, naGaleria.local_unidade], n: galeria.fotos.length })
+  )
+  await chamar('fotos', {
+    acao: 'excluir',
+    obra_id: O,
+    foto_ids: [fotoLocal.id, fotoArea.id],
+    confirmar: true
+  })
+
   // ── 6. Transporte e viagens ────────────────────────────────────────────────────────────────────
   // quantidade lançada pelo usuário; DMT pelo eixo (acesso + estacas) e por distância fixa; peso exige ticket
   await chamar('parametros_servico', {

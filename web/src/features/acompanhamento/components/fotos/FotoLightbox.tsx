@@ -5,7 +5,11 @@ import 'yet-another-react-lightbox/styles.css'
 import 'yet-another-react-lightbox/plugins/captions.css'
 import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { getSignedUrls, useDeleteFotos } from '@/features/acompanhamento/hooks/fotos'
+import {
+  getSignedUrls,
+  useDeleteFotos,
+  useTextoLocalFoto
+} from '@/features/acompanhamento/hooks/fotos'
 import { useAuthStore } from '@/stores/auth-store'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import type { FotoEnriquecida } from '@/types/acompanhamento'
@@ -27,6 +31,7 @@ export function FotoLightbox({ fotos, index, onClose, onIndexChange }: Props): R
   const deleteMut = useDeleteFotos()
   const confirm = useConfirm()
   const controle = useRef<ControllerRef>(null)
+  const localDe = useTextoLocalFoto()
 
   // Pré-carrega URLs assinadas das fotos visíveis (atual + vizinhas)
   useEffect(() => {
@@ -50,6 +55,7 @@ export function FotoLightbox({ fotos, index, onClose, onIndexChange }: Props): R
         const url = urls[f.id]
         const title = f.servico_display_nome ?? f.servico_nome ?? 'Foto'
         const desc = [
+          localDe(f),
           f.encarregado_display_nome,
           f.equipe_display_nome && f.equipe_display_nome !== '—' ? f.equipe_display_nome : null,
           f.captured_date ? f.captured_date.split('-').reverse().join('/') : null
@@ -63,7 +69,7 @@ export function FotoLightbox({ fotos, index, onClose, onIndexChange }: Props): R
           description: desc
         }
       }),
-    [fotos, urls]
+    [fotos, urls, localDe]
   )
 
   if (index == null) return null
