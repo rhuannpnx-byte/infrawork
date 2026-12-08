@@ -82,6 +82,36 @@ function Dica({
   )
 }
 
+/** Rótulo de um marco, à esquerda da linha e no alto; `linha` desce o texto para não cobrir o marco anterior. */
+function RotuloMarco({
+  viewBox,
+  valor,
+  cor,
+  linha
+}: {
+  viewBox?: { x?: number; y?: number }
+  valor: string
+  cor: string
+  linha: number
+}): ReactNode {
+  if (viewBox?.x == null || viewBox.y == null) return null
+  return (
+    <text
+      x={viewBox.x - 4}
+      y={viewBox.y + 12 + linha * 14}
+      textAnchor="end"
+      fill={cor}
+      fontSize={11}
+      // contorno da cor do fundo: o texto fica legível por cima das linhas
+      stroke="var(--bg-panel)"
+      strokeWidth={3}
+      paintOrder="stroke"
+    >
+      {valor}
+    </text>
+  )
+}
+
 /**
  * Curva S da obra: o previsto em linha de tinta e o realizado em azul, até hoje. A legenda vai em texto acima do
  * gráfico, com os mesmos traços das séries.
@@ -173,20 +203,6 @@ export function CurvaS({
               />
             ) : null}
             {xHoje ? <ReferenceLine x={xHoje} stroke="var(--text)" strokeWidth={1} /> : null}
-            {marcos.map((m) => {
-              const x = noEixo(m.data)
-              if (!x) return null
-              const cor = m.tom === 'danger' ? 'var(--danger)' : 'var(--text-muted)'
-              return (
-                <ReferenceLine
-                  key={`${m.data}-${m.rotulo}`}
-                  x={x}
-                  stroke={cor}
-                  strokeDasharray="2 3"
-                  label={{ value: m.rotulo, position: 'insideTopRight', fill: cor, fontSize: 11 }}
-                />
-              )
-            })}
             <Line
               name={rotuloPrevisto}
               type="monotone"
@@ -221,6 +237,25 @@ export function CurvaS({
               dot={false}
               isAnimationActive={false}
             />
+            {/* os marcos por último, do fim para o começo: cada rótulo fica por cima das linhas e dos marcos seguintes */}
+            {marcos
+              .map((m, i) => ({ m, i }))
+              .reverse()
+              .map(({ m, i }) => {
+                const x = noEixo(m.data)
+                if (!x) return null
+                const cor = m.tom === 'danger' ? 'var(--danger)' : 'var(--text-muted)'
+                // cada marco numa altura: fim do plano e fim projetado próximos não se sobrepõem
+                return (
+                  <ReferenceLine
+                    key={`${m.data}-${m.rotulo}`}
+                    x={x}
+                    stroke={cor}
+                    strokeDasharray="2 3"
+                    label={<RotuloMarco valor={m.rotulo} cor={cor} linha={i} />}
+                  />
+                )
+              })}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

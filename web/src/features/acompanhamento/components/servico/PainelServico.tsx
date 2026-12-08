@@ -167,7 +167,12 @@ function Painel({
   const marcos: MarcoCurvaS[] = []
   if (atraso.fimPlano) marcos.push({ data: atraso.fimPlano, rotulo: 'fim do plano' })
   if (atraso.fimProjetado && atraso.fimProjetado !== atraso.fimPlano)
-    marcos.push({ data: atraso.fimProjetado, rotulo: leitura.texto, tom: 'danger' })
+    marcos.push({
+      data: atraso.fimProjetado,
+      rotulo: leitura.texto,
+      // no prazo ou adiantado, o rótulo fica neutro (o vermelho diria atraso)
+      tom: leitura.tom === 'warn' || leitura.tom === 'bad' ? 'danger' : 'texto'
+    })
 
   return (
     <section
