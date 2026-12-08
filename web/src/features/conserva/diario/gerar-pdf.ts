@@ -4,7 +4,7 @@
  * navegador (`printHtmlToPdf`, "Salvar como PDF"). O diário aprovado usa o retrato gravado na aprovação (o mesmo PDF
  * para todos os papéis, e igual depois); o rascunho, a proposta do dia e os contratos lidos agora (`fonteDoPdf`).
  */
-import infraworkIcon from '@/assets/infrawork-icon.png'
+import { iconeDosDocumentos } from '@/lib/marca/documentos'
 import { printHtmlToPdf } from '@/lib/print/print-html'
 import { emParalelo } from '@/features/conserva/demandas/fotos'
 import type { ObraContrato } from '@/types/conserva'
@@ -31,23 +31,9 @@ import {
   type FormDiario
 } from './regras'
 
-let logo: Promise<string | null> | null = null
-
-/** O logotipo em data URL (carregado uma vez). */
+/** O ícone em data URL: o da empresa (layout da empresa) ou o padrão. */
 function logoEmDataUrl(): Promise<string | null> {
-  logo ??= fetch(infraworkIcon)
-    .then((r) => r.blob())
-    .then(
-      (b) =>
-        new Promise<string | null>((ok) => {
-          const fr = new FileReader()
-          fr.onload = () => ok(String(fr.result))
-          fr.onerror = () => ok(null)
-          fr.readAsDataURL(b)
-        })
-    )
-    .catch(() => null)
-  return logo
+  return iconeDosDocumentos()
 }
 
 /** "10 — Rodovia A (DNIT)" dos contratos da obra (os ativos; sem ativo, todos). */

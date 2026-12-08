@@ -295,7 +295,7 @@ Deno.serve(async (req) => {
       const ficha = lida.data
       const dt = ficha.dtMovimentacao
       if (modo === 'desligada')
-        return recusa(403, 'MODULO_DESLIGADO', 'O Carreteiro desta obra ainda não está ligado no InfraWork. Fale com o administrador.')
+        return recusa(403, 'MODULO_DESLIGADO', 'O Carreteiro desta obra ainda não está ligado no sistema. Fale com o administrador.')
 
       // o mesmo id já foi gravado: devolve o que foi respondido, sem tocar no SIGA. O id nasce no aparelho e só vale
       // para a mesma obra e o mesmo tipo (ninguém lê nem sobrescreve o registro de outra obra)

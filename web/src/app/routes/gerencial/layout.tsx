@@ -236,13 +236,16 @@ function Formulario({
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0 space-y-5">
-        <Secao titulo="Nome do sistema">
+        <Secao
+          titulo="Nome do sistema"
+          nota="Com layout gravado, o nome padrão do sistema não aparece mais para os usuários da empresa."
+        >
           <div className="grid gap-4 px-4 pb-4 sm:grid-cols-[minmax(0,1fr)_220px]">
             <Campo
               rotulo="Nome"
               obrigatorio
               erro={tentou ? erros.nome : null}
-              dica="Aparece na aba do navegador, na tela de entrada e no app."
+              dica="Fica no lugar do nome padrão em tudo: aba do navegador, tela de entrada, app de campo, planilhas e PDFs."
             >
               <Input value={nome} maxLength={40} onChange={(e) => setNome(e.target.value)} />
             </Campo>

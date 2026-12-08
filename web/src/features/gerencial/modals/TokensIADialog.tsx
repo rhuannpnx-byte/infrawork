@@ -103,6 +103,15 @@ function Instrucoes({
 }): ReactNode {
   const tk = token ?? 'iwk_SEU_TOKEN'
   const nomeSistema = useNomeDoSistema()
+  // identificador do conector no cliente de IA: o nome do sistema em letras simples (ex.: "minha-empresa")
+  const idConector =
+    nomeSistema
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 30) || 'sistema'
   const semToken = !token ? (
     <p className="text-text-muted">Gere um token abaixo: ele entra sozinho no texto para copiar.</p>
   ) : null
@@ -152,7 +161,7 @@ function Instrucoes({
           <Trecho
             testId="instr-claude-code"
             oQue="o comando"
-            texto={`claude mcp add --transport http infrawork ${MCP_URL} --header "Authorization: Bearer ${tk}"`}
+            texto={`claude mcp add --transport http ${idConector} ${MCP_URL} --header "Authorization: Bearer ${tk}"`}
           />
           {semToken}
         </div>
@@ -168,7 +177,7 @@ function Instrucoes({
             texto={JSON.stringify(
               {
                 mcpServers: {
-                  infrawork: { url: MCP_URL, headers: { Authorization: `Bearer ${tk}` } }
+                  [idConector]: { url: MCP_URL, headers: { Authorization: `Bearer ${tk}` } }
                 }
               },
               null,
@@ -298,8 +307,8 @@ export function TokensIADialog({
           </span>
         </DialogTitle>
         <DialogDescription>
-          A IA age com as suas permissões no sistema. Ações que apagam ou mexem em muita coisa
-          pedem confirmação.
+          A IA age com as suas permissões no sistema. Ações que apagam ou mexem em muita coisa pedem
+          confirmação.
         </DialogDescription>
       </DialogHeader>
       <DialogBody className="max-h-[75vh] space-y-4 overflow-y-auto text-sm">

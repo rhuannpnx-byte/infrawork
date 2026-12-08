@@ -510,7 +510,7 @@ async function diarioDoDia(
 const avisoSemArquivo = (n: number): string[] =>
   n
     ? [
-        `${n === 1 ? 'Uma foto do diário está' : `${n} fotos do diário estão`} sem o arquivo no InfraWork e não ${n === 1 ? 'vai' : 'vão'} ao sistema de diário.`
+        `${n === 1 ? 'Uma foto do diário está' : `${n} fotos do diário estão`} sem o arquivo no sistema e não ${n === 1 ? 'vai' : 'vão'} ao sistema de diário.`
       ]
     : []
 

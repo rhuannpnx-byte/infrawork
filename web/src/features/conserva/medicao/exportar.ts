@@ -2,7 +2,7 @@
  * O boletim da medição para a tela e para os arquivos: o retrato do fechamento (medição fechada) ou a conta da hora
  * (aberta ou prévia), com os lançamentos do contrato no período para as abas de memória da planilha.
  */
-import infraworkIcon from '@/assets/infrawork-icon.png'
+import { iconeDosDocumentos } from '@/lib/marca/documentos'
 import { downloadBlob } from '@/lib/files/download'
 import { printHtmlToPdf } from '@/lib/print/print-html'
 import {
@@ -73,21 +73,9 @@ export function montarBoletim(p: {
   }
 }
 
-let logo: Promise<string | null> | null = null
+/** O ícone em data URL: o da empresa (layout da empresa) ou o padrão. */
 export function logoEmDataUrl(): Promise<string | null> {
-  logo ??= fetch(infraworkIcon)
-    .then((r) => r.blob())
-    .then(
-      (b) =>
-        new Promise<string | null>((ok) => {
-          const fr = new FileReader()
-          fr.onload = () => ok(String(fr.result))
-          fr.onerror = () => ok(null)
-          fr.readAsDataURL(b)
-        })
-    )
-    .catch(() => null)
-  return logo
+  return iconeDosDocumentos()
 }
 
 /** A planilha do boletim (aba Boletim e a memória por serviço, quando quem gera lê os lançamentos do contrato). */

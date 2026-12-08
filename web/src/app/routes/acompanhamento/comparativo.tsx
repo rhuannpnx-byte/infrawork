@@ -26,7 +26,7 @@ import {
 } from '@/types/acompanhamento'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/format'
-import infraworkIcon from '@/assets/infrawork-icon.png'
+import { iconeDosDocumentos } from '@/lib/marca/documentos'
 
 export function AcompanhamentoComparativoPage(): ReactNode {
   return (
@@ -85,20 +85,13 @@ function Inner(): ReactNode {
     return out
   }, [curva, itens])
 
-  // Logo (data URL) p/ embutir no relatório PDF — carregada uma vez.
+  // Ícone (data URL) p/ embutir no relatório PDF: o da empresa (layout da empresa) ou o padrão.
   const [logoDataUrl, setLogoDataUrl] = useState('')
   useEffect(() => {
     let cancel = false
-    fetch(infraworkIcon)
-      .then((r) => r.blob())
-      .then((b) => {
-        const fr = new FileReader()
-        fr.onload = () => {
-          if (!cancel) setLogoDataUrl(String(fr.result))
-        }
-        fr.readAsDataURL(b)
-      })
-      .catch(() => {})
+    void iconeDosDocumentos().then((d) => {
+      if (!cancel && d) setLogoDataUrl(d)
+    })
     return () => {
       cancel = true
     }

@@ -116,7 +116,7 @@ Deno.serve(async (req) => {
     .maybeSingle()
   if (vincErr) return json({ error: 'Não foi possível entrar agora. Tente de novo.' }, 500)
   if (vinculo && vinculo.origem !== 'login')
-    return json({ error: 'Este usuário tem conta no InfraWork: entre com o e-mail.' }, 403)
+    return json({ error: 'Este usuário tem conta própria no sistema: entre com o e-mail.' }, 403)
 
   let userId = vinculo?.user_id as string | undefined
   if (!userId) {
@@ -163,9 +163,9 @@ Deno.serve(async (req) => {
   if (gravaErr) return json({ error: 'Não foi possível entrar agora. Avise o administrador.' }, 500)
 
   const { data: perfil } = await admin.from('profiles').select('email, ativo, role').eq('id', userId).maybeSingle()
-  if (!perfil || !perfil.ativo) return json({ error: 'Usuário desativado no InfraWork. Fale com o administrador.' }, 403)
+  if (!perfil || !perfil.ativo) return json({ error: 'Usuário desativado no sistema. Fale com o administrador.' }, 403)
   if (perfil.role !== 'apontador')
-    return json({ error: 'Este usuário tem conta no InfraWork: entre com o e-mail.' }, 403)
+    return json({ error: 'Este usuário tem conta própria no sistema: entre com o e-mail.' }, 403)
 
   // 5. sessão do InfraWork, sem senha: um acesso de uso único, trocado aqui mesmo
   const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: 'magiclink', email: perfil.email })

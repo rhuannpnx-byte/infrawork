@@ -2,7 +2,7 @@
 // Porte do InfraWork desktop (mesma planilha), com o logo InfraWork.
 
 import ExcelJS from 'exceljs'
-import infraworkIcon from '@/assets/infrawork-icon.png'
+import { iconeDosDocumentosEmBytes } from '@/lib/marca/documentos'
 import type { RecursoHistograma, UnidadeTempo } from './histograma'
 import { GRUPO_LABEL as RECURSO_GRUPO_LABEL, unidadeEfetiva } from './histograma'
 import type { RecursoGrupo } from '@/types/orcamento'
@@ -24,13 +24,9 @@ function ddmm(iso: string): string {
   return `${d}/${m}`
 }
 
-async function logoBuffer(): Promise<ArrayBuffer | null> {
-  try {
-    const resp = await fetch(infraworkIcon)
-    return await resp.arrayBuffer()
-  } catch {
-    return null
-  }
+/** O ícone da empresa (layout da empresa) ou o padrão. */
+function logoBuffer(): Promise<ArrayBuffer | null> {
+  return iconeDosDocumentosEmBytes()
 }
 
 export async function gerarHistogramaRecursosXlsx(input: HistogramaXlsxInput): Promise<Blob> {

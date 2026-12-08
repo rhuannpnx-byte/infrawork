@@ -152,7 +152,8 @@ function guardar(g: MarcaGuardada): void {
   ouvintes.forEach((fn) => fn())
 }
 
-async function comoDataUrl(url: string): Promise<string> {
+/** Imagem em data URL (sem FileReader: serve também fora do navegador, nos testes). */
+export async function comoDataUrl(url: string): Promise<string> {
   const r = await fetch(url, { cache: 'no-cache' })
   if (!r.ok) throw new Error(`Imagem da marca indisponível (${r.status})`)
   const tipo = (r.headers.get('content-type') ?? 'image/png').split(';')[0]

@@ -9,7 +9,7 @@
 // decimais forçadas; aplicado só a células com valor (vazia fica em branco).
 
 import ExcelJS from 'exceljs'
-import infraworkIcon from '@/assets/infrawork-icon.png'
+import { iconeDosDocumentosEmBytes } from '@/lib/marca/documentos'
 import { nomeDoSistema } from '@/lib/marca/local'
 
 export interface ProgMensalDia {
@@ -111,7 +111,8 @@ export async function gerarProgramacaoMensalXlsx(input: ProgramacaoMensalInput):
   logoCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } }
   logoCell.border = { top: thin(BORDA), left: thin(BORDA), bottom: thin(BORDA), right: thin(BORDA) }
   try {
-    const buf = await (await fetch(infraworkIcon)).arrayBuffer()
+    const buf = await iconeDosDocumentosEmBytes()
+    if (!buf) throw new Error('sem ícone')
     const logoId = wb.addImage({ buffer: buf, extension: 'png' })
     ws.addImage(logoId, {
       tl: { col: 0.35, row: 0.45 } as ExcelJS.Anchor,

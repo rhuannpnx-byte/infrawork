@@ -204,7 +204,7 @@ interface LinhaMontada {
 /** A linha de pnj_controle_producao (sem o prefixo das colunas) para um lançamento do InfraWork. */
 async function montarLinha(item: ItemDaFila, cat: Catalogo): Promise<LinhaMontada> {
   const p = item.producao
-  if (!p) throw new Recusa('O lançamento não existe mais no InfraWork.')
+  if (!p) throw new Recusa('O lançamento não existe mais no sistema.')
   if (!item.servico) throw new Recusa('O serviço do lançamento não está ligado a um serviço do SIGA.')
   const servico = await cat.servico(item.servico.externo_id)
   if (!servico || servico.unidade_id == null || !servico.unidade)

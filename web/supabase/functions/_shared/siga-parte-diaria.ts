@@ -131,7 +131,7 @@ async function respostaGuardada(p: PedidoParteDiaria, id: string, tipo: 'parte_d
 const MODULO_DESLIGADO: Recusa = {
   status: 403,
   code: 'MODULO_DESLIGADO',
-  message: 'A Parte Diária desta obra ainda não está ligada no InfraWork. Fale com o administrador.'
+  message: 'A Parte Diária desta obra ainda não está ligada no sistema. Fale com o administrador.'
 }
 
 export async function parteDiaria(p: PedidoParteDiaria): Promise<Response> {

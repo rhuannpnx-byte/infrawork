@@ -210,4 +210,27 @@ describe('marca guardada no aparelho', () => {
     ).rejects.toThrow()
     expect(JSON.parse(guardado.get(local.CHAVE_MARCA)!).marca.versao).toBe('abc123')
   })
+  it('planilhas e PDFs levam o ícone da empresa; sem rede, a cópia guardada; sem marca, o padrão', async () => {
+    const local = await import('./local')
+    const docs = await import('./documentos')
+    expect(await docs.iconeDosDocumentos()).toMatch(/^data:image\/png;base64,/)
+    expect(chamadas.at(-1)).not.toContain('/marca/')
+
+    await local.receberMarca(servidor('abc123'), 'https://exemplo.supabase.co')
+    chamadas = []
+    expect(await docs.iconeDosDocumentos()).toMatch(/^data:image\/png;base64,/)
+    expect(chamadas).toEqual([
+      'https://exemplo.supabase.co/storage/v1/object/public/marca/e1/abc123/icone-512.png'
+    ])
+    expect(new Uint8Array((await docs.iconeDosDocumentosEmBytes())!)).toEqual(PNG)
+
+    await local.receberMarca(servidor('def456'), 'https://exemplo.supabase.co')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('sem rede')
+      })
+    )
+    expect(await docs.iconeDosDocumentos()).toBe(local.marcaAtual().marca!.icone)
+  })
 })

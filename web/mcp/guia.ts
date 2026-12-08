@@ -31,6 +31,8 @@ de erro do banco explicam a regra violada — repasse-as ao usuário em vez de t
   campo (aba do navegador, tela de entrada, ícone do celular). Sem nada gravado vale o padrão do sistema. Só o
   administrador altera, e só pela tela (as imagens são preparadas no navegador): você não altera o layout. A
   configuração pode ser lida em **consultar** (empresa_marca).
+- Com layout gravado, o nome escolhido fica no lugar do nome padrão do sistema em tudo o que os usuários da empresa
+  veem: telas, app, planilhas e PDFs (com o ícone da empresa) e as mensagens. Ao falar com eles, use esse nome.
 - Toda empresa tem um link próprio, /e/<slug> (empresas.slug), no web e no app de campo: abre com o layout dela,
   inclusive a tela de entrada, e é o endereço do QR code do app de campo. O link nasce com a empresa e não muda com o
   nome.
