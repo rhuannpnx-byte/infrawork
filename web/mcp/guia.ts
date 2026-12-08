@@ -345,8 +345,29 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   dia. Com várias equipes, a meta do dia = meta × equipes que produziram naquele dia (produção sem equipe conta uma);
   a do período soma os dias com produção. Desvio à meta = produzido ÷ meta − 1. Cor: verde de 90% a 110% da meta,
   âmbar de 70% a 130%, vermelho fora (bem acima também chama atenção: a composição pode estar fora da realidade).
-  No app: Produção diária (meta por dia trabalhado e desvio) e coluna Meta das Equipes; no web: aderência à meta da
-  Performance. analises.painel traz a meta em producao.servicos[id].meta.
+  analises.painel traz a meta em producao.servicos[id].meta. Meta nunca é o ritmo do plano: o que a linha de base
+  pede é o **plano** (ou previsto).
+- **Painel do serviço** (analises, acao servicos; a mesma conta no web, no app e aqui, sobre
+  acompanhamento_series): a análise é de UM serviço; vários serviços aparecem como lista com os mesmos sinais.
+  - **Dia elegível**: dia em que a linha de base programa o serviço; dia com produção; ou, depois do fim previsto e
+    com o serviço incompleto, dia útil do calendário padrão. Quebra prevista não é elegível. Hoje só conta depois do
+    lançamento; depois de concluído, só os dias com produção.
+  - **Média de 15 dias**: realizado nos últimos 15 dias elegíveis ÷ esses dias (dia parado conta zero).
+  - **Atraso previsto** = fim projetado − fim do plano, em dias corridos (positivo é atraso). O fim projetado consome
+    o saldo no ritmo da média, andando pelos dias elegíveis futuros (começou antes do início previsto: dias úteis até
+    lá). Ao lado, a variação contra a mesma conta 15 dias elegíveis atrás. Sem produção nos 15 dias: "parado" (ou
+    "não começou"), sem data inventada. A Situação (atrasado, em risco, no prazo) é outra regra, pela posição
+    acumulada.
+  - **Pares real | previsto**: Acumulado (até o fim do período) e Período. **Produtividade** = realizado ÷
+    equipes-dia, contra a meta.
+  - **Do plano ao real** (o período, em quantidade, sempre fecha): Plano → Dia parado (plano de dia sem produção) →
+    Já concluído (plano depois da conclusão) → Dia a mais (produção em dia sem plano) → Equipe a mais/a menos (equipes que trabalharam × equipes do plano no
+    dia, o pico de equipes simultâneas) → Plano acima/abaixo da meta (coeficiente, dia parcial) → Meta das equipes →
+    Rendimento (real − meta × equipes) → Real. Sem meta, a régua é o plano por equipe.
+  - **Rendimento por equipe ou encarregado** (acao performance, com servico_id e por): cada equipe que trabalhou no
+    dia tem a meta de uma equipe; o encarregado leva a parte proporcional ao que lançou com ela no dia. A soma fecha
+    com o degrau Rendimento.
+  No app, a Produção diária e o Serviço são o mesmo painel; no web, Previsto e realizado, Dashboard e Performance.
 - **Encarregado**: com a equipe informada e sem encarregado, o banco grava o encarregado da equipe (produção e
   ficha de viagens). Informe o encarregado só quando for outro. A obra pode desligar o apontamento do encarregado
   (equipes, acao "apontar_encarregado", aponta false): o app de campo passa a pedir só a equipe no lançamento, e a

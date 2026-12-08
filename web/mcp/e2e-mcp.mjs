@@ -1124,6 +1124,67 @@ try {
   )
   await chamar('estoque', { acao: 'excluir_ativo', id: tqDiesel.id, confirmar: true })
 
+  {
+    // painel do serviço (0095): a lista com os sinais, a análise de um serviço (a ponte fecha no real do período) e o
+    // degrau Rendimento aberto por equipe e por encarregado
+    const periodoPainel = { obra_id: O, de: '2026-11-01', ate: ontem }
+    const lista = await chamar('analises', { acao: 'servicos', ...periodoPainel })
+    const lBase = lista.servicos?.find((x) => x.id === sBase.id)
+    check(
+      'analises.servicos: a lista traz a Base com o prazo, os pares e a perda do período',
+      lBase?.acumulado?.real === 150 &&
+        lBase.do_periodo?.real === 150 &&
+        typeof lBase.prazo?.leitura === 'string' &&
+        lBase.perda_do_periodo?.plano === lBase.do_periodo.previsto,
+      JSON.stringify(lBase).slice(0, 300)
+    )
+    const umServ = await chamar('analises', {
+      acao: 'servicos',
+      ...periodoPainel,
+      servico_id: sBase.id
+    })
+    const passos = umServ.do_plano_ao_real?.passos ?? []
+    const fechaEm = passos
+      .filter((p) => p.tipo !== 'nivel')
+      .reduce((a, p) => a + p.valor, passos[0]?.valor ?? 0)
+    check(
+      'analises.servicos com servico_id: a ponte do plano ao real fecha no realizado do período',
+      passos[0]?.degrau === 'plano' &&
+        passos.at(-1)?.degrau === 'real' &&
+        Math.abs(fechaEm - 150) < 1e-6 &&
+        umServ.do_periodo?.real === 150 &&
+        umServ.servico?.meta_por_equipe > 0,
+      JSON.stringify(passos)
+    )
+    const perfEq = await chamar('analises', {
+      acao: 'performance',
+      ...periodoPainel,
+      servico_id: sBase.id
+    })
+    const perfEnc = await chamar('analises', {
+      acao: 'performance',
+      ...periodoPainel,
+      servico_id: sBase.id,
+      por: 'encarregado'
+    })
+    const rendPonte = passos.find((p) => p.degrau === 'rendimento')?.valor ?? 0
+    check(
+      'analises.performance: o rendimento por equipe e por encarregado fecha com a ponte',
+      perfEq.rendimento?.fecha === true &&
+        perfEq.donos?.length === 1 &&
+        perfEq.donos[0].nome === 'Equipe A' &&
+        perfEnc.donos?.[0]?.id === enc.id &&
+        Math.abs(perfEnc.rendimento.total - rendPonte) < 1e-6,
+      JSON.stringify({ eq: perfEq.donos, enc: perfEnc.donos, rendPonte })
+    )
+    const semServ = await tentar('analises', { acao: 'performance', obra_id: O })
+    check(
+      'analises.performance sem serviço pede o servico_id',
+      semServ.erro && /servico_id/.test(semServ.texto),
+      semServ.texto.slice(0, 100)
+    )
+  }
+
   // ── 8. Alertas ─────────────────────────────────────────────────────────────────────────────────
   // chave estável: a rodada seguinte não recria; silenciado continua calado; "sem foto" é um por serviço
   const recalc = async () =>
