@@ -13,13 +13,16 @@ import { useDashboardFiltrosStore } from '@/features/acompanhamento/stores/dashb
 export function BarraPeriodo({
   servicos,
   todos = 'Todos os serviços',
-  semTodos = false
+  semTodos = false,
+  servicoPadrao = null
 }: {
   /** a lista de serviços do filtro; sem ela, só o período */
   servicos?: { valor: string; rotulo: string }[]
   todos?: string
-  /** a tela precisa de um serviço (Performance): sem o botão Limpar */
+  /** a tela precisa de um serviço (Performance): sem a opção "todos" e sem o botão Limpar */
   semTodos?: boolean
+  /** o serviço mostrado quando nenhum foi escolhido (só com semTodos); não muda a escolha das outras telas */
+  servicoPadrao?: string | null
 }): ReactNode {
   const periodo = useDashboardFiltrosStore((s) => s.periodo)
   const setPeriodo = useDashboardFiltrosStore((s) => s.setPeriodo)
@@ -59,8 +62,9 @@ export function BarraPeriodo({
             rotulo="Serviço"
             todos={todos}
             opcoes={servicos}
-            valor={servicoItemId}
+            valor={servicoItemId ?? (semTodos ? servicoPadrao : null)}
             aoMudar={setServicoItem}
+            semTodos={semTodos}
           />
           {servicoItemId && !semTodos ? (
             <Button variant="ghost" size="sm" onClick={() => setServicoItem(null)}>

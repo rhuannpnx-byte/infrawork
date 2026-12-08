@@ -189,7 +189,8 @@ export function FiltroUnico({
   valor,
   aoMudar,
   todos = 'Todos',
-  largura = 280
+  largura = 280,
+  semTodos = false
 }: {
   rotulo: string
   opcoes: Opcao[]
@@ -197,6 +198,8 @@ export function FiltroUnico({
   aoMudar: (valor: string | null) => void
   todos?: string
   largura?: number
+  /** a escolha é obrigatória: a lista não tem a opção "todos" */
+  semTodos?: boolean
 }): ReactNode {
   const [aberto, setAberto] = useState(false)
   const [busca, setBusca] = useState('')
@@ -272,7 +275,7 @@ export function FiltroUnico({
           />
         </div>
         <div role="listbox" className="max-h-[300px] overflow-auto p-1">
-          {busca ? null : item(null, todos)}
+          {busca || semTodos ? null : item(null, todos)}
           {visiveis.length === 0 ? (
             <div className="px-2 py-3 text-sm text-text-muted">Nada com esse nome.</div>
           ) : null}

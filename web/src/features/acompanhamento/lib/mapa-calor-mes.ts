@@ -35,3 +35,15 @@ export function nomeDoMes(ym: string): string {
   const [y, m] = ym.split('-').map(Number)
   return `${MESES[m - 1]} de ${y}`
 }
+
+/** Os dias (ISO) de um período, inclusive as pontas. */
+export function diasDoPeriodo(de: string, ate: string): string[] {
+  const out: string[] = []
+  const cur = new Date(de + 'T00:00:00Z')
+  const fim = new Date(ate + 'T00:00:00Z')
+  for (let guarda = 0; cur <= fim && guarda < 1000; guarda++) {
+    out.push(cur.toISOString().slice(0, 10))
+    cur.setUTCDate(cur.getUTCDate() + 1)
+  }
+  return out
+}

@@ -83,7 +83,8 @@ function pontosDaCurva(c: Curva, hoje: string): PontoCurvaS[] {
 /** O produzido por equipe em cada dia (ou semana), para os blocos do gráfico de ritmo. */
 function blocosPorDia(
   linhas: ProducaoEnriquecida[],
-  porSemana: boolean
+  porSemana: boolean,
+  por: 'equipe' | 'encarregado' = 'equipe'
 ): Map<string, { id: string; nome: string; q: number }[]> {
   const chave = (d: string): string => {
     if (!porSemana) return d
@@ -98,8 +99,12 @@ function blocosPorDia(
     const k = chave(l.data)
     const porEq = m.get(k) ?? new Map()
     m.set(k, porEq)
-    const id = l.equipe_id ?? ''
-    const b = porEq.get(id) ?? { id, nome: l.equipe_display_nome ?? 'Sem equipe', q: 0 }
+    const id = (por === 'equipe' ? l.equipe_id : l.encarregado_id) ?? ''
+    const nome =
+      por === 'equipe'
+        ? (l.equipe_display_nome ?? 'Sem equipe')
+        : (l.encarregado_display_nome ?? 'Sem encarregado')
+    const b = porEq.get(id) ?? { id, nome, q: 0 }
     b.q += q
     porEq.set(id, b)
   }
@@ -339,15 +344,19 @@ export function Ponte({ an }: { an: AnaliseServico }): ReactNode {
 export function Ritmo({
   an,
   linhas,
-  destaque
+  destaque,
+  por = 'equipe'
 }: {
   an: AnaliseServico
   linhas: ProducaoEnriquecida[]
+  /** a equipe (ou o encarregado) em foco; '' é "sem equipe" */
   destaque?: string | null
+  /** os blocos de cada dia: por equipe ou por encarregado */
+  por?: 'equipe' | 'encarregado'
 }): ReactNode {
   const porSemana = an.ritmo.length > 60
   const colunas: ColunaRitmo[] = useMemo(() => {
-    const blocos = blocosPorDia(linhas, porSemana)
+    const blocos = blocosPorDia(linhas, porSemana, por)
     const base = porSemana ? ritmoPorSemana(an.ritmo) : an.ritmo
     return base.map((c) => {
       const b = blocos.get(c.d)
@@ -361,7 +370,7 @@ export function Ritmo({
         blocos: b && Math.abs(soma - c.real) <= Math.max(1e-6, c.real * 1e-6) ? b : undefined
       }
     })
-  }, [an.ritmo, linhas, porSemana])
+  }, [an.ritmo, linhas, porSemana, por])
   const media = an.atraso.media
   const diasPlano = an.ritmo.filter((d) => d.plano > 0)
   const planoDia = diasPlano.length

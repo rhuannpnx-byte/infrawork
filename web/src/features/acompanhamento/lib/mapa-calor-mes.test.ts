@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { diasDoMes, mesesDosDias, nomeDoMes } from './mapa-calor-mes'
+import { diasDoMes, diasDoPeriodo, mesesDosDias, nomeDoMes } from './mapa-calor-mes'
 
 describe('mapa de calor por mês de calendário', () => {
   it('lista os meses do período, do mais antigo ao mais recente', () => {
@@ -21,5 +21,15 @@ describe('mapa de calor por mês de calendário', () => {
   it('nome do mês por extenso', () => {
     expect(nomeDoMes('2026-11')).toBe('novembro de 2026')
     expect(nomeDoMes('2027-03')).toBe('março de 2027')
+  })
+
+  it('os dias do período, com as pontas e a virada de mês', () => {
+    expect(diasDoPeriodo('2026-11-29', '2026-12-02')).toEqual([
+      '2026-11-29',
+      '2026-11-30',
+      '2026-12-01',
+      '2026-12-02'
+    ])
+    expect(diasDoPeriodo('2026-12-02', '2026-12-01')).toEqual([])
   })
 })
