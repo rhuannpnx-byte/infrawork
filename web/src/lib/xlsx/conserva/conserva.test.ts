@@ -549,7 +549,7 @@ describe('importar a planilha de produção', () => {
       /Data em branco: vale a da linha de cima \(20\/05\/2026\)/
     )
     expect(l4[0]!.avisos.join(' ')).toMatch(/"EQ\. 05" lido como "EQ\.05"/)
-    expect(l4[1]!.avisos.join(' ')).toMatch(/A planilha dá 0 ha; o InfraWork calcula 2 ha/)
+    expect(l4[1]!.avisos.join(' ')).toMatch(/A planilha dá 0 ha; o sistema calcula 2 ha/)
     expect(l4[0]!.registro).toMatchObject({
       equipe_id: 'e5',
       equipamento_id: null,

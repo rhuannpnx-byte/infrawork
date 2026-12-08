@@ -11,6 +11,7 @@ import {
   estiloTexto,
   estiloTitulo
 } from './styles'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 export const ABA_INSTRUCOES = 'Instruções'
 export const ABA_EXEMPLO = 'Exemplo'
@@ -74,7 +75,7 @@ export async function buildTemplateWorkbook(
   } = {}
 ): Promise<Blob> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   wb.created = new Date()
 
   // ─── Listas (oculta) — fonte das validações de lista ───────────────────
@@ -105,7 +106,7 @@ export async function buildTemplateWorkbook(
   estiloTitulo(wsI.getCell('A1'))
   wsI.getRow(1).height = 30
   wsI.mergeCells('A2:E2')
-  wsI.getCell('A2').value = `InfraWork · modelo ${spec.versao} · não altere os nomes das colunas`
+  wsI.getCell('A2').value = `${nomeDoSistema()} · modelo ${spec.versao} · não altere os nomes das colunas`
   estiloTexto(wsI.getCell('A2'), { size: 9, cor: COR.campoFg })
 
   const info: Array<[string, string]> = [

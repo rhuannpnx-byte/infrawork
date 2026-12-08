@@ -1012,7 +1012,7 @@ function montarLinha(
     }
     if (lados.length > 1 && (layout === 'extensao' || layout === 'extensao_lados'))
       avisos.push(
-        `Sentido "${l.sentido}": um lançamento por lado; a planilha conta a extensão uma vez, o InfraWork conta em cada lado.`
+        `Sentido "${l.sentido}": um lançamento por lado; a planilha conta a extensão uma vez, o sistema conta em cada lado.`
       )
     // área num lado que o sentido não diz (a fórmula do lado ficou na linha): vale o sentido
     if (layout === 'area_lado' && lados.length)
@@ -1263,7 +1263,7 @@ function compararComPlanilha(
   const tol = u === 'ha' ? 0.0001 : u === 'm' ? 0.01 : 0.0005
   if (Math.abs(original - calc) > tol)
     avisos.push(
-      `A planilha dá ${fmt(original, 4)} ${u}; o InfraWork calcula ${fmt(calc, 4)} ${u}${motivoDiferenca(a, l, lado, original, calc)}.`
+      `A planilha dá ${fmt(original, 4)} ${u}; o sistema calcula ${fmt(calc, 4)} ${u}${motivoDiferenca(a, l, lado, original, calc)}.`
     )
 }
 

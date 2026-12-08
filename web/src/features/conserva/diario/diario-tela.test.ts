@@ -345,7 +345,7 @@ describe('formulário do dia', () => {
     expect(pend?.texto).toMatch(/faltam 3 fotos: envie de novo para completar/)
     const sem = frasePorTentativa({ ...base, fotos_sem_arquivo: 1 })
     expect(sem?.tom).toBe('warn')
-    expect(sem?.texto).toMatch(/Uma foto do diário estava sem o arquivo no InfraWork e não foi/)
+    expect(sem?.texto).toMatch(/Uma foto do diário estava sem o arquivo no sistema e não foi/)
   })
 
   it('o número do campo é o texto da máscara ("1234,5", sem milhar)', () => {

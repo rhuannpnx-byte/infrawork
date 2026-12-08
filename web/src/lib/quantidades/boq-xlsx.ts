@@ -13,6 +13,7 @@ import ExcelJS from 'exceljs'
 import { marcadorToMetros, parseMarcador, type TrechoCtx } from '@/lib/format/posicao'
 import { type TrechoUnidadeConfig } from './grade'
 import { faixasDosPontos, type SegmentoValores } from './segmentos'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 export type LayoutAba = 'ponto' | 'faixa' | 'areas'
 
@@ -504,7 +505,7 @@ export async function gerarPlanilhaQuantidades(opts: {
   locais: LocalPlanilha[]
 }): Promise<Blob> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   const usados = new Set<string>(['servicos', 'areas'])
   const estilo = (ws: ExcelJS.Worksheet, headers: string[], linha: number): void => {
     headers.forEach((h, i) => {

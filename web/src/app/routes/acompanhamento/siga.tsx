@@ -105,7 +105,7 @@ function Inner(): ReactNode {
         ) : !capacidades.integracao_siga ? (
           <Vazio>
             A integração com o SIGA não está habilitada para esta empresa. A produção desta obra é
-            lançada no InfraWork.
+            lançada no sistema.
           </Vazio>
         ) : vinculo.error ? (
           <ErroConsulta
@@ -185,7 +185,7 @@ function Projeto({ obraId, vinculo }: { obraId: string; vinculo: VinculoSiga | n
     const ok = await confirm({
       title: 'Desfazer o vínculo com o SIGA?',
       description:
-        'A produção que veio do SIGA e os vínculos de serviço, equipe, encarregado e local saem desta obra. Os lançamentos continuam no SIGA, e a obra volta a ser lançada no InfraWork.',
+        'A produção que veio do SIGA e os vínculos de serviço, equipe, encarregado e local saem desta obra. Os lançamentos continuam no SIGA, e a obra volta a ser lançada no sistema.',
       confirmLabel: 'Desfazer o vínculo',
       variant: 'danger'
     })
@@ -514,7 +514,7 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
           variant="secondary"
           disabled={acao.isPending}
           onClick={trazer}
-          title="Cria no InfraWork as equipes e os encarregados do SIGA que ainda não existem, já vinculados"
+          title="Cria no sistema as equipes e os encarregados do SIGA que ainda não existem, já vinculados"
         >
           <UsersRound size={12} /> Trazer equipes e encarregados do SIGA
         </Button>
@@ -550,7 +550,7 @@ function DePara({ obraId }: { obraId: string }): ReactNode {
                 {aba === 'servico' ? (
                   <th
                     className="px-2 py-2 text-right font-semibold"
-                    title="Quantidade no InfraWork = quantidade do SIGA × fator"
+                    title="Quantidade no sistema = quantidade do SIGA × fator"
                   >
                     Fator
                   </th>

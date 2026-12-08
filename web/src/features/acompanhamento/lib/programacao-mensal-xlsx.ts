@@ -10,6 +10,7 @@
 
 import ExcelJS from 'exceljs'
 import infraworkIcon from '@/assets/infrawork-icon.png'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 export interface ProgMensalDia {
   dia: number
@@ -80,7 +81,7 @@ const thin = (argb: string): Partial<ExcelJS.Border> => ({ style: 'thin', color:
 
 export async function gerarProgramacaoMensalXlsx(input: ProgramacaoMensalInput): Promise<Blob> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   wb.created = new Date()
 
   const nDias = input.dias.length
@@ -118,7 +119,7 @@ export async function gerarProgramacaoMensalXlsx(input: ProgramacaoMensalInput):
     })
   } catch {
     // Sem logo se o fetch falhar — não bloqueia a geração.
-    logoCell.value = 'InfraWork'
+    logoCell.value = nomeDoSistema()
     logoCell.font = { bold: true, size: 14, color: { argb: AZUL } }
     logoCell.alignment = { vertical: 'middle', horizontal: 'center' }
   }

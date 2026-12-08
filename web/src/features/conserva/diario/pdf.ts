@@ -29,6 +29,7 @@ import {
   nomeMes,
   mesDoDia
 } from './regras'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 export interface RdoFotoPdf {
   /** data URL (ou endereço) da imagem já reduzida; null = não foi possível carregar */
@@ -280,7 +281,7 @@ function paginaRdo(r: RdoPdf, cab: CabecalhoRdo, primeira: boolean): string {
     <div class="duas"><div class="bloco"><h2>Ocorrências</h2>${paragrafo(r.ocorrencias)}</div><div class="bloco"><h2>Comentários</h2>${paragrafo(r.comentarios)}</div></div>
     ${blocoFotos(r)}
     ${blocoAssinaturas()}
-    <footer class="rodape">${esc(`${tituloRdo(r.numero)} de ${nomeMes(mesDoDia(r.data))} · ${obra} · gerado pelo InfraWork em ${dataHoraBR(cab.geradoEm)}`)}</footer>
+    <footer class="rodape">${esc(`${tituloRdo(r.numero)} de ${nomeMes(mesDoDia(r.data))} · ${obra} · gerado pelo ${nomeDoSistema()} em ${dataHoraBR(cab.geradoEm)}`)}</footer>
   </section>`
 }
 
@@ -305,7 +306,7 @@ function sumario(
       <div class="cab-dir"><div class="numero">${esc(`${dataBR(periodo.de)} a ${dataBR(periodo.ate)}`)}</div><div class="dia">${esc(rdos.length === 1 ? '1 diário aprovado' : `${rdos.length} diários aprovados`)}</div></div></header>
     <table class="ident"><tbody><tr><th>Obra</th><td>${esc(obra)}</td></tr>${cab.contratos.length ? `<tr><th>${cab.contratos.length > 1 ? 'Contratos' : 'Contrato'}</th><td>${esc(cab.contratos.join('; '))}</td></tr>` : ''}</tbody></table>
     <div class="bloco"><h2>Sumário</h2><table><thead><tr><th>Diário</th><th>Data</th><th>Dia</th><th class="num">Atividades</th><th class="num">Pessoas</th><th class="num">Chuva</th><th class="num">Fotos</th></tr></thead><tbody>${linhas}</tbody></table></div>
-    <footer class="rodape">${esc(`Gerado pelo InfraWork em ${dataHoraBR(cab.geradoEm)}`)}</footer>
+    <footer class="rodape">${esc(`Gerado pelo ${nomeDoSistema()} em ${dataHoraBR(cab.geradoEm)}`)}</footer>
   </section>`
 }
 

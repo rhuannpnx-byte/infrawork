@@ -723,7 +723,7 @@ export function ImportarQuantidadesDialog({
                   <thead>
                     <tr className={CABECALHO}>
                       <th className="px-2 py-1.5">Na planilha</th>
-                      <th className="w-[300px] px-2 py-1.5">Local no InfraWork</th>
+                      <th className="w-[300px] px-2 py-1.5">Local no sistema</th>
                       <th className="w-[170px] px-2 py-1.5">Unidade do novo eixo</th>
                     </tr>
                   </thead>

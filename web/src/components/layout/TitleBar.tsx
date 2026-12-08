@@ -20,7 +20,8 @@ import { Dropdown, DropdownItem, DropdownLabel, DropdownSeparator } from '@/comp
 import { IconButton } from '@/components/ui/IconButton'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { cn } from '@/lib/utils'
-import infraworkIcon from '@/assets/infrawork-icon.png'
+import { MarcaIcone } from './MarcaIcone'
+import { useNomeDoSistema } from '@/lib/marca/useMarca'
 import { PontoEstado, TokensIADialog } from '@/features/gerencial/modals/TokensIADialog'
 import { useStatusMcp } from '@/features/gerencial/hooks/mcp'
 
@@ -32,6 +33,7 @@ export function TitleBar(): ReactNode {
   const openModal = useUIStore((s) => s.openModal)
   const toggleSidebar = useUIStore((s) => s.toggleSidebar)
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
+  const nomeSistema = useNomeDoSistema()
 
   return (
     <header className="h-12 shrink-0 bg-bg-menu border-b border-border flex items-center gap-2 px-2 min-w-0">
@@ -48,9 +50,9 @@ export function TitleBar(): ReactNode {
         onClick={() => navigateActiveTab('/')}
         className="flex items-center pr-1 shrink-0 rounded"
         title="Início"
-        aria-label="InfraWork: ir para o início"
+        aria-label={`${nomeSistema}: ir para o início`}
       >
-        <img src={infraworkIcon} alt="" className="h-7 w-7 select-none" draggable={false} />
+        <MarcaIcone />
       </button>
 
       <ScopePill />

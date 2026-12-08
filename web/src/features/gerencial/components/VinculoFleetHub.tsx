@@ -86,7 +86,7 @@ export function VinculoFleetHub({
         O número é a quantidade de veículos ativos. O vínculo é gravado na hora, sem precisar
         salvar.{' '}
         {vinculadas.length
-          ? 'As viagens desta obra mostram os veículos das obras marcadas e os cadastrados no InfraWork.'
+          ? 'As viagens desta obra mostram os veículos das obras marcadas e os cadastrados no sistema.'
           : 'Sem vínculo, as viagens mostram toda a frota da empresa.'}
       </p>
     </div>

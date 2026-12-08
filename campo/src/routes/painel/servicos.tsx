@@ -95,7 +95,7 @@ function Servicos({ p }: { p: CatPainel }) {
       {lista.length === 0 ? (
         <p className="py-8 text-center text-sm text-on-surface-dim">
           {(p.servicos ?? []).length === 0
-            ? 'Esta lista mostra os serviços da linha de base vigente, e a obra ainda não tem uma. Aprove a linha de base no InfraWork Web.'
+            ? 'Esta lista mostra os serviços da linha de base vigente, e a obra ainda não tem uma. Aprove a linha de base no sistema web.'
             : busca.trim()
               ? 'Nenhum serviço com esse texto. Confira a busca.'
               : 'Nenhum serviço nesta situação.'}

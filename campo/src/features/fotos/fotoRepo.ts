@@ -88,6 +88,6 @@ export async function deleteFoto(id: string): Promise<void> {
   const foto = await db.out_foto.get(id)
   if (!foto) return
   if (foto.syncStatus === 'SYNCING') throw new Error('Foto em envio, aguarde')
-  if (foto.syncStatus === 'SYNCED') throw new Error('Foto já enviada: exclua pelo InfraWork Web.')
+  if (foto.syncStatus === 'SYNCED') throw new Error('Foto já enviada: exclua pelo sistema web.')
   await db.out_foto.delete(id)
 }

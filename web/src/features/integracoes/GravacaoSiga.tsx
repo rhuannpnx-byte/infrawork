@@ -26,7 +26,7 @@ const MODOS: Array<{ valor: ModoGravacaoSiga; rotulo: string; titulo: string }> 
   {
     valor: 'desligada',
     rotulo: 'Desligada',
-    titulo: 'O InfraWork não grava no SIGA'
+    titulo: 'O sistema não grava no SIGA'
   },
   {
     valor: 'simulacao',
@@ -398,7 +398,7 @@ export function GravacaoSiga({
                                 const ok = await confirm({
                                   title: 'Desistir deste envio?',
                                   description:
-                                    'O SIGA é a verdade. O lançamento que nunca chegou ao SIGA é excluído do InfraWork; o que já existe lá volta, na próxima leitura, a ser o que está lá.',
+                                    'O SIGA é a verdade. O lançamento que nunca chegou ao SIGA é excluído do sistema; o que já existe lá volta, na próxima leitura, a ser o que está lá.',
                                   confirmLabel: 'Desistir do envio',
                                   variant: 'danger'
                                 })

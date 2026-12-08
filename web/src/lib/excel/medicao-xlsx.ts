@@ -10,6 +10,7 @@ import type {
   CargaEquipamentoServico,
   QuadroViagens
 } from '@/features/acompanhamento/lib/qdm-viagens'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 export interface MedicaoExportRow {
   tipo: 'servico' | 'indireto'
@@ -630,7 +631,7 @@ function abaFotos(wb: ExcelJS.Workbook, p: MedicaoExportPayload): void {
 
 export async function gerarMedicaoXlsx(payload: MedicaoExportPayload): Promise<Blob> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   wb.created = new Date()
 
   abaMedicao(wb, payload)

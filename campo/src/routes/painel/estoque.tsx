@@ -127,7 +127,7 @@ function Estoque({
       <Secao titulo="Tanques e depósitos">
         {estoque.ativos.length === 0 ? (
           <p className="text-sm text-on-surface-dim">
-            Nenhum tanque ou depósito em uso na obra. O cadastro fica no InfraWork Web, em Acompanhamento › Estoque.
+            Nenhum tanque ou depósito em uso na obra. O cadastro fica no sistema web, em Acompanhamento › Estoque.
           </p>
         ) : (
           <ul className="space-y-2">

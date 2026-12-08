@@ -759,7 +759,7 @@ export function frasePorTentativa(externo: DiarioExterno | null | undefined): {
       tom: semArquivo > 0 ? 'warn' : 'success',
       texto: `${gravado}.${
         semArquivo > 0
-          ? ` ${semArquivo === 1 ? 'Uma foto do diário estava' : `${semArquivo} fotos do diário estavam`} sem o arquivo no InfraWork e não ${semArquivo === 1 ? 'foi' : 'foram'}.`
+          ? ` ${semArquivo === 1 ? 'Uma foto do diário estava' : `${semArquivo} fotos do diário estavam`} sem o arquivo no sistema e não ${semArquivo === 1 ? 'foi' : 'foram'}.`
           : ''
       }`
     }

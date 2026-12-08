@@ -35,7 +35,7 @@ export function RequireConserva({
     ? {
         titulo: 'Conserva não habilitada',
         texto:
-          'A empresa não tem a conserva rodoviária ligada. Fale com o suporte do InfraWork para habilitar.'
+          'A empresa não tem a conserva rodoviária ligada. Fale com o suporte do sistema para habilitar.'
       }
     : modalidade.data !== 'conserva'
       ? {

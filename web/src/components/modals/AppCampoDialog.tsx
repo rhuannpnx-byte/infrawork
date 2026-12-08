@@ -11,9 +11,14 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { URL_APP_CAMPO } from '@/config/app-campo'
+import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { linkDoAppDeCampo, useEmpresaComLink } from '@/features/gerencial/layout/hooks'
 import { cn } from '@/lib/utils'
 
-/** Janela do menu do usuário com o QR code do endereço do app de campo, para abrir e instalar no celular. */
+/**
+ * Janela do menu do usuário com o QR code do endereço do app de campo, para abrir e instalar no celular. No ambiente
+ * de uma empresa o endereço é o link dela (/e/<slug>): o app já abre com o layout e o ícone da empresa.
+ */
 export default function AppCampoDialog({
   open,
   onOpenChange
@@ -21,11 +26,14 @@ export default function AppCampoDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }): ReactNode {
-  const enderecoCurto = URL_APP_CAMPO.replace(/^https?:\/\//, '').replace(/\/$/, '')
+  const { empresaId } = useCurrentScope()
+  const slug = useEmpresaComLink(empresaId).data?.slug
+  const endereco = slug ? linkDoAppDeCampo(slug) : URL_APP_CAMPO
+  const enderecoCurto = endereco.replace(/^https?:\/\//, '').replace(/\/$/, '')
 
   const copiar = (): void => {
     void navigator.clipboard
-      ?.writeText(URL_APP_CAMPO)
+      ?.writeText(endereco)
       .then(() => toast.success('Endereço do app copiado.'))
       .catch(() => toast.error('Não foi possível copiar. Selecione o endereço e copie.'))
   }
@@ -41,14 +49,14 @@ export default function AppCampoDialog({
       </DialogHeader>
       <DialogBody className="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
         <QrCode
-          texto={URL_APP_CAMPO}
+          texto={endereco}
           rotulo={`QR code do endereço do app de campo: ${enderecoCurto}`}
           className="w-44 shrink-0 sm:w-48"
         />
         <div className="min-w-0 flex-1 space-y-3 text-sm text-text">
           <ol className="list-decimal space-y-1.5 pl-4 marker:font-mono marker:text-text-dim">
             <li>Aponte a câmera do celular para o código e abra o endereço.</li>
-            <li>Entre com o mesmo e-mail e a mesma senha do InfraWork.</li>
+            <li>Entre com o mesmo e-mail e a mesma senha do sistema web.</li>
             <li>
               Instale na tela inicial: no Android, toque em <strong>Instalar</strong> (Chrome); no
               iPhone, use <strong>Compartilhar › Adicionar à Tela de Início</strong> (Safari).
@@ -59,7 +67,7 @@ export default function AppCampoDialog({
           </p>
           <div className="flex items-center gap-1.5 rounded border border-border bg-bg px-2 py-1.5">
             <a
-              href={URL_APP_CAMPO}
+              href={endereco}
               target="_blank"
               rel="noreferrer"
               className="min-w-0 flex-1 truncate font-mono text-xs text-accent hover:underline"
@@ -77,7 +85,7 @@ export default function AppCampoDialog({
               <Copy size={13} />
             </Button>
             <a
-              href={URL_APP_CAMPO}
+              href={endereco}
               target="_blank"
               rel="noreferrer"
               aria-label="Abrir o app de campo numa nova aba"

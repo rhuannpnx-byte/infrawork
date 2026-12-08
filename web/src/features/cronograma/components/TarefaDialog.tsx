@@ -1000,7 +1000,7 @@ function Conteudo({
                       <div className="flex items-center gap-2 rounded border border-warn/40 bg-warn/10 px-2 py-1.5 text-xs text-warn">
                         <span className="flex-1">
                           Esta tarefa está com a produtividade alterada (× {fmtNum(coefN, 'auto')}),
-                          resto de um arraste antigo do término. No InfraWork a produção é a da
+                          resto de um arraste antigo do término. No sistema a produção é a da
                           composição × equipes.
                         </span>
                         <Button

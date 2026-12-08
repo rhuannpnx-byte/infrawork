@@ -8,6 +8,7 @@ export const ROTAS = [
   '/gerencial/frota',
   '/gerencial/integracoes',
   '/gerencial/permissoes',
+  '/gerencial/layout',
   '/orcamento',
   '/orcamento/obra',
   '/orcamento/obra/plan-orc',

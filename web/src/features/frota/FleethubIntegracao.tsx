@@ -250,7 +250,7 @@ function ConectarDialog({
           </Campo>
           <p className="text-sm text-text-muted">
             O login é testado antes de salvar. A senha fica cifrada no servidor e não é exibida de
-            novo; o InfraWork só lê a lista de equipamentos.
+            novo; o sistema só lê a lista de equipamentos.
           </p>
         </DialogBody>
         <DialogFooter>

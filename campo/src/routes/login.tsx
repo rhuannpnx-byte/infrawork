@@ -6,6 +6,8 @@ import { Input } from '@/core/ui/Input'
 import { useAuth } from '@/features/auth/useAuth'
 import { useIsAuthenticated, useSession, useTokenValid } from '@/core/auth/SessionStore'
 import { SeletorTema } from '@/features/common/SeletorTema'
+import { MarcaIcone } from '@/features/marca/MarcaVisual'
+import { useMarca } from '@/lib/marca/useMarca'
 
 /**
  * Tela de entrada: a marca no topo, a folha com o formulário (campos e botão de 48 px) e a escolha do tema.
@@ -17,6 +19,7 @@ export function LoginRoute() {
   const tokenValid = useTokenValid()
   const session = useSession()
   const navigate = useNavigate()
+  const marca = useMarca().marca
   const { login, loading, error } = useAuth()
   // entrar de novo (sessão expirada): o e-mail de quem estava no aparelho já vem preenchido
   const [email, setEmail] = useState(() => session?.userEmail ?? '')
@@ -56,8 +59,10 @@ export function LoginRoute() {
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
       <header className="flex flex-col items-center px-6 pb-6 pt-10 pt-safe-plus-3">
-        <img src="/icon-288.webp" alt="" decoding="async" className="h-28 w-28" />
-        <h1 className="mt-2 text-xl font-semibold text-on-surface">InfraWork Campo</h1>
+        <MarcaIcone className="h-28 w-28" />
+        <h1 className="mt-2 text-xl font-semibold text-on-surface">
+          {marca ? marca.nome : 'InfraWork Campo'}
+        </h1>
         <p className="mt-1 text-center text-sm text-on-surface-dim">
           Produção, viagens e fotos, mesmo sem sinal
         </p>

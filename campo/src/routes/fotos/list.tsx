@@ -78,7 +78,7 @@ export function FotosListRoute() {
               <p className="mt-6 flex w-full items-center justify-center gap-1.5 text-center text-xs text-on-surface-dim">
                 <CheckCircle2 className="h-4 w-4 text-ok" aria-hidden />
                 {contar(syncedCount, 'foto', 'fotos')} já{' '}
-                {plural(syncedCount, 'enviada', 'enviadas')} ao InfraWork Web
+                {plural(syncedCount, 'enviada', 'enviadas')} ao sistema web
               </p>
             )}
           </>
@@ -105,7 +105,7 @@ function EmptyState({ syncedCount }: { syncedCount: number }) {
         <p className="mt-4 font-medium text-on-surface">Nenhuma foto a enviar</p>
         <p className="mt-2 text-sm text-on-surface-dim">
           {syncedCount > 0
-            ? `${contar(syncedCount, 'foto', 'fotos')} já no InfraWork Web. Toque em "Tirar foto" para registrar a próxima.`
+            ? `${contar(syncedCount, 'foto', 'fotos')} já no sistema web. Toque em "Tirar foto" para registrar a próxima.`
             : 'Toque em "Tirar foto" para registrar a primeira foto da obra.'}
         </p>
       </div>

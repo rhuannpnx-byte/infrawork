@@ -86,7 +86,7 @@ export function OAuthConsentimento({ pedido }: { pedido: PedidoOAuth }): ReactNo
     <div className="flex h-screen items-center justify-center bg-bg px-6">
       <div className="w-full max-w-md space-y-4 rounded border border-border bg-bg-panel p-6 text-xs">
         <div className="flex items-center gap-2 text-sm font-semibold text-text">
-          <ShieldCheck size={16} className="text-accent" /> Conectar IA ao InfraWork
+          <ShieldCheck size={16} className="text-accent" /> Conectar IA ao sistema
         </div>
         {erro ? (
           <p className="text-danger" data-testid="oauth-erro">
@@ -97,11 +97,11 @@ export function OAuthConsentimento({ pedido }: { pedido: PedidoOAuth }): ReactNo
         ) : (
           <>
             <p className="text-text">
-              <strong data-testid="oauth-cliente">{cliente}</strong> quer acessar o InfraWork como{' '}
+              <strong data-testid="oauth-cliente">{cliente}</strong> quer acessar o sistema como{' '}
               <strong>{profile?.nome}</strong> ({profile?.email}).
             </p>
             <p className="text-text-muted">
-              A IA poderá ler e alterar o que você pode ler e alterar no InfraWork (orçamento,
+              A IA poderá ler e alterar o que você pode ler e alterar no sistema (orçamento,
               planejamento, acompanhamento), sempre com as suas permissões. Ações que apagam ou
               mexem em muita coisa pedem confirmação. Você pode revogar o acesso a qualquer momento
               no menu do usuário › Conectar IA.

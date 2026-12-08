@@ -3,3 +3,5 @@ node_modules
 supabase/functions
 tsconfig.json
 tsconfig.*.json
+src/lib/marca/cores.ts
+src/lib/marca/local.ts

@@ -26,6 +26,15 @@ de erro do banco explicam a regra violada — repasse-as ao usuário em vez de t
   isso). A troca da própria senha é só na tela do próprio usuário: você não troca a senha de quem está conectado.
   Quem entra no app com o usuário do SIGA não tem senha no InfraWork (troca no SIGA).
 
+## Layout da empresa (Gerencial › Layout)
+- Cada empresa pode trocar a cor predominante, a logo, o ícone e o nome que os usuários dela veem no web e no app de
+  campo (aba do navegador, tela de entrada, ícone do celular). Sem nada gravado vale o padrão do sistema. Só o
+  administrador altera, e só pela tela (as imagens são preparadas no navegador): você não altera o layout. A
+  configuração pode ser lida em **consultar** (empresa_marca).
+- Toda empresa tem um link próprio, /e/<slug> (empresas.slug), no web e no app de campo: abre com o layout dela,
+  inclusive a tela de entrada, e é o endereço do QR code do app de campo. O link nasce com a empresa e não muda com o
+  nome.
+
 ## Ordem para montar uma obra do zero
 Para saber o que falta numa obra que já existe, use **obras.prontidao**: lista as etapas abaixo com a situação
 (ok, pendente, aviso, opcional), o resumo e os itens pendentes (ex.: serviços sem composição, equipes sem encarregado,

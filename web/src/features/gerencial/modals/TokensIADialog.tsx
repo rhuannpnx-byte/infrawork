@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Bot, Copy, KeyRound, RefreshCw, Server, ShieldCheck } from 'lucide-react'
+import { useNomeDoSistema } from '@/lib/marca/useMarca'
 import {
   Dialog,
   DialogBody,
@@ -101,6 +102,7 @@ function Instrucoes({
   oauth: Estado
 }): ReactNode {
   const tk = token ?? 'iwk_SEU_TOKEN'
+  const nomeSistema = useNomeDoSistema()
   const semToken = !token ? (
     <p className="text-text-muted">Gere um token abaixo: ele entra sozinho no texto para copiar.</p>
   ) : null
@@ -121,11 +123,11 @@ function Instrucoes({
               Claude.ai ou Claude Desktop › Configurações › Conectores › Adicionar conector
               personalizado.
             </li>
-            <li>Nome: InfraWork. URL do servidor:</li>
+            <li>Nome: {nomeSistema}. URL do servidor:</li>
           </ol>
           <Trecho texto={MCP_URL} oQue="o endereço do servidor" />
           <p className="text-text-muted">
-            Ao conectar, entre com a sua conta do InfraWork e clique em <strong>Permitir</strong>.
+            Ao conectar, entre com a sua conta do sistema e clique em <strong>Permitir</strong>.
           </p>
         </div>
       )
@@ -140,7 +142,7 @@ function Instrucoes({
             <li>URL do servidor MCP (autenticação OAuth):</li>
           </ol>
           <Trecho texto={MCP_URL} oQue="o endereço do servidor" />
-          <p className="text-text-muted">Entre com a sua conta do InfraWork e permita o acesso.</p>
+          <p className="text-text-muted">Entre com a sua conta do sistema e permita o acesso.</p>
         </div>
       )
     case 'claude_code':
@@ -292,11 +294,11 @@ export function TokensIADialog({
       <DialogHeader>
         <DialogTitle>
           <span className="inline-flex items-center gap-1.5">
-            <Bot size={16} aria-hidden /> Conectar IA ao InfraWork
+            <Bot size={16} aria-hidden /> Conectar IA ao sistema
           </span>
         </DialogTitle>
         <DialogDescription>
-          A IA age com as suas permissões no InfraWork. Ações que apagam ou mexem em muita coisa
+          A IA age com as suas permissões no sistema. Ações que apagam ou mexem em muita coisa
           pedem confirmação.
         </DialogDescription>
       </DialogHeader>

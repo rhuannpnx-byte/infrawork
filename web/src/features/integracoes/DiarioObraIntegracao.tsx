@@ -83,7 +83,7 @@ export function DiarioObraIntegracao({ empresaId }: { empresaId: string }): Reac
     const ok = await confirm({
       title: 'Desconectar o sistema de diário?',
       description:
-        'A senha é apagada do servidor e as obras deixam de estar ligadas. Os diários continuam no InfraWork, e o que já foi enviado continua lá.',
+        'A senha é apagada do servidor e as obras deixam de estar ligadas. Os diários continuam no sistema, e o que já foi enviado continua lá.',
       confirmLabel: 'Desconectar',
       variant: 'danger'
     })
@@ -265,7 +265,7 @@ function ConectarContaDialog({
           </Campo>
           <p className="text-sm text-text-muted">
             O login é testado antes de salvar. A senha fica cifrada no servidor e não é exibida de
-            novo. O InfraWork grava lá só o relatório do diário aprovado, na obra que você ligar.
+            novo. O sistema grava lá só o relatório do diário aprovado, na obra que você ligar.
           </p>
         </DialogBody>
         <DialogFooter>

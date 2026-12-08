@@ -17,7 +17,7 @@ export const CAPACIDADES = {
   integracao_siga: {
     rotulo: 'Integração com o SIGA',
     descricao:
-      'A produção e as fotos da empresa vêm do SIGA e o que é lançado no InfraWork é gravado lá.',
+      'A produção e as fotos da empresa vêm do SIGA e o que é lançado no sistema é gravado lá.',
     padrao: false
   },
   conserva: {
@@ -35,7 +35,7 @@ export const CAPACIDADES = {
   diario_obra: {
     rotulo: 'Sistema de diário de obra',
     descricao:
-      'Os diários de obra aprovados no InfraWork podem ser enviados ao sistema externo de diário de obra (diariodeobra.app), com o token da empresa guardado no servidor. O diário em si vale para todas as empresas.',
+      'Os diários de obra aprovados no sistema podem ser enviados ao sistema externo de diário de obra (diariodeobra.app), com o token da empresa guardado no servidor. O diário em si vale para todas as empresas.',
     padrao: false
   }
 } as const satisfies Record<string, DefinicaoCapacidade>

@@ -30,6 +30,7 @@ export const LEGIVEIS: string[] = [
   'encargos_sociais_regime',
   'empresa_capacidade',
   'empresa_permissao',
+  'empresa_marca',
   'encarregado',
   'equipe',
   'fleet_obra',
@@ -159,6 +160,8 @@ export const TABELAS_IGNORADAS: Record<string, string> = {
   integracao_execucao: 'gravada pelos conectores no servidor',
   integracao_login_tentativa: 'gravada pela função de entrada (siga-login) no servidor',
   mcp_token: 'tokens pessoais: criados e revogados só na tela do web',
+  empresa_marca:
+    'layout da empresa (cor, logo, ícone, nome): só o administrador, pela tela Gerencial › Layout, que prepara as imagens no navegador (a IA lê por consultar)',
   orcamento_recalculo_pendente: 'fila interna do banco (processada por recalcular_orcamento)',
   mcp_oauth_cliente: 'registro dinâmico de clientes OAuth (servidor do MCP, /oauth/registrar)',
   mcp_oauth_codigo: 'códigos OAuth (tela de consentimento do web e /oauth/token)'
@@ -362,12 +365,21 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   mcp_token_criar: 'tokens pessoais: só pela tela do web',
   mcp_token_revogar: 'tokens pessoais: só pela tela do web',
   mcp_oauth_cliente_info: 'login OAuth: tela de consentimento do web',
-  mcp_oauth_autorizar: 'login OAuth: tela de consentimento do web'
+  mcp_oauth_autorizar: 'login OAuth: tela de consentimento do web',
+  empresa_slug_base: INTERNA,
+  empresa_slug_livre: INTERNA,
+  marca_atual:
+    'layout da empresa de quem está logado: o web e o app de campo leem ao abrir para guardar no aparelho',
+  marca_salvar:
+    'grava o layout da empresa depois de a tela Gerencial › Layout enviar as imagens ao bucket: não passa pela IA',
+  marca_remover: 'volta ao layout padrão: só pela tela Gerencial › Layout (apaga as imagens no bucket)'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */
 export const FUNCOES_IGNORADAS: Record<string, string> = {
   me: 'perfil da sessão do web; o MCP usa quem_sou',
+  marca:
+    'layout da empresa pelo link (/e/<slug>) e o manifest do app de campo, sem sessão: é a tela de entrada e o ícone do celular, não operação de IA',
   'siga-campo':
     'Carreteiro (terceiro e frota própria) e Parte Diária do SIGA no app de campo (catálogos, os pacotes que o app guarda para lançar sem internet — carreteiro_pacote e parte_diaria_pacote —, conferência, envio com as regras do SIGA, incluído o equipamento de carga da viagem, e a consulta das fichas de frota própria que esperam a parte diária): são lançados pelo apontador no app; a IA lê os documentos por integracoes.documentos',
   'siga-login':

@@ -5,6 +5,7 @@
 
 import ExcelJS from 'exceljs'
 import { XLSX_MIME } from '@/lib/files/download'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 export interface TabelaExportColuna {
   header: string
@@ -216,7 +217,7 @@ function abaExtra(
 
 export async function gerarTabelaXlsx(payload: TabelaXlsxPayload): Promise<Blob> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   wb.created = new Date()
   abaComparativo(wb, payload)
   const usados = new Set<string>(['comparativo'])

@@ -59,6 +59,12 @@ export const MODULES: ModuleConfig[] = [
             label: 'Permissões',
             route: '/gerencial/permissoes',
             requiredRoles: ['god', 'adm']
+          },
+          {
+            icon: 'palette',
+            label: 'Layout',
+            route: '/gerencial/layout',
+            requiredRoles: ['god', 'adm']
           }
         ]
       }

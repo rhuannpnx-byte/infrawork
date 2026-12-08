@@ -32,7 +32,7 @@ export function RequireDiario({ children }: { children: ReactNode }): ReactNode 
       <EmptyState
         icon="notebook-pen"
         title="Esta obra ainda não tem diário"
-        description="Por enquanto, a tela do diário de obra fica na obra de conserva. Em outra obra, ela abre depois que o primeiro diário for feito (pelo assistente do InfraWork, por exemplo)."
+        description="Por enquanto, a tela do diário de obra fica na obra de conserva. Em outra obra, ela abre depois que o primeiro diário for feito (pelo assistente de IA, por exemplo)."
       />
     </div>
   )

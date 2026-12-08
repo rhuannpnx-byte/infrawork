@@ -240,7 +240,7 @@ function Inner(): ReactNode {
                     {o.nome}
                   </option>
                 ))}
-                <option value="manual">Cadastrados no InfraWork</option>
+                <option value="manual">Cadastrados no sistema</option>
               </Select>
             </div>
           ) : null}

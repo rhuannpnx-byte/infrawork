@@ -28,6 +28,7 @@ import {
   type LocalPlanilha,
   type NumeracaoLocal
 } from './layouts'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
@@ -591,7 +592,7 @@ export interface PlanilhaConserva {
 /** O arquivo de um contrato: uma aba por frente (as que não têm lançamento saem com o cabeçalho). */
 export async function gerarPlanilhaConserva(e: EntradaPlanilhaConserva): Promise<PlanilhaConserva> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   wb.created = new Date()
   const usados = new Set<string>()
   const abas: PlanilhaConserva['abas'] = []

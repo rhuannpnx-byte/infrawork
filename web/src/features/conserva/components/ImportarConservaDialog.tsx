@@ -520,7 +520,7 @@ export function ImportarConservaDialog({
 
             <section aria-label="Totais por aba" className="rounded border border-border">
               <h3 className="border-b border-border px-3 py-2 text-md font-semibold text-text">
-                Totais: planilha × InfraWork
+                Totais: planilha × sistema
               </h3>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-sm">

@@ -83,7 +83,7 @@ export function ConectorDiarioDialog({
     const ok = await confirm({
       title: 'Desligar a obra do sistema de diário?',
       description:
-        'Os diários continuam no InfraWork; só o envio para lá deixa de estar disponível até ligar de novo.',
+        'Os diários continuam no sistema; só o envio para lá deixa de estar disponível até ligar de novo.',
       confirmLabel: 'Desligar',
       variant: 'danger'
     })
@@ -101,7 +101,7 @@ export function ConectorDiarioDialog({
       <DialogHeader>
         <DialogTitle>Sistema de diário de obra</DialogTitle>
         <DialogDescription>
-          O diário aprovado no InfraWork é gravado no sistema de diário que a empresa usa, na obra
+          O diário aprovado no sistema é gravado no sistema de diário que a empresa usa, na obra
           ligada aqui.
         </DialogDescription>
       </DialogHeader>
@@ -269,7 +269,7 @@ export function ConectorDiarioDialog({
                                       daqui
                                         ? 'Já ligada a esta obra'
                                         : outra
-                                          ? 'Já ligada a outra obra do InfraWork'
+                                          ? 'Já ligada a outra obra do sistema'
                                           : undefined
                                     }
                                     onClick={() => void vincular(o.id!, o.nome)}

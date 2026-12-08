@@ -57,6 +57,18 @@ export default defineConfig({
     ...(https && hasMkcert
       ? { https: { cert: fs.readFileSync(CERT_PATH), key: fs.readFileSync(KEY_PATH) } }
       : {}),
+    // manifest da empresa (/e/<slug>/manifest.webmanifest): na Vercel é um rewrite do vercel.json para a função marca
+    ...(process.env.VITE_SUPABASE_URL
+      ? {
+          proxy: {
+            '^/e/[a-z0-9-]+/manifest\\.webmanifest$': {
+              target: process.env.VITE_SUPABASE_URL,
+              changeOrigin: true,
+              rewrite: (p: string) => `/functions/v1/marca?slug=${p.split('/')[2]}&o=manifest`,
+            },
+          },
+        }
+      : {}),
   },
   build: {
     outDir: 'dist',

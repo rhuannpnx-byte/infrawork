@@ -6,6 +6,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from './App'
 import { avisarNovaVersao } from '@/core/pwa/novaVersao'
 import './index.css'
+import { iniciarMarca } from '@/lib/marca/local'
+import { abrirLinkDaEmpresa } from '@/lib/marca/useMarca'
+
+// Link da empresa (/e/<slug>) antes das rotas lerem a URL; a marca guardada já foi aplicada pelo marca-boot.js.
+abrirLinkDaEmpresa()
+iniciarMarca()
 
 // Service Worker do PWA (app shell offline). Em dev fica desligado (vite.config).
 void import('virtual:pwa-register').then(({ registerSW }) => {

@@ -15,6 +15,7 @@ import type {
   MedicaoDispItem,
   MedicaoDisponibilidade
 } from '@/types/conserva-medicao'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const MOEDA = '"R$" #,##0.00'
@@ -177,7 +178,7 @@ export async function gerarBmBuffer(
   o: OpcoesBm = {}
 ): Promise<ArrayBuffer> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   const pl = wb.addWorksheet('Planilha', { views: [{ state: 'frozen', ySplit: 12 }] })
   const temMemoria = !!o.presenca
   const presenca = new Map((o.presenca ?? []).map((p) => [`${p.item_id}|${p.dia}`, p]))

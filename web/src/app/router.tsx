@@ -39,6 +39,10 @@ const GerencialPermissoesPage = lazyRouteComponent(
   () => import('@/app/routes/gerencial/permissoes'),
   'GerencialPermissoesPage'
 )
+const GerencialLayoutPage = lazyRouteComponent(
+  () => import('@/app/routes/gerencial/layout'),
+  'GerencialLayoutPage'
+)
 const ObrasPage = lazyRouteComponent(() => import('@/app/routes/gerencial/obras'), 'ObrasPage')
 const ObraDetailPage = lazyRouteComponent(
   () => import('@/app/routes/gerencial/obra-detail'),
@@ -295,6 +299,11 @@ function buildRouteTree() {
       getParentRoute: () => gerencialLayout,
       path: 'permissoes',
       component: GerencialPermissoesPage
+    }),
+    createRoute({
+      getParentRoute: () => gerencialLayout,
+      path: 'layout',
+      component: GerencialLayoutPage
     }),
     createRoute({
       getParentRoute: () => gerencialLayout,

@@ -8,6 +8,7 @@
 import ExcelJS from 'exceljs'
 import type { DemandaItemSituacao } from '@/types/demandas'
 import { tamanhoDaImagem, tipoDaImagem } from './ler'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 export interface FotoResposta {
   dados: Uint8Array
@@ -312,7 +313,7 @@ function abaDoGrupo(wb: ExcelJS.Workbook, nome: string, itens: readonly ItemResp
 /** Gera a planilha de resposta (uma aba por grupo, na ordem em que os grupos aparecem nos itens). */
 export async function gerarRespostaDemandas(itens: readonly ItemResposta[]): Promise<ArrayBuffer> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   wb.created = new Date()
   const grupos = new Map<string, ItemResposta[]>()
   for (const it of itens) {

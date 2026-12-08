@@ -67,7 +67,7 @@ function Inner(): ReactNode {
             {god ? (
               <Secao
                 titulo="Habilitado para a empresa"
-                nota="O que foge do padrão do sistema. Só o suporte do InfraWork altera."
+                nota="O que foge do padrão do sistema. Só o suporte do sistema altera."
               >
                 <ul className="divide-y divide-border">
                   {CHAVES_CAPACIDADE.map((chave) => (
@@ -107,7 +107,7 @@ function Inner(): ReactNode {
                 <Vazio>
                   {god
                     ? 'Nenhuma conexão habilitada. Marque acima o que esta empresa usa.'
-                    : 'Nenhuma conexão está habilitada para a empresa. Para integrar com outro sistema, fale com o suporte do InfraWork.'}
+                    : 'Nenhuma conexão está habilitada para a empresa. Para integrar com outro sistema, fale com o suporte do sistema.'}
                 </Vazio>
               )}
             </Secao>

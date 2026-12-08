@@ -6,6 +6,7 @@ import { LINK_AUTH, supabase, SUPABASE_CONFIGURADO } from '@/lib/supabase/client
 import { useObraStore } from '@/stores/obra-store'
 import { useTabsStore } from '@/stores/tabs-store'
 import type { AuthEmpresa, AuthObra, AuthProfile, MePayload, Role } from '@/types/auth'
+import { atualizarMarcaDoUsuario } from '@/lib/marca/useMarca'
 
 /**
  * Remove abas persistidas de módulos que o novo papel (ou o nível da empresa) não deixa acessar.
@@ -100,6 +101,8 @@ function iniciarHeartbeat(): void {
 
 /** Registra 1 acesso (login OU abertura do app com sessão) e liga o heartbeat. */
 async function registrarAcessoEHeartbeat(): Promise<void> {
+  // identidade visual da empresa de quem entrou (Gerencial › Layout): guardada até mudar
+  void atualizarMarcaDoUsuario()
   try {
     await supabase.rpc('registrar_acesso')
   } catch {

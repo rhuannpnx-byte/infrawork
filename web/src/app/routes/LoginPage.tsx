@@ -25,6 +25,8 @@ import { useAuthStore } from '@/stores/auth-store'
 import { SUPABASE_CONFIGURADO } from '@/lib/supabase/client'
 import infraworkWordmark from '@/assets/infrawork-wordmark.png'
 import loginCover from '@/assets/login-cover.webp'
+import { MarcaLogo } from '@/components/layout/MarcaIcone'
+import { useMarca } from '@/lib/marca/useMarca'
 import { LoginWallpaper } from './LoginWallpaper'
 import { campoDoErro, conferirSenhaNova, ErroSenha, SENHA_MINIMA } from '@/lib/senha'
 
@@ -213,6 +215,10 @@ function LinkTexto({ onClick, children }: { onClick: () => void; children: React
 function Cabecalho({ titulo, subtitulo }: { titulo: string; subtitulo: ReactNode }): ReactNode {
   return (
     <div className="mb-7">
+      {/* em janela estreita a coluna da foto some: a marca da empresa vem para o cartão */}
+      <div className="mb-6 lg:hidden empty:hidden">
+        <MarcaLogo className="max-h-12 max-w-[240px]" classeNome="text-text" />
+      </div>
       <h1 className="text-2xl font-semibold tracking-tight text-text">{titulo}</h1>
       <p className="mt-1.5 text-sm leading-relaxed text-text-muted">{subtitulo}</p>
     </div>
@@ -262,6 +268,48 @@ function Cartao({
 
 // ─── Layout (foto + painel com wallpaper) ───────────────────────────────────
 
+/** Marca sobre a foto: a logo do tema escuro direto; a outra numa placa clara; sem marca, a identidade padrão. */
+function MarcaNaFoto(): ReactNode {
+  const marca = useMarca().marca
+  if (!marca) {
+    return (
+      <img
+        src={infraworkWordmark}
+        alt="InfraWork"
+        className="mt-5 w-[220px] h-auto select-none drop-shadow-[0_0_28px_rgba(56,139,253,0.35)]"
+        draggable={false}
+      />
+    )
+  }
+  if (marca.logoEscuro) {
+    return (
+      <img
+        src={marca.logoEscuro}
+        alt={marca.nome}
+        className="mt-5 h-auto max-h-24 w-auto max-w-[300px] select-none object-contain"
+        draggable={false}
+      />
+    )
+  }
+  return (
+    <div className="mt-5 inline-flex rounded-lg bg-[var(--qr-fundo)] px-5 py-4">
+      {marca.logo ? (
+        <img
+          src={marca.logo}
+          alt={marca.nome}
+          className="h-auto max-h-16 w-auto max-w-[260px] select-none object-contain"
+          draggable={false}
+        />
+      ) : (
+        <span className="inline-flex items-center gap-3">
+          <img src={marca.icone} alt="" className="h-10 w-10 rounded-lg" draggable={false} />
+          <span className="text-xl font-semibold tracking-tight text-[var(--qr-modulo)]">{marca.nome}</span>
+        </span>
+      )}
+    </div>
+  )
+}
+
 function LoginShell({ children }: { children: ReactNode }): ReactNode {
   return (
     <div className="h-dvh w-screen bg-bg grid lg:grid-cols-[1.05fr_1fr]">
@@ -285,12 +333,7 @@ function LoginShell({ children }: { children: ReactNode }): ReactNode {
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
         <div className="absolute bottom-0 left-0 p-10">
           <div className="h-px w-12 bg-[var(--accent-line)]" />
-          <img
-            src={infraworkWordmark}
-            alt="InfraWork"
-            className="mt-5 w-[220px] h-auto select-none drop-shadow-[0_0_28px_rgba(56,139,253,0.35)]"
-            draggable={false}
-          />
+          <MarcaNaFoto />
           <div className="mt-3 text-2xs font-mono uppercase tracking-[0.25em] text-text-muted">
             Engenharia · Planejamento · Acompanhamento
           </div>
@@ -372,6 +415,7 @@ function FormEntrar({
 }): ReactNode {
   const signIn = useAuthStore((s) => s.signInWithPassword)
   const avisoLogin = useAuthStore((s) => s.avisoLogin)
+  const comMarca = !!useMarca().marca
   const passwordRef = useRef<HTMLInputElement>(null)
 
   const [password, setPassword] = useState('')
@@ -422,7 +466,7 @@ function FormEntrar({
       rodape="Problemas para entrar? Fale com o administrador da sua empresa."
     >
       <Cabecalho
-        titulo="Acesse o InfraWork"
+        titulo={comMarca ? 'Acesse sua conta' : 'Acesse o InfraWork'}
         subtitulo="Entre com seu e-mail e senha para continuar."
       />
 

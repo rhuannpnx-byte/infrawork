@@ -1,4 +1,5 @@
 import piexif, { type ExifIFD } from 'piexifjs'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 /**
  * Pipeline: Blob JPEG cru → canvas com overlay (3 linhas + retângulo semitransparente
@@ -209,7 +210,7 @@ async function injectExif(blob: Blob, input: WatermarkInput): Promise<Blob> {
 
   // Canvas já aplicou orientation; força Orientation=1 (Top-Left) na saída
   zeroth[piexif.ImageIFD.Orientation] = 1
-  zeroth[piexif.ImageIFD.Software] = 'InfraWork PWA'
+  zeroth[piexif.ImageIFD.Software] = nomeDoSistema()
 
   // DateTimeOriginal — formato EXIF "YYYY:MM:DD HH:MM:SS"
   exif[piexif.ExifIFD.DateTimeOriginal] = toExifDateTime(input.quando ?? new Date())

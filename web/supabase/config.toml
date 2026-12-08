@@ -115,3 +115,7 @@ verify_jwt = true
 # conector do sistema externo de diário de obra (diariodeobra.app): conexão, vínculo da obra, relatórios e envio
 [functions.diario-obra]
 verify_jwt = true
+
+# identidade visual da empresa por link (/e/<slug>): tela de entrada e manifest do app de campo, sem sessão
+[functions.marca]
+verify_jwt = false

@@ -10,6 +10,7 @@
 // estende o eixo até o cruzamento mais tardio (proj. atual costuma passar do fim).
 
 import type { CurvaSPonto, PrevistoRealizadoItem } from '@/types/acompanhamento'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 const DAY = 86_400_000
 
@@ -501,7 +502,7 @@ function pagina(
         ${d.weeklyPrevReal.length ? svgPrevRealBars(d.weeklyPrevReal) : '<div class="empty-box">Sem dados de planejamento no período</div>'}</div>
       <div class="panel"><div class="panel-t">Média semanal × necessária <span class="panel-sub">(${un}/dia)</span>${legMedia}</div>
         ${temReal && d.weeklyMedia.length ? svgMediaSemanal(d.weeklyMedia, d.proj.mediaNec ?? 0) : '<div class="empty-box">Sem produção para calcular ritmo</div>'}</div></div>
-    <footer class="pfoot"><span>InfraWork · Gestão integrada de obras rodoviárias</span></footer>
+    <footer class="pfoot"><span>${nomeDoSistema().replace(/&/g, '&amp;').replace(/</g, '&lt;')} · Gestão integrada de obras rodoviárias</span></footer>
   </section>`
 }
 

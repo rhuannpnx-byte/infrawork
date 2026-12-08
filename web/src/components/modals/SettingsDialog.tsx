@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { rotuloPapel } from '@/lib/rotulos'
 import { Segmentado } from '@/components/ui/segmentado'
 import { TrocarSenhaForm } from './TrocarSenhaForm'
+import { useNomeDoSistema } from '@/lib/marca/useMarca'
 
 type Tab = 'aparencia' | 'conta' | 'sobre'
 
@@ -22,6 +23,7 @@ export function SettingsDialog(): ReactNode {
   const open = useUIStore((s) => s.activeModals.has('settings'))
   const close = (): void => useUIStore.getState().closeModal('settings')
   const [tab, setTab] = useState<Tab>('aparencia')
+  const nomeSistema = useNomeDoSistema()
   const preferencia = useThemeStore((s) => s.preferencia)
   const setPreferencia = useThemeStore((s) => s.setPreferencia)
   const densidade = useUIStore((s) => s.density)
@@ -144,7 +146,7 @@ export function SettingsDialog(): ReactNode {
             </>
           ) : (
             <div className="space-y-1 text-sm text-text-muted">
-              <div className="text-sm text-text font-semibold mb-2">InfraWork</div>
+              <div className="text-sm text-text font-semibold mb-2">{nomeSistema}</div>
               <div>Versão {__APP_VERSION__}</div>
               <div>Orçamento, planejamento e acompanhamento de obras rodoviárias.</div>
             </div>

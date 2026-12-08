@@ -4908,6 +4908,68 @@ commit;`
     !volta.error && linhasAntes.length === 5 && linhasDepois.length === 0 && Object.entries(PADRAO).every(([k, v]) => igual(fim[k], v)),
     JSON.stringify({ erro: volta.error?.message, antes: linhasAntes.length, depois: linhasDepois.length })
   )
+
+  // ── Layout da empresa (migração 0097): link próprio, só o administrador da empresa grava, leitura pelo link ──────
+  const slugDe = async (id) => (await sb.from('empresas').select('slug').eq('id', id).single()).data?.slug
+  const slug = await slugDe(empresa.id)
+  const slugOutra = await slugDe(empOutra.id)
+  check(
+    'layout: toda empresa nasce com link próprio (/e/<slug>), sem repetir',
+    /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug ?? '') && !!slugOutra && slug !== slugOutra,
+    JSON.stringify({ slug, slugOutra })
+  )
+  const VERSAO = `e2e${STAMP.toLowerCase().replace(/[^a-z0-9]/g, '')}`.slice(0, 32)
+  const argsMarca = {
+    _empresa_id: empresa.id, _nome: 'Construtora Layout E2E', _nome_curto: 'Layout', _cor: '#E30613',
+    _versao: VERSAO, _logo: false, _logo_escuro: false, _icone: false
+  }
+  const png = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: 'image/png' })
+  const caminho = `${empresa.id}/${VERSAO}/icone-192.png`
+  const anonM = await novoCliente().rpc('marca_salvar', argsMarca)
+  const outraM = await u.admOutra.c.rpc('marca_salvar', argsMarca)
+  const engM = await u.engP.c.rpc('marca_salvar', argsMarca)
+  const engR = await u.engP.c.rpc('marca_remover', { _empresa_id: empresa.id })
+  const admDiretoM = await u.admP.c.from('empresa_marca').insert({ empresa_id: empresa.id, nome: 'x', nome_curto: 'x', cor: '#000000', versao: VERSAO })
+  const corRuim = await u.admP.c.rpc('marca_salvar', { ...argsMarca, _cor: 'vermelho' })
+  const anonAtual = await novoCliente().rpc('marca_atual')
+  const upOutra = await u.admOutra.c.storage.from('marca').upload(caminho, png, { contentType: 'image/png', upsert: true })
+  const upEng = await u.engP.c.storage.from('marca').upload(caminho, png, { contentType: 'image/png', upsert: true })
+  check(
+    'layout: sem login, outra empresa, o engenheiro, gravação direta e cor inválida são recusados (banco e imagens)',
+    [anonM, outraM, engM, engR, admDiretoM, corRuim, anonAtual, upOutra, upEng].every((r) => !!r.error),
+    [anonM, outraM, engM, engR, admDiretoM, corRuim, anonAtual, upOutra, upEng].map((r) => r.error?.code ?? r.error?.statusCode ?? (r.error ? 'erro' : 'passou')).join(',')
+  )
+
+  const upAdm = await u.admP.c.storage.from('marca').upload(caminho, png, { contentType: 'image/png', upsert: true })
+  const salvo = await u.admP.c.rpc('marca_salvar', argsMarca)
+  const atualEng = (await u.engP.c.rpc('marca_atual')).data
+  const atualOutra = (await u.admOutra.c.rpc('marca_atual')).data
+  const lidaOutra = (await u.admOutra.c.from('empresa_marca').select('empresa_id').eq('empresa_id', empresa.id)).data ?? []
+  const publico = await fetch(`${URL}/functions/v1/marca?slug=${slug}`).then((r) => r.json())
+  const manifest = await fetch(`${URL}/functions/v1/marca?slug=${slug}&o=manifest`).then((r) => r.json())
+  const imagem = await fetch(`${URL}/storage/v1/object/public/marca/${caminho}`)
+  check(
+    'layout: o administrador grava; a empresa vê o link e a marca; outra empresa não; a tela de entrada e o manifest leem pelo link',
+    !upAdm.error && !salvo.error && salvo.data?.cor === '#e30613' &&
+      atualEng?.slug === slug && atualEng?.marca?.nome === 'Construtora Layout E2E' &&
+      atualOutra?.slug === slugOutra && atualOutra?.marca === null && lidaOutra.length === 0 &&
+      publico?.marca?.versao === VERSAO && manifest?.start_url === `/e/${slug}` && manifest?.short_name === 'Layout' &&
+      manifest?.id === '/' && String(manifest?.icons?.[1]?.src ?? '').endsWith(`/marca/${empresa.id}/${VERSAO}/icone-192.png`) &&
+      imagem.ok,
+    JSON.stringify({ up: upAdm.error?.message, salvo: salvo.error?.message, atualEng, atualOutra, publico, manifest: manifest?.start_url, imagem: imagem.status })
+  )
+
+  const removido = await u.admP.c.rpc('marca_remover', { _empresa_id: empresa.id })
+  await u.admP.c.storage.from('marca').remove([caminho])
+  const depoisRem = (await u.engP.c.rpc('marca_atual')).data
+  const semLink = await fetch(`${URL}/functions/v1/marca?slug=nao-existe-${STAMP.toLowerCase().replace(/[^a-z0-9]/g, '')}`)
+  const manifestPadrao = await fetch(`${URL}/functions/v1/marca?slug=../x&o=manifest`).then((r) => r.json())
+  check(
+    'layout: voltar ao padrão tira a marca e mantém o link; link inexistente dá 404 e o manifest cai no padrão',
+    !removido.error && depoisRem?.slug === slug && depoisRem?.marca === null && semLink.status === 404 &&
+      manifestPadrao?.start_url === '/' && manifestPadrao?.name === 'InfraWork',
+    JSON.stringify({ removido: removido.error?.message, depoisRem, semLink: semLink.status, manifestPadrao: manifestPadrao?.start_url })
+  )
 }
 
 // ── 9. Excluir obra inteira: as travas de exclusão (aditivo aplicado, linha de base, cadeia) não impedem ────────

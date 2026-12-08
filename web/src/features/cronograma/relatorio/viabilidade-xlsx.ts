@@ -16,10 +16,11 @@ import {
   abasHistogramas
 } from './abas'
 import type { DadosViabilidade } from './tipos'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 export async function gerarRelatorioViabilidade(d: DadosViabilidade): Promise<Blob> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   wb.created = d.geradoEm
   const quando = d.geradoEm.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
   const desenhoGantt = await montarAbaGantt(wb, {

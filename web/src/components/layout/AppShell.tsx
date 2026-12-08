@@ -4,7 +4,8 @@ import { TitleBar, ScopePill, UserMenu } from './TitleBar'
 import { Sidebar } from './Sidebar'
 import { BarraModulos } from './BarraModulos'
 import { MenuModulo } from './MenuModulo'
-import infraworkIcon from '@/assets/infrawork-icon.png'
+import { MarcaIcone } from './MarcaIcone'
+import { useNomeDoSistema } from '@/lib/marca/useMarca'
 import { useUIStore } from '@/stores/ui-store'
 import { useActiveTab } from '@/stores/tabs-store'
 import { MODULES, getModuleByRoute, isBareRoute } from '@/config/modules'
@@ -28,6 +29,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
   const estreito = useTelaEstreita()
   const activeTab = useActiveTab()
   const caminho = activeTab?.location.split('?')[0] ?? '/'
+  const nomeSistema = useNomeDoSistema()
 
   // largura das colunas ajustável em todas as tabelas (telas, diálogos e painéis)
   useEffect(() => iniciarColunasAjustaveis(), [])
@@ -35,11 +37,11 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
   // nome da página na aba do navegador e no histórico
   useEffect(() => {
     const pagina = tituloDaPagina(caminho)
-    document.title = pagina ? `${pagina} · InfraWork` : 'InfraWork'
+    document.title = pagina ? `${pagina} · ${nomeSistema}` : nomeSistema
     return () => {
-      document.title = 'InfraWork'
+      document.title = nomeSistema
     }
-  }, [caminho])
+  }, [caminho, nomeSistema])
 
   const bare = !!activeTab && isBareRoute(activeTab.location.split('?')[0])
   if (bare) {
@@ -128,14 +130,10 @@ function useTelaEstreita(): boolean {
 }
 
 function BareBar(): ReactNode {
+  const nomeSistema = useNomeDoSistema()
   return (
     <div className="h-12 shrink-0 bg-bg-menu border-b border-border flex items-center gap-2 px-2 text-sm">
-      <img
-        src={infraworkIcon}
-        alt="InfraWork"
-        className="h-7 w-7 select-none shrink-0"
-        draggable={false}
-      />
+      <MarcaIcone alt={nomeSistema} />
       <div className="min-w-0 flex-1 flex items-center justify-center">
         <ScopePill />
       </div>

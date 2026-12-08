@@ -8,6 +8,7 @@
  */
 import ExcelJS from 'exceljs'
 import type { MedicaoItem, MedicaoTotais } from '@/types/conserva-medicao'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const MOEDA = '"R$" #,##0.00'
@@ -449,7 +450,7 @@ function abaMemoria(
 /** O boletim em .xlsx: a aba Boletim e uma aba de memória por serviço com lançamento no período. */
 export async function gerarBoletimXlsx(b: BoletimMedicao): Promise<Blob> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   wb.created = new Date()
   abaBoletim(wb, b)
   const usados = new Set(['boletim'])

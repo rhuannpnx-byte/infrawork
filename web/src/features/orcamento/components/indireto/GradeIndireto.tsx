@@ -490,7 +490,7 @@ function Editor({
               size="sm"
               onClick={() => setImportar(true)}
               disabled={!podeEditar}
-              title={motivo ?? 'Importar a grade de uma planilha no modelo do InfraWork'}
+              title={motivo ?? 'Importar a grade de uma planilha no modelo do sistema'}
             >
               <FileUp size={12} aria-hidden /> Importar
             </Button>

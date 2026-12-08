@@ -44,6 +44,8 @@ import { initCameraProvider } from '@/core/camera'
 import { ToastHost } from '@/features/common/Toast'
 import { ToastReconnected } from '@/features/common/ToastReconnected'
 import { IosInstallBanner } from '@/features/install/IosInstallBanner'
+import { AvisoIconeIphone, MarcaLogo } from '@/features/marca/MarcaVisual'
+import { useAtualizarMarca } from '@/lib/marca/useMarca'
 
 /**
  * Root da aplicação:
@@ -106,12 +108,7 @@ export function LoaderScreen({ label }: { label?: string } = {}) {
   return (
     <div className="flex min-h-svh flex-col items-center justify-center bg-bg-base">
       <div className="flex flex-col items-center gap-6 px-8">
-        <img
-          src="/logo-wordmark-glow-640.webp"
-          alt="InfraWork"
-          className="h-auto w-full max-w-[320px]"
-          decoding="async"
-        />
+        <MarcaLogo className="h-auto w-full max-w-[320px]" />
         <div className="flex items-center gap-2 text-sm text-on-surface-dim">
           <div className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
           <span>{label ?? 'Carregando…'}</span>
@@ -130,7 +127,10 @@ export function App() {
   const authed = useIsAuthenticated()
   const tokenValid = useTokenValid()
   // senha provisória (dada por quem criou ou redefiniu): a pessoa define a dela antes de qualquer tela
-  const senhaProvisoria = useSession()?.trocarSenha === true
+  const session = useSession()
+  const senhaProvisoria = session?.trocarSenha === true
+  // identidade visual da empresa (Gerencial › Layout no sistema web): ao abrir com internet e ao trocar de usuário
+  useAtualizarMarca(authed ? session?.userId : null)
 
   // Foreground sync ativo enquanto autenticado (Chrome+iOS).
   // No Chrome também temos Background Sync via SW; iOS depende disso aqui.
@@ -162,6 +162,7 @@ export function App() {
       <ReauthBanner />
       {authed && <ToastReconnected />}
       {authed && <IosInstallBanner />}
+      {authed && <AvisoIconeIphone />}
       <ToastHost />
       {authed && senhaProvisoria ? (
         <DefinirSenhaRoute />

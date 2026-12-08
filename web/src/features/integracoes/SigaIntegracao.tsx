@@ -95,7 +95,7 @@ export function SigaIntegracao({
     const ok = await confirm({
       title: 'Desconectar o SIGA?',
       description:
-        'A credencial é apagada do servidor. A produção que já foi trazida continua no InfraWork, mas deixa de ser atualizada.',
+        'A credencial é apagada do servidor. A produção que já foi trazida continua no sistema, mas deixa de ser atualizada.',
       confirmLabel: 'Desconectar',
       variant: 'danger'
     })

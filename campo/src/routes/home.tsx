@@ -40,6 +40,8 @@ import { SeletorTema } from '@/features/common/SeletorTema'
 import { contar, listar, plural } from '@/lib/texto'
 import { producaoLancadaFora } from '@/lib/equipes'
 import { podeVerPainel } from '@/features/painel/papel'
+import { MarcaIcone } from '@/features/marca/MarcaVisual'
+import { useNomeDoSistema } from '@/lib/marca/useMarca'
 import { PARTE_DIARIA_NAO_LIGADA } from '@/features/parteDiariaSiga/avisos'
 import { resumoDasDemandas } from '@/features/demandas/regras'
 import { useAgora, useDemandasDaObra } from '@/features/demandas/useDemandas'
@@ -70,6 +72,7 @@ import {
 export function HomeRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
+  const nomeSistema = useNomeDoSistema()
   const navigate = useNavigate()
   const { logout } = useAuth()
   const obras = useObras()
@@ -184,9 +187,9 @@ export function HomeRoute() {
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
       <header className="sticky top-0 z-10 border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
-        <h1 className="sr-only">InfraWork Campo</h1>
+        <h1 className="sr-only">{nomeSistema === 'InfraWork' ? 'InfraWork Campo' : nomeSistema}</h1>
         <div className="flex items-center gap-3 py-2 pl-4 pr-2">
-          <img src="/icon-288.webp" alt="" className="h-10 w-10 flex-shrink-0" decoding="async" />
+          <MarcaIcone className="h-10 w-10 flex-shrink-0" />
           {session?.userNome ? (
             <button
               type="button"

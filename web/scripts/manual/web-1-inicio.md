@@ -470,3 +470,32 @@ Para mudar:
 :::nota
 O administrador fica sempre com acesso total, para a empresa não ficar sem quem configure. Cliente e apontador não se configuram. O app de campo segue o nível do Acompanhamento: quem é só visualizador não vê a obra no aplicativo.
 :::
+
+## Layout
+
+Em **Gerencial › Layout** o administrador da empresa escolhe como o sistema aparece para os usuários dela: o nome, a cor predominante, a logo e o ícone. Sem nada gravado vale o padrão do sistema. A mudança vale só para os usuários da empresa.
+
+| Campo | Onde aparece |
+|---|---|
+| Nome do sistema | Aba do navegador, tela de entrada e app de campo |
+| Nome no ícone do celular | Embaixo do ícone na tela de início do celular (até 12 letras) |
+| Cor predominante | Botões, links, item escolhido no menu e a série principal dos gráficos |
+| Logo | Tela de entrada do sistema e do app |
+| Logo para o tema escuro | A mesma logo em versão clara; sem ela, o tema escuro usa a logo acima |
+| Ícone | Tela de início do celular e aba do navegador; sem ele, sai da logo ou das iniciais do nome |
+
+Para o texto continuar legível, a cor pode ficar um pouco mais escura no tema claro e mais clara no tema escuro. A **Prévia**, ao lado, mostra como fica nos dois temas e no celular.
+
+Para mudar:
+
+1. Preencha o nome e escolha a cor (pelo código, como `#1f4fb3`, ou pelo seletor).
+2. Em **Imagens**, clique em [[Escolher]] e envie a logo e, se tiver, o ícone (PNG, JPG, WebP ou SVG, até 5 MB).
+3. Clique em [[Salvar]].
+
+Os usuários passam a ver o layout novo na próxima vez que abrirem o sistema ou o app com internet; depois ele fica guardado no aparelho, até na tela de entrada. [[Voltar ao padrão]] apaga o layout da empresa.
+
+**Link da empresa.** Cada empresa tem um endereço próprio, mostrado em **Link da empresa**, para o sistema e para o app. Quem abre por ele vê o layout da empresa já na primeira entrada, mesmo num aparelho novo. O QR code de **App de campo (celular)**, no menu do usuário, já leva a esse endereço.
+
+:::nota
+No Android, o ícone do app instalado muda sozinho em alguns dias. No iPhone, é preciso tirar o app da tela de início e adicionar de novo; o próprio app avisa. Antes de remover, envie tudo o que estiver pendente: o que não foi enviado se perde.
+:::

@@ -17,6 +17,7 @@ import { brDoLocal, ladosDoSentido, sentidoDosLados } from '@/lib/xlsx/conserva/
 import type { Lado, LadoRotulos } from '@/types/conserva'
 import type { DiaSemana } from '@/types/programacao'
 import { diasDoTexto, textoDosDias } from './dias'
+import { nomeDoSistema } from '@/lib/marca/local'
 
 /** Um item da semana como a planilha precisa (as colunas de `vw_programacao_item_execucao` + os lados do local). */
 export interface ItemPlanilhaProgramacao {
@@ -168,7 +169,7 @@ export interface PlanilhaProgramacaoEntrada {
 /** Monta a planilha (xlsx em bytes). */
 export async function gerarPlanilhaProgramacao(e: PlanilhaProgramacaoEntrada): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'InfraWork'
+  wb.creator = nomeDoSistema()
   const ws = wb.addWorksheet('Programação', {
     pageSetup: {
       orientation: 'landscape',

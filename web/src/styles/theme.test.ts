@@ -38,7 +38,8 @@ describe('tokens do tema', () => {
       ]
       for (const m of usos) {
         const nome = m[1]
-        if (nome.startsWith('tw-') || nome.startsWith('lw-') || nome.endsWith('-')) continue
+        // tw-: do Tailwind; lw-: do fundo do login; previa-: tons calculados da marca na prévia da página Layout
+        if (/^(tw|lw|previa)-/.test(nome) || nome.endsWith('-')) continue
         if (!claro.has(nome)) faltando.add(`${nome} (${p.slice(RAIZ.length + 1)})`)
       }
     }
