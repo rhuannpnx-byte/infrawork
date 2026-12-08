@@ -38,19 +38,11 @@ function nivel(qtd: number, max: number): number {
  */
 export function MapaCalorProducao({ porDia, dias, unidade }: Props): ReactNode {
   const meses = useMemo(() => mesesDosDias(dias), [dias])
-  // Abre no mês mais recente com produção (0 = o mês mais recente do período), para não começar num mês vazio
-  const recuoInicial = useMemo(() => {
-    for (let i = meses.length - 1; i >= 0; i--) {
-      if (dias.some((d) => d.startsWith(meses[i]) && (porDia.get(d) ?? 0) > 0))
-        return meses.length - 1 - i
-    }
-    return 0
-  }, [meses, dias, porDia])
-  // O recuo escolhido vale para o período em que foi escolhido: mudou o período, volta ao inicial (guardar a chave
-  // junto evita mostrar por um instante o mês da escolha anterior).
+  // 0 = o mês mais recente do período. O recuo vale para o período em que foi escolhido: mudou o período, volta ao
+  // mês mais recente (guardar a chave junto evita mostrar por um instante o mês da escolha anterior).
   const chave = `${dias[0] ?? ''}|${dias.length}`
-  const [nav, setNav] = useState<{ chave: string; recuo: number | null }>({ chave, recuo: null })
-  const recuo = nav.chave === chave && nav.recuo != null ? nav.recuo : recuoInicial
+  const [nav, setNav] = useState({ chave, recuo: 0 })
+  const recuo = nav.chave === chave ? nav.recuo : 0
   const setRecuo = (f: (atual: number) => number): void => setNav({ chave, recuo: f(recuo) })
 
   const maxPeriodo = useMemo(() => {

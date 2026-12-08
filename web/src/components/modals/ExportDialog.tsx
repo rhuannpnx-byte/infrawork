@@ -59,8 +59,8 @@ export function ExportDialog(): ReactNode {
         toast.success('CSV exportado.')
         close()
       } else if (fmt === 'excel') {
-        const servicos = (config.relatorio?.servicos ?? []).map(({ pr, cs, projecao }) => {
-          const d = computarServico(pr, cs, projecao)
+        const servicos = (config.relatorio?.servicos ?? []).map(({ pr, cs }) => {
+          const d = computarServico(pr, cs)
           const mediaByRange = new Map(d.weeklyMedia.map((w) => [w.range, w.media]))
           const semanas = d.weeklyPrevReal.map((w) => ({
             prev: w.prev,

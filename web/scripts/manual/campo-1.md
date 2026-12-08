@@ -536,7 +536,7 @@ No topo de cada tela aparecem a obra e a data dos dados, com um ponto verde (ou 
 - **Valor agregado:** o valor executado, o executado no mês, o previsto até hoje e o valor do contrato.
 - **Curva S** semanal do previsto e do realizado.
 - **Produção:** hoje, 7 dias e 30 dias; equipes com produção hoje e na semana; último lançamento.
-- **Pede atenção:** os serviços que, no ritmo de agora, terminam depois do fim da linha de base, os parados e os sem previsão, com o atraso previsto e a maior perda do período; e as equipes que trabalharam na semana e ainda não lançaram hoje.
+- **Pede atenção:** os serviços atrasados ou em risco e as equipes que trabalharam na semana e ainda não lançaram hoje.
 - **Últimos lançamentos.**
 
 :::nota
@@ -545,48 +545,25 @@ Sem linha de base vigente na obra, o previsto e o esperado ficam vazios. A linha
 
 ## Serviços
 
-![Lista de serviços com o atraso previsto de cada um](painel-servicos.jpg){celular}
+![Lista de serviços com a situação de cada um](painel-servicos.jpg){celular}
 
-A lista mostra os serviços do mais atrasado para o menos atrasado, pelo atraso previsto. Os filtros separam por situação: atrasado, em risco, em andamento, no prazo, adiantado, não iniciado, concluído e sem plano. Cada cartão traz:
+A lista mostra os serviços com os atrasados primeiro. Os filtros separam por situação: atrasado, em risco, em andamento, no prazo, adiantado, não iniciado, concluído e sem plano. Cada cartão traz os dias de folga ou de atraso, o valor executado e a barra do realizado contra o esperado.
 
-- a situação e o **atraso previsto**: quantos dias depois do fim da linha de base o serviço termina se mantiver o ritmo de agora, com a seta de quanto isso mudou nos últimos 15 dias de trabalho;
-- a barra do acumulado, com o traço do previsto;
-- a **maior perda** do período: dia parado, equipe a menos ou rendimento (veja abaixo).
+Tocar num serviço abre o detalhe: o avanço com o início e o término previstos, o **Ritmo** (a média por dia nos últimos 7 dias contra o ritmo do plano), o valor agregado e **Quem produziu** no período escolhido. No bloco **Avanço**, à esquerda ficam as quantidades **do contrato**, **previsto até hoje** e **realizado**; à direita, o início e o término previstos.
 
-Tocar num serviço abre o painel dele.
+## Produção
 
-## O painel do serviço
-
-O painel do serviço responde como vai um serviço: se termina no prazo, quanto andou e onde perdeu produção. Ele abre ao tocar num serviço e na aba **Produção**, que mostra o serviço com produção mais recente; o campo **Serviço** troca de serviço. A conta é a mesma do sistema web, e cada número tem um botão (i) que explica de onde ele vem.
-
-![Prazo e avanço de um serviço](painel-servico.jpg){celular}
-
-- **Prazo:** o **atraso previsto**, o fim do plano, o fim projetado e a situação, com a curva S do serviço. O fim projetado consome o que falta do serviço no ritmo da **média de 15 dias** (a produção dos últimos 15 dias em que o serviço podia trabalhar, dividida por esses dias; dia parado conta como zero), andando só pelos dias programados na linha de base e, depois do fim previsto, pelos dias úteis do calendário da obra. Sem produção nesses 15 dias, o painel diz **parado** em vez de inventar uma data.
-- **Avanço**, no período: o **Acumulado** e o **Período**, real contra previsto, e a **Produtividade** (produção por equipe por dia trabalhado), real contra meta. A **meta** é a produção diária da composição, de uma equipe; o que a linha de base pede é o **previsto**. A barra é o real e o traço, a referência.
-- **Do plano ao real:** a diferença entre o previsto e o executado no período, em quantidade, em degraus: **Dia parado** (o previsto dos dias programados sem produção), **Equipe a menos** ou a mais (por trabalhar com menos equipes do que o plano previa), **Meta das equipes** (a meta vezes as equipes que trabalharam, nos dias com produção) e **Rendimento** (o produzido menos a meta das equipes). Quando o plano pede por equipe um valor diferente da meta, aparece o degrau **Plano acima** ou **abaixo da meta**, que não é perda. A soma sempre fecha.
-- **Ritmo:** uma coluna por dia de trabalho. O contorno é a meta das equipes que trabalharam; o preenchido é o produzido, um bloco por equipe; o tracejado é o que o plano pede; a linha é a média de 15 dias. Coluna vazia é dia parado. Em período de mais de 60 dias, as colunas são por semana.
-
-![Do plano ao real e ritmo do serviço](painel-servico-ponte.jpg){celular}
-
-- **Quem produziu:** as equipes (ou os encarregados, no botão **Encarregados**) que produziram no serviço no período, com a média por dia trabalhado contra a meta e a parte de cada um no rendimento. Cada equipe que trabalhou num dia tem a meta de uma equipe; o encarregado leva a parte da meta da equipe proporcional ao que lançou com ela. Tocar numa equipe a destaca no ritmo e no mapa de calor.
-- **Mapa de calor:** um mês de calendário por vez; quanto mais verde o dia, mais perto do melhor dia do período. Use as setas para ir ao mês anterior ou ao seguinte; os dias do mês que ficam fora do período aparecem apagados. Tocar num dia mostra o total, a meta das equipes do dia e quem produziu.
-- **Valor agregado** do serviço.
-
-![Quem produziu e o mapa de calor](painel-producao.jpg){celular}
-
-As cores seguem as do sistema web. Contra o previsto, verde a partir de 95%, âmbar de 70% a 94% e vermelho abaixo disso. Contra a meta, verde entre 90% e 110%, âmbar entre 70% e 130% e vermelho fora disso. No atraso previsto, verde no prazo, âmbar até 7 dias e vermelho acima disso. Hoje só entra na conta depois que tiver lançamento. Serviço cuja composição não tem produção diária aparece sem meta.
-
-:::nota
-O painel funciona sem sinal com os dados da última atualização. Num aparelho que ainda não atualizou desde a chegada do painel, a tela pede para atualizar com internet.
-:::
+A tela **Produção diária** mostra, para o serviço, o encarregado e a equipe escolhidos nos filtros, o total produzido no período, os dias com produção, a média por dia trabalhado e o melhor dia. Logo abaixo ficam a **meta por dia trabalhado** e o **desvio à meta**. A meta vem da produção diária da composição do serviço, que é a de uma equipe; em cada dia, ela é multiplicada pelas equipes que produziram naquele dia. O desvio compara o produzido no período com a soma dessas metas. A cor segue a da coluna **Meta** das Equipes: verde entre 90% e 110% da meta, âmbar entre 70% e 130% e vermelho fora disso. Serviço cuja composição não tem produção diária aparece sem meta. O **Mapa de calor** mostra um mês de calendário por vez: quanto mais verde o dia, mais perto do melhor dia do período. Use as setas para ir ao mês anterior ou ao seguinte; os dias do mês que ficam fora do período aparecem apagados. Tocar num dia mostra o total, a meta do dia com o desvio e quem produziu.
 
 ### O período
 
-O painel do serviço, a lista de **Serviços**, a tela **Equipes** e o **Consumo** do Estoque usam o **Período** escolhido, que é o mesmo em todas. Toque no campo **Período** e escolha uma das opções (últimos 7 dias, últimos 30 dias, este mês, mês passado ou tudo) ou **Escolher as datas**, informando as duas e tocando em [[Aplicar]]. O aplicativo guarda a produção dos últimos 90 dias; não dá para escolher datas mais antigas que isso.
+As telas **Produção diária** e **Equipes**, o bloco **Quem produziu** do serviço e o **Consumo** do Estoque usam o **Período** escolhido, que é o mesmo em todas. Toque no campo **Período** e escolha uma das opções (últimos 7 dias, últimos 30 dias, este mês, mês passado ou tudo) ou **Escolher as datas**, informando as duas e tocando em [[Aplicar]]. O aplicativo guarda a produção dos últimos 90 dias; não dá para escolher datas mais antigas que isso.
+
+![Mapa de calor da produção diária](painel-producao.jpg){celular}
 
 ## Equipes
 
-A tela **Equipes e encarregados** mostra quem lançou hoje (ponto verde), quem trabalhou na semana (ponto âmbar) e quem está sem atividade (ponto cinza). O quadro **Sem lançamento hoje** lista as equipes que trabalharam na semana e ainda não têm produção lançada no dia. Tocar numa equipe mostra a produção por serviço no período e, embaixo de cada serviço, a barra da média por dia trabalhado contra a meta da composição: verde entre 90% e 110%, âmbar entre 70% e 130% e vermelho fora disso. **Ver produção dia a dia** abre o painel do serviço com a equipe em destaque.
+A tela **Equipes e encarregados** mostra quem lançou hoje (ponto verde), quem trabalhou na semana (ponto âmbar) e quem está sem atividade (ponto cinza). O quadro **Sem lançamento hoje** lista as equipes que trabalharam na semana e ainda não têm produção lançada no dia. Tocar numa equipe mostra a produção por serviço e a coluna **Meta**, que compara a produção diária típica com a meta da composição: verde entre 90% e 110%, âmbar entre 70% e 130% e vermelho fora disso.
 
 ## Estoque
 

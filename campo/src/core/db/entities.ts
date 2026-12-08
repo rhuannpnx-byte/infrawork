@@ -19,7 +19,6 @@ import type {
 import type { DemandaItemDto, SituacaoAtendimento, TipoDemandaDto } from '@/types/demandas'
 import type { SemanaProgramadaDto } from '@/types/programacao'
 import type { AtivoEstoqueDto, ConsumoDto } from '@/types/estoque'
-import type { SeriesObra } from '@/features/painel/analise'
 
 /**
  * Entidades do banco local (IndexedDB via Dexie).
@@ -31,9 +30,6 @@ import type { SeriesObra } from '@/features/painel/analise'
  *  - out_foto       fotos com o JPEG (marca d'água já queimada)
  *  - draft_ficha    fichas em andamento (várias em paralelo; sobrevivem a recarregar o app)
  *  - cat_painel     último retrato da visão estratégica por obra (`campo_painel`; só god/adm/engenheiro)
- *  - cat_painel_series  as séries dos serviços da obra (`acompanhamento_series`): o painel do serviço calcula no
- *                   aparelho, sem internet. Buscadas junto com o retrato quando ele muda, quando não há cópia ou no
- *                   Atualizar
  *  - draft_carreteiro_siga  fichas do Carreteiro do SIGA em andamento (obra ligada ao SIGA)
  *  - out_carreteiro_siga    fichas do Carreteiro do SIGA na fila de envio (a ficha com as viagens dentro)
  *  - pacote_siga            o que o Carreteiro e a Parte Diária leem do SIGA, guardado por obra e módulo para lançar
@@ -59,14 +55,6 @@ export type CatObra = ObraDto
 
 export interface CatPainel extends PainelDto {
   obraId: string
-  fetchedAt: number
-}
-
-/** As séries dos serviços da obra, com a versão do retrato com que foram buscadas. */
-export interface CatPainelSeries extends SeriesObra {
-  obraId: string
-  /** a `versao` do retrato da mesma busca: muda o retrato, as séries são buscadas de novo */
-  versaoPainel: string
   fetchedAt: number
 }
 

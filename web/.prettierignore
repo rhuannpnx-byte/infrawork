@@ -3,5 +3,3 @@ node_modules
 supabase/functions
 tsconfig.json
 tsconfig.*.json
-# Análise do serviço: cópia idêntica da do app de campo, no formato do app (o teste confere byte a byte)
-src/features/acompanhamento/lib/analise-servico

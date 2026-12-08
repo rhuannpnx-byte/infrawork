@@ -1,51 +1,43 @@
-import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { PlusCircle } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { EmptyState } from '@/components/layout/EmptyState'
 import { RequireRole } from '@/components/layout/RequireRole'
 import { RequireObra } from '@/components/layout/RequireObra'
 import { PulseBlock } from '@/components/ui/PulseBlock'
+import { DateRangePopover } from '@/components/ui/DateRangePopover'
+import { BarraFiltros, Filtro } from '@/components/ui/filtros'
 import { Segmentado } from '@/components/ui/segmentado'
+import { Select } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
-import { Ajuda } from '@/components/ui/ajuda'
-import { CabecalhoPar, LinhaPar } from '@/components/ui/linha-par'
-import { ErroConsulta, Vazio } from '@/components/ui/estado'
+import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
+import { Secao } from '@/components/ui/secao'
+import { ErroConsulta } from '@/components/ui/estado'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { formatNumber } from '@/lib/format'
 import { contar } from '@/lib/rotulos'
-import { cn } from '@/lib/utils'
-import type { ProducaoEnriquecida } from '@/types/acompanhamento'
-import { useProducoesDashboard } from '@/features/acompanhamento/hooks/dashboard'
-import { useSeriesObra } from '@/features/acompanhamento/hooks/series'
 import {
-  useDashboardFiltrosStore,
-  useJanelaAcompanhamento
-} from '@/features/acompanhamento/stores/dashboard-filtros'
+  useProducaoPerformance,
+  useProdutividadeObra,
+  usePerfHistorico
+} from '@/features/acompanhamento/hooks/performance'
+import { addDiasISO, hojeLocalISO, dataBR } from '@/lib/format/local-date'
 import {
-  analisarServico,
-  prepararDaObra,
-  rendimentoPorDono,
-  sinaisDaObra,
-  tomRazao,
-  type AnaliseServico,
-  type LinhaDetalhe,
-  type RendimentoDono,
-  type RendimentoPorDono,
-  type ServicoPreparado
-} from '@/features/acompanhamento/lib/analise-servico'
-import { diasDoPeriodo } from '@/features/acompanhamento/lib/mapa-calor-mes'
-import { BarraPeriodo } from '@/features/acompanhamento/components/servico/BarraPeriodo'
-import { Produtividade, Ritmo } from '@/features/acompanhamento/components/servico/PainelServico'
-import {
-  ajudaDe,
-  ddmm,
-  escalaDe,
-  num,
-  qtd,
-  TOM_PAR,
-  unidadeNaEscala
-} from '@/features/acompanhamento/components/servico/formato'
+  servicosDisponiveis,
+  contarSemServico,
+  construirSeries,
+  construirSerieGeral,
+  valoresDiariosObra,
+  eixoDias,
+  codigosDoServico,
+  type Dimensao
+} from '@/features/acompanhamento/lib/performance-calc'
+import { media } from '@/features/acompanhamento/lib/estatistica'
+import { ProdutividadeDiariaChart } from '@/features/acompanhamento/components/performance/ProdutividadeDiariaChart'
+import { ComparativoEntidades } from '@/features/acompanhamento/components/performance/ComparativoEntidades'
 import { MapaCalorProducao } from '@/features/acompanhamento/components/performance/MapaCalorProducao'
+import { RankingEntidades } from '@/features/acompanhamento/components/performance/RankingEntidades'
 
 export function AcompanhamentoPerformancePage(): ReactNode {
   return (
@@ -57,388 +49,382 @@ export function AcompanhamentoPerformancePage(): ReactNode {
   )
 }
 
-type Por = 'equipe' | 'encarregado'
+type Preset = '30d' | '90d' | '180d' | 'custom'
 
-/**
- * Um serviço no período: a produtividade contra a meta e o Rendimento (o degrau da ponte "Do plano ao real") aberto
- * por equipe ou por encarregado, o ritmo com quem está em foco destacado e o mapa de calor. O serviço e o período são
- * os mesmos do Dashboard e do Previsto e realizado.
- */
+function rangeDe(
+  preset: Preset,
+  customDe: string | null,
+  customAte: string | null
+): { de: string; ate: string } {
+  const ate = hojeLocalISO()
+  if (preset === 'custom' && customDe && customAte) return { de: customDe, ate: customAte }
+  const dias = preset === '90d' ? 90 : preset === '180d' ? 180 : 30
+  return { de: addDiasISO(ate, -(dias - 1)), ate }
+}
+
 function Inner(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
-  const janela = useJanelaAcompanhamento()
-  const periodo = useMemo(() => ({ de: janela.de, ate: janela.ate }), [janela.de, janela.ate])
-  const escolhido = useDashboardFiltrosStore((s) => s.servico_item_id)
 
-  const consultaSeries = useSeriesObra(obraId)
-  const series = consultaSeries.data
-  const sinais = useMemo(() => (series ? sinaisDaObra(series, periodo) : []), [series, periodo])
-  // sem escolha, o primeiro da lista (por atraso previsto) que produziu no período
-  const padrao = (sinais.find((s) => s.pares.periodo.real > 0) ?? sinais[0])?.id ?? null
-  const servicoId = escolhido && series?.servicos[escolhido] ? escolhido : padrao
+  const [preset, setPreset] = useState<Preset>('90d')
+  const [customDe, setCustomDe] = useState<string | null>(null)
+  const [customAte, setCustomAte] = useState<string | null>(null)
+  const [dimensao, setDimensao] = useState<Dimensao>('equipe')
+  const [servicoSel, setServicoSel] = useState<string | null>(null)
+  const [entidadeSel, setEntidadeSel] = useState<string | null>(null)
 
-  const consultaLinhas = useProducoesDashboard(
-    servicoId ? obraId : null,
-    janela.de,
-    janela.ate,
-    servicoId
+  const { de, ate } = rangeDe(preset, customDe, customAte)
+  const dias = useMemo(() => eixoDias(de, ate), [de, ate])
+
+  const consulta = useProducaoPerformance(obraId, de, ate)
+  const { data: prods = [], isLoading } = consulta
+  const { data: produtividade = [] } = useProdutividadeObra(obraId)
+
+  const servicos = useMemo(() => servicosDisponiveis(prods), [prods])
+  const semServico = useMemo(() => contarSemServico(prods), [prods])
+
+  // serviço default = o primeiro (mais "alto" no código)
+  useEffect(() => {
+    if (servicos.length === 0) {
+      setServicoSel(null)
+      return
+    }
+    if (!servicoSel || !servicos.some((s) => s.id === servicoSel)) setServicoSel(servicos[0].id)
+  }, [servicos, servicoSel])
+
+  const servicoAtual = servicos.find((s) => s.id === servicoSel) ?? null
+  const unidade = servicoAtual?.unidade ?? null
+
+  const series = useMemo(
+    () => (servicoSel ? construirSeries(prods, servicoSel, dimensao) : []),
+    [prods, servicoSel, dimensao]
   )
-  const an = useMemo(
-    () => (series && servicoId ? analisarServico(series, servicoId, periodo) : null),
-    [series, servicoId, periodo]
+  const serieGeral = useMemo(() => construirSerieGeral(series), [series])
+
+  // Benchmark histórico: mesma(s) chave(s) de serviço em outras obras da empresa.
+  const codigos = useMemo(
+    () => (servicoSel ? codigosDoServico(prods, servicoSel) : []),
+    [prods, servicoSel]
   )
-  const preparado = useMemo(
-    () => (series && servicoId ? prepararDaObra(series, servicoId) : null),
-    [series, servicoId]
-  )
+  const { data: historico = null } = usePerfHistorico(codigos, obraId)
+
+  // entidadeSel === null → visão "Geral" (todas). Se a entidade some, volta p/ Geral.
+  useEffect(() => {
+    if (entidadeSel && !series.some((s) => s.key === entidadeSel)) setEntidadeSel(null)
+  }, [series, entidadeSel])
+
+  // foco = entidade selecionada, ou a série Geral quando nenhuma está escolhida
+  const entidadeFocada = entidadeSel
+    ? (series.find((s) => s.key === entidadeSel) ?? serieGeral)
+    : serieGeral
+  const ehGeral = !entidadeSel
+  const mediaObra = useMemo(() => media(valoresDiariosObra(series)), [series])
+
+  const cpuMeta = useMemo(() => {
+    if (!servicoSel) return null
+    const row = produtividade.find(
+      (p) => p.servico_id === servicoSel && p.producao_diaria_meta != null
+    )
+    return row?.producao_diaria_meta != null ? Number(row.producao_diaria_meta) : null
+  }, [produtividade, servicoSel])
+
+  const ehEquipe = dimensao === 'equipe'
+  const labelDim = ehEquipe ? 'equipe' : 'encarregado'
+  const notaFoco = ehEquipe
+    ? 'Clique numa equipe para focar.'
+    : 'Clique num encarregado para focar.'
+
+  // clique numa entidade alterna o foco: a mesma de novo volta para "Geral"
+  const toggleEntidade = (key: string): void => setEntidadeSel((cur) => (cur === key ? null : key))
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex flex-col h-full">
       <PageHeader
-        title="Performance"
-        subtitle="Quem produziu no serviço e quanto rendeu contra a meta, no período"
+        title="Performance de equipes e encarregados"
+        subtitle="Produtividade, tendência e comparação com o histórico"
       />
-      <div className="flex-1 overflow-auto">
-        <BarraPeriodo
-          servicos={sinais.map((s) => ({
-            valor: s.id,
-            rotulo: [s.codigo, s.descricao].filter(Boolean).join(' · ')
-          }))}
-          semTodos
-          servicoPadrao={padrao}
-        />
-        <div className="space-y-4 p-5">
-          {consultaSeries.isLoading ? (
-            <div className="space-y-4" role="status" aria-label="Carregando os serviços">
-              <PulseBlock h={120} />
-              <PulseBlock h={320} />
-            </div>
-          ) : consultaSeries.error ? (
-            <ErroConsulta
-              erro={consultaSeries.error}
-              oQue="os serviços"
-              aoTentar={() => void consultaSeries.refetch()}
-            />
-          ) : !an ? (
-            <EmptyState
-              icon="bar-chart-3"
-              title="Sem serviço para analisar"
-              description="A Performance usa a linha de base vigente e os lançamentos de produção de cada serviço. Trave um plano como linha de base e lance a produção para ver quem produziu e quanto rendeu."
-              action={
-                <Button onClick={() => navigateActiveTab('/acompanhamento/lancar')}>
-                  <PlusCircle size={14} /> Lançar produção
-                </Button>
-              }
-            />
-          ) : consultaLinhas.error ? (
-            <ErroConsulta
-              erro={consultaLinhas.error}
-              oQue="a produção do período"
-              aoTentar={() => void consultaLinhas.refetch()}
-            />
-          ) : (
-            <PainelPerformance
-              key={an.id}
-              an={an}
-              preparado={preparado}
-              linhas={consultaLinhas.data ?? []}
-              carregando={consultaLinhas.isLoading}
-              periodo={periodo}
-            />
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
 
-const chaveDe = (id: string | null): string => id ?? ''
-
-function PainelPerformance({
-  an,
-  preparado,
-  linhas,
-  carregando,
-  periodo
-}: {
-  an: AnaliseServico
-  preparado: ServicoPreparado | null
-  linhas: ProducaoEnriquecida[]
-  carregando: boolean
-  periodo: { de: string; ate: string }
-}): ReactNode {
-  const [por, setPor] = useState<Por>('equipe')
-  const [foco, setFoco] = useState<string | null>(null)
-  const un = an.serie.unidade ?? ''
-
-  const detalhe = useMemo<LinhaDetalhe[]>(
-    () =>
-      linhas.map((l) => ({
-        d: l.data,
-        e: l.equipe_id,
-        n: l.encarregado_id,
-        q: Number(l.qtd_convertida ?? 0)
-      })),
-    [linhas]
-  )
-  const rend = useMemo(
-    () => (preparado ? rendimentoPorDono(preparado, periodo, detalhe, por) : null),
-    [preparado, periodo, detalhe, por]
-  )
-  const nomes = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const l of linhas) {
-      if (por === 'equipe')
-        m.set(chaveDe(l.equipe_id), l.equipe_id ? l.equipe_display_nome : 'Sem equipe')
-      else
-        m.set(
-          chaveDe(l.encarregado_id),
-          l.encarregado_id ? (l.encarregado_display_nome ?? 'Encarregado') : 'Sem encarregado'
-        )
-    }
-    return m
-  }, [linhas, por])
-
-  // quem está em foco some ao trocar entre equipes e encarregados
-  const focoValido = foco != null && nomes.has(foco) ? foco : null
-  const nomeFoco = focoValido != null ? nomes.get(focoValido) : null
-
-  const porDia = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const l of linhas) {
-      const dono = chaveDe(por === 'equipe' ? l.equipe_id : l.encarregado_id)
-      if (focoValido != null && dono !== focoValido) continue
-      const q = Number(l.qtd_convertida ?? 0)
-      if (q > 0) m.set(l.data, (m.get(l.data) ?? 0) + q)
-    }
-    return m
-  }, [linhas, por, focoValido])
-  const dias = useMemo(() => diasDoPeriodo(periodo.de, periodo.ate), [periodo.de, periodo.ate])
-
-  const quem = por === 'equipe' ? 'equipe' : 'encarregado'
-  const todos = por === 'equipe' ? 'todas as equipes' : 'todos os encarregados'
-
-  return (
-    <section
-      aria-label={[an.serie.codigo, an.serie.descricao].filter(Boolean).join(' · ')}
-      className="rounded border border-border bg-bg-panel p-5"
-    >
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-text">
-            {[an.serie.codigo, an.serie.descricao].filter(Boolean).join(' · ')}
-          </h2>
-          <p className="text-sm text-text-muted">
-            {ddmm(an.periodo.de)} a {ddmm(an.periodo.ate)}
-            {un ? ` · ${un}` : ''}
-          </p>
-        </div>
+      <BarraFiltros>
         <Segmentado
-          rotulo="Abrir por"
+          rotulo="Agrupar por"
           tamanho="sm"
-          valor={por}
-          aoMudar={(v) => {
-            setPor(v)
-            setFoco(null)
-          }}
+          valor={dimensao}
+          aoMudar={setDimensao}
           opcoes={[
             { valor: 'equipe', rotulo: 'Equipes' },
             { valor: 'encarregado', rotulo: 'Encarregados' }
           ]}
         />
-      </header>
-
-      <div className="mt-4 grid grid-cols-1 gap-x-10 gap-y-6 xl:grid-cols-2">
-        <div className="min-w-0">
-          <CabecalhoPar>real | meta</CabecalhoPar>
-          <Produtividade an={an} />
-          <ValorRendimento rend={rend} unidade={un} />
-
-          <div className="my-4 h-px bg-border" />
-
-          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="flex items-center gap-1 text-md text-text">
-              Por {quem}
-              <Ajuda titulo={`Rendimento por ${quem}`}>{ajudaDe('rendimento_por_dono')}</Ajuda>
-            </h3>
-            <CabecalhoPar>média | meta{un ? `, ${un} por dia` : ' por dia'}</CabecalhoPar>
-          </div>
-          {carregando ? (
-            <PulseBlock h={160} />
-          ) : !rend || rend.donos.length === 0 ? (
-            <Vazio>Sem produção do serviço no período.</Vazio>
-          ) : (
-            <ListaDonos
-              rend={rend}
-              nomes={nomes}
-              unidade={un}
-              foco={focoValido}
-              aoFocar={(k) => setFoco((cur) => (cur === k ? null : k))}
-              quem={quem}
-            />
-          )}
-        </div>
-
-        <div className="min-w-0 space-y-6">
-          <div>
-            {nomeFoco ? (
-              <p className="mb-2 flex flex-wrap items-center gap-2 text-sm text-text-muted">
-                Em destaque: <strong className="font-semibold text-text">{nomeFoco}</strong>
-                <Button variant="ghost" size="sm" onClick={() => setFoco(null)}>
-                  Ver {por === 'equipe' ? 'todas' : 'todos'}
-                </Button>
-              </p>
-            ) : (
-              <p className="mb-2 text-sm text-text-muted">
-                Escolha {por === 'equipe' ? 'uma equipe' : 'um encarregado'} na lista para destacar
-                no ritmo e no mapa de calor.
-              </p>
-            )}
-            <Ritmo an={an} linhas={linhas} destaque={focoValido} por={por} />
-          </div>
-          <div>
-            <h3 className="mb-2 text-md text-text">Mapa de calor: {nomeFoco ?? todos}</h3>
-            <MapaCalorProducao porDia={porDia} dias={dias} unidade={un || null} />
-          </div>
-        </div>
-      </div>
-    </section>
-  )
-}
-
-/** O degrau Rendimento do período, com a conferência contra a ponte. */
-function ValorRendimento({
-  rend,
-  unidade
-}: {
-  rend: RendimentoPorDono | null
-  unidade: string
-}): ReactNode {
-  if (!rend) return null
-  const e = escalaDe(rend.total, ...rend.donos.map((d) => d.produzido))
-  const sinal = rend.total > 0 ? '+' : ''
-  return (
-    <div className="flex items-baseline justify-between gap-4 py-1.5">
-      <span className="flex items-center gap-1 text-md text-text">
-        Rendimento
-        <Ajuda titulo="Rendimento">{ajudaDe('rendimento')}</Ajuda>
-      </span>
-      <span className="flex flex-col items-end leading-tight">
-        <span
-          className={cn(
-            'tabular text-xl font-semibold',
-            Math.abs(rend.total) < 1e-9
-              ? 'text-text'
-              : rend.total > 0
-                ? 'text-success'
-                : 'text-danger'
-          )}
-        >
-          {sinal}
-          {qtd(rend.total, e)}
-          <span className="ml-1 text-sm font-normal text-text-muted">
-            {unidadeNaEscala(e, unidade)}
-          </span>
-        </span>
-        <span className="text-sm text-text-muted">produzido menos a meta das equipes</span>
-        {rend.fecha ? null : (
-          <span className="text-xs text-warn">
-            A soma por quem produziu difere da ponte em {qtd(rend.diferenca, e)}{' '}
-            {unidadeNaEscala(e, unidade)}.
-          </span>
-        )}
-      </span>
-    </div>
-  )
-}
-
-function ListaDonos({
-  rend,
-  nomes,
-  unidade,
-  foco,
-  aoFocar,
-  quem
-}: {
-  rend: RendimentoPorDono
-  nomes: Map<string, string>
-  unidade: string
-  foco: string | null
-  aoFocar: (chave: string) => void
-  quem: string
-}): ReactNode {
-  const metaDia = (d: RendimentoDono): number => (d.dias ? d.meta / d.dias : 0)
-  const escala = Math.max(...rend.donos.map((d) => Math.max(d.media, metaDia(d)))) * 1.25 || 1
-  // a mesma escala do Rendimento total, para a soma da lista bater à vista
-  const e = escalaDe(rend.total, ...rend.donos.map((d) => d.produzido))
-  const casas = (v: number): number => (Math.abs(v) < 100 ? 1 : 0)
-  return (
-    <div role="list" aria-label={`Rendimento por ${quem}`} className="-mx-2">
-      {rend.donos.map((d) => {
-        const chave = chaveDe(d.id)
-        const nome = nomes.get(chave) ?? (d.id ? '—' : `Sem ${quem}`)
-        const meta = metaDia(d)
-        const variacao =
-          d.mediaRecente != null && d.mediaAnterior != null
-            ? d.mediaRecente - d.mediaAnterior
-            : null
-        const ativo = foco === chave
-        const alternar = (): void => aoFocar(chave)
-        const tecla = (ev: KeyboardEvent): void => {
-          if (ev.key === 'Enter' || ev.key === ' ') {
-            ev.preventDefault()
-            alternar()
-          }
-        }
-        return (
-          <div role="listitem" key={chave}>
-            <div
-              role="button"
-              tabIndex={0}
-              aria-pressed={ativo}
-              title={ativo ? 'Tirar o destaque' : 'Destacar no ritmo e no mapa de calor'}
-              onClick={alternar}
-              onKeyDown={tecla}
-              className={cn(
-                'cursor-pointer rounded px-2 outline-none hover:bg-bg-hover focus-visible:ring-2 focus-visible:ring-accent',
-                ativo && 'bg-accent-glow-strong'
-              )}
+        <Filtro rotulo="Serviço">
+          <div className="w-[320px] max-w-full">
+            <Select
+              aria-label="Serviço"
+              value={servicoSel ?? ''}
+              onChange={(e) => setServicoSel(e.target.value || null)}
+              className="h-7"
+              disabled={servicos.length === 0}
             >
-              <LinhaPar
-                rotulo={nome}
-                barra={d.media / escala}
-                marca={meta ? meta / escala : null}
-                rotuloMarca={meta ? `O traço marca a meta: ${num(meta, casas(meta))}` : undefined}
-                real={num(d.media, casas(d.media))}
-                referencia={meta ? num(meta, casas(meta)) : null}
-                apoio={
-                  <>
-                    {contar(d.dias, 'dia', 'dias')}, {d.rendimento > 0 ? '+' : ''}
-                    {qtd(d.rendimento, e)} {unidadeNaEscala(e, unidade)} no rendimento
-                    {variacao != null && Math.abs(variacao) >= 0.05 ? (
-                      <span
-                        className={cn(
-                          'ml-2 font-semibold',
-                          variacao > 0 ? 'text-success' : 'text-danger'
-                        )}
-                        title="Média dos últimos 15 dias trabalhados contra os 15 anteriores"
-                      >
-                        <span aria-hidden>{variacao > 0 ? '▲' : '▼'}</span>
-                        <span className="sr-only">
-                          {variacao > 0 ? 'subiu' : 'caiu'} nos últimos 15 dias
-                        </span>{' '}
-                        {num(Math.abs(variacao), casas(variacao))}
-                      </span>
-                    ) : null}
-                  </>
-                }
-                tom={TOM_PAR[tomRazao(meta ? d.media / meta : null, 'meta')]}
-              />
-            </div>
+              {servicos.length === 0 ? (
+                <option value="">Sem serviço com produção</option>
+              ) : (
+                servicos.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.codigo ? `${s.codigo} ` : ''}
+                    {s.nome}
+                    {s.unidade ? ` (${s.unidade})` : ''}
+                  </option>
+                ))
+              )}
+            </Select>
           </div>
-        )
-      })}
+        </Filtro>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-text-muted">
+          <span>Período</span>
+          <Segmentado
+            rotulo="Período"
+            tamanho="sm"
+            valor={preset === 'custom' ? null : preset}
+            aoMudar={setPreset}
+            opcoes={[
+              { valor: '30d', rotulo: '30 dias' },
+              { valor: '90d', rotulo: '90 dias' },
+              { valor: '180d', rotulo: '180 dias' }
+            ]}
+          />
+          <DateRangePopover
+            from={preset === 'custom' ? customDe : null}
+            to={preset === 'custom' ? customAte : null}
+            placeholder="Outro período"
+            onChange={(f, t) => {
+              if (f || t) {
+                setCustomDe(f)
+                setCustomAte(t)
+                setPreset('custom')
+              } else setPreset('90d')
+            }}
+          />
+        </div>
+      </BarraFiltros>
+
+      <div className="flex-1 overflow-auto p-5 space-y-4">
+        {isLoading ? (
+          <div className="space-y-4" role="status" aria-label="Carregando a produção do período">
+            <PulseBlock h={84} />
+            <PulseBlock h={300} />
+          </div>
+        ) : consulta.error ? (
+          <ErroConsulta
+            erro={consulta.error}
+            oQue="a produção do período"
+            aoTentar={() => void consulta.refetch()}
+          />
+        ) : servicos.length === 0 ? (
+          <EmptyState
+            icon="bar-chart-3"
+            title="Sem produção neste período"
+            description="A análise usa os lançamentos de produção de cada serviço. Escolha um período maior ou lance a produção para ver a performance por equipe e por encarregado."
+            action={
+              <Button onClick={() => navigateActiveTab('/acompanhamento/lancar')}>
+                <PlusCircle size={14} /> Lançar produção
+              </Button>
+            }
+          />
+        ) : (
+          <>
+            {/* Foco: todas ou uma entidade; vale para os indicadores, a produção diária e o mapa de calor */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-muted">
+              <span>
+                Em foco:{' '}
+                <strong className="font-semibold text-text">
+                  {ehGeral
+                    ? ehEquipe
+                      ? 'todas as equipes'
+                      : 'todos os encarregados'
+                    : entidadeFocada?.nome}
+                </strong>
+              </span>
+              {ehGeral ? (
+                <span>
+                  {ehEquipe
+                    ? 'Clique numa equipe no ranking ou na tabela para focar.'
+                    : 'Clique num encarregado no ranking ou na tabela para focar.'}
+                </span>
+              ) : (
+                <Button variant="secondary" size="sm" onClick={() => setEntidadeSel(null)}>
+                  {ehEquipe ? 'Ver todas' : 'Ver todos'}
+                </Button>
+              )}
+            </div>
+
+            <KpisEntidade
+              media={entidadeFocada?.media ?? 0}
+              mediana={entidadeFocada?.mediana ?? 0}
+              melhorDia={entidadeFocada?.melhorDia ?? 0}
+              melhorData={entidadeFocada?.melhorData ?? null}
+              dias={entidadeFocada?.dias ?? 0}
+              unidade={unidade}
+              cpuMeta={cpuMeta}
+              histP50={historico?.p50 ?? null}
+              tendencia={entidadeFocada?.tendencia ?? null}
+            />
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <Secao
+                titulo="Produção diária"
+                nota={`${ehGeral ? 'Produção geral' : (entidadeFocada?.nome ?? '')}, de ${dataBR(de)} a ${dataBR(ate)}`}
+                className="lg:col-span-2"
+              >
+                <ProdutividadeDiariaChart
+                  serie={entidadeFocada}
+                  dias={dias}
+                  cpuMeta={cpuMeta}
+                  historico={historico}
+                  unidade={unidade}
+                />
+              </Secao>
+              <Secao
+                titulo="Mapa de calor"
+                nota={ehGeral ? 'Produção geral' : entidadeFocada?.nome}
+              >
+                <MapaCalorProducao
+                  porDia={entidadeFocada?.porDia ?? new Map()}
+                  dias={dias}
+                  unidade={unidade}
+                />
+              </Secao>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Secao titulo={`Ranking por ${labelDim}: média por dia`} nota={notaFoco}>
+                <RankingEntidades
+                  series={series}
+                  metrica="media"
+                  cpuMeta={cpuMeta}
+                  unidade={unidade}
+                  selectedKey={entidadeSel}
+                  onSelect={toggleEntidade}
+                />
+              </Secao>
+              <Secao titulo={`Ranking por ${labelDim}: total no período`} nota={notaFoco}>
+                <RankingEntidades
+                  series={series}
+                  metrica="total"
+                  cpuMeta={null}
+                  unidade={unidade}
+                  selectedKey={entidadeSel}
+                  onSelect={toggleEntidade}
+                />
+              </Secao>
+            </div>
+
+            <Secao
+              titulo={`Comparativo entre ${ehEquipe ? 'equipes' : 'encarregados'}`}
+              nota="Produção de cada dia ao longo do período."
+            >
+              <ComparativoEntidades
+                series={series}
+                dias={dias}
+                dimensao={dimensao}
+                cpuMeta={cpuMeta}
+                historico={historico}
+                mediaObra={mediaObra}
+                unidade={unidade}
+                selectedKey={entidadeSel}
+                onSelect={toggleEntidade}
+              />
+            </Secao>
+
+            {semServico > 0 ? (
+              <p className="text-sm text-text-muted">
+                {contar(
+                  semServico,
+                  'lançamento do período ficou de fora',
+                  'lançamentos do período ficaram de fora'
+                )}{' '}
+                porque o item do orçamento foi removido.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
     </div>
+  )
+}
+
+function KpisEntidade(props: {
+  media: number
+  mediana: number
+  melhorDia: number
+  melhorData: string | null
+  dias: number
+  unidade: string | null
+  cpuMeta: number | null
+  histP50: number | null
+  tendencia: { slope: number; r2: number; rotulo: string; pctPorDia: number } | null
+}): ReactNode {
+  const un = props.unidade ?? ''
+  const deltaHist = props.histP50 && props.histP50 > 0 ? props.media / props.histP50 - 1 : null
+  const adCpu = props.cpuMeta && props.cpuMeta > 0 ? props.media / props.cpuMeta : null
+  const t = props.tendencia
+  const tendRotulo =
+    t?.rotulo === 'subindo' ? 'Subindo' : t?.rotulo === 'caindo' ? 'Caindo' : 'Estável'
+  return (
+    <FaixaIndicadores rotulo="Indicadores da seleção em foco">
+      <Indicador
+        rotulo="Média por dia"
+        valor={formatNumber(props.media, 1)}
+        unidade={un}
+        tamanho="sm"
+      >
+        {deltaHist != null ? (
+          <span>
+            <span className={deltaHist >= 0 ? 'text-success' : 'text-danger'}>
+              {deltaHist >= 0 ? '+' : '−'}
+              {formatNumber(Math.abs(deltaHist) * 100, 1)}%
+            </span>{' '}
+            sobre a mediana histórica
+          </span>
+        ) : null}
+      </Indicador>
+      <Indicador
+        rotulo="Mediana por dia"
+        valor={formatNumber(props.mediana, 1)}
+        unidade={un}
+        tamanho="sm"
+      />
+      <Indicador
+        rotulo="Melhor dia"
+        valor={formatNumber(props.melhorDia, 1)}
+        unidade={un}
+        tamanho="sm"
+      >
+        {props.melhorData ? <span className="tabular">{dataBR(props.melhorData)}</span> : null}
+      </Indicador>
+      <Indicador
+        rotulo="Dias trabalhados"
+        valor={formatNumber(props.dias, 0)}
+        unidade={props.dias === 1 ? 'dia' : 'dias'}
+        tamanho="sm"
+      />
+      <Indicador
+        rotulo="Aderência à meta"
+        valor={adCpu == null ? '—' : `${formatNumber(adCpu * 100, 0)}%`}
+        tamanho="sm"
+      >
+        <span>
+          {props.cpuMeta != null
+            ? `Meta da composição: ${formatNumber(props.cpuMeta, 0)} ${un} por dia`
+            : 'Sem meta da composição'}
+        </span>
+      </Indicador>
+      <Indicador rotulo="Tendência" valor={tendRotulo} tamanho="sm">
+        {t ? (
+          <span title="R² mostra o quanto a produção acompanha a linha de tendência (1 = acompanha à risca).">
+            {t.pctPorDia >= 0 ? '+' : '−'}
+            {formatNumber(Math.abs(t.pctPorDia) * 100, 1)}% por dia, R² {formatNumber(t.r2, 2)}
+          </span>
+        ) : null}
+      </Indicador>
+    </FaixaIndicadores>
   )
 }

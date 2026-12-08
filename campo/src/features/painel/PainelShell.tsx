@@ -45,7 +45,7 @@ export function PainelShell({
       setErro(null)
       try {
         await Promise.all([
-          refreshPainel(obraId, { seMaisAntigoQueMs: forcar ? 0 : 60_000, renovarSeries: forcar }),
+          refreshPainel(obraId, { seMaisAntigoQueMs: forcar ? 0 : 60_000 }),
           forcar && aoAtualizar ? aoAtualizar() : undefined,
         ])
       } catch (e) {

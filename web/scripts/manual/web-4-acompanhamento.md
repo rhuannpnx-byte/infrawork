@@ -199,20 +199,16 @@ O **Dashboard** é o painel gerencial da obra.
 
 ![Dashboard da obra](dashboard.jpg)
 
-- **Filtros:** período (7, 30 ou 90 dias, ou outro) e serviço. O período é o mesmo no Dashboard, no Previsto e realizado e na Performance.
-- **Indicadores:** avanço físico, dias com produção, equipes que lançaram hoje e na semana, cobertura de fotos e alertas críticos.
-- **Prazo e avanço:** a curva S da obra em valor, com a faixa do período em destaque; embaixo dela, o **Acumulado** (do início da obra até o fim do período) e o **Período**, executado contra previsto, em reais. Ao lado, os alertas abertos; embaixo, a faixa da obra, que mostra onde cada serviço já foi executado ao longo do eixo.
-- **Serviços:** a lista dos serviços com os sinais de cada um, do mais atrasado para o menos atrasado (veja Previsto e realizado). Clique num serviço para abrir o painel dele.
+- **Filtros:** período (7, 30 ou 90 dias, ou outro) e serviço.
+- **Indicadores:** avanço físico, dias com produção, equipes que lançaram hoje e na semana, cobertura de fotos e alertas críticos. Com um serviço escolhido, aparecem a produção no período e o ritmo por dia.
+- **Prazo e avanço:** a curva S, os alertas abertos e a faixa da obra, que mostra onde cada serviço já foi executado ao longo do eixo.
+- **Serviços:** o previsto e realizado até hoje e no período, a aderência de cada serviço ao plano e o quadro de previsto e realizado por serviço, com a quantidade total, a planejada e a realizada.
 - **Materiais e combustível:** o consumo pela composição, o lançado e o que saiu do estoque (veja abaixo).
-- **Equipes:** a produtividade de cada equipe, pela média por dia trabalhado, contra a meta da composição.
+- **Equipes:** a produtividade de cada equipe contra a meta da composição.
 - **Registros de campo:** os últimos lançamentos, o calendário de cobertura de fotos e o mapa das fotos.
 
-Com um serviço escolhido no filtro, o grupo **Serviço** mostra o painel do serviço (veja Previsto e realizado) no lugar da curva S da obra e da lista.
-
-O que junta serviços diferentes fica sempre em reais ou em dias: a quantidade de um serviço em m³ não se soma à de outro em metros.
-
 :::nota
-Na produtividade contra a meta, entre 90% e 110% a equipe está no alvo (verde); entre 70% e 89% ou entre 111% e 130%, pede atenção (amarelo); abaixo de 70% ou acima de 130%, vermelho. Acima de 130%, vale revisar a produtividade da composição.
+Na aderência à meta, entre 90% e 110% a equipe está no alvo; entre 70% e 89% ou entre 111% e 130%, pede atenção; abaixo de 70%, está atrasada; acima de 130%, vale revisar a produtividade da composição.
 :::
 
 ### Materiais e combustível
@@ -247,45 +243,23 @@ O botão [[Exportar para Excel]] gera a **Programação Mensal** do período esc
 
 ## Previsto e realizado
 
-A página **Previsto e realizado** responde, serviço a serviço, como cada um vai: se termina no prazo, quanto andou e onde perdeu produção. No alto ficam o **Período** e o **Serviço**; sem serviço escolhido, aparece a curva S da obra em valor e, embaixo, a lista dos serviços.
+A página **Previsto e realizado** compara, serviço a serviço, a quantidade prevista com a realizada.
 
-![Lista dos serviços com os sinais de cada um](comparativo.jpg)
+![Previsto e realizado por serviço](comparativo.jpg)
 
-A lista traz, para cada serviço:
+A tabela traz a quantidade prevista no total e até hoje, a realizada, o avanço, os dias previstos e realizados, o **Desvio (dias)** e a **Situação**: sem plano, não iniciado, em andamento, no prazo, em risco, atrasado, adiantado ou concluído.
 
-- **Situação:** sem plano, não iniciado, em andamento, no prazo, em risco, atrasado, adiantado ou concluído, pela posição acumulada até hoje;
-- **Atraso previsto:** quantos dias depois do fim da linha de base o serviço termina se mantiver o ritmo de agora, com a seta de quanto isso mudou nos últimos 15 dias de trabalho;
-- **Acumulado** e **Período:** o executado contra o previsto, em percentual do total do serviço;
-- **Produtividade:** a produção por equipe por dia trabalhado contra a meta;
-- **Perda no período:** quanto do previsto do período ficou sem fazer, numa barra de três partes: dia parado, equipe a menos e rendimento.
+Ao clicar num serviço, a curva S dele aparece com duas projeções:
 
-A lista vem do serviço mais atrasado para o menos atrasado. Clique num serviço para abrir o painel dele; [[Ver todos os serviços]] volta à lista. A exportação gera um PDF com um relatório por serviço, uma planilha .xlsx com uma aba por serviço ou um CSV, com os mesmos números da tela.
+- **Média atual:** quando o serviço termina se mantiver a produção média dos últimos 15 dias trabalhados;
+- **Média necessária:** a produção por dia necessária para terminar no prazo da linha de base.
 
-### O painel do serviço
+![Curva S de um serviço com as projeções](curva-servico.jpg)
 
-O painel junta numa tela a resposta para um serviço: prazo, avanço, onde se perdeu produção e o ritmo dia a dia. Ele aparece aqui, no Dashboard com um serviço no filtro e no aplicativo de campo, sempre com a mesma conta. Cada número tem um botão (i) que explica de onde ele vem.
-
-![Painel de um serviço](curva-servico.jpg)
-
-- **Atraso previsto**, no alto: fim projetado menos fim do plano, em dias corridos. O fim projetado consome o que falta do serviço no ritmo da **média de 15 dias** (a produção dos últimos 15 dias em que o serviço podia trabalhar, dividida por esses dias; dia parado conta como zero), andando só pelos dias em que o serviço pode trabalhar: os dias programados na linha de base e, depois do fim previsto, os dias úteis do calendário da obra. Sem nenhuma produção nesses 15 dias, o painel diz **parado** em vez de inventar uma data.
-- **Curva S** do serviço, em quantidade, com o previsto, o executado, a projeção, o fim do plano, o fim projetado e a faixa do período.
-- **Acumulado** e **Período**, real contra previsto: a barra é o executado e o traço, o previsto.
-- **Produtividade**, real contra meta. A **meta** é a produção diária da composição, de uma equipe; o que a linha de base pede é o **previsto**.
-- **Do plano ao real:** a diferença entre o previsto e o executado no período, em quantidade, em degraus. **Dia parado** é o previsto dos dias programados em que não houve produção; **Equipe a menos** (ou a mais) é o que muda por trabalhar com menos equipes do que o plano previa; **Meta das equipes** é a meta vezes as equipes que trabalharam, nos dias com produção; **Rendimento** é o produzido menos a meta das equipes. Quando o plano pede por equipe um valor diferente da meta (coeficiente da tarefa, jornada parcial, fator do mês), aparece o degrau **Plano acima** ou **abaixo da meta**, que não é perda. Os dias em que o serviço já estava concluído e os dias com produção que o plano não programava também aparecem à parte. A soma sempre fecha.
-- **Ritmo:** uma coluna por dia de trabalho. O contorno é a meta das equipes que trabalharam; o preenchido é o produzido, um bloco por equipe; o tracejado é o que o plano pede; a linha é a média de 15 dias. Coluna vazia é dia parado. Em período de mais de 60 dias, as colunas são por semana.
-
-| Cor | Acumulado e Período (contra o previsto) | Produtividade (contra a meta) | Atraso previsto |
-|---|---|---|---|
-| Verde | 95% ou mais | de 90% a 110% | no prazo ou adiantado |
-| Amarelo | de 70% a 94% | de 70% a 89% ou de 111% a 130% | até 7 dias |
-| Vermelho | abaixo de 70% | abaixo de 70% ou acima de 130% | mais de 7 dias, parado ou sem previsão |
+A exportação gera um PDF com um relatório por serviço, uma planilha .xlsx com uma aba por serviço ou um CSV.
 
 :::nota
-Hoje só entra na conta depois que tiver lançamento: o lançamento costuma chegar no fim do dia, e contar hoje como parado faria a média e o atraso mudarem ao longo do dia. A **Situação** e o **Atraso previsto** respondem perguntas diferentes (onde o serviço está e onde ele termina no ritmo de agora) e podem divergir.
-:::
-
-:::nota
-O cliente vê esta página na versão simples: a quantidade prevista e a realizada de cada serviço e a curva S do serviço escolhido, sem a situação, o atraso previsto e os valores em reais.
+O cliente vê esta página sem o desvio, a situação, as projeções e os valores em reais.
 :::
 
 ## Valor agregado e medição
@@ -338,19 +312,15 @@ As fotos chegam do aplicativo de campo e do lançamento no web. O administrador 
 
 ## Performance de equipes
 
-A página **Performance** mostra quem produziu num serviço e quanto rendeu contra a meta, no período. É o degrau **Rendimento** do painel do serviço aberto por equipe ou por encarregado.
+A página **Performance** analisa a produtividade das equipes e dos encarregados num serviço.
 
 ![Performance das equipes num serviço](performance.jpg)
 
-Escolha o **Serviço**, o **Período** e **Abrir por** (equipes ou encarregados). A tela mostra:
+Escolha **Agrupar por** (equipes ou encarregados), o **Serviço** e o **Período**. A tela mostra a média, a mediana e o melhor dia, os dias trabalhados, a **Aderência à meta** da composição e a **Tendência**, além da produção diária, do mapa de calor, do ranking e do comparativo entre equipes. Clicar numa equipe põe o foco nela. O mapa de calor mostra um mês de calendário por vez; quando o período passa de um mês, as setas levam ao mês anterior ou ao seguinte, e os dias fora do período aparecem apagados.
 
-- a **Produtividade** do serviço, real contra meta, e o **Rendimento** do período, em quantidade;
-- uma linha por equipe (ou encarregado), com a média por dia trabalhado contra a meta, os dias trabalhados, a parte dela no rendimento e a seta de quanto a média mudou nos últimos 15 dias trabalhados em relação aos 15 anteriores. A soma das partes é o Rendimento do serviço;
-- o **Ritmo** do serviço, dia a dia, e o mapa de calor da produção.
-
-Cada equipe que trabalhou num dia tem a meta de uma equipe. O encarregado leva a parte da meta da equipe proporcional ao que lançou com ela naquele dia.
-
-Clique numa equipe para destacá-la no ritmo e no mapa de calor; clique de novo para tirar o destaque. O mapa de calor mostra um mês de calendário por vez; quando o período passa de um mês, as setas levam ao mês anterior ou ao seguinte, e os dias fora do período aparecem apagados.
+:::dica
+A média também é comparada com a mediana histórica de outras obras da empresa no mesmo serviço, o que ajuda a revisar a produtividade usada nas composições.
+:::
 
 ## Equipes e encarregados
 
@@ -399,6 +369,6 @@ O usuário com papel Cliente acompanha a obra sem lançar nada e sem ver valores
 - **Calendário** de previsto e realizado;
 - **Produção**, para consulta;
 - **Fotos e mapa**;
-- **Previsto e realizado**, na versão simples: sem a situação, o atraso previsto, o painel do serviço e os valores em reais.
+- **Previsto e realizado**, sem desvios, situação, projeções e valores em reais.
 
 Na obra de conserva, o cliente vê também os diários de obra aprovados, com o PDF (seção 10.9), e as medições fechadas, com o boletim (seção 10.11). Ele não vê as demandas, a programação semanal nem o mapa da rodovia.

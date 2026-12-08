@@ -364,6 +364,19 @@ export interface ProdutividadeEquipeItem {
   ultima_data: string | null
 }
 
+/** Benchmark histórico (outras obras da empresa, sem outliers) por código de serviço. */
+export interface PerfHistorico {
+  n_amostras: number
+  n_outliers: number
+  p25: number | null
+  p50: number | null
+  p75: number | null
+  media_trim: number | null
+  media_bruta: number | null
+  n_obras?: number
+  unidade?: string | null
+}
+
 // ─── Curva-S ─────────────────────────────────────────────────────────────
 
 export interface CurvaSPonto {

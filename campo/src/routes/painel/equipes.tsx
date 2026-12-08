@@ -1,26 +1,16 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronDown } from 'lucide-react'
 import { formatBR } from '@/lib/datas'
 import { cn } from '@/lib/cn'
 import { contar } from '@/lib/texto'
-import { usePainelSeries } from '@/core/db/daos'
 import type { CatPainel } from '@/core/db/entities'
 import type { PainelEquipeDto } from '@/types/dtos'
 import { PainelShell, Secao } from '@/features/painel/PainelShell'
-import { BarraAvanco } from '@/features/painel/graficos'
-import { qtd, semLancamentoHoje, TOM_TEXTO } from '@/features/painel/lib'
+import { pct, qtd, semLancamentoHoje, TOM_TEXTO, tomMeta } from '@/features/painel/lib'
 import { SeletorPeriodo } from '@/features/painel/SeletorPeriodo'
 import { usePeriodo } from '@/features/painel/periodo'
 import { producaoPorDono, SEM } from '@/features/painel/producao'
-import {
-  prepararDaObra,
-  rendimentoPorDono,
-  tomRazao,
-  type RendimentoDono,
-} from '@/features/painel/analise'
-import { linhasDoServico } from '@/features/painel/servico/dados'
-import { numCurto } from '@/features/painel/servico/formato'
 
 /** Uma linha da tabela do cartão: a produção de um serviço pela equipe (ou encarregado). */
 interface LinhaServico {
@@ -31,13 +21,12 @@ interface LinhaServico {
   hoje: number | null
   total: number | null
   dias: number
-  /** a média por dia trabalhado contra a meta (a mesma conta do painel do serviço); nulo sem as séries */
-  meta: RendimentoDono | null
+  aderencia: number | null
 }
 
 /**
  * Visão estratégica › Equipes e encarregados: quem lançou hoje, a produção por serviço no período escolhido e a
- * média por dia trabalhado contra a meta.
+ * aderência à meta.
  */
 export function PainelEquipesRoute() {
   return <PainelShell titulo="Equipes e encarregados">{(p) => <Equipes p={p} />}</PainelShell>
@@ -48,27 +37,6 @@ function Equipes({ p }: { p: CatPainel }) {
   const aba = params.get('aba') === 'encarregados' ? 'encarregados' : 'equipes'
   const prod = p.producao ?? null
   const periodo = usePeriodo(p.hoje, prod?.desde ?? p.hoje)
-  const series = usePainelSeries(p.obraId) ?? null
-  // serviço → equipe (ou encarregado) → média e meta por dia trabalhado, pela conta do painel do serviço
-  const metas = useMemo(() => {
-    if (!series || !prod) return null
-    const m = new Map<string, Map<string, RendimentoDono>>()
-    const ids = new Set(
-      prod.dias.filter((l) => l.d >= periodo.de && l.d <= periodo.ate).map((l) => l.s),
-    )
-    for (const id of ids) {
-      const prep = prepararDaObra(series, id)
-      if (!prep) continue
-      const r = rendimentoPorDono(
-        prep,
-        periodo,
-        linhasDoServico(prod, id),
-        aba === 'equipes' ? 'equipe' : 'encarregado',
-      )
-      m.set(id, new Map(r.donos.map((d) => [d.id ?? SEM, d])))
-    }
-    return m
-  }, [series, prod, periodo, aba])
   const doServidor = (aba === 'equipes' ? p.equipes : p.encarregados) ?? []
   const semHoje = semLancamentoHoje(doServidor)
   // produção do período pela produção diária; sem ela (retrato antigo) vale o resumo de 30 dias do servidor
@@ -115,7 +83,7 @@ function Equipes({ p }: { p: CatPainel }) {
           hoje: s.hoje,
           total: s.d30,
           dias: Number(s.dias ?? 0),
-          meta: null,
+          aderencia: s.aderencia == null ? null : Number(s.aderencia),
         }))
     return (porDono.get(e.id ?? SEM)?.servicos ?? []).map((sv) => {
       const meta = prod.servicos[sv.servico]
@@ -128,7 +96,7 @@ function Equipes({ p }: { p: CatPainel }) {
         hoje: sv.hoje,
         total: sv.total,
         dias: sv.dias,
-        meta: metas?.get(sv.servico)?.get(e.id ?? SEM) ?? null,
+        aderencia: srv?.aderencia == null ? null : Number(srv.aderencia),
       }
     })
   }
@@ -191,6 +159,7 @@ function Equipes({ p }: { p: CatPainel }) {
               e={e}
               linhas={linhasDe(e)}
               diasNoPeriodo={porDono ? (porDono.get(e.id ?? SEM)?.dias ?? 0) : null}
+              comAderencia={aba === 'equipes'}
               filtro={aba === 'equipes' ? 'equipe' : 'encarregado'}
             />
           ))}
@@ -204,12 +173,14 @@ function CartaoEquipe({
   e,
   linhas,
   diasNoPeriodo,
+  comAderencia,
   filtro,
 }: {
   e: PainelEquipeDto
   linhas: LinhaServico[]
   /** dias com produção no período escolhido (null = retrato antigo: vale o resumo de 30 dias) */
   diasNoPeriodo: number | null
+  comAderencia: boolean
   filtro: 'equipe' | 'encarregado'
 }) {
   const [aberto, setAberto] = useState(false)
@@ -262,18 +233,26 @@ function CartaoEquipe({
                   <th className="pb-1 text-right font-medium">
                     {noPeriodo ? 'No período' : '30 dias'}
                   </th>
+                  {comAderencia && (
+                    <th
+                      className="pb-1 text-right font-medium"
+                      title="Mediana diária ÷ meta da composição, nos últimos 30 dias"
+                    >
+                      Meta
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {linhas.map((s, i) => {
-                  // o nome ocupa a largura toda numa linha própria; os números ficam na linha de baixo e a
-                  // média contra a meta, na de baixo dela
+                  const ad = s.aderencia
+                  // o nome ocupa a largura toda numa linha própria; os números ficam na linha de baixo
                   return (
                     <Fragment key={s.id}>
                       <tr className={i > 0 ? 'border-t border-border' : undefined}>
                         <th
                           scope="row"
-                          colSpan={3}
+                          colSpan={comAderencia ? 4 : 3}
                           className="pt-1.5 text-left font-normal text-on-surface"
                         >
                           <span className="tabular text-on-surface-dim">{s.codigo}</span>{' '}
@@ -286,14 +265,12 @@ function CartaoEquipe({
                         </td>
                         <td className="tabular pb-1.5 text-right">{qtd(s.hoje)}</td>
                         <td className="tabular pb-1.5 text-right">{qtd(s.total)}</td>
-                      </tr>
-                      {s.meta && s.meta.dias > 0 && (
-                        <tr>
-                          <td colSpan={3} className="pb-2">
-                            <MediaContraMeta d={s.meta} />
+                        {comAderencia && (
+                          <td className={cn('tabular pb-1.5 text-right', TOM_TEXTO[tomMeta(ad)])}>
+                            {ad == null ? '—' : pct(ad, 0)}
                           </td>
-                        </tr>
-                      )}
+                        )}
+                      </tr>
                     </Fragment>
                   )
                 })}
@@ -309,32 +286,5 @@ function CartaoEquipe({
         </div>
       )}
     </li>
-  )
-}
-
-/** A média por dia trabalhado contra a meta, numa barra com o traço da meta. */
-function MediaContraMeta({ d }: { d: RendimentoDono }) {
-  const metaDia = d.meta / d.dias
-  const escala = Math.max(d.media, metaDia) * 1.25 || 1
-  const tom = tomRazao(metaDia > 0 ? d.media / metaDia : null, 'meta')
-  return (
-    <div className="flex items-center gap-2" data-testid="equipe-media-meta">
-      <span className="flex-shrink-0 text-2xs text-on-surface-muted">média | meta por dia</span>
-      <BarraAvanco
-        real={d.media / escala}
-        esperado={metaDia > 0 ? metaDia / escala : null}
-        tom={tom === 'muted' ? 'accent' : tom}
-        oculta
-        className="min-w-0 flex-1"
-      />
-      <span className="tabular flex-shrink-0">
-        <span className={cn('font-semibold', TOM_TEXTO[tom])}>{numCurto(d.media)}</span>
-        <span className="mx-1 text-on-surface-muted" aria-hidden>
-          |
-        </span>
-        <span className="sr-only"> por dia, meta </span>
-        {metaDia > 0 ? numCurto(metaDia) : '—'}
-      </span>
-    </div>
   )
 }

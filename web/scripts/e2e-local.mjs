@@ -10,7 +10,6 @@ import { supabase as sb } from '../src/lib/supabase/client'
 import { carregarPlanoEntrada } from '../src/features/cronograma/dados'
 import { fetchTemplateAtual } from '../src/features/planejamento/hooks/trechos'
 import { calcularPlano, payloadGravacao } from '../src/features/cronograma/motor/calculo'
-import { analisarServico, prepararDaObra, rendimentoPorDono, sinaisDaObra } from '../src/features/acompanhamento/lib/analise-servico'
 
 const URL = process.env.VITE_SUPABASE_URL ?? ''
 const ANON = process.env.VITE_SUPABASE_ANON_KEY
@@ -369,63 +368,6 @@ check('alertas-recalcular', alertas.ok !== false, JSON.stringify(alertas).slice(
 const fotos = await fn('acompanhamento-fotos-listar', { obra_id: obraId, filtros: { producao_id: p1.id }, page: 0, page_size: 10, with_urls: false })
 check('fotos-listar (vazio)', fotos.ok && fotos.total === 0)
 
-// migração 0095: séries do painel do serviço — o cenário de referência (1.000 a 200/dia, 500 com coeficiente 0,5,
-// feriado em 02/11) e a conta do módulo de análise, o mesmo do web, do app e do MCP
-const ser = await rpc('acompanhamento_series', { _obra_id: obraId })
-const sw = ser.servicos?.[wrapper.id]
-const planoSerie = Object.fromEntries((sw?.plano ?? []).map(([d, qd, e]) => [d, `${qd}|${e}`]))
-const planoEsperado = Object.fromEntries([
-  ...['03', '04', '05', '06', '09'].map((d) => [`2026-11-${d}`, '200|1']),
-  ...['10', '11', '12', '13', '16'].map((d) => [`2026-11-${d}`, '100|1'])
-])
-check(
-  'séries: plano por dia com as equipes do plano (sem o feriado; coeficiente 0,5 = 100 por dia)',
-  JSON.stringify(planoSerie) === JSON.stringify(planoEsperado),
-  JSON.stringify(sw?.plano)
-)
-check(
-  'séries: total, meta, início e fim da linha de base de referência',
-  Number(sw?.total) === 1500 && Number(sw?.meta) === 200 && sw?.inicio === '2026-11-03' && sw?.fim === '2026-11-16' &&
-    ser.referencia?.id === plan.id && ser.referencia?.vigente === true && ser.hoje === iso(hoje),
-  JSON.stringify({ total: sw?.total, meta: sw?.meta, inicio: sw?.inicio, fim: sw?.fim, ref: ser.referencia, hoje: ser.hoje })
-)
-check('séries: realizado por dia com as equipes que produziram', JSON.stringify(sw?.real) === JSON.stringify([[iso(ontem), 180, 1]]), JSON.stringify(sw?.real))
-const bit = (d) => ser.calendario.bits[Math.round((Date.parse(d) - Date.parse(ser.calendario.de)) / 864e5)]
-const diasCal = Math.round((Date.parse(iso(hoje)) - Date.parse(ser.calendario.de)) / 864e5) + 731
-check(
-  'séries: calendário padrão em bits, do fim previsto mais cedo até dois anos à frente (sábado 14/11 fora, 16/11 dentro)',
-  ser.calendario.de <= '2026-11-09' && bit('2026-11-14') === '0' && bit('2026-11-16') === '1' && ser.calendario.bits.length === diasCal,
-  `${ser.calendario.de} ${bit('2026-11-14')}${bit('2026-11-16')} ${ser.calendario.bits.length}/${diasCal}`
-)
-const [eqBSerie] = await q('equipe', (t) => t.select('id').eq('obra_id', obraId).eq('nome', 'Equipe B'))
-const duasEq = await rpc('producao_salvar', {
-  _registros: [
-    { obra_id: obraId, data: iso(ontem), item_orcamentario_id: wrapper.id, equipe_id: eqBSerie.id, quantidade: 20, materiais: [] },
-    { obra_id: obraId, data: iso(ontem), item_orcamentario_id: wrapper.id, quantidade: 5, materiais: [] }
-  ],
-  _origem: 'app'
-})
-const realDuas = (await rpc('acompanhamento_series', { _obra_id: obraId })).servicos[wrapper.id].real
-check('séries: duas equipes e a produção sem equipe contam três no dia', JSON.stringify(realDuas) === JSON.stringify([[iso(ontem), 205, 3]]), JSON.stringify(realDuas))
-await q('acompanhamento_producao', (t) => t.delete().in('id', duasEq.ids).select())
-{
-  const periodo = { de: '2026-11-01', ate: iso(hoje) }
-  const an = analisarServico(ser, wrapper.id, periodo)
-  const v = an?.ponte.valores ?? {}
-  check(
-    'módulo sobre a série: plano 1.500 − dia parado 1.500 + dia a mais 200 + rendimento −20 = real 180',
-    an?.pares.periodo.previsto === 1500 && an?.pares.periodo.real === 180 && an?.pares.acumulado.previsto === 1500 &&
-      v.plano === 1500 && v.dia_parado === -1500 && v.dia_a_mais === 200 && v.rendimento === -20 && v.real === 180 &&
-      Math.abs(an.ponte.residuo) < 1e-9 && an.atraso.situacao === 'projetado' && an.atraso.fimPlano === '2026-11-16' &&
-      an.atraso.atrasoDias > 0,
-    JSON.stringify({ pares: an?.pares, v, atraso: an?.atraso.atrasoDias, sit: an?.atraso.situacao })
-  )
-  const r = rendimentoPorDono(prepararDaObra(ser, wrapper.id), periodo, [{ d: iso(ontem), e: eqA.id, n: enc.id, q: 180 }], 'equipe')
-  check('módulo: o rendimento por equipe fecha com a ponte', r.fecha && r.donos.length === 1 && r.donos[0].rendimento === -20, JSON.stringify(r))
-  const sinais = sinaisDaObra(ser, periodo)
-  check('módulo: a lista traz o serviço com a perda do período', sinais.some((x) => x.id === wrapper.id && x.perda.diaParado === 1500 && x.perda.principal === 'dia_parado'), JSON.stringify(sinais.map((x) => [x.codigo, x.perda])))
-}
-
 // ── 7b. Linha de base vigente, trava da cadeia e premissas ─────────────────
 const recRec = (await q('item_orcamentario', (t) => t.select('id, quantidade').eq('obra_id', obraId).eq('codigo', '01.01')))[0]
 const travado = await sb.from('item_orcamentario').update({ quantidade: 1600 }).eq('id', recRec.id)
@@ -620,12 +562,6 @@ check(
 )
 const semTabela = await sb.from('revisao_orcamento').select('id').limit(1)
 check('módulo antigo de revisões do orçamento removido', !!semTabela.error, semTabela.error?.message)
-const serRev = await rpc('acompanhamento_series', { _obra_id: obraRev.id })
-check(
-  'séries de obra sem linha de base: sem referência e sem serviço (0095)',
-  serRev.referencia === null && Object.keys(serRev.servicos).length === 0 && serRev.calendario.bits.length > 700,
-  JSON.stringify({ ref: serRev.referencia, n: Object.keys(serRev.servicos).length })
-)
 
 // ── 9. Trecho e quantidades por local (obra própria) ───────────────────────
 const obraTr = await fn('create-obra', { empresa_id: empresa.id, nome: `Obra trecho ${STAMP}`, codigo: `TR-${STAMP}` })
@@ -1523,23 +1459,6 @@ check(
 )
 const rCopia = await calcular(copiaInd.novo_id)
 check('a cópia ajustada calcula (o mês a mês do item que virou analítico com a grade nova)', rCopia.indiretos.some((x) => x.custo_total === 6400.01), JSON.stringify(rCopia.indiretos.map((x) => x.custo_total)))
-{
-  // 0095: as séries do painel do serviço deixam o indireto de fora. A cópia vira a linha de base vigente só para
-  // conferir; depois volta a haver um plano em edição, como antes.
-  await rpc('planejamento_promover', { _planejamento_id: copiaInd.novo_id, _marcar_vigente: true })
-  const serInd = await rpc('acompanhamento_series', { _obra_id: obraInd.id })
-  const itensTar = (await q('planejamento_tarefa', (t) => t.select('item_orcamentario_id').eq('planejamento_id', copiaInd.novo_id).eq('tipo_no', 'tarefa'))).map(
-    (x) => x.item_orcamentario_id
-  )
-  const indNaLb = await q('item_orcamentario', (t) => t.select('id').in('id', itensTar).not('indireto_id', 'is', null))
-  check(
-    'séries do painel do serviço sem o indireto da linha de base',
-    serInd.referencia?.id === copiaInd.novo_id && indNaLb.length > 0 && indNaLb.every((x) => !(x.id in serInd.servicos)),
-    JSON.stringify({ ref: serInd.referencia, ind: indNaLb.length, servicos: Object.keys(serInd.servicos) })
-  )
-  await rpc('desmarcar_vigente', { _obra_id: obraInd.id })
-  await rpc('planejamento_copiar', { _origem_id: copiaInd.novo_id, _nome: 'Rev 3 (edição)', _inicio: null })
-}
 
 // ── 14. Conserva (migrações 0078, 0079 e 0081): modalidade, cadastro, forma de medir, app de campo e prontidão ─
 // Fica antes da seção 11 porque ela confere o acesso às funções e tabelas daqui.
@@ -4251,20 +4170,6 @@ commit;`
     consumoPor.eng === 'passou' && ['cli', 'admB', 'anon'].every((k) => consumoPor[k] !== 'passou') && consumoInternas.every((c) => c !== 'passou'),
     JSON.stringify({ consumoPor, consumoInternas }))
 
-  // 0095: séries do painel do serviço. Quem vê a obra lê (menos o cliente); apontador, outra empresa e anônimo, não.
-  const seriesComo = async (c) => (await c.rpc('acompanhamento_series', { _obra_id: obraId })).error?.code ?? 'passou'
-  const seriesPor = {
-    eng: await seriesComo(u.eng.c),
-    admA: await seriesComo(u.admA.c),
-    cli: await seriesComo(u.cli.c),
-    apt: await seriesComo(u.apt.c),
-    admB: await seriesComo(u.admB.c),
-    anon: await seriesComo(novoCliente())
-  }
-  check('séries do painel do serviço: engenheiro e adm da obra leem; cliente, apontador, outra empresa e anônimo são recusados',
-    seriesPor.eng === 'passou' && seriesPor.admA === 'passou' && ['cli', 'apt', 'admB', 'anon'].every((k) => seriesPor[k] !== 'passou'),
-    JSON.stringify(seriesPor))
-
   // 0070: capacidades e integrações. Só o god liga o que a empresa tem; a conexão com sistema externo é gravada
   // pelo servidor depois de testada, e a credencial não sai por nenhum caminho do usuário.
   const capAdm = await u.admA.c.from('empresa_capacidade').insert({ empresa_id: empresa.id, chave: 'integracao_siga', valor: true })
@@ -4747,32 +4652,6 @@ commit;`
     'produção diária do painel traz a meta da composição (= aderência do web)',
     prodServ.length > 0 && prodServ.some(([, s]) => Number(s.meta) > 0) && difMeta.length === 0,
     `${prodServ.length} serviço(s); ${difMeta.length} divergente(s) ${JSON.stringify(difMeta.slice(0, 2))}`
-  )
-
-  // séries do painel do serviço (0095) = curva S do web, dia a dia, e meta = a do app
-  const ser = await rpc('acompanhamento_series', { _obra_id: obraId })
-  const difCurva = []
-  for (const [id, s] of Object.entries(ser.servicos)) {
-    const porDia = new Map()
-    for (const r of curvaSRows.filter((x) => x.item_orcamentario_id === id)) {
-      const a = porDia.get(r.data) ?? [0, 0]
-      porDia.set(r.data, [a[0] + Number(r.planejado_dia ?? 0), a[1] + Number(r.realizado_dia ?? 0)])
-    }
-    const daSerie = new Map()
-    for (const [d, qd] of s.plano) daSerie.set(d, [Number(qd), 0])
-    for (const [d, qd] of s.real) daSerie.set(d, [(daSerie.get(d) ?? [0, 0])[0], Number(qd)])
-    for (const d of new Set([...porDia.keys(), ...daSerie.keys()])) {
-      const [pc, rc] = porDia.get(d) ?? [0, 0]
-      const [ps, rs] = daSerie.get(d) ?? [0, 0]
-      if (Math.abs(pc - ps) > 1e-3 || (d <= ser.hoje && Math.abs(rc - rs) > 1e-3)) difCurva.push({ id, d, curva: [pc, rc], serie: [ps, rs] })
-    }
-    const metaApp = p.producao?.servicos?.[id]?.meta
-    if (metaApp != null && Number(metaApp) !== Number(s.meta ?? 0)) difCurva.push({ id, metaApp, meta: s.meta })
-  }
-  check(
-    'séries do painel do serviço = curva S do web dia a dia (plano e realizado) e meta = a do app',
-    Object.keys(ser.servicos).length > 0 && difCurva.length === 0,
-    `${Object.keys(ser.servicos).length} serviço(s); ${difCurva.length} divergência(s) ${JSON.stringify(difCurva.slice(0, 3))}`
   )
 }
 

@@ -29,10 +29,6 @@ import {
 import { Sheet, SheetBody, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { CurvaS, reaisCurto } from '@/components/charts/CurvaS'
-import { PonteQuantidade, type DegrauPonte } from '@/components/charts/PonteQuantidade'
-import { RitmoDiario, type ColunaRitmo } from '@/components/charts/RitmoDiario'
-import { Ajuda } from '@/components/ui/ajuda'
-import { CabecalhoPar, LinhaPar } from '@/components/ui/linha-par'
 import { CLASSE_ROTULO_GRADE, CelulaNumerica, focarCelula } from '@/components/ui/grade-numerica'
 import { ehBloco, linhasDoBloco } from '@/lib/tabelas/colar-bloco'
 import { fmtBRL } from '@/lib/money'
@@ -52,41 +48,6 @@ const CURVA = Array.from({ length: 30 }, (_, i) => {
     data: new Date(Date.UTC(2026, 5, 1 + i * 14)).toISOString().slice(0, 10),
     previsto,
     realizado: i <= 12 ? previsto * (0.78 + i * 0.012) : null
-  }
-})
-
-// a ponte do rascunho: 38,0 de plano, 8,0 de dia parado, 2,0 de equipe a menos, 3,6 de rendimento
-const PONTE: DegrauPonte[] = [
-  { id: 'plano', rotulo: 'Plano', valor: 38, tipo: 'nivel' },
-  {
-    id: 'dia_parado',
-    rotulo: 'Dia parado',
-    valor: -8,
-    tipo: 'passo',
-    ajuda: 'Dia programado sem produção.'
-  },
-  { id: 'equipe', rotulo: 'Equipe a menos', valor: -2, tipo: 'passo' },
-  { id: 'meta_das_equipes', rotulo: 'Meta das equipes', valor: 28, tipo: 'nivel' },
-  { id: 'rendimento', rotulo: 'Rendimento', valor: -3.6, tipo: 'passo' },
-  { id: 'real', rotulo: 'Real', valor: 24.4, tipo: 'nivel' }
-]
-
-const RITMO: ColunaRitmo[] = Array.from({ length: 14 }, (_, i) => {
-  const d = new Date(Date.UTC(2026, 10, 16 + i)).toISOString().slice(0, 10)
-  const util = new Date(d + 'T12:00:00Z').getUTCDay() % 6 !== 0
-  const equipes = !util ? 0 : i % 5 === 3 ? 1 : 2
-  const blocos = Array.from({ length: equipes }, (_, k) => ({
-    id: `e${k}`,
-    nome: `Equipe ${k + 1}`,
-    q: 1.6 + ((i * 7 + k * 3) % 5) * 0.12
-  }))
-  return {
-    d,
-    plano: util ? 4 : 0,
-    real: blocos.reduce((s, b) => s + b.q, 0),
-    alvo: equipes ? equipes * 2 : null,
-    media: 2.6 + i * 0.05,
-    blocos
   }
 })
 
@@ -541,69 +502,7 @@ export function GaleriaPage(): ReactNode {
         </div>
 
         <Secao titulo="Curva S" nota="previsto em linha tracejada, realizado em azul">
-          <CurvaS
-            pontos={CURVA}
-            formatar={reaisCurto}
-            rotuloRealizado="Executado"
-            altura={220}
-            faixa={{ de: CURVA[10].data, ate: CURVA[12].data }}
-          />
-        </Secao>
-
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <Secao
-            titulo="Pares e ajuda"
-            nota="real | referência, com o traço da referência na barra"
-          >
-            <CabecalhoPar>real | previsto</CabecalhoPar>
-            <LinhaPar
-              rotulo="Acumulado"
-              ajuda="Do início do serviço até o fim do período, contra o que a linha de base pedia até lá."
-              barra={0.34}
-              marca={0.52}
-              rotuloMarca="O traço marca o previsto: 52%"
-              real="34%"
-              referencia="52%"
-              apoio="43,9 | 67,1 mil m³"
-              tom="warn"
-            />
-            <LinhaPar
-              rotulo="Período"
-              barra={0.61}
-              marca={0.64}
-              real="24,4"
-              referencia="38,0"
-              apoio="mil m³"
-              tom="success"
-            />
-            <p className="mt-2 flex items-center gap-1 text-sm text-text-muted">
-              Botão de ajuda solto
-              <Ajuda titulo="Atraso previsto">
-                Fim projetado menos o fim do plano, em dias corridos.
-              </Ajuda>
-            </p>
-          </Secao>
-          <Secao titulo="Do plano ao real" nota="ponte em quantidade, sempre fecha">
-            <PonteQuantidade
-              degraus={PONTE}
-              formatar={(v) =>
-                v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-              }
-              rotulo="Do plano ao real, em mil m³"
-            />
-          </Secao>
-        </div>
-
-        <Secao
-          titulo="Ritmo"
-          nota="contorno = meta das equipes, preenchido = produzido, degrau = plano"
-        >
-          <RitmoDiario
-            colunas={RITMO}
-            formatar={(v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}
-            descricao="Ritmo de exemplo: duas semanas de produção de duas equipes"
-            altura={200}
-          />
+          <CurvaS pontos={CURVA} formatar={reaisCurto} rotuloRealizado="Executado" altura={220} />
         </Secao>
 
         <Secao titulo="Camadas" nota="Esc fecha só a de cima; o foco volta ao botão">

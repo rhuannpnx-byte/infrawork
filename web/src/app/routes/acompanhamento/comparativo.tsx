@@ -9,8 +9,7 @@ import type { TableExportConfig } from '@/components/data-table/export-types'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useAuthStore } from '@/stores/auth-store'
 import { usePrevistoXRealizado, useCurvaS } from '@/features/acompanhamento/hooks/comparativo'
-import { useProducoesDashboard } from '@/features/acompanhamento/hooks/dashboard'
-import { useSeriesObra } from '@/features/acompanhamento/hooks/series'
+import { CurvaSComProjecoes } from '@/features/acompanhamento/components/comparativo/CurvaSComProjecoes'
 import { CurvaS, reaisCurto } from '@/components/charts/CurvaS'
 import { Secao } from '@/components/ui/secao'
 import { EstadoConsulta, Vazio, ErroConsulta } from '@/components/ui/estado'
@@ -18,23 +17,13 @@ import { contar } from '@/lib/rotulos'
 import { useCurvaSValor } from '@/features/acompanhamento/hooks/curva-valor'
 import { Button } from '@/components/ui/button'
 import { ProgressBarPrevReal } from '@/features/acompanhamento/components/comparativo/ProgressBarPrevReal'
-import { CurvaSAcompanhamento } from '@/features/acompanhamento/components/dashboard/CurvaSAcompanhamento'
-import { BarraPeriodo } from '@/features/acompanhamento/components/servico/BarraPeriodo'
+import { StatusComparativoChip } from '@/features/acompanhamento/components/comparativo/StatusComparativoChip'
+import { projetarItem, type ProjecaoItem } from '@/features/acompanhamento/lib/projecoes'
 import {
-  ListaServicos,
-  type LinhaLista
-} from '@/features/acompanhamento/components/servico/ListaServicos'
-import { PainelServico } from '@/features/acompanhamento/components/servico/PainelServico'
-import {
-  useDashboardFiltrosStore,
-  useJanelaAcompanhamento
-} from '@/features/acompanhamento/stores/dashboard-filtros'
-import {
-  prepararDaObra,
-  sinaisDaObra,
-  atrasoPrevisto
-} from '@/features/acompanhamento/lib/analise-servico'
-import type { CurvaSPonto, PrevistoRealizadoItem } from '@/types/acompanhamento'
+  STATUS_COMP_LABEL,
+  type CurvaSPonto,
+  type PrevistoRealizadoItem
+} from '@/types/acompanhamento'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/format'
 import infraworkIcon from '@/assets/infrawork-icon.png'
@@ -48,14 +37,56 @@ export function AcompanhamentoComparativoPage(): ReactNode {
 }
 
 function Inner(): ReactNode {
-  // o cliente continua com a visão pura previsto × realizado, sem projeção nem julgamento de atraso
+  const scope = useCurrentScope()
+  const obraId = scope.obraId!
+  // Cliente: visão pura planejado × realizado — sem projeções de adiantamento/
+  // atraso (Δ dias, fim projetado, status, linhas de tendência da curva).
   const isCliente = useAuthStore((s) => s.profile?.role === 'cliente')
-  return isCliente ? <VisaoCliente /> : <VisaoServicos />
-}
+  const consultaItens = usePrevistoXRealizado(obraId)
+  const { data: itens = [], isLoading } = consultaItens
+  const { data: curva = [] } = useCurvaS(obraId, null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const curvaValor = useCurvaSValor(isCliente ? null : obraId)
 
-/** Logo (data URL) para embutir no relatório PDF, carregada uma vez. */
-function useLogoDataUrl(): string {
-  const [logo, setLogo] = useState('')
+  const itemSelecionado = useMemo(
+    () => (selectedId ? itens.find((i) => i.item_orcamentario_id === selectedId) : null) ?? null,
+    [selectedId, itens]
+  )
+
+  const curvaFiltrada = useMemo(
+    () => (selectedId ? curva.filter((p) => p.item_orcamentario_id === selectedId) : curva),
+    [selectedId, curva]
+  )
+
+  // Projeção de término no ritmo realizado, por item — alimenta a coluna "Δ dias".
+  // Usa os pontos da curva-S (mesma fonte do gráfico) pra ser consistente com a
+  // linha "Proj. atual"; o desvio_dias_estimado da view (baseado na CPU) ficava 0.
+  const projByItem = useMemo(() => {
+    const hojeIso = new Date().toISOString().slice(0, 10)
+    const curvaByItem = new Map<string, typeof curva>()
+    for (const p of curva) {
+      if (!p.item_orcamentario_id) continue
+      const arr = curvaByItem.get(p.item_orcamentario_id) ?? []
+      arr.push(p)
+      curvaByItem.set(p.item_orcamentario_id, arr)
+    }
+    const out = new Map<string, ProjecaoItem>()
+    for (const it of itens) {
+      out.set(
+        it.item_orcamentario_id,
+        projetarItem(
+          curvaByItem.get(it.item_orcamentario_id) ?? [],
+          it.qtd_plan != null ? Number(it.qtd_plan) : null,
+          it.data_fim_plan,
+          hojeIso
+        )
+      )
+    }
+    return out
+  }, [curva, itens])
+
+  // Logo (data URL) p/ embutir no relatório PDF — carregada uma vez.
+  const [logoDataUrl, setLogoDataUrl] = useState('')
   useEffect(() => {
     let cancel = false
     fetch(infraworkIcon)
@@ -63,7 +94,7 @@ function useLogoDataUrl(): string {
       .then((b) => {
         const fr = new FileReader()
         fr.onload = () => {
-          if (!cancel) setLogo(String(fr.result))
+          if (!cancel) setLogoDataUrl(String(fr.result))
         }
         fr.readAsDataURL(b)
       })
@@ -72,215 +103,103 @@ function useLogoDataUrl(): string {
       cancel = true
     }
   }, [])
-  return logo
-}
 
-function porItem(curva: CurvaSPonto[]): Map<string, CurvaSPonto[]> {
-  const m = new Map<string, CurvaSPonto[]>()
-  for (const p of curva) {
-    if (!p.item_orcamentario_id) continue
-    const arr = m.get(p.item_orcamentario_id) ?? []
-    arr.push(p)
-    m.set(p.item_orcamentario_id, arr)
-  }
-  return m
-}
-
-/**
- * Engenheiro, apoio e adm: a lista dos serviços com os sinais do painel; a linha escolhida abre o painel do serviço
- * no período (o mesmo período do Dashboard e da Performance).
- */
-function VisaoServicos(): ReactNode {
-  const scope = useCurrentScope()
-  const obraId = scope.obraId!
-  const janela = useJanelaAcompanhamento()
-  const periodo = useMemo(() => ({ de: janela.de, ate: janela.ate }), [janela.de, janela.ate])
-  const selecionado = useDashboardFiltrosStore((s) => s.servico_item_id)
-  const setSelecionado = useDashboardFiltrosStore((s) => s.setServicoItem)
-
-  const consultaSeries = useSeriesObra(obraId)
-  const series = consultaSeries.data
-  const { data: itens = [] } = usePrevistoXRealizado(obraId)
-  const { data: curva = [] } = useCurvaS(obraId, null)
-  const curvaValor = useCurvaSValor(obraId)
-  const { data: linhasServico = [] } = useProducoesDashboard(
-    selecionado ? obraId : null,
-    janela.de,
-    janela.ate,
-    selecionado
-  )
-  const logoDataUrl = useLogoDataUrl()
-
-  const linhas = useMemo<LinhaLista[]>(() => {
-    if (!series) return []
-    const situacao = new Map(itens.map((i) => [i.item_orcamentario_id, i.status]))
-    return sinaisDaObra(series, periodo).map((s) => ({
-      ...s,
-      situacao: situacao.get(s.id) ?? null
-    }))
-  }, [series, itens, periodo])
-
-  const servicoAtual = selecionado && series?.servicos[selecionado] ? selecionado : null
-  const rotuloAtual = servicoAtual ? linhas.find((l) => l.id === servicoAtual) : null
-
-  // relatório por serviço (PDF e abas do Excel): a curva de cada serviço e a média e o fim projetado do painel
-  const relatorio = useMemo(() => {
-    const cs = porItem(curva)
-    return {
-      logoDataUrl,
-      servicos: itens.map((pr) => {
-        const p = series ? prepararDaObra(series, pr.item_orcamentario_id) : null
-        const a = p ? atrasoPrevisto(p) : null
-        return {
-          pr,
-          cs: cs.get(pr.item_orcamentario_id) ?? [],
-          projecao: a ? { media: a.media.valor, fimProjetado: a.fimProjetado } : undefined
-        }
-      })
+  // Curva-S agrupada por item — alimenta o relatório por serviço.
+  const curvaByItem = useMemo(() => {
+    const m = new Map<string, CurvaSPonto[]>()
+    for (const p of curva) {
+      if (!p.item_orcamentario_id) continue
+      const arr = m.get(p.item_orcamentario_id) ?? []
+      arr.push(p)
+      m.set(p.item_orcamentario_id, arr)
     }
-  }, [curva, itens, series, logoDataUrl])
+    return m
+  }, [curva])
 
-  return (
-    <div className="flex h-full flex-col">
-      <PageHeader
-        title="Previsto e realizado"
-        subtitle={
-          consultaSeries.isLoading
-            ? 'Carregando os serviços…'
-            : consultaSeries.error
-              ? undefined
-              : `${contar(linhas.length, 'serviço', 'serviços')}${rotuloAtual ? `, mostrando ${rotuloAtual.codigo ?? ''}` : ''}`
-        }
-        actions={
-          servicoAtual ? (
-            <Button variant="secondary" size="sm" onClick={() => setSelecionado(null)}>
-              <X size={12} /> Ver todos os serviços
-            </Button>
-          ) : null
-        }
-      />
-      <AvisoSemLinhaDeBase obraId={obraId} />
-      <div className="flex-1 overflow-auto">
-        <BarraPeriodo
-          servicos={linhas.map((l) => ({
-            valor: l.id,
-            rotulo: [l.codigo, l.descricao].filter(Boolean).join(' · ')
-          }))}
-        />
-        <div className="space-y-4 p-5">
-          {servicoAtual && series ? (
-            <PainelServico
-              series={series}
-              servicoId={servicoAtual}
-              periodo={periodo}
-              linhas={linhasServico}
-            />
-          ) : (
-            <Secao
-              titulo="Curva S"
-              nota="valor previsto e executado de todos os serviços, por semana"
-            >
-              <EstadoConsulta
-                consulta={curvaValor}
-                oQue="a curva S"
-                vazio={curvaValor.pontos.length === 0}
-                textoVazio="A curva S aparece quando a obra tem linha de base vigente com o cronograma calculado."
-              >
-                <CurvaS
-                  pontos={curvaValor.pontos}
-                  formatar={reaisCurto}
-                  rotuloRealizado="Executado"
-                  altura={300}
-                />
-              </EstadoConsulta>
-              <p className="mt-2 text-sm text-text-muted">
-                Escolha um serviço da lista para abrir o painel dele.
-              </p>
-            </Secao>
-          )}
-
-          {consultaSeries.error ? (
-            <ErroConsulta
-              erro={consultaSeries.error}
-              oQue="os serviços"
-              aoTentar={() => void consultaSeries.refetch()}
-            />
-          ) : (
-            // tabela recuada na página leva a moldura dos outros blocos (recuo sem borda fica solto)
-            <div className="overflow-hidden rounded border border-border bg-bg-panel">
-              <ListaServicos
-                linhas={linhas}
-                selecionado={servicoAtual}
-                aoEscolher={setSelecionado}
-                carregando={consultaSeries.isLoading}
-                exportar={{
-                  titulo: 'Previsto e realizado',
-                  obraNome: scope.obra?.nome ?? 'obra',
-                  relatorio
-                }}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** O cliente: previsto × realizado por serviço e a curva do serviço escolhido, sem projeção nem situação. */
-function VisaoCliente(): ReactNode {
-  const scope = useCurrentScope()
-  const obraId = scope.obraId!
-  const consultaItens = usePrevistoXRealizado(obraId)
-  const { data: itens = [], isLoading } = consultaItens
-  const { data: curva = [] } = useCurvaS(obraId, null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-
-  const itemSelecionado = useMemo(
-    () => (selectedId ? itens.find((i) => i.item_orcamentario_id === selectedId) : null) ?? null,
-    [selectedId, itens]
-  )
-  const curvaFiltrada = useMemo(
-    () => (selectedId ? curva.filter((p) => p.item_orcamentario_id === selectedId) : []),
-    [selectedId, curva]
-  )
-
+  // Config de exportação: tabela plana (CSV/Excel) + relatório por serviço (PDF + abas).
   const getExportConfig = useMemo(
     () =>
-      (visibleRows: PrevistoRealizadoItem[]): TableExportConfig => ({
-        filenameBase: `Previsto x Realizado - ${scope.obra?.nome ?? 'obra'}`,
-        titulo: 'Previsto e realizado',
-        obraNome: scope.obra?.nome ?? '',
-        colunas: [
-          { header: 'Código' },
-          { header: 'Descrição' },
-          { header: 'Unidade' },
-          { header: 'Qtd prevista', numFmt: '#,##0.0' },
-          { header: 'Prevista até hoje', numFmt: '#,##0.0' },
-          { header: 'Qtd realizada', numFmt: '#,##0.0' },
-          { header: 'Avanço', numFmt: '0.0"%"' }
-        ],
-        linhas: visibleRows.map(
-          (it) =>
-            [
-              it.codigo,
-              it.descricao,
-              it.unidade ?? '',
-              it.qtd_plan ?? null,
-              it.qtd_plan_periodo ?? null,
-              it.qtd_real ?? 0,
-              (it.pct_avanco ?? 0) * 100
-            ] as Array<string | number | null>
-        )
-      }),
-    [scope.obra?.nome]
-  )
-
-  const qtdCelula = (v: number | null | undefined, unidade: string | null): ReactNode => (
-    <span className="font-mono tabular-nums text-xs">
-      {v != null ? formatNumber(Number(v), 1) : '—'}
-      {unidade ? <span className="ml-1 text-text-dim">{unidade}</span> : null}
-    </span>
+      (visibleRows: PrevistoRealizadoItem[]): TableExportConfig => {
+        // Cliente: export enxuto — só planejado × realizado, sem projeções
+        // (Δ dias, fim projetado), sem status e sem relatório rico por serviço.
+        if (isCliente) {
+          return {
+            filenameBase: `Previsto x Realizado - ${scope.obra?.nome ?? 'obra'}`,
+            titulo: 'Previsto e realizado',
+            obraNome: scope.obra?.nome ?? '',
+            colunas: [
+              { header: 'Código' },
+              { header: 'Descrição' },
+              { header: 'Unidade' },
+              { header: 'Qtd prevista', numFmt: '#,##0.0' },
+              { header: 'Prevista até hoje', numFmt: '#,##0.0' },
+              { header: 'Qtd realizada', numFmt: '#,##0.0' },
+              { header: 'Avanço', numFmt: '0.0"%"' }
+            ],
+            linhas: visibleRows.map(
+              (it) =>
+                [
+                  it.codigo,
+                  it.descricao,
+                  it.unidade ?? '',
+                  it.qtd_plan ?? null,
+                  it.qtd_plan_periodo ?? null,
+                  it.qtd_real ?? 0,
+                  (it.pct_avanco ?? 0) * 100
+                ] as Array<string | number | null>
+            )
+          }
+        }
+        const linhas = visibleRows.map((it) => {
+          const proj = projByItem.get(it.item_orcamentario_id)
+          const fimProj = proj?.fimProjetado
+            ? new Date(proj.fimProjetado + 'T00:00:00').toLocaleDateString('pt-BR')
+            : '—'
+          return [
+            it.codigo,
+            it.descricao,
+            it.unidade ?? '',
+            it.qtd_plan ?? null,
+            it.qtd_plan_periodo ?? null,
+            it.qtd_real ?? 0,
+            (it.pct_avanco ?? 0) * 100,
+            it.dias_plan ?? null,
+            it.dias_real ?? null,
+            proj?.desvioDias ?? null,
+            fimProj,
+            STATUS_COMP_LABEL[it.status]
+          ] as Array<string | number | null>
+        })
+        return {
+          filenameBase: `Previsto x Realizado - ${scope.obra?.nome ?? 'obra'}`,
+          titulo: 'Previsto e realizado',
+          obraNome: scope.obra?.nome ?? '',
+          colunas: [
+            { header: 'Código' },
+            { header: 'Descrição' },
+            { header: 'Unidade' },
+            { header: 'Qtd prevista', numFmt: '#,##0.0' },
+            { header: 'Prevista até hoje', numFmt: '#,##0.0' },
+            { header: 'Qtd realizada', numFmt: '#,##0.0' },
+            { header: 'Avanço', numFmt: '0.0"%"' },
+            { header: 'Dias previstos' },
+            { header: 'Dias realizados' },
+            { header: 'Desvio (dias)' },
+            { header: 'Fim projetado' },
+            { header: 'Situação' }
+          ],
+          linhas,
+          // PDF/abas usam TODOS os serviços do baseline (ignora filtro da tabela).
+          relatorio: {
+            logoDataUrl,
+            servicos: itens.map((pr) => ({
+              pr,
+              cs: curvaByItem.get(pr.item_orcamentario_id) ?? []
+            }))
+          }
+        }
+      },
+    [isCliente, itens, projByItem, curvaByItem, logoDataUrl, scope.obra?.nome]
   )
 
   const columns = useMemo<ColumnDef<PrevistoRealizadoItem, unknown>[]>(
@@ -293,7 +212,7 @@ function VisaoCliente(): ReactNode {
           <span
             className={cn(
               'font-mono text-xs',
-              row.original.item_orcamentario_id === selectedId && 'font-semibold text-accent'
+              row.original.item_orcamentario_id === selectedId && 'text-accent font-semibold'
             )}
           >
             {row.original.codigo}
@@ -305,7 +224,7 @@ function VisaoCliente(): ReactNode {
         accessorKey: 'descricao',
         meta: { label: 'Descrição' },
         cell: ({ row }) => (
-          <span className="block max-w-[280px] truncate text-xs" title={row.original.descricao}>
+          <span className="text-xs truncate block max-w-[280px]" title={row.original.descricao}>
             {row.original.descricao}
           </span>
         )
@@ -314,19 +233,45 @@ function VisaoCliente(): ReactNode {
         header: 'Qtd prevista',
         accessorKey: 'qtd_plan',
         meta: { label: 'Quantidade prevista' },
-        cell: ({ row }) => qtdCelula(row.original.qtd_plan, row.original.unidade)
+        cell: ({ row }) => (
+          <span className="font-mono tabular-nums text-xs">
+            {row.original.qtd_plan != null ? formatNumber(Number(row.original.qtd_plan), 1) : '—'}
+            {row.original.unidade ? (
+              <span className="text-text-dim ml-1">{row.original.unidade}</span>
+            ) : null}
+          </span>
+        )
       },
       {
         header: 'Prevista até hoje',
         accessorKey: 'qtd_plan_periodo',
         meta: { label: 'Prevista até hoje' },
-        cell: ({ row }) => qtdCelula(row.original.qtd_plan_periodo, row.original.unidade)
+        cell: ({ row }) => (
+          <span
+            className="font-mono tabular-nums text-xs"
+            title="Quantidade prevista acumulada até hoje, pelo cronograma da linha de base"
+          >
+            {row.original.qtd_plan_periodo != null
+              ? formatNumber(Number(row.original.qtd_plan_periodo), 1)
+              : '—'}
+            {row.original.unidade ? (
+              <span className="text-text-dim ml-1">{row.original.unidade}</span>
+            ) : null}
+          </span>
+        )
       },
       {
         header: 'Qtd realizada',
         accessorKey: 'qtd_real',
         meta: { label: 'Quantidade realizada' },
-        cell: ({ row }) => qtdCelula(row.original.qtd_real ?? 0, row.original.unidade)
+        cell: ({ row }) => (
+          <span className="font-mono tabular-nums text-xs">
+            {formatNumber(Number(row.original.qtd_real ?? 0), 1)}
+            {row.original.unidade ? (
+              <span className="text-text-dim ml-1">{row.original.unidade}</span>
+            ) : null}
+          </span>
+        )
       },
       {
         header: 'Avanço',
@@ -337,7 +282,7 @@ function VisaoCliente(): ReactNode {
             pct={row.original.pct_avanco}
             esperado={row.original.pct_esperado_hoje}
             status={row.original.status}
-            neutral
+            neutral={isCliente}
           />
         )
       },
@@ -356,13 +301,46 @@ function VisaoCliente(): ReactNode {
         cell: ({ row }) => (
           <span className="font-mono tabular-nums text-xs">{row.original.dias_real ?? '—'}</span>
         )
-      }
+      },
+      // Δ dias e Status são projeções/julgamento de adiantamento-atraso — ocultos p/ cliente.
+      ...(isCliente
+        ? []
+        : ([
+            {
+              header: 'Desvio (dias)',
+              accessorKey: 'desvio_dias_estimado',
+              meta: { label: 'Desvio (dias)' },
+              cell: ({ row }) => {
+                const proj = projByItem.get(row.original.item_orcamentario_id)
+                const d = proj?.desvioDias
+                if (d == null) return <span className="text-text-dim text-xs">—</span>
+                const fimProj = proj?.fimProjetado
+                  ? new Date(proj.fimProjetado + 'T00:00:00').toLocaleDateString('pt-BR')
+                  : null
+                return (
+                  <span
+                    className={`font-mono tabular-nums text-xs ${d < 0 ? 'text-danger' : 'text-success'}`}
+                    title={fimProj ? `Fim projetado (ritmo atual): ${fimProj}` : undefined}
+                  >
+                    {d > 0 ? '+' : ''}
+                    {d}
+                  </span>
+                )
+              }
+            },
+            {
+              header: 'Situação',
+              accessorKey: 'status',
+              meta: { label: 'Situação' },
+              cell: ({ row }) => <StatusComparativoChip status={row.original.status} />
+            }
+          ] as ColumnDef<PrevistoRealizadoItem, unknown>[]))
     ],
-    [selectedId]
+    [selectedId, projByItem, isCliente]
   )
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex flex-col h-full">
       <PageHeader
         title="Previsto e realizado"
         subtitle={
@@ -381,23 +359,46 @@ function VisaoCliente(): ReactNode {
         }
       />
       <AvisoSemLinhaDeBase obraId={obraId} />
-      <div className="flex-1 space-y-4 overflow-auto p-5">
-        <Secao
-          titulo="Curva S"
-          nota={
-            itemSelecionado ? `${itemSelecionado.codigo} · ${itemSelecionado.descricao}` : undefined
-          }
-        >
-          {itemSelecionado ? (
-            <CurvaSAcompanhamento
-              pontos={curvaFiltrada}
-              unidade={itemSelecionado.unidade}
-              altura={320}
-            />
-          ) : (
-            <Vazio>Clique em um serviço da tabela para ver a curva S dele.</Vazio>
-          )}
-        </Secao>
+      <div className="flex-1 overflow-auto p-5 space-y-4">
+        {selectedId ? (
+          <CurvaSComProjecoes
+            pontos={curvaFiltrada}
+            item={itemSelecionado}
+            altura={360}
+            ocultarProjecoes={isCliente}
+          />
+        ) : (
+          <Secao
+            titulo="Curva S"
+            nota={
+              isCliente ? undefined : 'valor previsto e executado de todos os serviços, por semana'
+            }
+          >
+            {isCliente ? (
+              <Vazio>Clique em um serviço da tabela para ver a curva S dele.</Vazio>
+            ) : (
+              <>
+                <EstadoConsulta
+                  consulta={curvaValor}
+                  oQue="a curva S"
+                  vazio={curvaValor.pontos.length === 0}
+                  textoVazio="A curva S aparece quando a obra tem linha de base vigente com o cronograma calculado."
+                >
+                  <CurvaS
+                    pontos={curvaValor.pontos}
+                    formatar={reaisCurto}
+                    rotuloRealizado="Executado"
+                    altura={300}
+                  />
+                </EstadoConsulta>
+                <p className="mt-2 text-sm text-text-muted">
+                  Clique em um serviço da tabela para ver a curva em quantidade e as projeções de
+                  término.
+                </p>
+              </>
+            )}
+          </Secao>
+        )}
 
         {consultaItens.error ? (
           <ErroConsulta
@@ -406,13 +407,14 @@ function VisaoCliente(): ReactNode {
             aoTentar={() => void consultaItens.refetch()}
           />
         ) : (
+          // tabela recuada na página leva a moldura dos outros blocos (recuo sem borda fica solto)
           <div className="overflow-hidden rounded border border-border bg-bg-panel">
             <DataTable
               data={itens}
               columns={columns}
               loading={isLoading}
               emptyMessage="Sem comparativo disponível"
-              emptyDescription="A obra ainda não tem linha de base com serviços programados."
+              emptyDescription="Trave um plano como linha de base no Planejamento e lance a produção dos serviços programados."
               onRowClick={(row) =>
                 setSelectedId((cur) =>
                   cur === row.item_orcamentario_id ? null : row.item_orcamentario_id

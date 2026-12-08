@@ -13,7 +13,6 @@ import type { CampoDemandasDto, DemandaRegistroDto } from '@/types/demandas'
 import type { CampoProgramacaoDto } from '@/types/programacao'
 import type { AtivoEstoqueDto, ConsumoDto } from '@/types/estoque'
 import { lerAtivoEstoque, lerConsumo } from '@/features/estoque/lib'
-import type { SeriesObra } from '@/features/painel/analise'
 import type {
   EnvioCarreteiroResposta,
   FichaCarreteiroSigaDto,
@@ -242,12 +241,6 @@ export const catalogEndpoints = {
   eixos: (obraId: string) => rpc<EixoDto[]>('campo_eixos', { _obra_id: obraId }, PRAZO_LEITURA),
   /** Visão estratégica da obra (só god, adm e engenheiro — o servidor confere). */
   painel: (obraId: string) => rpc<PainelDto>('campo_painel', { _obra_id: obraId }, PRAZO_LEITURA),
-  /**
-   * As séries dos serviços da obra (previsto e realizado por dia, com as equipes), as mesmas do web: o painel do
-   * serviço faz a conta no aparelho (`features/painel/analise`).
-   */
-  series: (obraId: string) =>
-    rpc<SeriesObra>('acompanhamento_series', { _obra_id: obraId }, PRAZO_LEITURA),
   /**
    * Tanques e depósitos em uso na obra, com saldo, nível, status e autonomia (`vw_estoque_saldo`, a mesma view do
    * web; a regra de acesso do banco deixa a equipe da obra ler).

@@ -4,11 +4,16 @@ import {
   SEM,
   detalheDoDia,
   diaDaSemana,
+  eixoDias,
+  encarregadosDoServico,
+  equipesDoFiltro,
   equipesPorDia,
   nivelCalor,
   producaoPorDia,
   producaoPorDono,
   qtdCurta,
+  resumoMeta,
+  resumoProducao,
   servicosComProducao,
 } from './producao'
 
@@ -38,6 +43,16 @@ describe('filtros da produção diária', () => {
     ).toEqual(['esc'])
   })
 
+  it('encarregados e equipes do serviço, "sem" no fim', () => {
+    expect(encarregadosDoServico(prod, 'esc').map((o) => [o.nome, o.total])).toEqual([
+      ['João', 150],
+      ['Maria', 80],
+      ['Sem encarregado', 10],
+    ])
+    expect(equipesDoFiltro(prod, 'esc', 'joao').map((o) => o.id)).toEqual(['eq1', 'eq2'])
+    expect(equipesDoFiltro(prod, 'esc', null).at(-1)?.id).toBe(SEM)
+  })
+
   it('soma por dia dentro do filtro', () => {
     const todos = producaoPorDia(prod, { servico: 'esc', encarregado: null, equipe: null })
     expect(Object.fromEntries(todos)).toEqual({
@@ -63,9 +78,24 @@ describe('filtros da produção diária', () => {
   })
 })
 
-describe('dia da semana e cor do mapa', () => {
-  it('dia da semana sem depender do fuso', () => {
+describe('eixo e resumo', () => {
+  it('dias corridos e dia da semana sem depender do fuso', () => {
+    expect(eixoDias('2026-10-30', '2026-11-02')).toEqual([
+      '2026-10-30',
+      '2026-10-31',
+      '2026-11-01',
+      '2026-11-02',
+    ])
     expect(diaDaSemana('2026-11-01')).toBe(0)
+  })
+
+  it('total, dias com produção, média e melhor dia', () => {
+    const m = new Map([
+      ['2026-11-01', 150],
+      ['2026-11-02', 80],
+    ])
+    const r = resumoProducao(m, eixoDias('2026-10-31', '2026-11-03'))
+    expect(r).toEqual({ total: 230, diasCom: 2, media: 115, melhor: { d: '2026-11-01', q: 150 } })
   })
 
   it('faixa de cor e número curto', () => {
@@ -104,15 +134,42 @@ describe('produção de cada equipe e encarregado no período', () => {
   })
 })
 
-describe('equipes por dia', () => {
+describe('meta e desvio à meta', () => {
   const todas = { servico: 'esc', encarregado: null, equipe: null }
+  const dias = eixoDias('2026-11-01', '2026-11-04')
 
-  it('sem equipe conta como uma', () => {
+  it('equipes por dia: sem equipe conta como uma', () => {
     expect([...equipesPorDia(prod, todas)]).toEqual([
       ['2026-11-01', 2],
       ['2026-11-02', 1],
       ['2026-11-03', 1],
     ])
     expect(equipesPorDia(prod, { ...todas, equipe: 'eq1' }).get('2026-11-01')).toBe(1)
+  })
+
+  it('meta do período = meta da composição × equipes de cada dia com produção', () => {
+    const r = resumoMeta(producaoPorDia(prod, todas), equipesPorDia(prod, todas), dias, 60)!
+    // 01/11: 2 equipes (120), 02/11: 1 (60), 03/11: 1 (60); 04/11 sem produção fica fora
+    expect(r.total).toBe(240)
+    expect(r.porDia).toBe(80)
+    expect(r.equipes).toBeCloseTo(4 / 3)
+    expect(r.diferenca).toBe(240 - 240)
+    expect(r.razao).toBe(1)
+  })
+
+  it('uma equipe: meta por dia é a da composição', () => {
+    const f = { ...todas, equipe: 'eq1' }
+    const r = resumoMeta(producaoPorDia(prod, f), equipesPorDia(prod, f), dias, 80)!
+    expect(r.porDia).toBe(80)
+    expect(r.razao).toBeCloseTo(100 / 80)
+    expect(r.diferenca).toBe(20)
+  })
+
+  it('sem meta ou sem produção não há resumo', () => {
+    const pd = producaoPorDia(prod, todas)
+    const eq = equipesPorDia(prod, todas)
+    expect(resumoMeta(pd, eq, dias, null)).toBeNull()
+    expect(resumoMeta(pd, eq, dias, 0)).toBeNull()
+    expect(resumoMeta(pd, eq, eixoDias('2026-12-01', '2026-12-05'), 60)).toBeNull()
   })
 })

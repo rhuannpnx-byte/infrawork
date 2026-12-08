@@ -80,12 +80,7 @@ Antes de montar um bloco à mão, use o que já existe:
 | Grade editável de números (linhas × colunas)  | `ui/grade-numerica`: `CelulaNumerica`, `focarCelula`, `useLinhasVirtuais`, `LinhaEspaco`; colar bloco de planilha: `lib/tabelas/colar-bloco`                |
 | Escolher numa lista longa, com busca          | `ui/lista-pesquisavel`: `ListaPesquisavel` (abre em portal; aceita valor digitado via `livre`)                                                              |
 | Filtros da página                             | `ui/filtros`: `BarraFiltros`, `Filtro`, `FiltroMulti`; `ui/filtro-chips`; `ui/DateRangePopover`                                                             |
-| Curva S (previsto e realizado)                | `charts/CurvaS` (com `projecao`, `faixa` do período e `marcos`)                                                                                             |
-| Real contra referência numa linha             | `ui/linha-par`: `LinhaPar`, `CabecalhoPar` (barra com o traço da referência e o par "real \| previsto" ou "real \| meta")                                   |
-| O que é este número (botão (i))               | `ui/ajuda`: `Ajuda` (abre por clique, toque ou teclado)                                                                                                     |
-| Do plano ao real (ponte em quantidade)        | `charts/PonteQuantidade`                                                                                                                                    |
-| Ritmo por dia (meta, produzido, plano, média) | `charts/RitmoDiario`                                                                                                                                        |
-| Painel de um serviço e lista dos serviços     | `features/acompanhamento/components/servico`: `PainelServico`, `ListaServicos`, `BarraPeriodo`; a conta é do módulo `lib/analise-servico`                   |
+| Curva S (previsto e realizado)                | `charts/CurvaS`                                                                                                                                             |
 | Diálogo, painel lateral, menu, popover        | `ui/dialog`, `ui/sheet`, `ui/dropdown`, `ui/popover`                                                                                                        |
 | Dica ao passar o mouse ou focar               | `ui/tooltip` (o `IconButton` já usa o `aria-label` como dica)                                                                                               |
 | Barra de ferramentas do plano                 | `features/cronograma/components/BarraPlano` (grupos, zoom, somente leitura)                                                                                 |
@@ -146,18 +141,6 @@ Regras que valem para todos:
   "cronograma"), **diário de obra** (RDO só no número do diário), **memória de quantidades** (a área de cada faixa de
   km e lado), **medição** e **boletim de medição**. Sem nome de cliente no texto: "demanda do cliente", "centro de
   operação", "sistema externo de diário de obra".
-- No painel do serviço (web e app, mesmos textos do botão (i) em `lib/analise-servico/ajuda.ts`):
-  - **meta**: a produção diária da composição, de **uma** equipe. O que a linha de base pede é o **plano** (ou
-    previsto); o ritmo do plano nunca se chama meta;
-  - **meta das equipes**: a meta vezes as equipes que trabalharam, somada nos dias com produção;
-  - **atraso previsto**: fim projetado menos fim do plano, em dias corridos (positivo é atraso), no ritmo da **média
-    de 15 dias** (os últimos 15 dias em que o serviço podia trabalhar; dia parado conta zero). Sem produção nesses 15
-    dias, o painel diz **parado** e não inventa data. Não confundir com a **situação** (atrasado, em risco, no
-    prazo), que olha a posição acumulada;
-  - a diferença entre o plano e o real do período (**Do plano ao real**) se divide em **dia parado** (dia programado
-    sem produção), **equipe a menos** (ou a mais) e **rendimento** (produzido menos a meta das equipes). Esses três
-    nomes são a **perda** do período; "já concluído" e "dia a mais" ajustam a conta e não são perda;
-  - a quantidade de serviços diferentes nunca se soma: o que junta serviços fica em R$ ou em dias.
 - Código do banco não vai para a tela: papéis, situações e tipos passam por `src/lib/rotulos.ts`.
 - Plural certo com `contar(n, 'lançamento', 'lançamentos')`; nada de "item(ns)".
 - Subtítulo de página curto e sem o nome da obra (ela já está na barra superior). Sem travessão como separador.

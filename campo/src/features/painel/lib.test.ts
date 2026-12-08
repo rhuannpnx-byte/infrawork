@@ -8,6 +8,7 @@ import {
   pctFinanceiro,
   semLancamentoHoje,
   serieCurva,
+  textoDesvio,
   tomMeta,
 } from './lib'
 
@@ -54,6 +55,11 @@ describe('formatação', () => {
     expect(moeda(140_778_697.85)).toBe('R$ 140,78 mi')
     expect(moeda(53_580.4)).toBe('R$ 53,6 mil')
     expect(moeda(5358.04)).toBe('R$ 5.358,04')
+  })
+  it('desvio: positivo é folga, negativo é atraso', () => {
+    expect(textoDesvio(12)).toEqual({ texto: '12 d de folga', tom: 'ok' })
+    expect(textoDesvio(-3)).toEqual({ texto: '3 d de atraso', tom: 'bad' })
+    expect(textoDesvio(null)).toBeNull()
   })
 })
 

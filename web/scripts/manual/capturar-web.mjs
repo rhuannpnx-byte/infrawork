@@ -249,7 +249,7 @@ const BASE = {
   },
   'curva-servico': async (p) => {
     await ir(p, '/acompanhamento/comparativo')
-    await p.locator('tbody tr', { hasText: /Escavação, carga e transporte/ }).first().click()
+    await p.getByText(/Compactação de aterros/).first().click()
     await p.waitForTimeout(1800)
     await foto(p, 'curva-servico')
   },
@@ -271,12 +271,8 @@ const BASE = {
     await assentar(p, 2500)
     await foto(p, 'fotos')
   },
-  // o serviço escolhido na lista vale para a Performance (o filtro é o mesmo nas três telas)
   performance: async (p) => {
-    await ir(p, '/acompanhamento/comparativo')
-    await p.locator('tbody tr', { hasText: /Escavação, carga e transporte/ }).first().click()
-    await p.waitForTimeout(1200)
-    await p.getByRole('link', { name: 'Performance' }).first().click()
+    await ir(p, '/acompanhamento/performance')
     await assentar(p, 2000)
     await foto(p, 'performance')
   },

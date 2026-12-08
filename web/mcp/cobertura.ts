@@ -182,8 +182,6 @@ const CAMPO = 'API do app de campo; o MCP grava as mesmas tabelas pelas ferramen
 
 /** RPCs que nenhuma ferramenta chama, com o motivo. */
 export const RPCS_IGNORADAS: Record<string, string> = {
-  acompanhamento_perf_historico:
-    'histórico de produtividade de outras obras: saiu da Performance (não guia decisão na obra) e será removida',
   estoque_volume_na_tabela: INTERNA,
   consumo_unidade: INTERNA,
   consumo_converter: INTERNA,

@@ -491,13 +491,11 @@ export function DataTable<T>({
               onChange={(e) => table.setPageSize(Number(e.target.value))}
               className="h-7 rounded border border-border-strong bg-bg-panel px-1.5 text-xs text-text"
             >
-              {[...new Set([initialPageSize, 25, 50, 100, 200])]
-                .sort((a, b) => a - b)
-                .map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
+              {[25, 50, 100, 200].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
             </select>
           </label>
           <span className="tabular">

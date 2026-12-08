@@ -90,9 +90,7 @@ function medir() {
       (s.overflowX === 'hidden' || s.overflowX === 'clip') &&
       s.textOverflow !== 'ellipsis' &&
       s.whiteSpace === 'nowrap' &&
-      !el.closest('[data-density="compact"]') &&
-      // texto só para leitor de tela: cortado de propósito
-      !el.closest('.sr-only')
+      !el.closest('[data-density="compact"]')
     )
       semReticencias.push(`"${texto.slice(0, 40)}"`)
   }
