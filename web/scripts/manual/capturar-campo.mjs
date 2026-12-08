@@ -353,9 +353,26 @@ try {
     await eng.getByText('Serviços', { exact: true }).last().click()
     await espera(eng, 2000)
     await foto(eng, 'painel-servicos')
-    await eng.getByText('Produção', { exact: true }).last().click()
-    await espera(eng, 2500)
-    await foto(eng, 'painel-producao')
+    // o painel do serviço: prazo e avanço no alto, a ponte e o ritmo, e quem produziu com o mapa de calor
+    await eng.locator('[data-testid="painel-servicos"] a', { hasText: /Escavação/ }).first().click()
+    await eng.waitForSelector('[data-testid="servico-atraso"]', { timeout: 60000 })
+    await espera(eng, 2000)
+    await foto(eng, 'painel-servico')
+    for (const [alvo, nome] of [
+      ['servico-ponte', 'painel-servico-ponte'],
+      ['servico-quem', 'painel-producao']
+    ]) {
+      await eng.locator(`[data-testid="${alvo}"]`).evaluate((el) => {
+        // o bloco logo abaixo da barra do topo
+        const topo = el.closest('section') ?? el
+        window.scrollBy(0, topo.getBoundingClientRect().top - 72)
+      })
+      await espera(eng, 800)
+      await foto(eng, nome)
+    }
+    // o painel do serviço não tem as abas: volta para a lista
+    await eng.goBack()
+    await espera(eng, 1500)
     await eng.getByText('Estoque', { exact: true }).last().click()
     await eng.waitForSelector('[data-testid="estoque-ativo"]', { timeout: 60000 })
     await espera(eng, 2000)
