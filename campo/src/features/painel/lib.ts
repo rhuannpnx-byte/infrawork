@@ -70,6 +70,17 @@ export function qtd(v: number | null | undefined, unidade?: string | null): stri
   return unidade ? `${s} ${unidade}` : s
 }
 
+/**
+ * Cor da produção frente à meta da composição (razão produzido ÷ meta): verde entre 90% e 110%, âmbar entre 70% e
+ * 130% e vermelho fora disso (bem acima da meta também chama atenção: a composição pode estar fora da realidade).
+ */
+export function tomMeta(r: number | null | undefined): Tom {
+  if (r == null || !Number.isFinite(r)) return 'muted'
+  if (r >= 0.9 && r <= 1.1) return 'ok'
+  if (r >= 0.7 && r <= 1.3) return 'warn'
+  return 'bad'
+}
+
 /** Desvio em dias (fim planejado − fim estimado no ritmo atual): positivo = folga, negativo = atraso. */
 export function textoDesvio(d: number | null | undefined): { texto: string; tom: Tom } | null {
   if (d == null) return null

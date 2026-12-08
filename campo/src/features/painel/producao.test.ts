@@ -7,10 +7,12 @@ import {
   eixoDias,
   encarregadosDoServico,
   equipesDoFiltro,
+  equipesPorDia,
   nivelCalor,
   producaoPorDia,
   producaoPorDono,
   qtdCurta,
+  resumoMeta,
   resumoProducao,
   servicosComProducao,
 } from './producao'
@@ -129,5 +131,45 @@ describe('produção de cada equipe e encarregado no período', () => {
   })
   it('sem produção no período, ninguém aparece', () => {
     expect(producaoPorDono(prod, 'e', '2026-09-01', '2026-09-30', '2026-11-23').size).toBe(0)
+  })
+})
+
+describe('meta e desvio à meta', () => {
+  const todas = { servico: 'esc', encarregado: null, equipe: null }
+  const dias = eixoDias('2026-11-01', '2026-11-04')
+
+  it('equipes por dia: sem equipe conta como uma', () => {
+    expect([...equipesPorDia(prod, todas)]).toEqual([
+      ['2026-11-01', 2],
+      ['2026-11-02', 1],
+      ['2026-11-03', 1],
+    ])
+    expect(equipesPorDia(prod, { ...todas, equipe: 'eq1' }).get('2026-11-01')).toBe(1)
+  })
+
+  it('meta do período = meta da composição × equipes de cada dia com produção', () => {
+    const r = resumoMeta(producaoPorDia(prod, todas), equipesPorDia(prod, todas), dias, 60)!
+    // 01/11: 2 equipes (120), 02/11: 1 (60), 03/11: 1 (60); 04/11 sem produção fica fora
+    expect(r.total).toBe(240)
+    expect(r.porDia).toBe(80)
+    expect(r.equipes).toBeCloseTo(4 / 3)
+    expect(r.diferenca).toBe(240 - 240)
+    expect(r.razao).toBe(1)
+  })
+
+  it('uma equipe: meta por dia é a da composição', () => {
+    const f = { ...todas, equipe: 'eq1' }
+    const r = resumoMeta(producaoPorDia(prod, f), equipesPorDia(prod, f), dias, 80)!
+    expect(r.porDia).toBe(80)
+    expect(r.razao).toBeCloseTo(100 / 80)
+    expect(r.diferenca).toBe(20)
+  })
+
+  it('sem meta ou sem produção não há resumo', () => {
+    const pd = producaoPorDia(prod, todas)
+    const eq = equipesPorDia(prod, todas)
+    expect(resumoMeta(pd, eq, dias, null)).toBeNull()
+    expect(resumoMeta(pd, eq, dias, 0)).toBeNull()
+    expect(resumoMeta(pd, eq, eixoDias('2026-12-01', '2026-12-05'), 60)).toBeNull()
   })
 })

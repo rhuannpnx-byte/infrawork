@@ -9,6 +9,7 @@ import {
   semLancamentoHoje,
   serieCurva,
   textoDesvio,
+  tomMeta,
 } from './lib'
 
 const serv = (p: Partial<PainelServicoDto>): PainelServicoDto => ({
@@ -123,5 +124,18 @@ describe('curva e idade dos dados', () => {
         servicos_alem_contrato: 0,
       }),
     ).toBe(0.25)
+  })
+})
+
+describe('cor frente à meta', () => {
+  it('verde de 90% a 110%, âmbar de 70% a 130%, vermelho fora; sem meta fica apagado', () => {
+    expect(tomMeta(1)).toBe('ok')
+    expect(tomMeta(0.9)).toBe('ok')
+    expect(tomMeta(1.1)).toBe('ok')
+    expect(tomMeta(0.75)).toBe('warn')
+    expect(tomMeta(1.25)).toBe('warn')
+    expect(tomMeta(0.5)).toBe('bad')
+    expect(tomMeta(1.5)).toBe('bad')
+    expect(tomMeta(null)).toBe('muted')
   })
 })

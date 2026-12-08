@@ -553,7 +553,7 @@ Tocar num serviço abre o detalhe: o avanço com o início e o término previsto
 
 ## Produção
 
-A tela **Produção diária** mostra, para o serviço, o encarregado e a equipe escolhidos nos filtros, o total produzido no período, os dias com produção, a média por dia trabalhado e o melhor dia. O **Mapa de calor** mostra um mês de calendário por vez: quanto mais verde o dia, mais perto do melhor dia do período. Use as setas para ir ao mês anterior ou ao seguinte; os dias do mês que ficam fora do período aparecem apagados. Tocar num dia mostra o total e quem produziu.
+A tela **Produção diária** mostra, para o serviço, o encarregado e a equipe escolhidos nos filtros, o total produzido no período, os dias com produção, a média por dia trabalhado e o melhor dia. Logo abaixo ficam a **meta por dia trabalhado** e o **desvio à meta**. A meta vem da produção diária da composição do serviço, que é a de uma equipe; em cada dia, ela é multiplicada pelas equipes que produziram naquele dia. O desvio compara o produzido no período com a soma dessas metas. A cor segue a da coluna **Meta** das Equipes: verde entre 90% e 110% da meta, âmbar entre 70% e 130% e vermelho fora disso. Serviço cuja composição não tem produção diária aparece sem meta. O **Mapa de calor** mostra um mês de calendário por vez: quanto mais verde o dia, mais perto do melhor dia do período. Use as setas para ir ao mês anterior ou ao seguinte; os dias do mês que ficam fora do período aparecem apagados. Tocar num dia mostra o total, a meta do dia com o desvio e quem produziu.
 
 ### O período
 

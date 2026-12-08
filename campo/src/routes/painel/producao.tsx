@@ -9,7 +9,7 @@ import { PickerField } from '@/features/common/fields'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { Kpi, PainelShell, Secao } from '@/features/painel/PainelShell'
 import { MapaCalor } from '@/features/painel/graficos'
-import { qtd } from '@/features/painel/lib'
+import { pct, qtd, TOM_TEXTO, tomMeta } from '@/features/painel/lib'
 import { SeletorPeriodo } from '@/features/painel/SeletorPeriodo'
 import { diasDoMes, mesesDoPeriodo, nomeDoMes, usePeriodo } from '@/features/painel/periodo'
 import {
@@ -17,7 +17,9 @@ import {
   eixoDias,
   encarregadosDoServico,
   equipesDoFiltro,
+  equipesPorDia,
   producaoPorDia,
+  resumoMeta,
   resumoProducao,
   servicosComProducao,
   type FiltroProducao,
@@ -28,6 +30,8 @@ import {
 const TODOS = { id: '', nome: 'Todos', total: 0 } satisfies Opcao
 
 const fmtDia = (iso: string) => iso.split('-').reverse().join('/').slice(0, 5)
+/** "+12,3%" / "−4.843 m³": sinal explícito, com o menos tipográfico. */
+const comSinal = (v: number, fmt: (abs: number) => string) => `${v < 0 ? '−' : '+'}${fmt(Math.abs(v))}`
 const nomeServico = (s: OpcaoServico) =>
   [s.codigo, s.descricao].filter(Boolean).join(' · ') || 'Serviço removido'
 
@@ -125,6 +129,15 @@ function ProducaoComDados({ prod, hoje }: { prod: PainelProducaoDto; hoje: strin
   const detalhe = diaSel ? detalheDoDia(noPeriodo, filtro, diaSel) : []
   const qDia = diaSel ? (porDia.get(diaSel) ?? 0) : 0
 
+  // meta da composição (de uma equipe por dia; undefined = retrato de antes da 0094) × equipes que produziram no dia
+  const metaServico = servico ? prod.servicos[servico.id]?.meta : undefined
+  const equipesDia = useMemo(() => equipesPorDia(noPeriodo, filtro), [noPeriodo, filtro])
+  const meta = resumoMeta(porDia, equipesDia, dias, metaServico)
+  const metaDia =
+    diaSel && qDia > 0 && Number(metaServico) > 0
+      ? Number(metaServico) * Math.max(1, equipesDia.get(diaSel) ?? 1)
+      : null
+
   const [picker, setPicker] = useState<'servico' | 'encarregado' | 'equipe' | null>(null)
   const un = servico?.unidade ?? null
 
@@ -167,6 +180,49 @@ function ProducaoComDados({ prod, hoje }: { prod: PainelProducaoDto; hoje: strin
             valor={resumo.melhor ? qtd(resumo.melhor.q, un) : '—'}
             legenda={resumo.melhor ? `melhor dia (${fmtDia(resumo.melhor.d)})` : 'melhor dia'}
           />
+        </div>
+        <div className="mt-3 border-t border-border pt-3" data-testid="producao-meta">
+          {metaServico === undefined ? (
+            <p className="text-xs text-on-surface-dim">Toque em atualizar para ver a meta.</p>
+          ) : !(Number(metaServico) > 0) ? (
+            <p className="text-xs text-on-surface-dim">
+              Sem meta: a composição do serviço não tem produção diária.
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <Kpi
+                  valor={qtd(meta ? meta.porDia : Number(metaServico), un)}
+                  legenda="meta por dia trabalhado"
+                  testId="producao-meta-dia"
+                />
+                <Kpi
+                  valor={
+                    meta ? (
+                      <span className={TOM_TEXTO[tomMeta(meta.razao)]}>
+                        {comSinal(meta.razao - 1, (v) => pct(v, 1))}
+                      </span>
+                    ) : (
+                      '—'
+                    )
+                  }
+                  legenda={
+                    meta
+                      ? `desvio à meta (${comSinal(meta.diferenca, (v) => qtd(v, un))})`
+                      : 'desvio à meta'
+                  }
+                  testId="producao-desvio"
+                />
+              </div>
+              <p className="mt-2 text-2xs text-on-surface-muted">
+                Meta da composição: {qtd(Number(metaServico), un)} por equipe por dia
+                {meta && Math.abs(meta.equipes - 1) > 0.005
+                  ? `, × ${meta.equipes.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} equipes por dia trabalhado, em média`
+                  : ''}
+                .
+              </p>
+            </>
+          )}
         </div>
       </Secao>
 
@@ -216,6 +272,16 @@ function ProducaoComDados({ prod, hoje }: { prod: PainelProducaoDto; hoje: strin
             <>
               <p className="text-on-surface">
                 {fmtDia(diaSel)}: <span className="tabular font-semibold">{qtd(qDia, un)}</span>
+                {metaDia != null && (
+                  <span className="text-on-surface-dim">
+                    {' '}
+                    · meta {qtd(metaDia, un)} (
+                    <span className={cn('tabular', TOM_TEXTO[tomMeta(qDia / metaDia)])}>
+                      {comSinal(qDia / metaDia - 1, (v) => pct(v, 1))}
+                    </span>
+                    )
+                  </span>
+                )}
               </p>
               <ul className="mt-1.5 space-y-1">
                 {detalhe.map((o) => (

@@ -7,7 +7,7 @@ import { contar } from '@/lib/texto'
 import type { CatPainel } from '@/core/db/entities'
 import type { PainelEquipeDto } from '@/types/dtos'
 import { PainelShell, Secao } from '@/features/painel/PainelShell'
-import { pct, qtd, semLancamentoHoje } from '@/features/painel/lib'
+import { pct, qtd, semLancamentoHoje, TOM_TEXTO, tomMeta } from '@/features/painel/lib'
 import { SeletorPeriodo } from '@/features/painel/SeletorPeriodo'
 import { usePeriodo } from '@/features/painel/periodo'
 import { producaoPorDono, SEM } from '@/features/painel/producao'
@@ -266,18 +266,7 @@ function CartaoEquipe({
                         <td className="tabular pb-1.5 text-right">{qtd(s.hoje)}</td>
                         <td className="tabular pb-1.5 text-right">{qtd(s.total)}</td>
                         {comAderencia && (
-                          <td
-                            className={cn(
-                              'tabular pb-1.5 text-right',
-                              ad == null
-                                ? 'text-on-surface-muted'
-                                : ad >= 0.9 && ad <= 1.1
-                                  ? 'text-ok'
-                                  : ad >= 0.7 && ad <= 1.3
-                                    ? 'text-warn'
-                                    : 'text-bad',
-                            )}
-                          >
+                          <td className={cn('tabular pb-1.5 text-right', TOM_TEXTO[tomMeta(ad)])}>
                             {ad == null ? '—' : pct(ad, 0)}
                           </td>
                         )}

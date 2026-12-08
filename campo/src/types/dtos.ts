@@ -374,7 +374,13 @@ export interface PainelProducaoDto {
   dias: { d: string; s: string; e: string | null; n: string | null; q: number }[]
   servicos: Record<
     string,
-    { codigo: string | null; descricao: string | null; unidade: string | null }
+    {
+      codigo: string | null
+      descricao: string | null
+      unidade: string | null
+      /** produção diária da composição, de UMA equipe (ausente nos retratos guardados antes da 0094) */
+      meta?: number | null
+    }
   >
   equipes: Record<string, string>
   encarregados: Record<string, string>

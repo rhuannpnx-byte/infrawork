@@ -341,6 +341,12 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   tanque viram massa pela densidade do movimento ou do tanque; sem densidade, a saída fica à parte). Combustível: as
   composições de todos os serviços produzidos × as saídas dos tanques de combustível (que incluem apoio e
   administração). Diferença acima de 5% pede atenção; acima de 10%, alerta.
+- **Meta de produção**: a meta é a produção diária da composição do serviço (vw_servico_vivo), de UMA equipe por
+  dia. Com várias equipes, a meta do dia = meta × equipes que produziram naquele dia (produção sem equipe conta uma);
+  a do período soma os dias com produção. Desvio à meta = produzido ÷ meta − 1. Cor: verde de 90% a 110% da meta,
+  âmbar de 70% a 130%, vermelho fora (bem acima também chama atenção: a composição pode estar fora da realidade).
+  No app: Produção diária (meta por dia trabalhado e desvio) e coluna Meta das Equipes; no web: aderência à meta da
+  Performance. analises.painel traz a meta em producao.servicos[id].meta.
 - **Encarregado**: com a equipe informada e sem encarregado, o banco grava o encarregado da equipe (produção e
   ficha de viagens). Informe o encarregado só quando for outro. A obra pode desligar o apontamento do encarregado
   (equipes, acao "apontar_encarregado", aponta false): o app de campo passa a pedir só a equipe no lançamento, e a

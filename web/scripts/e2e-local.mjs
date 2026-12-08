@@ -4640,6 +4640,19 @@ commit;`
   })
   check('valores por serviço = web', porServ.length === 0, JSON.stringify(porServ.slice(0, 2)))
   check('equipes e encarregados presentes', Array.isArray(p.equipes) && Array.isArray(p.encarregados) && p.equipes.length > 0, `${p.equipes.length} equipe(s), ${p.encarregados.length} encarregado(s)`)
+
+  // meta da produção diária (migração 0094) = produção diária da composição, a mesma da aderência do web
+  const prodServ = Object.entries(p.producao?.servicos ?? {})
+  const metasWeb = await q('vw_acompanhamento_produtividade_equipe', (t) => t.select('item_orcamentario_id, producao_diaria_meta').eq('obra_id', obraId))
+  const difMeta = prodServ.filter(([id, s]) => {
+    const w = metasWeb.find((m) => m.item_orcamentario_id === id)
+    return !('meta' in s) || (w && Number(w.producao_diaria_meta ?? 0) !== Number(s.meta ?? 0))
+  })
+  check(
+    'produção diária do painel traz a meta da composição (= aderência do web)',
+    prodServ.length > 0 && prodServ.some(([, s]) => Number(s.meta) > 0) && difMeta.length === 0,
+    `${prodServ.length} serviço(s); ${difMeta.length} divergente(s) ${JSON.stringify(difMeta.slice(0, 2))}`
+  )
 }
 
 // ── 13. Recurso criado por código na importação de composições (migração 0061) ──────────────────────────────

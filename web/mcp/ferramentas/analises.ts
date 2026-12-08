@@ -110,7 +110,8 @@ export const analises = ferramenta({
     'referência é a linha de base vigente) | medicao_xlsx (a planilha de medição do período em base64: aba ' +
     'Medição, memória por serviço — QDM de viagens nos serviços por viagens — e fotos) | performance (produção ' +
     'por equipe/encarregado e histórico de produtividade de outras obras para os códigos de serviço) | painel ' +
-    '(retrato da visão estratégica do app, engenheiro/adm/god) | cliente (visões do papel cliente) | ' +
+    '(retrato da visão estratégica do app, engenheiro/adm/god; producao.servicos[id].meta = produção diária ' +
+    'da composição de uma equipe) | cliente (visões do papel cliente) | ' +
     'consumo_materiais (de, ate: por material dos serviços com controle de material, o que o produzido pede pela ' +
     'composição × o lançado na produção × o que saiu do estoque, com os serviços, "outros serviços" que consomem ' +
     'o material pela composição sem controlá-lo e os tanques/depósitos; por combustível, o que as composições dos ' +

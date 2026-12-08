@@ -186,6 +186,73 @@ export function producaoPorDia(p: PainelProducaoDto, f: FiltroProducao): Map<str
   return m
 }
 
+/**
+ * Equipes que produziram em cada dia dentro do filtro (ISO → quantidade de equipes). A produção sem equipe conta como
+ * uma equipe no dia.
+ */
+export function equipesPorDia(p: PainelProducaoDto, f: FiltroProducao): Map<string, number> {
+  const m = new Map<string, Set<string>>()
+  for (const l of p.dias) {
+    if (!noFiltro(l, f) || num(l.q) <= 0) continue
+    const s = m.get(l.d) ?? new Set<string>()
+    s.add(chave(l.e))
+    m.set(l.d, s)
+  }
+  return new Map([...m].map(([d, s]) => [d, s.size]))
+}
+
+export interface ResumoMeta {
+  /** meta da composição: produção de UMA equipe por dia */
+  porEquipe: number
+  /** meta somada dos dias com produção: meta × equipes que produziram em cada dia */
+  total: number
+  /** meta por dia trabalhado (total ÷ dias com produção) */
+  porDia: number
+  /** média de equipes por dia com produção */
+  equipes: number
+  /** produzido ÷ meta (1 = na meta) */
+  razao: number
+  /** produzido − meta, na unidade do serviço */
+  diferenca: number
+}
+
+/**
+ * Meta e desvio do período: em cada dia com produção, a meta é a da composição × as equipes que produziram naquele dia
+ * (produtividade = composição × equipes). Dias sem produção ficam fora (eles aparecem em "dias com produção").
+ * `null` quando o serviço não tem meta ou não houve produção.
+ */
+export function resumoMeta(
+  porDia: Map<string, number>,
+  equipesDia: Map<string, number>,
+  dias: string[],
+  meta: number | null | undefined,
+): ResumoMeta | null {
+  const porEquipe = Number(meta ?? 0)
+  if (!(porEquipe > 0)) return null
+  let produzido = 0
+  let total = 0
+  let diasCom = 0
+  let equipes = 0
+  for (const d of dias) {
+    const q = porDia.get(d) ?? 0
+    if (q <= 0) continue
+    const eq = Math.max(1, equipesDia.get(d) ?? 1)
+    produzido += q
+    total += porEquipe * eq
+    equipes += eq
+    diasCom++
+  }
+  if (!diasCom) return null
+  return {
+    porEquipe,
+    total,
+    porDia: total / diasCom,
+    equipes: equipes / diasCom,
+    razao: produzido / total,
+    diferenca: produzido - total,
+  }
+}
+
 /** Quem produziu num dia, por equipe (ou por encarregado, quando a equipe já está filtrada). */
 export function detalheDoDia(p: PainelProducaoDto, f: FiltroProducao, dia: string): Opcao[] {
   const linhas = p.dias.filter((l) => l.d === dia && noFiltro(l, f))
