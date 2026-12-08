@@ -995,8 +995,8 @@ export const fotos = ferramenta({
             size_bytes: bytes.length,
             width: a.largura ?? null,
             height: a.altura ?? null,
-            trecho_id: a.trecho_id ?? null,
-            posicao_m: posicao
+            // só com local: a foto sem local grava igual ao banco de antes da 0098
+            ...(a.trecho_id ? { trecho_id: a.trecho_id, posicao_m: posicao } : {})
           })
         )[0]
       }
