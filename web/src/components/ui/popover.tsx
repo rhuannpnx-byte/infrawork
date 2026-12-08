@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
 import { useCamadaAberta } from './camada-modal'
@@ -10,6 +10,8 @@ interface PopoverProps {
   children: ReactNode
   className?: string
   align?: 'start' | 'center' | 'end'
+  /** o gatilho vai dentro de texto (num <p>, por exemplo): o invólucro vira <span> */
+  emLinha?: boolean
 }
 
 /**
@@ -27,9 +29,10 @@ export function Popover({
   trigger,
   children,
   className,
-  align = 'start'
+  align = 'start',
+  emLinha = false
 }: PopoverProps): ReactNode {
-  const triggerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
 
@@ -97,9 +100,15 @@ export function Popover({
 
   return (
     <>
-      <div ref={triggerRef} className="relative inline-block">
-        {trigger}
-      </div>
+      {emLinha ? (
+        <span ref={triggerRef as RefObject<HTMLSpanElement>} className="relative inline-block">
+          {trigger}
+        </span>
+      ) : (
+        <div ref={triggerRef as RefObject<HTMLDivElement>} className="relative inline-block">
+          {trigger}
+        </div>
+      )}
       {open && pos
         ? createPortal(
             <div

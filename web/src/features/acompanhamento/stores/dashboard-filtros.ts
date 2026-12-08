@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { create } from 'zustand'
 import { useObraStore } from '@/stores/obra-store'
 
@@ -57,3 +58,35 @@ export function periodoDias(p: PeriodoPreset): number {
 useObraStore.subscribe((s, antes) => {
   if (s.currentObraId !== antes.currentObraId) useDashboardFiltrosStore.getState().reset()
 })
+
+function isoLocal(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** A janela do período escolhido (o mesmo no Dashboard, no Previsto e realizado e na Performance). */
+export function janelaDoPeriodo(
+  periodo: PeriodoPreset,
+  dataDe: string | null,
+  dataAte: string | null
+): { dias: number; de: string; ate: string } {
+  if (periodo === 'custom' && dataDe && dataAte) {
+    const a = new Date(dataDe + 'T00:00:00')
+    const b = new Date(dataAte + 'T00:00:00')
+    const dias = Math.max(1, Math.round((b.getTime() - a.getTime()) / 86_400_000) + 1)
+    return { dias, de: dataDe, ate: dataAte }
+  }
+  const dias = periodoDias(periodo)
+  const fim = new Date()
+  fim.setHours(0, 0, 0, 0)
+  const ini = new Date(fim)
+  ini.setDate(ini.getDate() - dias + 1)
+  return { dias, de: isoLocal(ini), ate: isoLocal(fim) }
+}
+
+/** O período escolhido, o mesmo no Dashboard, no Previsto e realizado e na Performance. */
+export function useJanelaAcompanhamento(): { dias: number; de: string; ate: string } {
+  const periodo = useDashboardFiltrosStore((s) => s.periodo)
+  const dataDe = useDashboardFiltrosStore((s) => s.data_de)
+  const dataAte = useDashboardFiltrosStore((s) => s.data_ate)
+  return useMemo(() => janelaDoPeriodo(periodo, dataDe, dataAte), [periodo, dataDe, dataAte])
+}

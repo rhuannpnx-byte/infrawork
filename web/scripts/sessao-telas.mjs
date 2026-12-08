@@ -78,5 +78,16 @@ export const ESTADOS = {
     await aba.click()
     await page.waitForTimeout(600)
     return true
+  },
+  // Dashboard ou Previsto e realizado com um serviço aberto: o primeiro da lista com atraso previsto em dias
+  // (o que tem a ponte e o ritmo completos), ou o primeiro da lista
+  'painel-servico': async (page) => {
+    const linhas = page.locator('table tbody tr').filter({ visible: true })
+    await linhas.first().waitFor({ timeout: 60000 })
+    const comAtraso = linhas.filter({ hasText: /[+−]\d+ d/ }).first()
+    await ((await comAtraso.count()) ? comAtraso : linhas.first()).click()
+    await page.getByText('Do plano ao real').filter({ visible: true }).first().waitFor({ timeout: 15000 })
+    await page.waitForTimeout(600)
+    return true
   }
 }

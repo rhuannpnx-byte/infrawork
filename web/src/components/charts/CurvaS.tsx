@@ -4,6 +4,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -19,6 +20,15 @@ export interface PontoCurvaS {
   previsto: number | null
   /** null depois de hoje: o realizado não se projeta. */
   realizado: number | null
+  /** Projeção do término no ritmo atual (só no painel do serviço). */
+  projecao?: number | null
+}
+
+/** Data marcada no eixo, com rótulo no alto (fim do plano, fim projetado). */
+export interface MarcoCurvaS {
+  data: string
+  rotulo: string
+  tom?: 'texto' | 'danger'
 }
 
 interface Props {
@@ -30,6 +40,12 @@ interface Props {
   altura?: number
   rotuloPrevisto?: string
   rotuloRealizado?: string
+  rotuloProjecao?: string
+  /** Faixa sombreada do período escolhido. */
+  faixa?: { de: string; ate: string } | null
+  marcos?: MarcoCurvaS[]
+  /** Hoje (o padrão é o dia do navegador). */
+  hoje?: string
 }
 
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
@@ -76,15 +92,22 @@ export function CurvaS({
   formatarEixo,
   altura = 280,
   rotuloPrevisto = 'Previsto',
-  rotuloRealizado = 'Realizado'
+  rotuloRealizado = 'Realizado',
+  rotuloProjecao = 'Projeção',
+  faixa,
+  marcos = [],
+  hoje: hojeDado
 }: Props): ReactNode {
-  const hoje = hojeLocalISO()
-  const noIntervalo =
-    pontos.length > 1 && hoje >= pontos[0].data && hoje <= pontos[pontos.length - 1].data
-  // O marcador de hoje precisa de um ponto existente no eixo de categorias: usa o mais próximo.
-  const xHoje = noIntervalo
-    ? pontos.reduce((perto, p) => (p.data <= hoje ? p.data : perto), pontos[0].data)
-    : null
+  const hoje = hojeDado ?? hojeLocalISO()
+  // Marcadores precisam de um ponto existente no eixo de categorias: usa o mais próximo antes da data.
+  const noEixo = (d: string): string | null =>
+    pontos.length > 1 && d >= pontos[0].data && d <= pontos[pontos.length - 1].data
+      ? pontos.reduce((perto, p) => (p.data <= d ? p.data : perto), pontos[0].data)
+      : null
+  const xHoje = noEixo(hoje)
+  const temProjecao = pontos.some((p) => p.projecao != null)
+  const faixaDe = faixa ? noEixo(faixa.de < pontos[0]?.data ? pontos[0].data : faixa.de) : null
+  const faixaAte = faixa ? noEixo(faixa.ate) : null
 
   return (
     <div>
@@ -97,6 +120,18 @@ export function CurvaS({
           <span aria-hidden className="w-5 border-t-[3px] border-accent" />
           {rotuloRealizado}
         </span>
+        {temProjecao ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="w-5 border-t-2 border-dashed border-danger" />
+            {rotuloProjecao}
+          </span>
+        ) : null}
+        {faixaDe && faixaAte ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="h-3 w-4 bg-accent/10" />
+            Período
+          </span>
+        ) : null}
         {xHoje ? (
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden className="h-3 border-l border-text" />
@@ -128,7 +163,30 @@ export function CurvaS({
               content={<Dica formatar={formatar} />}
               cursor={{ stroke: 'var(--border-strong)', strokeWidth: 1 }}
             />
+            {faixaDe && faixaAte ? (
+              <ReferenceArea
+                x1={faixaDe}
+                x2={faixaAte}
+                fill="var(--accent)"
+                fillOpacity={0.08}
+                stroke="none"
+              />
+            ) : null}
             {xHoje ? <ReferenceLine x={xHoje} stroke="var(--text)" strokeWidth={1} /> : null}
+            {marcos.map((m) => {
+              const x = noEixo(m.data)
+              if (!x) return null
+              const cor = m.tom === 'danger' ? 'var(--danger)' : 'var(--text-muted)'
+              return (
+                <ReferenceLine
+                  key={`${m.data}-${m.rotulo}`}
+                  x={x}
+                  stroke={cor}
+                  strokeDasharray="2 3"
+                  label={{ value: m.rotulo, position: 'insideTopRight', fill: cor, fontSize: 11 }}
+                />
+              )
+            })}
             <Line
               name={rotuloPrevisto}
               type="monotone"
@@ -139,6 +197,19 @@ export function CurvaS({
               dot={false}
               isAnimationActive={false}
             />
+            {temProjecao ? (
+              <Line
+                name={rotuloProjecao}
+                type="linear"
+                dataKey="projecao"
+                stroke="var(--danger)"
+                strokeWidth={1.75}
+                strokeDasharray="5 4"
+                dot={false}
+                connectNulls
+                isAnimationActive={false}
+              />
+            ) : null}
             <Area
               name={rotuloRealizado}
               type="monotone"

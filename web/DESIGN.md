@@ -80,7 +80,12 @@ Antes de montar um bloco à mão, use o que já existe:
 | Grade editável de números (linhas × colunas)  | `ui/grade-numerica`: `CelulaNumerica`, `focarCelula`, `useLinhasVirtuais`, `LinhaEspaco`; colar bloco de planilha: `lib/tabelas/colar-bloco`                |
 | Escolher numa lista longa, com busca          | `ui/lista-pesquisavel`: `ListaPesquisavel` (abre em portal; aceita valor digitado via `livre`)                                                              |
 | Filtros da página                             | `ui/filtros`: `BarraFiltros`, `Filtro`, `FiltroMulti`; `ui/filtro-chips`; `ui/DateRangePopover`                                                             |
-| Curva S (previsto e realizado)                | `charts/CurvaS`                                                                                                                                             |
+| Curva S (previsto e realizado)                | `charts/CurvaS` (com `projecao`, `faixa` do período e `marcos`)                                                                                             |
+| Real contra referência numa linha             | `ui/linha-par`: `LinhaPar`, `CabecalhoPar` (barra com o traço da referência e o par "real \| previsto" ou "real \| meta")                                   |
+| O que é este número (botão (i))               | `ui/ajuda`: `Ajuda` (abre por clique, toque ou teclado)                                                                                                     |
+| Do plano ao real (ponte em quantidade)        | `charts/PonteQuantidade`                                                                                                                                    |
+| Ritmo por dia (meta, produzido, plano, média) | `charts/RitmoDiario`                                                                                                                                        |
+| Painel de um serviço e lista dos serviços     | `features/acompanhamento/components/servico`: `PainelServico`, `ListaServicos`, `BarraPeriodo`; a conta é do módulo `lib/analise-servico`                   |
 | Diálogo, painel lateral, menu, popover        | `ui/dialog`, `ui/sheet`, `ui/dropdown`, `ui/popover`                                                                                                        |
 | Dica ao passar o mouse ou focar               | `ui/tooltip` (o `IconButton` já usa o `aria-label` como dica)                                                                                               |
 | Barra de ferramentas do plano                 | `features/cronograma/components/BarraPlano` (grupos, zoom, somente leitura)                                                                                 |

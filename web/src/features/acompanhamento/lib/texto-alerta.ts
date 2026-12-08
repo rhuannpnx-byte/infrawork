@@ -5,10 +5,18 @@ const dataBR = (iso: string): string => iso.slice(0, 10).split('-').reverse().jo
 /**
  * Título e descrição do alerta chegam prontos da função que recalcula os alertas. Aqui só se ajusta a escrita
  * para a tela: sem travessão como separador, sem "(s)", sem "baseline" e com a data em dia/mês/ano.
+ *
+ * O alerta de prazo sai sem o número de dias: ele vem de outra conta (o ritmo do plano, a partir da última
+ * produção) e contradizia o atraso previsto do painel do serviço, que é a leitura oficial.
  */
 export function textoAlerta(texto: string | null | undefined): string {
   if (!texto) return ''
   return texto
+    .replace(/projeção de atraso de \d+ dias?/g, 'pode terminar depois do previsto')
+    .replace(
+      /a conclusão fica depois do prazo do baseline\./,
+      'a conclusão fica depois do prazo da linha de base. O atraso previsto está no painel do serviço.'
+    )
     .replace(/\s+—\s+/g, ': ')
     .replace(/(\d+) lançamento\(s\)/g, (_, n: string) =>
       contar(Number(n), 'lançamento', 'lançamentos')
@@ -38,7 +46,7 @@ const CONTEXTO: Record<string, (v: unknown) => string | null> = {
   ratio: (v) => (Number.isFinite(Number(v)) ? `${pct(v)} do esperado` : null),
   n: (v) => contar(Number(v), 'lançamento', 'lançamentos'),
   dias_sem: (v) => `${contar(Number(v), 'dia', 'dias')} sem lançamento`,
-  dias_atraso: (v) => `${contar(Number(v), 'dia', 'dias')} de atraso`,
+  // dias_atraso fica de fora: o atraso previsto do painel do serviço é a leitura oficial
   datas: (v) =>
     Array.isArray(v) && v.length
       ? `${v.length === 1 ? 'Dia' : 'Dias'} ${v.map((d) => dataBR(String(d)).slice(0, 5)).join(', ')}`

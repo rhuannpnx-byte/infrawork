@@ -1,12 +1,8 @@
 import { AvisoSemLinhaDeBase } from '@/features/acompanhamento/components/AvisoSemLinhaDeBase'
 import { type ReactNode, useEffect, useMemo } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { X } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { RequireObra } from '@/components/layout/RequireObra'
-import { Button } from '@/components/ui/button'
-import { Segmentado } from '@/components/ui/segmentado'
-import { FiltroUnico } from '@/components/ui/filtros'
 import { Secao } from '@/components/ui/secao'
 import { BarraAvanco, FaixaIndicadores, Indicador } from '@/components/ui/indicador'
 import { ErroConsulta, EstadoConsulta } from '@/components/ui/estado'
@@ -19,7 +15,6 @@ import { FaixaObra } from '@/features/painel/FaixaObra'
 import { useFaixasPrevistas } from '@/features/painel/faixas-previstas'
 import { contar } from '@/lib/rotulos'
 import { PulseBlock } from '@/components/ui/PulseBlock'
-import { DateRangePopover } from '@/components/ui/DateRangePopover'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useCapacidades } from '@/features/integracoes/hooks'
 import { formatNumber } from '@/lib/format'
@@ -31,19 +26,27 @@ import {
 import { useFotosGeo } from '@/features/acompanhamento/hooks/fotos'
 import {
   useDashboardFiltrosStore,
-  periodoDias
+  useJanelaAcompanhamento
 } from '@/features/acompanhamento/stores/dashboard-filtros'
 import { useMapaPrefsStore } from '@/features/acompanhamento/stores/mapa-prefs'
 import { agruparSequencias, producaoSemFoto } from '@/features/acompanhamento/lib/sequencia-ataque'
-import { CurvaSAcompanhamento } from '@/features/acompanhamento/components/dashboard/CurvaSAcompanhamento'
-import { PrevistoRealizadoServicos } from '@/features/acompanhamento/components/dashboard/PrevistoRealizadoServicos'
-import { RankingProdutividade } from '@/features/acompanhamento/components/dashboard/RankingProdutividade'
+import {
+  AjudaProdutividadeEquipes,
+  ProdutividadeEquipes
+} from '@/features/acompanhamento/components/dashboard/ProdutividadeEquipes'
 import { MapaFotosDashboard } from '@/features/acompanhamento/components/dashboard/MapaFotosDashboard'
 import { TimelineApontamentos } from '@/features/acompanhamento/components/dashboard/TimelineApontamentos'
 import { CalendarHeatmap } from '@/features/acompanhamento/components/dashboard/CalendarHeatmap'
 import { AlertasLateral } from '@/features/acompanhamento/components/dashboard/AlertasLateral'
 import { PrevistoRealizadoPainel } from '@/features/acompanhamento/components/dashboard/PrevistoRealizadoPainel'
-import { AderenciaServicos } from '@/features/acompanhamento/components/dashboard/AderenciaServicos'
+import { BarraPeriodo } from '@/features/acompanhamento/components/servico/BarraPeriodo'
+import {
+  ListaServicos,
+  type LinhaLista
+} from '@/features/acompanhamento/components/servico/ListaServicos'
+import { PainelServico } from '@/features/acompanhamento/components/servico/PainelServico'
+import { useSeriesObra } from '@/features/acompanhamento/hooks/series'
+import { sinaisDaObra } from '@/features/acompanhamento/lib/analise-servico'
 import { ConsumoMateriaisPainel } from '@/features/acompanhamento/components/dashboard/ConsumoMateriais'
 import { PainelContratos } from '@/features/conserva/disponibilidade/components/PainelContrato'
 import { usePainelConserva } from '@/features/conserva/disponibilidade/hooks'
@@ -109,26 +112,13 @@ function DashboardAcompanhamento(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
 
-  const periodo = useDashboardFiltrosStore((s) => s.periodo)
-  const setPeriodo = useDashboardFiltrosStore((s) => s.setPeriodo)
-  const dataDe = useDashboardFiltrosStore((s) => s.data_de)
-  const dataAte = useDashboardFiltrosStore((s) => s.data_ate)
-  const setCustomRange = useDashboardFiltrosStore((s) => s.setCustomRange)
   const servicoItemId = useDashboardFiltrosStore((s) => s.servico_item_id)
   const setServicoItem = useDashboardFiltrosStore((s) => s.setServicoItem)
+  const janela = useJanelaAcompanhamento()
+  const periodo = useMemo(() => ({ de: janela.de, ate: janela.ate }), [janela.de, janela.ate])
 
-  const janela = useMemo(() => {
-    if (periodo === 'custom' && dataDe && dataAte) {
-      return { dias: diffDias(dataDe, dataAte), de: dataDe, ate: dataAte }
-    }
-    const dias = periodoDias(periodo)
-    const fim = new Date()
-    fim.setHours(0, 0, 0, 0)
-    const ini = new Date(fim)
-    ini.setDate(ini.getDate() - dias + 1)
-    return { dias, de: iso(ini), ate: iso(fim) }
-  }, [periodo, dataDe, dataAte])
-
+  const consultaSeries = useSeriesObra(obraId)
+  const series = consultaSeries.data
   const consultaResumo = useDashboardResumo(obraId, janela.dias)
   const curvaValor = useCurvaSValor(obraId)
   const { data: linhaBase } = useBaseline(obraId)
@@ -153,35 +143,29 @@ function DashboardAcompanhamento(): ReactNode {
     [mostrarSeqMapa, fotosGeo, prodsDash]
   )
 
-  const servicoSelecionado = servicoItemId
-    ? (resumo?.previsto_realizado ?? []).find((p) => p.item_orcamentario_id === servicoItemId)
-    : null
-
   const r = resumo?.resumo
 
-  const listaServicos = (resumo?.previsto_realizado ?? [])
-    .filter((p) => p.qtd_plan && p.qtd_plan > 0)
-    .map((p) => ({ id: p.item_orcamentario_id, label: `${p.codigo} · ${p.descricao}` }))
+  // os sinais de cada serviço no período (a mesma conta da tela Previsto e realizado)
+  const linhasServicos = useMemo<LinhaLista[]>(() => {
+    if (!series) return []
+    const situacao = new Map(
+      (resumo?.previsto_realizado ?? []).map((i) => [i.item_orcamentario_id, i.status])
+    )
+    return sinaisDaObra(series, periodo).map((s) => ({
+      ...s,
+      situacao: situacao.get(s.id) ?? null
+    }))
+  }, [series, resumo, periodo])
+  const servicoAtual = servicoItemId && series?.servicos[servicoItemId] ? servicoItemId : null
 
-  // Produção e ritmo só fazem sentido para um serviço (uma unidade). Sem filtro, o indicador é de dias com produção.
-  const ritmo = useMemo(() => {
-    let total = 0
+  // dias com lançamento no período (do serviço, quando há filtro)
+  const diasComProducao = useMemo(() => {
     const dias = new Set<string>()
-    for (const p of resumo?.curva_s ?? []) {
-      if (servicoItemId && p.item_orcamentario_id !== servicoItemId) continue
-      const real = Number(p.realizado_dia ?? 0)
-      if (real > 0) {
-        total += real
-        dias.add(p.data)
-      }
-    }
-    return { total, dias: dias.size, porDia: dias.size > 0 ? total / dias.size : 0 }
-  }, [resumo, servicoItemId])
+    for (const p of prodsDash) if (Number(p.qtd_convertida ?? 0) > 0) dias.add(p.data)
+    return dias.size
+  }, [prodsDash])
 
   const criticos = r?.alertas_criticos ?? 0
-  const curvaFiltrada = (resumo?.curva_s ?? []).filter(
-    (p) => !servicoItemId || p.item_orcamentario_id === servicoItemId
-  )
   // o resumo falhou e não há dado anterior: os blocos que dependem dele saem, em vez de dizer "nenhum"
   const semResumo = !!consultaResumo.error && !resumo
   // enquanto o resumo carrega, o bloco mostra o esqueleto e não o texto de vazio
@@ -194,43 +178,12 @@ function DashboardAcompanhamento(): ReactNode {
       <AvisoSemLinhaDeBase obraId={obraId} />
 
       <div className="flex-1 overflow-auto">
-        <div className="sticky top-0 z-20 bg-bg border-b border-border px-5 py-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-text-muted">Período</span>
-            <Segmentado
-              rotulo="Período"
-              tamanho="sm"
-              valor={periodo === 'custom' ? null : periodo}
-              aoMudar={setPeriodo}
-              opcoes={[
-                { valor: '7d', rotulo: '7 dias' },
-                { valor: '30d', rotulo: '30 dias' },
-                { valor: '90d', rotulo: '90 dias' }
-              ]}
-            />
-            <DateRangePopover
-              from={periodo === 'custom' ? dataDe : null}
-              to={periodo === 'custom' ? dataAte : null}
-              onChange={(de, ate) => {
-                if (de || ate) setCustomRange(de, ate)
-                else setPeriodo('30d')
-              }}
-              placeholder="Outro período"
-            />
-          </div>
-          <FiltroUnico
-            rotulo="Serviço"
-            todos="Todos os serviços"
-            opcoes={listaServicos.map((o) => ({ valor: o.id, rotulo: o.label }))}
-            valor={servicoItemId}
-            aoMudar={setServicoItem}
-          />
-          {servicoItemId ? (
-            <Button variant="ghost" size="sm" onClick={() => setServicoItem(null)}>
-              <X size={12} /> Limpar
-            </Button>
-          ) : null}
-        </div>
+        <BarraPeriodo
+          servicos={linhasServicos.map((l) => ({
+            valor: l.id,
+            rotulo: [l.codigo, l.descricao].filter(Boolean).join(' · ')
+          }))}
+        />
 
         <div className="p-5 flex flex-col gap-6">
           {consultaResumo.error ? (
@@ -255,37 +208,14 @@ function DashboardAcompanhamento(): ReactNode {
                   {r?.avanco_pct == null ? 'sem linha de base vigente' : 'ponderado pela receita'}
                 </span>
               </Indicador>
-              {servicoSelecionado ? (
-                <>
-                  <Indicador
-                    rotulo="Produção no período"
-                    carregando={loadingResumo}
-                    valor={formatNumber(ritmo.total, 0)}
-                    unidade={servicoSelecionado.unidade ?? undefined}
-                  >
-                    <span>{contar(ritmo.dias, 'dia trabalhado', 'dias trabalhados')}</span>
-                  </Indicador>
-                  <Indicador
-                    rotulo="Ritmo"
-                    carregando={loadingResumo}
-                    valor={formatNumber(ritmo.porDia, 0)}
-                    unidade={`${servicoSelecionado.unidade ?? ''}/dia`}
-                  >
-                    <span>
-                      {ritmo.dias > 0 ? 'média por dia trabalhado' : 'sem produção no período'}
-                    </span>
-                  </Indicador>
-                </>
-              ) : (
-                <Indicador
-                  rotulo="Dias com produção"
-                  carregando={loadingResumo}
-                  valor={formatNumber(ritmo.dias, 0)}
-                  unidade={`de ${janela.dias}`}
-                >
-                  <span>escolha um serviço para ver a produção e o ritmo</span>
-                </Indicador>
-              )}
+              <Indicador
+                rotulo="Dias com produção"
+                carregando={loadingResumo}
+                valor={formatNumber(diasComProducao, 0)}
+                unidade={`de ${janela.dias}`}
+              >
+                <span>{servicoAtual ? 'do serviço no período' : 'no período'}</span>
+              </Indicador>
               <Indicador
                 rotulo="Equipes hoje"
                 carregando={loadingResumo}
@@ -317,98 +247,88 @@ function DashboardAcompanhamento(): ReactNode {
             </FaixaIndicadores>
           )}
 
-          <Grupo titulo="Prazo e avanço">
-            <div
-              className={
-                semResumo
-                  ? 'grid grid-cols-1 gap-3'
-                  : 'grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-3'
-              }
-            >
-              <Secao
-                titulo="Curva S"
-                nota={
-                  servicoSelecionado
-                    ? `${servicoSelecionado.codigo} · ${servicoSelecionado.descricao}`
-                    : 'valor previsto e executado, acumulados por semana'
-                }
-              >
-                {servicoSelecionado ? (
-                  loadingResumo ? (
-                    <PulseBlock h={280} />
-                  ) : (
-                    <CurvaSAcompanhamento
-                      pontos={curvaFiltrada}
-                      unidade={servicoSelecionado.unidade}
-                    />
-                  )
-                ) : (
-                  <EstadoConsulta
-                    consulta={curvaValor}
-                    oQue="a curva S"
-                    vazio={curvaValor.pontos.length === 0}
-                    textoVazio="A curva S aparece quando a obra tem linha de base vigente com o cronograma calculado."
-                  >
-                    <CurvaS
-                      pontos={curvaValor.pontos}
-                      formatar={reaisCurto}
-                      rotuloRealizado="Executado"
-                    />
-                  </EstadoConsulta>
-                )}
-              </Secao>
-              {comResumo(
-                352,
-                <AlertasLateral
-                  alertas={resumo?.alertas_criticos ?? []}
-                  obraId={obraId}
-                  altura={352}
-                />
-              )}
-            </div>
-            <FaixaObra producao={producaoObra} trechos={trechosObra} previsto={faixasPrevistas} />
-          </Grupo>
-
-          {semResumo ? null : (
-            <Grupo titulo="Serviços">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {comResumo(
-                  220,
-                  <PrevistoRealizadoPainel
-                    curvaS={resumo?.curva_s ?? []}
-                    prevReal={resumo?.previsto_realizado ?? []}
-                    filtroItemId={servicoItemId}
-                    periodoDias={janela.dias}
-                    dataDeCustom={periodo === 'custom' ? dataDe : null}
-                    dataAteCustom={periodo === 'custom' ? dataAte : null}
-                    valor={curvaValor.pontos}
-                    altura={220}
-                  />
-                )}
-                {comResumo(
-                  220,
-                  <AderenciaServicos
-                    itens={resumo?.previsto_realizado ?? []}
-                    curvaS={resumo?.curva_s ?? []}
-                    dataAte={janela.ate}
-                    selectedId={servicoItemId}
-                    onPick={setServicoItem}
-                    altura={220}
-                  />
-                )}
-              </div>
-              {comResumo(
-                320,
-                <PrevistoRealizadoServicos
-                  itens={resumo?.previsto_realizado ?? []}
-                  curvaS={resumo?.curva_s ?? []}
-                  dataAte={janela.ate}
-                  selectedId={servicoItemId}
-                  onPick={setServicoItem}
-                  altura={320}
-                />
-              )}
+          {servicoAtual && series ? (
+            <Grupo titulo="Serviço">
+              <PainelServico
+                series={series}
+                servicoId={servicoAtual}
+                periodo={periodo}
+                linhas={prodsDash}
+              />
+              {/* com um serviço em foco, os alertas da obra só aparecem quando existem */}
+              {resumo?.alertas_criticos?.length ? (
+                <AlertasLateral alertas={resumo.alertas_criticos} obraId={obraId} altura={220} />
+              ) : null}
+              <FaixaObra producao={producaoObra} trechos={trechosObra} previsto={faixasPrevistas} />
             </Grupo>
+          ) : (
+            <>
+              <Grupo titulo="Prazo e avanço">
+                <div
+                  className={
+                    semResumo
+                      ? 'grid grid-cols-1 gap-3'
+                      : 'grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-3'
+                  }
+                >
+                  <Secao titulo="Curva S" nota="valor previsto e executado de todos os serviços">
+                    <EstadoConsulta
+                      consulta={curvaValor}
+                      oQue="a curva S"
+                      vazio={curvaValor.pontos.length === 0}
+                      textoVazio="A curva S aparece quando a obra tem linha de base vigente com o cronograma calculado."
+                    >
+                      <CurvaS
+                        pontos={curvaValor.pontos}
+                        formatar={reaisCurto}
+                        rotuloRealizado="Executado"
+                        faixa={periodo}
+                      />
+                      <div className="mt-3 border-t border-border pt-3">
+                        <PrevistoRealizadoPainel
+                          valor={curvaValor.pontos}
+                          de={janela.de}
+                          ate={janela.ate}
+                        />
+                      </div>
+                    </EstadoConsulta>
+                  </Secao>
+                  {comResumo(
+                    352,
+                    <AlertasLateral
+                      alertas={resumo?.alertas_criticos ?? []}
+                      obraId={obraId}
+                      altura={352}
+                    />
+                  )}
+                </div>
+                <FaixaObra
+                  producao={producaoObra}
+                  trechos={trechosObra}
+                  previsto={faixasPrevistas}
+                />
+              </Grupo>
+
+              <Grupo titulo="Serviços">
+                {consultaSeries.error ? (
+                  <ErroConsulta
+                    erro={consultaSeries.error}
+                    oQue="os serviços"
+                    aoTentar={() => void consultaSeries.refetch()}
+                  />
+                ) : (
+                  <div className="overflow-hidden rounded border border-border bg-bg-panel">
+                    <ListaServicos
+                      linhas={linhasServicos}
+                      selecionado={null}
+                      aoEscolher={setServicoItem}
+                      carregando={consultaSeries.isLoading}
+                      compacta
+                    />
+                  </div>
+                )}
+              </Grupo>
+            </>
           )}
 
           <Grupo titulo="Materiais e combustível">
@@ -416,10 +336,13 @@ function DashboardAcompanhamento(): ReactNode {
           </Grupo>
 
           <Grupo titulo="Equipes">
-            {comResumo(
-              240,
-              <RankingProdutividade itens={resumo?.produtividade_equipes ?? []} altura={240} />
-            )}
+            <Secao
+              titulo="Produtividade das equipes"
+              nota={servicoAtual ? 'no serviço, no período' : 'por serviço, no período'}
+              acoes={<AjudaProdutividadeEquipes />}
+            >
+              <ProdutividadeEquipes linhas={prodsDash} series={series} />
+            </Secao>
           </Grupo>
 
           <Grupo titulo="Registros de campo">
@@ -454,13 +377,4 @@ function Grupo({ titulo, children }: { titulo: string; children: ReactNode }): R
       {children}
     </section>
   )
-}
-
-function iso(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-function diffDias(de: string, ate: string): number {
-  const a = new Date(de + 'T00:00:00')
-  const b = new Date(ate + 'T00:00:00')
-  return Math.max(1, Math.round((b.getTime() - a.getTime()) / 86_400_000) + 1)
 }

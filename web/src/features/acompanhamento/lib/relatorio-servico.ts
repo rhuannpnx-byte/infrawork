@@ -106,10 +106,16 @@ export interface ServicoReportData {
 export interface RelatorioServicoInput {
   pr: PrevistoRealizadoItem
   cs: CurvaSPonto[]
+  /** A média de 15 dias e o fim projetado do painel do serviço (módulo de análise), a mesma conta da tela. */
+  projecao?: { media: number | null; fimProjetado: string | null }
 }
 
 // ─── Cálculo das séries (puro) ───────────────────────────────────────────────
-export function computarServico(pr: PrevistoRealizadoItem, cs: CurvaSPonto[]): ServicoReportData {
+export function computarServico(
+  pr: PrevistoRealizadoItem,
+  cs: CurvaSPonto[],
+  projecao?: RelatorioServicoInput['projecao']
+): ServicoReportData {
   const HOJE = hojeIso()
   const rows = [...cs].sort((a, b) => a.data.localeCompare(b.data))
   const real = rows
@@ -179,10 +185,19 @@ export function computarServico(pr: PrevistoRealizadoItem, cs: CurvaSPonto[]): S
     ? Math.max(1, Math.round((ms(pr.data_fim_plan) - ms(HOJE)) / DAY))
     : 1
   const trab = real.map((r) => r.v).slice(-15)
-  const mediaAtual = trab.length >= 2 ? trab.reduce((a, b) => a + b, 0) / trab.length : null
+  const mediaAtual = projecao
+    ? projecao.media
+    : trab.length >= 2
+      ? trab.reduce((a, b) => a + b, 0) / trab.length
+      : null
   const mediaNec = restante > 0 && pr.data_fim_plan ? restante / diasRest : null
-  const crossA =
-    mediaAtual && mediaAtual > 0 && restante > 0 ? ms(HOJE) + (restante / mediaAtual) * DAY : null
+  const crossA = projecao
+    ? projecao.fimProjetado && restante > 0
+      ? ms(projecao.fimProjetado)
+      : null
+    : mediaAtual && mediaAtual > 0 && restante > 0
+      ? ms(HOJE) + (restante / mediaAtual) * DAY
+      : null
   const crossN =
     mediaNec && mediaNec > 0 && restante > 0 ? ms(HOJE) + (restante / mediaNec) * DAY : null
 
@@ -468,7 +483,7 @@ function pagina(
   const kpi = (l: string, v: string, s?: string): string =>
     `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div>${s ? `<div class="kpi-s">${s}</div>` : ''}</div>`
   const stats =
-    `${d.proj.mediaAtual != null ? `<span><b style="color:${C.warn}">média atual</b> ${nf(d.proj.mediaAtual, 0)}/dia</span>` : ''}` +
+    `${d.proj.mediaAtual != null ? `<span><b style="color:${C.warn}">média 15 dias</b> ${nf(d.proj.mediaAtual, 0)}/dia</span>` : ''}` +
     `${d.proj.mediaNec != null ? `<span><b style="color:${C.violet}">média necessária</b> ${nf(d.proj.mediaNec, 0)}/dia</span>` : ''}` +
     `${pr.data_fim_plan ? `<span><b style="color:${C.accent}">fim plan.</b> ${fmtBR(pr.data_fim_plan)}</span>` : ''}` +
     `${d.proj.crossA != null ? `<span><b style="color:${C.warn}">fim proj.</b> ${fmtBR(isoFromMs(d.proj.crossA))}</span>` : ''}`
@@ -548,7 +563,9 @@ export function buildRelatorioHtml(
 ): string {
   CLIP_SEQ = 0
   const paginas = servicos
-    .map((s) => pagina(s.pr, s.cs, computarServico(s.pr, s.cs), opts.obraNome, opts.logoDataUrl))
+    .map((s) =>
+      pagina(s.pr, s.cs, computarServico(s.pr, s.cs, s.projecao), opts.obraNome, opts.logoDataUrl)
+    )
     .join('')
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><style>${CSS}</style></head><body>${paginas}</body></html>`
 }
