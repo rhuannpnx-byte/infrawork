@@ -7,6 +7,7 @@ import type {
   CatObra,
   CatEstoque,
   CatPainel,
+  CatPainelSeries,
   CatProgramacao,
   DraftCarreteiroSiga,
   DraftFicha,
@@ -45,6 +46,16 @@ export function useCatalogo(obraId: string | null | undefined): CatCatalogo | nu
 export function usePainel(obraId: string | null | undefined): CatPainel | null | undefined {
   return useLiveQuery(
     async () => (obraId ? ((await db.cat_painel.get(obraId)) ?? null) : null),
+    [obraId],
+  )
+}
+
+/** As séries dos serviços da obra (`null` = ainda não baixadas). */
+export function usePainelSeries(
+  obraId: string | null | undefined,
+): CatPainelSeries | null | undefined {
+  return useLiveQuery(
+    async () => (obraId ? ((await db.cat_painel_series.get(obraId)) ?? null) : null),
     [obraId],
   )
 }

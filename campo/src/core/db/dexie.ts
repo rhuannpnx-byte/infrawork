@@ -7,6 +7,7 @@ import type {
   CatEstoque,
   CatObra,
   CatPainel,
+  CatPainelSeries,
   CatProgramacao,
   DraftCarreteiroSiga,
   DraftFicha,
@@ -48,6 +49,7 @@ class CampoDatabase extends Dexie {
   out_demanda!: EntityTable<OutDemanda, 'id'>
   cat_programacao!: EntityTable<CatProgramacao, 'obraId'>
   cat_estoque!: EntityTable<CatEstoque, 'obraId'>
+  cat_painel_series!: EntityTable<CatPainelSeries, 'obraId'>
 
   constructor() {
     super('infrawork_campo')
@@ -106,6 +108,11 @@ class CampoDatabase extends Dexie {
     // pedido), para abrir sem sinal. Só leitura; só acrescenta a tabela.
     this.version(9).stores({
       cat_estoque: '&obraId',
+    })
+    // v10: as séries dos serviços da obra (migração 0095), para o painel do serviço calcular sem sinal. Só leitura;
+    // só acrescenta a tabela.
+    this.version(10).stores({
+      cat_painel_series: '&obraId',
     })
   }
 }

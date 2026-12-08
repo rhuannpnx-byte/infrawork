@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** O banco como cada versão anterior do app deixou no aparelho. */
-function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8): Dexie {
+function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9): Dexie {
   const antigo = new Dexie('infrawork_campo')
   antigo.version(1).stores({
     cat_obra: '&id, codigo',
@@ -43,6 +43,7 @@ function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8): Dexie {
       out_demanda: '&id, syncStatus, obraId, itemId, capturedAt',
     })
   if (ate >= 8) antigo.version(8).stores({ cat_programacao: '&obraId' })
+  if (ate >= 9) antigo.version(9).stores({ cat_estoque: '&obraId' })
   return antigo
 }
 
@@ -58,7 +59,8 @@ const TABELAS_DOS_PACOTES = ['pacote_siga', 'pacote_estado']
 const TABELAS_DAS_DEMANDAS = ['cat_demandas', 'cat_demanda_foto', 'out_demanda']
 const TABELAS_DA_PROGRAMACAO = ['cat_programacao']
 const TABELAS_DO_ESTOQUE = ['cat_estoque']
-const VERSAO_ATUAL = 9
+const TABELAS_DO_PAINEL = ['cat_painel_series']
+const VERSAO_ATUAL = 10
 
 describe('banco local: migrações', () => {
   it('quem tinha a versão 2 mantém as filas e ganha as tabelas do Carreteiro, da Parte Diária e dos pacotes', async () => {
@@ -110,6 +112,7 @@ describe('banco local: migrações', () => {
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
         ...TABELAS_DO_ESTOQUE,
+        ...TABELAS_DO_PAINEL,
       ].sort(),
     )
     expect(await db.out_carreteiro_siga.count()).toBe(0)
@@ -213,6 +216,7 @@ describe('banco local: migrações', () => {
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
         ...TABELAS_DO_ESTOQUE,
+        ...TABELAS_DO_PAINEL,
       ].sort(),
     )
     // nascem vazias e aceitam gravação pela chave composta (obra, módulo, parte)
@@ -289,7 +293,7 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, 'cat_eixo', ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE].sort(),
+      [...tabelasAntigas, 'cat_eixo', ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE, ...TABELAS_DO_PAINEL].sort(),
     )
     // a fila de produção inteira, com a situação de cada lançamento, e consultável pelos índices do envio
     expect((await db.out_producao.get('p-pendente'))?.quantidade).toBe(12.5)
@@ -341,7 +345,7 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE].sort(),
+      [...tabelasAntigas, ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE, ...TABELAS_DO_PAINEL].sort(),
     )
     // as filas inteiras, consultáveis pelos índices do envio
     expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
@@ -408,7 +412,7 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE].sort(),
+      [...tabelasAntigas, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE, ...TABELAS_DO_PAINEL].sort(),
     )
     // a fila de produção inteira, com a situação de cada lançamento, e consultável pelos índices do envio e da semana
     expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(2)
@@ -454,8 +458,8 @@ describe('banco local: migrações', () => {
 
     const { db } = await import('./dexie')
     await db.open()
-    expect(db.verno).toBe(9)
-    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, ...TABELAS_DO_ESTOQUE].sort())
+    expect(db.verno).toBe(VERSAO_ATUAL)
+    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, ...TABELAS_DO_ESTOQUE, ...TABELAS_DO_PAINEL].sort())
     expect(await db.out_producao.where('syncStatus').equals('PENDING').count()).toBe(1)
     expect(await db.out_foto.where('producaoId').equals('p1').count()).toBe(1)
     expect(await db.out_demanda.where('syncStatus').equals('PENDING').count()).toBe(1)
@@ -465,5 +469,35 @@ describe('banco local: migrações', () => {
     expect(await db.cat_estoque.count()).toBe(0)
     await db.cat_estoque.put({ obraId: 'o1', ativos: [], consumo: null, fetchedAt: 5 })
     expect((await db.cat_estoque.get('o1'))?.fetchedAt).toBe(5)
+  })
+  it('quem tinha a versão 9 sobe para a 10 sem perder nada e ganha as séries do painel', async () => {
+    const antigo = bancoAntigo(9)
+    await antigo.open()
+    expect(antigo.verno).toBe(9)
+    await antigo.table('out_producao').put({ id: 'p1', syncStatus: 'PENDING', obraId: 'o1', dt: '2026-12-08', capturedAt: 'x' })
+    await antigo.table('cat_painel').put({ obraId: 'o1', versao: 'v-painel', fetchedAt: 1 })
+    await antigo.table('cat_estoque').put({ obraId: 'o1', ativos: [], consumo: null, fetchedAt: 5 })
+    const tabelasAntigas = antigo.tables.map((t) => t.name)
+    antigo.close()
+
+    const { db } = await import('./dexie')
+    await db.open()
+    expect(db.verno).toBe(VERSAO_ATUAL)
+    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, ...TABELAS_DO_PAINEL].sort())
+    expect(await db.out_producao.where('syncStatus').equals('PENDING').count()).toBe(1)
+    expect((await db.cat_painel.get('o1'))?.versao).toBe('v-painel')
+    expect((await db.cat_estoque.get('o1'))?.fetchedAt).toBe(5)
+    expect(await db.cat_painel_series.count()).toBe(0)
+    await db.cat_painel_series.put({
+      obraId: 'o1',
+      versaoPainel: 'v-painel',
+      fetchedAt: 6,
+      v: 1,
+      hoje: '2026-12-08',
+      referencia: null,
+      calendario: null,
+      servicos: {},
+    })
+    expect((await db.cat_painel_series.get('o1'))?.versaoPainel).toBe('v-painel')
   })
 })

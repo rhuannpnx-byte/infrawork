@@ -81,15 +81,6 @@ export function tomMeta(r: number | null | undefined): Tom {
   return 'bad'
 }
 
-/** Desvio em dias (fim planejado − fim estimado no ritmo atual): positivo = folga, negativo = atraso. */
-export function textoDesvio(d: number | null | undefined): { texto: string; tom: Tom } | null {
-  if (d == null) return null
-  if (d === 0) return { texto: 'no limite do prazo', tom: 'warn' }
-  return d > 0
-    ? { texto: `${d} d de folga`, tom: 'ok' }
-    : { texto: `${-d} d de atraso`, tom: 'bad' }
-}
-
 /** Serviços na ordem de atenção: atrasados e em risco primeiro, depois a maior distância do esperado. */
 export function ordenarServicos(servicos: PainelServicoDto[]): PainelServicoDto[] {
   const gap = (s: PainelServicoDto) => n(s.pct_esperado) - n(s.pct_avanco)

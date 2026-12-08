@@ -9,16 +9,24 @@ import { diaDaSemana, nivelCalor, qtdCurta } from './producao'
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0))
 
-/** Barra de avanço: preenchido = realizado; traço vertical = esperado hoje. */
+/**
+ * Barra de avanço: preenchido = realizado; traço vertical = esperado hoje (ou a referência da linha). `rotulo`
+ * troca o texto lido pelo leitor de tela; `oculta` tira a barra da leitura quando os números já estão escritos ao
+ * lado.
+ */
 export function BarraAvanco({
   real,
   esperado,
   tom = 'accent',
+  rotulo,
+  oculta,
   className,
 }: {
   real: number | null | undefined
   esperado?: number | null
   tom?: Tom
+  rotulo?: string
+  oculta?: boolean
   className?: string
 }) {
   const r = clamp01(Number(real ?? 0))
@@ -26,8 +34,14 @@ export function BarraAvanco({
   return (
     <div
       className={cn('relative h-2 w-full overflow-hidden rounded-sm bg-bg-elevated', className)}
-      role="img"
-      aria-label={`Realizado ${Math.round(r * 100)}%${e != null ? `, esperado ${Math.round(e * 100)}%` : ''}`}
+      {...(oculta
+        ? { 'aria-hidden': true }
+        : {
+            role: 'img',
+            'aria-label':
+              rotulo ??
+              `Realizado ${Math.round(r * 100)}%${e != null ? `, esperado ${Math.round(e * 100)}%` : ''}`,
+          })}
     >
       <div className={cn('h-full rounded-sm', TOM_FUNDO[tom])} style={{ width: `${r * 100}%` }} />
       {e != null && (
@@ -149,57 +163,6 @@ export function CurvaS({
   )
 }
 
-/** Produção dos últimos 14 dias (o último é hoje). */
-export function Barras14({ valores, unidade }: { valores: number[]; unidade?: string | null }) {
-  const vs = valores.map((v) => Number(v ?? 0))
-  const max = Math.max(...vs, 0)
-  const W = 280
-  const H = 64
-  const gap = 3
-  const bw = (W - gap * (vs.length - 1)) / Math.max(vs.length, 1)
-  return (
-    <svg
-      viewBox={`0 0 ${W} ${H + 17}`}
-      className="mx-auto h-auto w-full max-w-md"
-      role="img"
-      aria-label={`Produção dos últimos ${vs.length} dias${unidade ? ` em ${unidade}` : ''}`}
-    >
-      {vs.map((v, i) => {
-        const h = max > 0 ? Math.max(v > 0 ? 2 : 0, (v / max) * H) : 0
-        const hoje = i === vs.length - 1
-        return (
-          <g key={i}>
-            <rect
-              x={i * (bw + gap)}
-              y={H - h}
-              width={bw}
-              height={h}
-              rx={1.5}
-              fill="var(--chart-real)"
-              fillOpacity={hoje ? 1 : 0.5}
-            />
-            {v === 0 && (
-              <rect
-                x={i * (bw + gap)}
-                y={H - 1}
-                width={bw}
-                height={1}
-                fill="var(--border-strong)"
-              />
-            )}
-          </g>
-        )
-      })}
-      <text x={0} y={H + 14} fontSize={12} fill="var(--text-dim)">
-        {vs.length} dias atrás
-      </text>
-      <text x={W} y={H + 14} fontSize={12} fill="var(--text-muted)" textAnchor="end">
-        hoje
-      </text>
-    </svg>
-  )
-}
-
 const SEMANA = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
 // degraus do verde do tema (classe inteira, para o Tailwind gerar) e o texto que contrasta com cada um
 const FUNDO_CALOR = ['bg-bg-elevated', 'bg-ok/20', 'bg-ok/35', 'bg-ok/50', 'bg-ok']
@@ -265,7 +228,8 @@ export function MapaCalor({
               onClick={() => onSelecionar(d)}
               data-dia={d}
               data-qtd={q}
-              aria-label={`${d.split('-').reverse().join('/')}: ${q > 0 ? qtdCurta(q) : 'sem produção'}`}
+              // o nome começa pelo que está escrito na célula (dia e quantidade): quem usa comando de voz fala o que vê
+              aria-label={`Dia ${Number(d.slice(8, 10))}, ${q > 0 ? qtdCurta(q) : 'sem produção'}`}
               aria-pressed={selecionado === d}
               className={cn(
                 'relative flex aspect-square items-center justify-center overflow-hidden rounded-sm',
@@ -281,6 +245,8 @@ export function MapaCalor({
               >
                 {Number(d.slice(8, 10))}
               </span>
+              {/* o espaço separa o dia da quantidade no texto lido (sem ele vira "10640") */}
+              {q > 0 && ' '}
               {q > 0 && (
                 <span
                   className={cn(
