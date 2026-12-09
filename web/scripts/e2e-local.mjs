@@ -722,6 +722,45 @@ check(
   JSON.stringify({ kept, locK })
 )
 
+// dividir em partes (0100): várias partes de uma vez, cada uma com quantidade e início; a original fica com o resto
+const tplPartes = await sb.rpc('planejamento_tarefa_dividir_partes', { _tarefa_id: tt.id, _partes: [{ quantidade: 10 }] })
+check('dividir em partes: local "do template" é recusado', !!tplPartes.error && /por estaca/.test(tplPartes.error.message), tplPartes.error?.message?.slice(0, 90))
+const tudoPartes = await sb.rpc('planejamento_tarefa_dividir_partes', { _tarefa_id: t2, _partes: [{ quantidade: 60 }, { quantidade: 40 }] })
+check('dividir em partes: a original precisa ficar com alguma quantidade', !!tudoPartes.error && /ficar com alguma/.test(tudoPartes.error.message), tudoPartes.error?.message?.slice(0, 90))
+const partes = await rpc('planejamento_tarefa_dividir_partes', { _tarefa_id: t2, _partes: [{ quantidade: 30, inicio_em: '2026-03-02' }, { quantidade: 20 }], _inicio_em: null, _em_sequencia: true })
+const rowsP = await q('planejamento_tarefa', (t) => t.select('id, nome_custom, ordem, asap, inicio_em, quantidade_alocada').in('id', [t2, ...partes]))
+const deP = (id) => rowsP.find((r) => r.id === id) ?? {}
+const locP = await q('planejamento_tarefa_local', (t) => t.select('tarefa_id, trecho_id, inicio_m, fim_m, quantidade, qtd_origem').in('tarefa_id', partes))
+const depP = await q('planejamento_dependencia', (t) => t.select('predecessora_id, sucessora_id, tipo').in('sucessora_id', partes))
+check(
+  'dividir em partes: 100 → fica 50; "Base acesso 3" = 30 fixa em 02/03; "Base acesso 4" = 20 depois da 3 (o 2 já existe); mesmas estacas, logo abaixo',
+  partes.length === 2 &&
+    Number(deP(t2).quantidade_alocada) === 50 && Number(deP(partes[0]).quantidade_alocada) === 30 && Number(deP(partes[1]).quantidade_alocada) === 20 &&
+    deP(partes[0]).nome_custom === 'Base acesso 3' && deP(partes[1]).nome_custom === 'Base acesso 4' &&
+    deP(partes[0]).asap === false && String(deP(partes[0]).inicio_em).startsWith('2026-03-02') && deP(partes[1]).asap === true &&
+    deP(partes[0]).ordem === deP(t2).ordem + 1 && deP(partes[1]).ordem === deP(t2).ordem + 2 &&
+    locP.length === 2 && locP.every((l) => l.trecho_id === eixo2.id && Number(l.inicio_m) === 0 && Number(l.fim_m) === 800 && l.qtd_origem === 'manual') &&
+    depP.some((d) => d.predecessora_id === partes[0] && d.sucessora_id === partes[1] && d.tipo === 'FS') &&
+    !depP.some((d) => d.predecessora_id === t2) && depP.some((d) => d.predecessora_id === tt.id && d.sucessora_id === partes[0]),
+  JSON.stringify({ partes, rowsP, locP, depP })
+)
+const voltaP = await rpc('planejamento_tarefas_combinar', { _ids: [t2, ...partes] })
+const locVolta = await q('planejamento_tarefa_local', (t) => t.select('quantidade').eq('tarefa_id', t2))
+check('combinar as partes devolve a tarefa inteira (100 no mesmo local)', voltaP === t2 && locVolta.length === 1 && Number(locVolta[0].quantidade) === 100, JSON.stringify({ voltaP, locVolta }))
+const semLoc = await rpc('planejamento_tarefa_criar', { _planejamento_id: planTr.id, _campos: { item_orcamentario_id: svTr.id, quantidade: 60 } })
+const pSem = await rpc('planejamento_tarefa_dividir_partes', { _tarefa_id: semLoc, _partes: [{ quantidade: 20 }, { quantidade: 20 }], _em_sequencia: false })
+const rSem = await q('planejamento_tarefa', (t) => t.select('id, quantidade_alocada').in('id', [semLoc, ...pSem]))
+const depSem = await q('planejamento_dependencia', (t) => t.select('predecessora_id').in('sucessora_id', pSem))
+check(
+  'dividir em partes sem locais e junto com a tarefa: 60 → 20 + 20 + 20, sem ligação entre elas',
+  pSem.length === 2 && rSem.length === 3 && rSem.every((r) => Number(r.quantidade_alocada) === 20) && depSem.length === 0,
+  JSON.stringify({ rSem, depSem })
+)
+const keptSem = await rpc('planejamento_tarefas_combinar', { _ids: [semLoc, ...pSem] })
+const [qSem] = await q('planejamento_tarefa', (t) => t.select('quantidade_alocada').eq('id', keptSem))
+check('combinar tarefas sem locais soma a quantidade (a das absorvidas não vira saldo)', keptSem === semLoc && Number(qSem?.quantidade_alocada) === 60, JSON.stringify({ keptSem, qSem }))
+await q('planejamento_tarefa', (t) => t.delete().eq('id', semLoc).select('id'))
+
 // criar das quantidades: o que ainda não está coberto (0–500 e 1500–2000), em janelas de 1 km
 const criadas = await rpc('planejamento_tarefas_criar_das_quantidades', { _planejamento_id: planTr.id, _parent_id: null, _trechos: [tr.id], _itens: [svTr.id], _opcoes: { modo: 'janela', janela_m: 1000 } })
 const locNovas = await q('planejamento_tarefa_local', (t) => t.select('tarefa_id, inicio_m, fim_m, quantidade, qtd_origem').in('tarefa_id', criadas).order('inicio_m'))
@@ -4454,6 +4493,7 @@ commit;`
     ['set_recurso_preco_vigente', { _preco_id: np.id }],
     ['obra_prontidao', { _obra_id: obraId }],
     ['obra_definir_aponta_encarregado', { _obra_id: obraId, _aponta: false }],
+    ['planejamento_tarefa_dividir_partes', { _tarefa_id: tt.id, _partes: [{ quantidade: 1 }] }],
     ['importar_orcamento', { _obra_id: obraId, _itens: [], _alocacoes: [], _servicos: [], _opcoes: {} }]
   ]
   for (const [f, a] of sensiveis) {

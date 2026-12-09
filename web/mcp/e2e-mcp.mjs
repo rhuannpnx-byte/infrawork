@@ -767,6 +767,41 @@ try {
     id: t1.resultado.id,
     campos: { qtd_equipes: 1 }
   })
+  // dividir em partes (0100): 500 → fica 300 e duas partes de 100, uma depois da outra; combinar junta de volta
+  const dp = await chamar('tarefas', {
+    acao: 'dividir_partes',
+    planejamento_id: plano.id,
+    id: t2.resultado.id,
+    partes: [{ quantidade: 100 }, { quantidade: 100 }]
+  })
+  const listaP = await chamar('tarefas', { acao: 'listar', planejamento_id: plano.id })
+  const ps = (dp.resultado?.partes ?? []).map((id) => listaP.find((t) => t.id === id))
+  const origP = listaP.find((t) => t.id === t2.resultado.id)
+  check(
+    'tarefas.dividir_partes: 500 → fica 300; as duas partes de 100 vêm uma depois da outra',
+    ps.length === 2 &&
+      Number(origP.quantidade_alocada) === 300 &&
+      ps.every((t) => t && Number(t.quantidade_alocada) === 100) &&
+      ps[0].data_inicio >= origP.data_fim &&
+      ps[1].data_inicio >= ps[0].data_fim,
+    JSON.stringify(ps.map((t) => [t?.nome_custom, t?.data_inicio, t?.data_fim]))
+  )
+  const combP = await chamar('tarefas', {
+    acao: 'combinar',
+    planejamento_id: plano.id,
+    ids: [t2.resultado.id, ...dp.resultado.partes]
+  })
+  const t2Volta = (await chamar('tarefas', { acao: 'listar', planejamento_id: plano.id })).find(
+    (t) => t.id === t2.resultado.id
+  )
+  check(
+    'tarefas.combinar junta as partes de volta (500 e as mesmas datas)',
+    combP.resultado?.fica === t2.resultado.id &&
+      Number(t2Volta.quantidade_alocada) === 500 &&
+      t2Volta.data_inicio === '2026-11-10' &&
+      t2Volta.data_fim === '2026-11-16',
+    `${t2Volta.quantidade_alocada} ${t2Volta.data_inicio} → ${t2Volta.data_fim}`
+  )
 
   // ── 4b. Indireto mês a mês no cronograma (migração 0077) ───────────────────────────────────────
   const indM = await chamar('indiretos', {

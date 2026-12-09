@@ -61,6 +61,22 @@ export const ESTADOS = {
       .waitFor({ timeout: 5000 })
     return true
   },
+  // Dividir em partes de uma tarefa (E2E_TAREFA_DIVIDIR = nome de uma tarefa com locais manuais ou sem locais)
+  'dividir-partes': async (page) => {
+    const nome = process.env.E2E_TAREFA_DIVIDIR
+    if (!nome) return false
+    await page
+      .getByText('Cronograma em dia')
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: 120000 })
+    const tarefa = page.getByText(nome, { exact: true }).filter({ visible: true }).first()
+    if (!(await tarefa.count())) return false
+    await tarefa.click({ button: 'right' })
+    await page.getByText('Dividir em partes…').filter({ visible: true }).first().click()
+    await page.getByRole('dialog').last().getByText('1 · Esta tarefa').waitFor({ timeout: 10000 })
+    return true
+  },
   // aba Indireto das propriedades da tarefa mês a mês (E2E_TAREFA_INDIRETO = nome da tarefa no cronograma)
   'tarefa-indireto': async (page) => {
     // as páginas de outros módulos ficam vivas (escondidas): só o que está à vista

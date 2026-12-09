@@ -313,7 +313,7 @@ export function useMenusCronograma(
           acao: () => acoes.dividirEstaca({ tarefaIds: [primeira.id] })
         },
         {
-          rotulo: 'Dividir por quantidade…',
+          rotulo: 'Dividir em partes…',
           icone: <Scissors size={12} />,
           desabilitado: ro || ts.length !== 1 || primeira.is_indireto,
           acao: () => acoes.dividirQuantidade(primeira.id)

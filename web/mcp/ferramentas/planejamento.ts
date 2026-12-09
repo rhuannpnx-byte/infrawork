@@ -309,7 +309,10 @@ export const tarefas = ferramenta({
     'criar (item_orcamentario_id do serviço, quantidade sem locais ou locais [{trecho_id, inicio_m, fim_m, ' +
     'quantidade, qtd_origem}]) | criar_grupo (resumo) | editar (campos; arrastar o término muda nº de equipes, ' +
     'nunca o coef_producao) | editar_varias (mesmos campos em várias) | mover (ids, pai, antes) | excluir | ' +
-    'locais (substitui os locais da tarefa) | dividir_estaca | dividir_quantidade | combinar | renomear_auto | ' +
+    'locais (substitui os locais da tarefa) | dividir_estaca | dividir_quantidade | dividir_partes (várias partes de ' +
+    'uma vez: partes [{quantidade, inicio_em?}] saem da tarefa, que fica com o restante; parte sem inicio_em começa ' +
+    'depois da anterior, ou junto com a tarefa com em_sequencia=false; inicio_tarefa fixa o início da original; com ' +
+    'locais, cada parte leva a mesma fração de cada local) | combinar (desfaz a divisão) | renomear_auto | ' +
     'mudar_trecho | equipes (substitui as equipes) | indireta (cria tarefa de indireto; item analítico do ' +
     'orçamento = distribuição mês a mês, uma tarefa só) | indireta_config. ' +
     '"não antes de" (restricao_inicio) só alerta; para fixar o início use asap=false + inicio_em. Depois de ' +
@@ -326,6 +329,7 @@ export const tarefas = ferramenta({
       'locais',
       'dividir_estaca',
       'dividir_quantidade',
+      'dividir_partes',
       'combinar',
       'renomear_auto',
       'mudar_trecho',
@@ -357,8 +361,37 @@ export const tarefas = ferramenta({
     trecho_id: z.string().uuid().nullable().optional(),
     estaca_m: z.number().optional().describe('dividir_estaca: posição em metros internos'),
     partes: z
-      .array(z.object({ local_id: z.string().uuid().nullable(), quantidade: z.number() }))
-      .optional(),
+      .array(
+        z.object({
+          local_id: z
+            .string()
+            .uuid()
+            .nullable()
+            .optional()
+            .describe('dividir_quantidade: local da parte (null = tarefa sem locais)'),
+          quantidade: z.number(),
+          inicio_em: z
+            .string()
+            .nullable()
+            .optional()
+            .describe('dividir_partes: início da parte ("AAAA-MM-DD"; vazio = sem início fixo)')
+        })
+      )
+      .optional()
+      .describe(
+        'dividir_quantidade: o que vai para a tarefa nova, por local | dividir_partes: as partes novas, na ordem'
+      ),
+    inicio_tarefa: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('dividir_partes: novo início da tarefa original ("AAAA-MM-DD"; vazio = como está)'),
+    em_sequencia: z
+      .boolean()
+      .optional()
+      .describe(
+        'dividir_partes: parte sem início começa depois da anterior (padrão) ou junto com a tarefa'
+      ),
     equipes: z.array(z.string().uuid()).optional(),
     indireto_config: z
       .record(z.string(), z.any())
@@ -391,6 +424,7 @@ export const tarefas = ferramenta({
       'planejamento_tarefa_locais_salvar',
       'planejamento_tarefa_dividir_estaca',
       'planejamento_tarefa_dividir_quantidade',
+      'planejamento_tarefa_dividir_partes',
       'planejamento_tarefas_combinar',
       'planejamento_tarefas_renomear_auto',
       'planejamento_tarefa_mudar_trecho',
@@ -501,6 +535,18 @@ export const tarefas = ferramenta({
           nova: await rpc('planejamento_tarefa_dividir_quantidade', {
             _tarefa_id: id(),
             _partes: exigir(a.partes, 'partes', a.acao)
+          })
+        })
+      case 'dividir_partes':
+        return fim({
+          partes: await rpc('planejamento_tarefa_dividir_partes', {
+            _tarefa_id: id(),
+            _partes: exigir(a.partes, 'partes', a.acao).map((p) => ({
+              quantidade: p.quantidade,
+              inicio_em: p.inicio_em || null
+            })),
+            _inicio_em: a.inicio_tarefa || null,
+            _em_sequencia: a.em_sequencia ?? true
           })
         })
       case 'combinar':

@@ -354,27 +354,34 @@ export function useDividirEstaca(): ReturnType<
   })
 }
 
-/** Dividir por quantidade: `partes` = o que vai para a tarefa nova, por local (local_id null = tarefa sem locais). */
-export function useDividirQuantidade(): ReturnType<
+/**
+ * Dividir em partes: cada parte nova leva a sua quantidade (e, se tiver, o seu início); a tarefa fica com o restante.
+ * Parte sem início começa depois da anterior (`emSequencia`) ou junto com a tarefa. Devolve as partes novas.
+ */
+export function useDividirPartes(): ReturnType<
   typeof useMutation<
-    string,
+    string[],
     Error,
     {
       planejamentoId: string
       tarefaId: string
-      partes: { local_id: string | null; quantidade: number }[]
+      partes: { quantidade: number; inicio_em: string | null }[]
+      inicioEm: string | null
+      emSequencia: boolean
     }
   >
 > {
   const depois = useDepois()
   return useMutation({
-    mutationFn: async ({ tarefaId, partes }) =>
+    mutationFn: async ({ tarefaId, partes, inicioEm, emSequencia }) =>
       (await ok(
-        supabase.rpc('planejamento_tarefa_dividir_quantidade', {
+        supabase.rpc('planejamento_tarefa_dividir_partes', {
           _tarefa_id: tarefaId,
-          _partes: partes
+          _partes: partes,
+          _inicio_em: inicioEm,
+          _em_sequencia: emSequencia
         })
-      )) as string,
+      )) as string[],
     onSettled: (_d, _e, v) => depois(v.planejamentoId)
   })
 }

@@ -129,7 +129,10 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   Receita agrupada não pode ser excluída sem remover a alocação.
 - **Cronograma (motor do ApeX/DynaRoad)**: duração = quantidade ÷ (produção da composição × coef_producao × nº de
   equipes). Arrastar o término muda o nº de equipes, nunca o coeficiente. "Não antes de" (restricao_inicio) só alerta;
-  para fixar o início use asap=false + inicio_em (ou cronograma.comando "inicio"). Promover a LB exige o cálculo em
+  para fixar o início use asap=false + inicio_em (ou cronograma.comando "inicio"). Para espalhar um serviço no tempo
+  (uma parte por mês, partes iguais), use tarefas.dividir_partes: cada parte sai da tarefa com a sua quantidade e o
+  seu início, a original fica com o restante (a soma fecha) e combinar junta de volta; não há modo "por período", a
+  duração sempre vem da produção. Promover a LB exige o cálculo em
   dia (as ferramentas recalculam sozinhas; em lote passe recalcular=false e chame cronograma.calcular no fim).
 - **Previsto**: vem do perfil semanal da LB vigente (planejamento_tarefa_perfil_semana).
 - **Produção**: sem data futura; serviço lançado por viagens não aceita produção manual (a produção vem das fichas,

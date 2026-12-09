@@ -1,7 +1,8 @@
 // Acessibilidade dos diálogos: abre cada um pelo botão da tela, roda o axe só dentro dele e confere o teclado
 // (o foco entra no diálogo, o Esc fecha e o foco volta ao botão). Não grava nada.
 //   E2E_EMAIL=… E2E_PASSWORD=… E2E_EMPRESA_ID=… E2E_OBRA_ID=… [E2E_URL=…] [E2E_TEMA=light|dark]
-//   [E2E_SAIDA=pasta-das-capturas] [E2E_INDIRETO_ID=indireto analítico da obra] node scripts/acessibilidade-dialogos.mjs
+//   [E2E_SAIDA=pasta-das-capturas] [E2E_INDIRETO_ID=indireto analítico da obra] [E2E_TAREFA_DIVIDIR=nome da tarefa]
+//   node scripts/acessibilidade-dialogos.mjs
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { AxeBuilder } from '@axe-core/playwright'
@@ -53,6 +54,8 @@ const CENARIOS = [
   ],
   // aba Indireto de uma tarefa mês a mês (E2E_TAREFA_INDIRETO = nome da tarefa; padrão "Administração local")
   ['/planejamento/cronograma', 'Propriedades › Indireto', { estado: 'tarefa-indireto' }],
+  // Dividir em partes (E2E_TAREFA_DIVIDIR = nome de uma tarefa com locais manuais ou sem locais)
+  ['/planejamento/cronograma', 'Dividir em partes', { estado: 'dividir-partes' }],
   ['/planejamento/cronograma', 'Filtro'],
   ['/planejamento/cronograma', 'Exibir'],
   ['/planejamento/equipes', 'Nova equipe'],

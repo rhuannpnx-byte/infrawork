@@ -11,7 +11,7 @@ import { TarefaDialog } from './TarefaDialog'
 import { DependenciaDialog, type DependenciaAlvo } from './DependenciaDialog'
 import { CriarTarefasDialog } from './CriarTarefasDialog'
 import { DividirEstacaDialog, type AlvoDividirEstaca } from './DividirEstacaDialog'
-import { DividirQuantidadeDialog } from './DividirQuantidadeDialog'
+import { DividirPartesDialog } from './DividirPartesDialog'
 import { GrupoDialog, PlanoDialog, type AlvoGrupo } from './GrupoPlanoDialogs'
 import { MarcosDialog } from './MarcosDialog'
 
@@ -75,7 +75,7 @@ export function useDialogos(
         onFechar={() => setCriar(undefined)}
       />
       <DividirEstacaDialog calc={calc} alvo={divEstaca} onFechar={() => setDivEstaca(null)} />
-      <DividirQuantidadeDialog calc={calc} tarefaId={divQtd} onFechar={() => setDivQtd(null)} />
+      <DividirPartesDialog calc={calc} tarefaId={divQtd} onFechar={() => setDivQtd(null)} />
       <GrupoDialog
         calc={calc}
         alvo={grupo}

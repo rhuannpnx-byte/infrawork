@@ -307,7 +307,18 @@ Também é possível:
 
 - **arrastar** a barra para mover o início, ou a borda direita para mudar o término, o que muda as equipes;
 - editar na grade o nome, o local, as equipes e a prioridade;
-- usar o menu da barra (botão direito) para dividir por estaca ou por quantidade, combinar tarefas do mesmo serviço, mudar de trecho ou criar dependências.
+- usar o menu da barra (botão direito) para dividir por estaca ou em partes, combinar tarefas do mesmo serviço, mudar de trecho ou criar dependências.
+
+### Dividir uma tarefa em partes
+
+Use **Dividir em partes…** (botão direito na barra) para espalhar um serviço no tempo, por exemplo uma parte por mês. Cada parte nova sai da tarefa com a quantidade que você digitar, e a tarefa fica com o que sobrar, então a soma sempre fecha com o que ela tinha.
+
+1. Digite a quantidade de cada parte nova e, se quiser, o início dela. Use **Adicionar parte** para mais linhas.
+2. Ou use um atalho: **Partes iguais** divide em N partes contando a própria tarefa; **Uma por mês** cria uma parte para cada mês do intervalo, começando no dia 1, e a tarefa fica com o primeiro mês.
+3. Escolha como começa a parte sem início: **depois da anterior** (uma em seguida da outra) ou **junto com a tarefa**.
+4. Confira o total no rodapé e clique em **Dividir**.
+
+A duração de cada parte continua vindo da produção das equipes. Se a tarefa tem vários locais, cada parte leva a mesma fração de cada um. Local com quantidades da planilha se divide por estaca. Para desfazer, selecione as partes e use **Combinar**.
 
 ### Ligar as tarefas
 

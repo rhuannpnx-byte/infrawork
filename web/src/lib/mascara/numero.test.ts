@@ -95,7 +95,7 @@ describe('exibição', () => {
     expect(numeroParaCampo(null)).toBe('')
     expect(numeroParaCampo('18416.6700')).toBe('18416,67')
     expect(numeroParaCampo(0.27 * 100, 2)).toBe('27')
-    // sem separador de milhar: "24.000" (formato de leitura) seria lido como 24 (Dividir por quantidade)
+    // sem separador de milhar: "24.000" (formato de leitura) seria lido como 24 (Dividir em partes)
     expect(numeroParaCampo(48000 / 2, 6)).toBe('24000')
   })
 })
