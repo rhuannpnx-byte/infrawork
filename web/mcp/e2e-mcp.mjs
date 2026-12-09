@@ -725,6 +725,48 @@ try {
   )
   const leitura = await chamar('cronograma', { acao: 'ler', planejamento_id: plano.id })
   check('cronograma.ler devolve as 2 tarefas', leitura.tarefas.length === 2)
+  // folga em dias pela jornada do calendário (folga_total_h é em horas de trabalho, não em horas corridas)
+  const l2 = leitura.tarefas.find((t) => t.id === t2.resultado.id)
+  const jornadaFolga = Number(v2.folga_total_h) / l2.folga_total_dias
+  check(
+    'cronograma.ler: folga em dias de trabalho (horas ÷ jornada, não ÷ 24)',
+    l2.folga_total_dias > 0 && jornadaFolga > 6 && jornadaFolga < 12,
+    `${v2.folga_total_h} h → ${l2.folga_total_dias} d`
+  )
+  // término desejado → nº de equipes, como no Gantt; o que não muda as equipes volta como aviso
+  const fimLonge = await chamar('cronograma', {
+    acao: 'comando',
+    planejamento_id: plano.id,
+    comando: 'fim',
+    tarefa_id: t1.resultado.id,
+    em: '2027-12-31'
+  })
+  const fimMeio = await chamar('cronograma', {
+    acao: 'comando',
+    planejamento_id: plano.id,
+    comando: 'fim',
+    tarefa_id: t1.resultado.id,
+    em: '2026-11-05T12:00'
+  })
+  const t1Meio = (await chamar('tarefas', { acao: 'listar', planejamento_id: plano.id })).find(
+    (t) => t.id === t1.resultado.id
+  )
+  check(
+    'cronograma.comando fim: término impossível devolve aviso com o término possível; metade da duração dá 2 equipes',
+    fimLonge.nada_mudou === true &&
+      /Com 1 equipe \(o mínimo\)/.test(fimLonge.aviso) &&
+      fimMeio.mudancas?.tarefas?.[0]?.qtd_equipes === 2 &&
+      t1Meio.qtd_equipes === 2 &&
+      Number(t1Meio.coef_producao) === 1,
+    `${String(fimLonge.aviso).slice(0, 90)} | ${t1Meio.qtd_equipes} equipes`
+  )
+  // volta a 1 equipe: os casos seguintes contam com as datas da t1 e da t2
+  await chamar('tarefas', {
+    acao: 'editar',
+    planejamento_id: plano.id,
+    id: t1.resultado.id,
+    campos: { qtd_equipes: 1 }
+  })
 
   // ── 4b. Indireto mês a mês no cronograma (migração 0077) ───────────────────────────────────────
   const indM = await chamar('indiretos', {

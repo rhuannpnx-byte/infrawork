@@ -4,7 +4,8 @@
  */
 import { timingBands } from '@apex/engine'
 import { calcularPlano, payloadGravacao, type PlanoCalculado } from './calculo'
-import { aplicarComando, equipesParaTermino, MAX_EQUIPES } from './edicao'
+import { aplicarComando } from './edicao'
+import { avisoDoTermino, terminoPedido } from './termino'
 import { serializar } from './serial'
 import type { Pedido, Resposta } from './protocolo'
 import type { PlanoEntrada } from './tipos'
@@ -56,10 +57,8 @@ self.onmessage = (ev: MessageEvent<Pedido>) => {
       if (m.comando.tipo === 'fim') {
         // término → número de equipes: muda a entrada e recalcula (a produtividade da composição não muda)
         const cmd = m.comando
-        const t = x.entrada.tarefas.find((y) => y.id === cmd.tarefaId)
-        const n = equipesParaTermino(x.calc.resultado, x.entrada, cmd.tarefaId, cmd.em)
-        const atual = Math.max(1, Math.round(t?.qtd_equipes || 1))
-        if (!t || n === null || n === atual) {
+        const pedido = terminoPedido(x.calc.resultado, x.entrada, cmd.tarefaId, cmd.em)
+        if (!pedido || pedido.tipo !== 'equipes') {
           responder({
             id: m.id,
             ok: true,
@@ -68,14 +67,14 @@ self.onmessage = (ev: MessageEvent<Pedido>) => {
             mudancas: {
               tarefas: [],
               dependencias: [],
-              aviso:
-                n === MAX_EQUIPES || n === 1
-                  ? `A tarefa já está com ${atual} ${atual === 1 ? 'equipe' : 'equipes'}: a duração vem da produção da composição × equipes (entre 1 e ${MAX_EQUIPES}).`
-                  : `Esse término ainda dá ${atual} ${atual === 1 ? 'equipe' : 'equipes'}: a duração vem da produção da composição × equipes. Arraste mais para mudar o número de equipes.`
+              aviso: pedido
+                ? (avisoDoTermino(pedido, x.entrada, cmd.tarefaId) ?? undefined)
+                : 'A tarefa está fora do cálculo (sem serviço com produção): o término não muda nada.'
             }
           })
           return
         }
+        const n = pedido.equipes
         if (!modelo) throw new Error('modelo do ApeX não carregado no worker')
         const entrada = {
           ...x.entrada,

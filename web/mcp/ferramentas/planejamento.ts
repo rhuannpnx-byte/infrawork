@@ -4,6 +4,8 @@ import { CONFIRMAR, exigir, ferramenta, pedirConfirmacao } from '../ferramenta'
 import { contar, eq, gravar, ler } from '../lib/banco'
 import { calcularSemGravar, recalcularPlano } from '../lib/motor'
 import { aplicarComando } from '@/features/cronograma/motor/edicao'
+import { avisoDoTermino, terminoPedido } from '@/features/cronograma/motor/termino'
+import { jornadaReferencia } from '@/features/cronograma/motor/calendario'
 import { isoParaSeg } from '@/features/cronograma/motor/tempo'
 import { criterioCritico } from '@/features/cronograma/motor/critico'
 import { resumoDoEscopo } from '@/features/cronograma/visoes/escopo'
@@ -749,7 +751,8 @@ export const cronograma = ferramenta({
     'perfis diário/semanal — necessário antes de promover a LB) | ler (resultado calculado: tarefas com início, ' +
     'fim, duração, folga e críticas — caminho crítico = tarefas de menor folga total (até um dia útil a mais), as que definem o término; ' +
     'o motor mede a folga até o prazo do contrato; avisos) | comando (como arrastar no Gantt: inicio = fixa o início numa data; ' +
-    'fim = término desejado → nº de equipes; dependencia = liga duas tarefas; compactar = puxa tudo para o mais ' +
+    'fim = término desejado → nº de equipes (inteiro de 1 a 50, nunca a produtividade; se o término não muda o nº de ' +
+    'equipes, devolve aviso com o término possível e nada muda); dependencia = liga duas tarefas; compactar = puxa tudo para o mais ' +
     'cedo possível) | controle (só em linha de base, que fica sempre em modo controle: por tarefa, o executado, o ' +
     'grau, a taxa real e o término previsto pela produção lançada; o término previsto da obra; e, se a obra ' +
     'atrasar, o indireto contínuo a mais até lá e, no mês a mês, o custo do último mês cheio da grade antes do ' +
@@ -787,6 +790,11 @@ export const cronograma = ferramenta({
       const { entrada, resultado } = await calcularSemGravar(plan)
       const nomes = new Map(entrada.tarefas.map((t) => [t.id, t.nome]))
       const critica = criterioCritico(entrada, resultado)
+      // a folga vem em horas de trabalho: em dias, pela jornada do calendário padrão (como a coluna do Gantt)
+      const calPadrao =
+        entrada.calendarios.find((c) => c.id === resultado.calendarioPadraoId) ??
+        entrada.calendarios[0]
+      const jornada = (calPadrao && jornadaReferencia(calPadrao)) || 8
       const lista = [...resultado.tarefas.values()]
         .map((t) => ({
           id: t.id,
@@ -794,7 +802,7 @@ export const cronograma = ferramenta({
           inicio: new Date(t.inicio * 1000).toISOString().slice(0, 16),
           fim: new Date(t.fim * 1000).toISOString().slice(0, 16),
           duracao_dias_uteis: Math.round(t.duracao_dias_uteis * 100) / 100,
-          folga_total_dias: Math.floor(t.folga_total_h / 24 + 1e-9),
+          folga_total_dias: Math.round((t.folga_total_h / jornada) * 10) / 10,
           critica: critica(t.folga_total_h)
         }))
         .filter((t) => !a.so_criticas || t.critica)
@@ -878,6 +886,33 @@ export const cronograma = ferramenta({
     }
     const { entrada, ...calc } = await calcularSemGravar(plan)
     const tipo = exigir(a.comando, 'comando', a.acao)
+    if (tipo === 'fim') {
+      // término desejado → nº de equipes, como no Gantt (o aplicarComando não trata o término: no web é o worker)
+      const tarefaId = exigir(a.tarefa_id, 'tarefa_id', a.acao)
+      const pedido = terminoPedido(
+        calc.resultado,
+        entrada,
+        tarefaId,
+        isoParaSeg(exigir(a.em, 'em', a.acao))
+      )
+      if (!pedido)
+        return {
+          aviso:
+            'A tarefa está fora do cálculo (sem serviço com produção): o término não muda nada.',
+          nada_mudou: true
+        }
+      if (pedido.tipo !== 'equipes')
+        return { aviso: avisoDoTermino(pedido, entrada, tarefaId), nada_mudou: true }
+      const mudancas = {
+        tarefas: [{ id: tarefaId, qtd_equipes: pedido.equipes }],
+        dependencias: []
+      }
+      await rpc('planejamento_tarefas_atualizar', {
+        _planejamento_id: plan,
+        _itens: mudancas.tarefas
+      })
+      return { mudancas, calculo: await depois(plan) }
+    }
     const cmd =
       tipo === 'compactar'
         ? { tipo: 'compactar' as const }

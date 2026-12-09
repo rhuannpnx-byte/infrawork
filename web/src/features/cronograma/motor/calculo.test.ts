@@ -7,6 +7,8 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { calcularPlano, payloadGravacao } from './calculo'
 import { aplicarComando, equipesParaTermino } from './edicao'
+import { avisoDoTermino, terminoPedido } from './termino'
+import { fmtDataHora } from '../visoes/formato'
 import { especificacaoCalendario, feriadosMoveis } from './calendario'
 import { Calendar } from '@apex/calendar'
 import { isoParaSeg } from './tempo'
@@ -660,6 +662,49 @@ describe('comandos de edição das visões (ApeX → banco)', () => {
     ).resultado.tarefas.get('T1')!
     expect(dois.duracao_h).toBeCloseTo(t1.duracao_h / 2, 6)
     expect(ts(dois.fim)).toBe(ts(meio))
+  })
+
+  it('término que não muda as equipes vira aviso com o término possível (não é descartado em silêncio)', () => {
+    const e = plano([tarefa('T1')])
+    const calc = calcularPlano(e, MODELO)
+    const t1 = calc.resultado.tarefas.get('T1')!
+    const cal = new Calendar(calc.resultado.calendarios[t1.calendario_id]!)
+    const meio = cal.WS2AS(cal.AS2WS(t1.inicio) + 40 * 3600, false)
+    expect(terminoPedido(calc.resultado, e, 'T1', meio)).toEqual({ tipo: 'equipes', equipes: 2 })
+
+    // um ano depois com 1 equipe: não dá para esticar (o mínimo é 1 equipe)
+    const longe = terminoPedido(calc.resultado, e, 'T1', t1.fim + 365 * 86400)
+    expect(longe).toEqual({ tipo: 'minimo', equipes: 1, fim: t1.fim })
+    const aviso = avisoDoTermino(longe!, e, 'T1')!
+    expect(aviso).toContain('Com 1 equipe (o mínimo)')
+    expect(aviso).toContain(fmtDataHora(t1.fim))
+    expect(aviso).toContain('1.000 m³ a 100 m³/dia')
+    expect(avisoDoTermino({ tipo: 'equipes', equipes: 2 }, e, 'T1')).toBeNull()
+
+    // antes do início
+    expect(terminoPedido(calc.resultado, e, 'T1', t1.inicio)).toEqual({
+      tipo: 'antes_do_inicio',
+      inicio: t1.inicio
+    })
+
+    // 50 equipes (o máximo) e um término ainda mais cedo
+    const e50 = plano([tarefa('T1', { qtd_equipes: 50 })])
+    const c50 = calcularPlano(e50, MODELO)
+    const r50 = c50.resultado.tarefas.get('T1')!
+    const cedo = terminoPedido(c50.resultado, e50, 'T1', r50.inicio + 1800)
+    expect(cedo).toEqual({ tipo: 'maximo', equipes: 50, fim: r50.fim })
+    expect(avisoDoTermino(cedo!, e50, 'T1')).toContain('50 equipes (o máximo)')
+
+    // 3 equipes e um término 10% mais longe: o arredondamento ainda dá 3
+    const e3 = plano([tarefa('T1', { qtd_equipes: 3 })])
+    const c3 = calcularPlano(e3, MODELO)
+    const r3 = c3.resultado.tarefas.get('T1')!
+    const cal3 = new Calendar(c3.resultado.calendarios[r3.calendario_id]!)
+    const dur3 = cal3.AS2WS(r3.fim) - cal3.AS2WS(r3.inicio)
+    const pouco = cal3.WS2AS(cal3.AS2WS(r3.inicio) + dur3 * 1.1, false)
+    const mesmas = terminoPedido(c3.resultado, e3, 'T1', pouco)
+    expect(mesmas).toEqual({ tipo: 'mesmas', equipes: 3, fim: r3.fim })
+    expect(avisoDoTermino(mesmas!, e3, 'T1')).toContain('ainda dá 3 equipes')
   })
 
   it('nova dependência término-início e recusa de ciclo', () => {

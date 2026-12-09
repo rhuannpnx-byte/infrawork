@@ -48,6 +48,7 @@ import {
   type LocalInput
 } from '../hooks/edicao'
 import { isoParaSeg, segParaTimestamp } from '../motor/tempo'
+import { avisoDoTermino, terminoPedido } from '../motor/termino'
 import { rotuloMesDaObra } from '../motor/mes-da-obra'
 import type { ResultadoIndireto } from '../motor/indiretos'
 import type { TarefaEntrada } from '../motor/tipos'
@@ -225,6 +226,17 @@ function Conteudo({
   const prodComp = Number(equipe?.producao_diaria) || 0
   const prodEfetiva = prodComp * n * coefN
   const producaoMudou = n !== t.qtd_equipes || Math.abs(coefN - t.coef_producao) > 1e-9
+  // término digitado: o que ele faz com as equipes, conferido antes de salvar (um término que não pode ser cumprido
+  // aparece no campo em vez de ser descartado ao salvar)
+  const resultado = calc.resultado
+  const fimPedido = fim && fim !== fimAtual && !producaoMudou ? doInputDataHora(fim) : null
+  const termino = useMemo(
+    () =>
+      fimPedido && resultado ? terminoPedido(resultado, e, t.id, isoParaSeg(fimPedido)) : null,
+    [fimPedido, resultado, e, t.id]
+  )
+  // ao vivo (e não o erro guardado do salvar), para sumir assim que o término digitado puder ser cumprido
+  const avisoFim = termino ? avisoDoTermino(termino, e, t.id) : null
 
   // ── validação e gravação ──
   const locaisDoForm = (): LocalInput[] | string => {
@@ -356,6 +368,8 @@ function Conteudo({
     const locaisMudaram = !mesmosLocais(ls, locaisDoFormInicial())
     const equipesMudaram = [...nomeadas].sort().join() !== [...t.equipes_ids].sort().join()
     const fimMudou = !!fim && fim !== fimAtual
+    if (fimMudou && !producaoMudou && avisoFim)
+      return falhar(avisoFim, { aba: 'geral', campo: 'fim' })
     const cfgInd =
       t.is_indireto && t.indireto && !mesmoForm(ind, formDoConfig(t.indireto))
         ? configDoForm(ind)
@@ -524,9 +538,27 @@ function Conteudo({
                       value={fim}
                       onChange={(x) => setFim(x.target.value)}
                       disabled={ro || !r || producaoMudou}
+                      aria-invalid={avisoFim ? true : undefined}
+                      aria-describedby={avisoFim ? `${t.id}-aviso-fim` : undefined}
                     />
                   </Campo>
                 </div>
+                {avisoFim ? (
+                  <p
+                    id={`${t.id}-aviso-fim`}
+                    role="alert"
+                    className="text-xs font-medium text-danger"
+                  >
+                    {avisoFim}
+                  </p>
+                ) : termino?.tipo === 'equipes' ? (
+                  <p className="text-xs text-text-muted">
+                    Passa de {contar(t.qtd_equipes, 'equipe', 'equipes')} para{' '}
+                    {contar(termino.equipes, 'equipe', 'equipes')} (
+                    {fmtNum(prodComp * termino.equipes * coefN, 'auto')} {servico?.unidade ?? ''}
+                    /dia).
+                  </p>
+                ) : null}
                 {producaoMudou ? (
                   <p className="text-xs text-text-muted">
                     Salve as equipes antes de mudar o término.
@@ -641,16 +673,19 @@ function Conteudo({
               </Secao>
               <Secao titulo="Resultado">
                 {r ? (
-                  <dl className="grid grid-cols-[110px_1fr] gap-y-1 text-xs">
+                  <dl className="grid grid-cols-[128px_1fr] gap-y-1 text-xs">
                     <dt className="text-text-dim">Início</dt>
                     <dd className="tabular-nums text-text">{fmtDataHora(r.inicio)}</dd>
                     <dt className="text-text-dim">Término</dt>
                     <dd className="tabular-nums text-text">{fmtDataHora(r.fim)}</dd>
                     <dt className="text-text-dim">Horas de trabalho</dt>
                     <dd className="tabular-nums text-text">{fmtNum(r.duracao_h, 1)} h</dd>
-                    <dt className="text-text-dim">Limitada por</dt>
+                    {/* a restrição do motor limita a folga, não a duração (que vem da produção × equipes) */}
+                    <dt className="text-text-dim">Folga limitada por</dt>
                     <dd className="text-text">
-                      {LIMITE[r.restricao_limite] ?? r.restricao_limite}
+                      {r.restricao_limite === 'TC_DEADLINE' && !e.plano.prazo
+                        ? 'plano sem prazo (conta 10 anos do início)'
+                        : (LIMITE[r.restricao_limite] ?? r.restricao_limite)}
                     </dd>
                   </dl>
                 ) : (

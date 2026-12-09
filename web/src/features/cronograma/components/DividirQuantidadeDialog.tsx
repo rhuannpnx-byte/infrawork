@@ -19,6 +19,7 @@ import { traduzirErro, useDividirQuantidade } from '../hooks/edicao'
 import type { TarefaEntrada } from '../motor/tipos'
 import { fmtEstacaCompacta, fmtNum } from '../visoes/formato'
 import { lerNumero } from './campos-util'
+import { numeroParaCampo } from '@/lib/mascara/numero'
 
 interface Props {
   calc: CalculoCronograma
@@ -64,8 +65,9 @@ function Conteudo({
         manual: l.qtd_origem === 'manual'
       }))
     : [{ local_id: null, rotulo: 'Tarefa sem locais', quantidade: t.quantidade, manual: true }]
+  // valor de campo (numeroParaCampo), não o de leitura: "24.000" de fmtNum seria lido como 24
   const [partes, setPartes] = useState<string[]>(() =>
-    linhas.map((l) => (l.manual && l.quantidade > 0 ? fmtNum(l.quantidade / 2, 'auto') : ''))
+    linhas.map((l) => (l.manual && l.quantidade > 0 ? numeroParaCampo(l.quantidade / 2, 6) : ''))
   )
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)

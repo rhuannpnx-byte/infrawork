@@ -12,7 +12,6 @@
  * - nova dependência: a linha em `planejamento_dependencia`;
  * - compactar: as prioridades e o início desejado de todas as tarefas = início do projeto.
  */
-import { Calendar } from '@apex/calendar'
 import {
   addUserDependency,
   DEP,
@@ -23,7 +22,7 @@ import {
   type DependencyArgs
 } from '@apex/engine'
 import type { Entity } from '@apex/model'
-import { extrairResultado, type PlanoCalculado, type ResultadoCalculo } from './calculo'
+import { extrairResultado, type PlanoCalculado } from './calculo'
 import { segParaTimestamp } from './tempo'
 import type { PlanoEntrada, TipoDependencia } from './tipos'
 
@@ -49,32 +48,7 @@ export interface MudancaTarefa {
   prioridade?: number
 }
 
-export const MAX_EQUIPES = 50
-
-/**
- * Equipes para o término desejado: a duração (horas de trabalho no calendário da tarefa) é inversamente proporcional
- * ao número de equipes, então `n' = round(n · duração atual / duração pedida)`, entre 1 e 50. É uma estimativa: esperas
- * por dependências não encolhem com mais equipes (o recálculo mostra o término real).
- */
-export function equipesParaTermino(
-  r: ResultadoCalculo,
-  e: PlanoEntrada,
-  tarefaId: string,
-  em: number
-): number | null {
-  const t = e.tarefas.find((x) => x.id === tarefaId)
-  const res = r.tarefas.get(tarefaId)
-  if (!t || !res) return null
-  const spec = r.calendarios[res.calendario_id] ?? r.calendarios[r.calendarioPadraoId]
-  if (!spec) return null
-  const cal = new Calendar(spec)
-  const atual = cal.AS2WS(res.fim) - cal.AS2WS(res.inicio)
-  const pedida = cal.AS2WS(em) - cal.AS2WS(res.inicio)
-  if (!(atual > 0)) return null
-  if (!(pedida > 0)) return MAX_EQUIPES
-  const n = Math.max(1, Math.round(t.qtd_equipes || 1))
-  return Math.max(1, Math.min(MAX_EQUIPES, Math.round((n * atual) / pedida)))
-}
+export { MAX_EQUIPES, equipesParaTermino } from './termino'
 
 export interface MudancasEdicao {
   tarefas: MudancaTarefa[]
