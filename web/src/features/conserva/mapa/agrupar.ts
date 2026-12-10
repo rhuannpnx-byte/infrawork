@@ -1,5 +1,5 @@
 /**
- * Listas do mapa da rodovia:
+ * Listas do diagrama da rodovia:
  *  - os pontos com mais repetição: as faixas × lados com mais lançamentos (ou mais quantidade numa unidade), a
  *    reincidência dos remendos por km;
  *  - os pontos de demanda agrupados: os itens pendentes do mesmo local em ordem ao longo da rodovia, juntos enquanto

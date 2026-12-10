@@ -117,7 +117,7 @@ export function SecaoMemoria({
     )
   }, [memoria.data, trechos])
   const nomeServico = (id: string | null): string =>
-    id ? (servicos.find((s) => s.id === id)?.descricao ?? 'serviço') : 'Geral (mapa)'
+    id ? (servicos.find((s) => s.id === id)?.descricao ?? 'serviço') : 'Geral (diagrama)'
 
   const apagar = async (trecho: string, item: string | null): Promise<void> => {
     const local = locais.find((l) => l.id === trecho)
@@ -126,7 +126,7 @@ export function SecaoMemoria({
     ).length
     const ok = await confirm({
       title: `Excluir a memória de ${local?.nome ?? 'local'}?`,
-      description: `${contar(n, 'faixa', 'faixas')} da memória ${item ? `de ${nomeServico(item)}` : 'geral'} saem. O mapa passa a medir o % coberto pela extensão.`,
+      description: `${contar(n, 'faixa', 'faixas')} da memória ${item ? `de ${nomeServico(item)}` : 'geral'} saem. O diagrama passa a medir o % coberto pela extensão.`,
       confirmLabel: 'Excluir',
       variant: 'danger'
     })
@@ -149,7 +149,7 @@ export function SecaoMemoria({
   return (
     <Secao
       titulo="Memória de quantidades"
-      nota="A área de cada km e lado: a base do % coberto no mapa da rodovia."
+      nota="A área de cada km e lado: a base do % coberto no diagrama da rodovia."
       semRecuo
       acoes={
         <Button

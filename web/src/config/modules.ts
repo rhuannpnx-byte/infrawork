@@ -410,7 +410,7 @@ export const MODULES: ModuleConfig[] = [
           {
             // o local em faixas de km × lados: dias desde a última execução, % coberto, reincidência
             icon: 'map',
-            label: 'Mapa da rodovia',
+            label: 'Diagrama da rodovia',
             route: '/acompanhamento/conserva/mapa',
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],

@@ -358,7 +358,7 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Linha de base vigente | A linha de base em uso pelo acompanhamento. |
 | Marco de km | Ponto do traçado de uma rodovia com o km dele. Com os marcos, o aplicativo de campo calcula o km pela posição do celular. |
 | Medição | Apuração do valor executado num período, por item da planilha de venda. |
-| Memória de quantidades | A área de cada faixa de km em cada lado da rodovia, como a área roçável. É a base do % coberto no mapa da rodovia. |
+| Memória de quantidades | A área de cada faixa de km em cada lado da rodovia, como a área roçável. É a base do % coberto no diagrama da rodovia. |
 | Mês da obra | Contagem dos meses do indireto mês a mês: o Mês 1 é o mês do calendário da data de início do plano, e os seguintes vêm em ordem (Mês 1 · nov/26, Mês 2 · dez/26…). |
 | Parametrização | Configuração de como cada serviço é lançado em campo. |
 | Plano em edição | Versão do cronograma ainda aberta a alterações. |

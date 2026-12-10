@@ -1,5 +1,5 @@
 /**
- * Mapa da rodovia e memória de quantidades (migração 0085): o mapa por faixa e lado (conserva_mapa, só leitura), os
+ * Diagrama da rodovia e memória de quantidades (migração 0085): o mapa por faixa e lado (conserva_mapa, só leitura), os
  * lançamentos de uma faixa, a memória de quantidades por local (obra_trecho_memoria, gravada por
  * trecho_memoria_salvar), a meta diária da frente (obra_frente.meta_diaria) e os itens de demanda pendentes do local
  * (vw_demanda_item).

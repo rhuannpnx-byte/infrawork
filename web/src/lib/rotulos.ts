@@ -299,7 +299,7 @@ export const ROTULO_DIARIO_OBRA_CODIGO: Record<string, string> = {
 }
 export const rotuloDiarioObraCodigo = (c: string): string => ROTULO_DIARIO_OBRA_CODIGO[c] ?? c
 
-// ── Mapa da rodovia (0085) ──
+// ── Diagrama da rodovia (0085) ──
 /** De onde veio a faixa da memória de quantidades (`obra_trecho_memoria.origem`). */
 export const ROTULO_MEMORIA_ORIGEM: Record<string, string> = {
   importacao: 'Importada da planilha',

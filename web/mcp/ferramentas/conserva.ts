@@ -158,7 +158,7 @@ function campos<T extends Record<string, unknown>>(a: T, chaves: readonly (keyof
 export const conserva = ferramenta({
   nome: 'conserva',
   modulo: 'acompanhamento',
-  titulo: 'Obra de conserva: contratos, frentes, serviços, equipamentos e mapa da rodovia',
+  titulo: 'Obra de conserva: contratos, frentes, serviços, equipamentos e diagrama da rodovia',
   descricao:
     'Cadastro da obra de conserva (obras.definir_modalidade "conserva"; a empresa precisa da capacidade conserva). ' +
     'acao: contratos | contrato_salvar (sem id cria: numero) | contrato_excluir | frentes (com os serviços de cada ' +
@@ -179,7 +179,7 @@ export const conserva = ferramenta({
     'com posição e lado); medida_fator leva metros, m² ou m³ à unidade do serviço (ha 0.0001, km 0.001, t 2.4). ' +
     'layout é o desenho da aba na planilha de produção; serviço por contagem numa aba de extensão leva a ' +
     'quantidade na coluna de produção (sem ela, a importação conta 1 por linha). O lançamento é em producao. ' +
-    'Mapa da rodovia: memoria (trecho_id opcional: as faixas de área por km e lado, com o resumo) | memoria_salvar ' +
+    'Diagrama da rodovia: memoria (trecho_id opcional: as faixas de área por km e lado, com o resumo) | memoria_salvar ' +
     '(trecho_id + linhas: um km por linha com a área de cada lado; substituir, padrão true, troca a memória do ' +
     'local nos serviços que vieram — pede confirmação) | mapa (trecho_id + filtro: o local em faixas × lados com o ' +
     'executado pela união das faixas lançadas, a área da memória coberta, o % coberto, a última execução, os ' +
@@ -630,7 +630,7 @@ export const conserva = ferramenta({
         return { inseridos, importacao_id, totais: r.totais }
       }
 
-      // ── memória de quantidades e mapa da rodovia ──
+      // ── memória de quantidades e diagrama da rodovia ──
       case 'memoria': {
         const linhas = await ler<{
           trecho_id: string

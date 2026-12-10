@@ -297,7 +297,7 @@ function lerAba(ws: ExcelJS.Worksheet): AbaLida {
   }
   // aba de memória de quantidades ("Memória de quantidades", "Mem. roçada 2")
   if (/^mem(oria|roc)/.test(normalizar(ws.name).replace(/\s+/g, ''))) {
-    base.ignorada = 'Memória de quantidades da roçada: fica para a etapa do mapa da rodovia.'
+    base.ignorada = 'Memória de quantidades da roçada: fica para a etapa do diagrama da rodovia.'
     return base
   }
   // só as linhas que existem (getRow cria a linha que falta: numa aba formatada até o fim, estoura a memória)

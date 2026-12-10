@@ -3,7 +3,7 @@
  * o período (mês), os indicadores por unidade, o selo "conferir" (lançamento do campo sem GPS ou com o km longe da
  * posição do celular) e "alterado no SIGA", o lançamento pelo diálogo da Produção e a planilha (exportar e
  * importar). A coluna Situação vem logo depois da data, para o selo aparecer sem rolar a grade; as demais seguem a
- * ordem da planilha. Quem chega pelo mapa da rodovia traz o local, o km e o lado: a grade mostra só os lançamentos
+ * ordem da planilha. Quem chega pelo diagrama da rodovia traz o local, o km e o lado: a grade mostra só os lançamentos
  * que tocam esse trecho, até "Mostrar todos".
  */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -142,7 +142,7 @@ export function LancamentosConserva(): ReactNode {
       ? [busca.frente, busca.mes, busca.trecho, busca.km_de, busca.km_ate, busca.lado].map((x) => x ?? '').join('|')
       : null
   const [atendido, setAtendido] = useState<string | null>(null)
-  // o trecho que veio do mapa da rodovia (o local, os km e o lado)
+  // o trecho que veio do diagrama da rodovia (o local, os km e o lado)
   const [recorte, setRecorte] = useState<{
     trechoId: string
     kmDe: number
@@ -424,7 +424,7 @@ export function LancamentosConserva(): ReactNode {
                   ? `, ${rotuloLado(recorte.lado, locais.find((x) => x.id === recorte.trechoId)?.lado_rotulos ?? null)}`
                   : ''}
               </strong>{' '}
-              (vindo do mapa da rodovia).
+              (vindo do diagrama da rodovia).
             </span>
             <Button size="sm" variant="secondary" onClick={() => setRecorte(null)}>
               <X size={12} /> Mostrar todos

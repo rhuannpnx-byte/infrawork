@@ -186,7 +186,7 @@ export function ImportarMemoriaDialog({
         <DialogTitle>Importar memória de quantidades</DialogTitle>
         <DialogDescription>
           A área de cada km e lado, da planilha com uma linha por km. Ela é a base do % coberto no
-          mapa da rodovia.
+          diagrama da rodovia.
         </DialogDescription>
       </DialogHeader>
       <DialogBody className="space-y-4">
@@ -286,7 +286,7 @@ export function ImportarMemoriaDialog({
                         ))}
                       </Select>
                     </Campo>
-                    <Campo rotulo="Serviço" dica="Vazio: a memória geral do local (a do mapa).">
+                    <Campo rotulo="Serviço" dica="Vazio: a memória geral do local (a do diagrama).">
                       <Select
                         value={e.item_orcamentario_id ?? ''}
                         onChange={(x) => mudar(i, { item_orcamentario_id: x.target.value || null })}

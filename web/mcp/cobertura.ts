@@ -293,7 +293,7 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fn_diario_retrato:
     'interna: o retrato do diário na aprovação (obra, contratos, demandas e quem aprovou), gravado pelo gatilho de obra_diario; a IA lê em diario.detalhe',
   fn_data_texto:
-    'interna: lê a data informada em texto (AAAA-MM-DD ou DD/MM/AAAA) no mapa da rodovia',
+    'interna: lê a data informada em texto (AAAA-MM-DD ou DD/MM/AAAA) no diagrama da rodovia',
   registrar_acesso: 'presença no web (contagem de acessos)',
   registrar_presenca: 'presença no web (último visto)',
   diagnostico_cron: 'diagnóstico de administração do banco',

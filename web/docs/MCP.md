@@ -53,9 +53,9 @@ pode ser revogado). O banco guarda só o hash.
 - **Planejamento:** `planos`, `tarefas`, `dependencias_marcos`, `cronograma`, `quantidades_locais`, `calendarios`,
   `equipes`.
 - **Acompanhamento:** `producao`, `parametros_servico`, `conserva` (obra de conserva: contratos, frentes de serviço,
-  serviços com a forma de medir e equipamentos com apelido; a memória de quantidades por km e lado, o mapa da rodovia
-  por faixa e lado — cobertura, ciclo, "serviço acabado" e reincidência —, os preços do contrato com vigência e a
-  medição do período, com fechamento que trava os lançamentos, e o boletim de medição em planilha), `demandas`
+  serviços com a forma de medir e equipamentos com apelido; a memória de quantidades por km e lado, o diagrama da
+  rodovia por faixa e lado — cobertura, ciclo, "serviço acabado" e reincidência — e a planilha de produção do
+  contrato), `demandas`
   (pedidos do cliente com prazo: tipos,
   importação do lote, atendimento com foto e lançamento, resposta em planilha no layout do fiscal), `programacao`
   (a semana de cada frente: itens por executor, local, lados e km, envio, cópia, sugestão a partir de onde cada um

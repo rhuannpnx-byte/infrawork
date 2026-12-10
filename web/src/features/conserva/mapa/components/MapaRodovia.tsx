@@ -1,5 +1,5 @@
 /**
- * Mapa da rodovia (Conserva › Mapa da rodovia): o local em faixas de km × lados, com o que foi executado, há quantos
+ * Diagrama da rodovia (Conserva › Diagrama da rodovia): o local em faixas de km × lados, com o que foi executado, há quantos
  * dias, quanto da memória de quantidades foi coberto e onde o serviço se repete.
  *
  *  - filtros: local, frentes (várias juntas = "serviço acabado": a mecanizada e a manual cobrem o mesmo trecho uma
@@ -314,11 +314,11 @@ export function MapaRodovia(): ReactNode {
   if (!trechos.isLoading && !eixos.length)
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title="Mapa da rodovia" />
+        <PageHeader title="Diagrama da rodovia" />
         <EmptyState
           icon="map"
           title="Nenhum local com eixo"
-          description="O mapa divide o eixo do local em faixas de km. Cadastre a rodovia (eixo, lados e marcos) em Planejamento › Locais."
+          description="O diagrama divide o eixo do local em faixas de km. Cadastre a rodovia (eixo, lados e marcos) em Planejamento › Locais."
         />
       </div>
     )
@@ -326,7 +326,7 @@ export function MapaRodovia(): ReactNode {
   return (
     <div className="flex h-full flex-col">
       <PageHeader
-        title="Mapa da rodovia"
+        title="Diagrama da rodovia"
         subtitle="Onde o serviço passou, há quantos dias, quanto da área foi coberto e onde ele se repete."
         actions={
           <Button
@@ -539,11 +539,11 @@ export function MapaRodovia(): ReactNode {
             />
             {m.sem_posicao ? (
               <Indicador
-                rotulo="Fora do mapa"
+                rotulo="Fora do diagrama"
                 valor={formatNumber(m.sem_posicao, 0)}
                 tom="warn"
                 tamanho="sm"
-                titulo="Lançamentos do filtro neste local sem o km: não entram no mapa"
+                titulo="Lançamentos do filtro neste local sem o km: não entram no diagrama"
               >
                 <span className="text-xs">sem o km</span>
               </Indicador>
@@ -566,7 +566,7 @@ export function MapaRodovia(): ReactNode {
           ) : (
             <EstadoConsulta
               consulta={mapa}
-              oQue="o mapa"
+              oQue="o diagrama"
               vazio={!!m && m.faixas.length === 0}
               textoVazio="O trecho escolhido não tem faixas."
             >
@@ -833,7 +833,7 @@ export function MapaRodovia(): ReactNode {
                             fx && setSelecao({ ordem: fx.ordem, lado: g.lados[0] ?? null })
                           }
                         >
-                          Ver no mapa
+                          Ver no diagrama
                         </Button>
                       </li>
                     )

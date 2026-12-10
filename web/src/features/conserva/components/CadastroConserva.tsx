@@ -1,7 +1,7 @@
 /**
  * Cadastro da obra de conserva: contratos, frentes de serviço (com o layout da aba e os serviços), serviços com a
  * forma de medir, os equipamentos da obra com o apelido do campo, a memória de quantidades e a meta por dia das
- * frentes (o mapa da rodovia) e os tipos de demanda do cliente. A prontidão da obra diz o que falta.
+ * frentes (o diagrama da rodovia) e os tipos de demanda do cliente. A prontidão da obra diz o que falta.
  */
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -526,7 +526,7 @@ export function CadastroConserva(): ReactNode {
               </EstadoConsulta>
             </Secao>
 
-            {/* Memória de quantidades e meta por dia das frentes (o mapa da rodovia) */}
+            {/* Memória de quantidades e meta por dia das frentes (o diagrama da rodovia) */}
             {obraId ? (
               <SecaoMemoria
                 obraId={obraId}

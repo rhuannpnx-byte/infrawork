@@ -717,7 +717,7 @@ const CONSERVA = {
     await p.setViewportSize({ width: 1440, height: 900 })
   },
 
-  // ── mapa da rodovia: o trecho com memória, por % coberto, e o painel de uma faixa ──
+  // ── diagrama da rodovia: o trecho com memória, por % coberto, e o painel de uma faixa ──
   'conserva-mapa': async (p) => {
     await p.setViewportSize({ width: 1440, height: 1100 })
     await ir(p, '/acompanhamento/conserva/mapa')

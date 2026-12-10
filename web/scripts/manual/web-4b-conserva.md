@@ -26,7 +26,7 @@ A conserva é habilitada por empresa, pelo suporte do InfraWork. Sem ela, a opç
 6. **Demandas.** Cadastre os tipos de demanda, registre ou importe os pedidos do cliente e acompanhe os prazos; o campo atende pelo aplicativo (seção 10.7).
 7. **Semana.** Monte a programação de cada semana, marque como enviada e confira o programado × executado (seção 10.8).
 8. **Diário.** Monte e aprove o diário de obra de cada dia (seção 10.9).
-9. **Mapa da rodovia.** Acompanhe a cobertura e a repetição do serviço ao longo de cada rodovia (seção 10.10).
+9. **Diagrama da rodovia.** Acompanhe a cobertura e a repetição do serviço ao longo de cada rodovia (seção 10.10).
 
 A página **Cadastro** tem ao lado o quadro **O que falta para lançar**, com as etapas da obra de conserva: contratos e frentes de serviço, serviços e forma de medir, equipes, locais com eixo e lados, equipamentos, tipos de demanda, apontadores e produção lançada. Cada etapa diz o que falta e leva à tela onde se resolve, pelo botão [[Resolver]].
 
@@ -40,7 +40,7 @@ A modalidade é definida pelo administrador, nos dados da obra:
 
 ![Modalidade da obra nos dados da obra](conserva-modalidade.jpg)
 
-Com a obra em conserva, o menu mostra só o que ela usa. O Orçamento sai do menu. O Planejamento fica com **Locais** e **Calendário**. O Acompanhamento ganha o grupo **Conserva**, com as páginas **Lançamentos**, **Demandas**, **Programação**, **Diário**, **Mapa da rodovia**, **Fotos e mapa**, **Alertas** e **Cadastro**, e mantém **Equipes e encarregados** em Administração. Ao abrir o Acompanhamento, a obra de conserva abre em **Lançamentos**.
+Com a obra em conserva, o menu mostra só o que ela usa. O Orçamento sai do menu. O Planejamento fica com **Locais** e **Calendário**. O Acompanhamento ganha o grupo **Conserva**, com as páginas **Lançamentos**, **Demandas**, **Programação**, **Diário**, **Diagrama da rodovia**, **Fotos e mapa**, **Alertas** e **Cadastro**, e mantém **Equipes e encarregados** em Administração. Ao abrir o Acompanhamento, a obra de conserva abre em **Lançamentos**.
 
 ## Rodovias: lados e marcos de km
 
@@ -150,7 +150,7 @@ Na frente que lança por equipamento, o equipamento é obrigatório no lançamen
 
 As outras seções do cadastro são explicadas junto com as páginas que as usam:
 
-- **Memória de quantidades** e **Meta por dia das frentes:** a área de cada km e lado da rodovia e a produção esperada por dia, usadas no mapa da rodovia (seção 10.10);
+- **Memória de quantidades** e **Meta por dia das frentes:** a área de cada km e lado da rodovia e a produção esperada por dia, usadas no diagrama da rodovia (seção 10.10);
 - **Tipos de demanda:** os tipos de pedido do cliente, com o prazo padrão (seção 10.7).
 
 ## Lançamentos da conserva
@@ -456,11 +456,11 @@ A empresa que também registra o diário num sistema externo de diário de obra 
 
 Os diários continuam no InfraWork com ou sem a conexão.
 
-## Mapa da rodovia
+## Diagrama da rodovia
 
-O **mapa da rodovia** mostra onde o serviço passou ao longo de cada rodovia, em faixas de km e por lado: há quantos dias, quanto da área foi coberto e onde ele se repete. A página fica em **Acompanhamento › Conserva › Mapa da rodovia**.
+O **diagrama da rodovia** mostra onde o serviço passou ao longo de cada rodovia, em faixas de km e por lado: há quantos dias, quanto da área foi coberto e onde ele se repete. A página fica em **Acompanhamento › Conserva › Diagrama da rodovia**.
 
-![Mapa da rodovia: o % coberto por faixa de 1 km e por lado](conserva-mapa.jpg)
+![Diagrama da rodovia: o % coberto por faixa de 1 km e por lado](conserva-mapa.jpg)
 
 ### O filtro
 
@@ -481,7 +481,7 @@ Acima do diagrama ficam os totais do trecho: o % coberto, o executado, os lança
 
 Clique numa faixa para ver o detalhe de cada lado: o executado, o % coberto, a memória, a última execução, os serviços e os lançamentos que tocam a faixa, com o atalho para os **Lançamentos** da conserva já filtrados. No teclado, as setas andam entre as faixas e os lados, e Enter abre.
 
-![Detalhe de uma faixa do mapa](conserva-mapa-faixa.jpg)
+![Detalhe de uma faixa do diagrama](conserva-mapa-faixa.jpg)
 
 ### Por lado, repetição e demandas
 
@@ -499,7 +499,7 @@ Para carregar a memória, clique em [[Importar memória]] e em [[Escolher planil
 
 - o local de cada aba, sugerido pelo número da rodovia no nome da aba;
 - o lado de cada coluna, pelo nome do lado no local ou por "canteiro", "esquerda" e "direita";
-- o serviço, opcional: sem ele, é a memória geral do local, a que o mapa usa;
+- o serviço, opcional: sem ele, é a memória geral do local, a que o diagrama usa;
 - a frente que recebe a **Meta/Dia** da aba.
 
 Cada linha vira a faixa do km dela até o km da linha seguinte. O que fica fora do local não entra, e a faixa que passa do fim do local é cortada, com a área reduzida na mesma proporção. Importar de novo troca a memória do local. Clique em [[Gravar memória]].

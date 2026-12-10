@@ -270,17 +270,17 @@ o vínculo e os lançamentos de lá).
   fotos_enviadas, fotos_pendentes (o que ficou para enviar de novo) e fotos_sem_arquivo. Se o dia já tem relatório lá feito por
   outro caminho, a resposta é enviado=false com codigo RELATORIO_EXISTENTE: pergunte ao usuário e repita com
   existente "usar" (completa esse) ou "novo" (cria outro). Falha no meio deixa lá o que já foi gravado e fica na
-  última tentativa do diário: reenviar completa. Cada envio fica no histórico da integração. No web, a tela é
-  Acompanhamento › Conserva › Envio ao diário.
-- **Mapa da rodovia** (conserva.memoria*, conserva.mapa; vale para qualquer obra com frentes): a *memória de
+  última tentativa do diário: reenviar completa. Cada envio fica no histórico da integração. No web, é a aba Envio ao diário
+  de Acompanhamento › Conserva › Diário.
+- **Diagrama da rodovia** (conserva.memoria*, conserva.mapa; vale para qualquer obra com frentes): a *memória de
   quantidades* é a área (m²) de cada faixa de km em cada lado do local — a área roçável que as abas de memória da
   planilha do cliente dão por km (canteiro, norte, sul). memoria_salvar recebe um km por linha (km = a faixa até o km
   seguinte; ou km_inicial/km_final, ou a posição), o lado pelo código ou pelo nome no local, e a área (ou a largura:
   área = extensão × largura); faixas do mesmo local, lado e serviço não se cruzam e área zero não é gravada. Sem
-  serviço é a memória geral do local (a que o mapa usa); com serviço, a de um serviço com área própria (cerca a
+  serviço é a memória geral do local (a que o diagrama usa); com serviço, a de um serviço com área própria (cerca a
   cerca). substituir (padrão) troca a memória do local nos serviços que vieram. A **meta diária** fica na frente, por
   lado (frente_salvar meta_diaria {"LD":960,"CC":5694,"LE":1248}), na unidade da forma de medir (m² na área, m na
-  extensão). O **mapa** divide o local em faixas de 1.000, 500 ou 200 m alinhadas à numeração (km 164–165; local que
+  extensão). O **diagrama** (conserva.mapa) divide o local em faixas de 1.000, 500 ou 200 m alinhadas à numeração (km 164–165; local que
   começa no km 189,5: a primeira vai até o 190) e dá, por faixa e lado: o executado = a união das faixas lançadas no
   período (o mesmo trecho lançado duas vezes conta uma; com mais de uma frente no filtro — mecanizada + manual — a
   cobertura é a união das duas: o "serviço acabado"), a área da memória e a área dela coberta, o % coberto (sem memória
@@ -292,7 +292,7 @@ o vínculo e os lançamentos de lá).
   **reincidência dos remendos**, filtre a frente dos remendos e use ordem_faixas "lancamentos": os km com mais
   lançamentos e toneladas. Em local longo, recorte com km_inicial/km_final ou peça faixas "com_lancamento".
 - **Telas da conserva no web**: Conserva › Lançamentos, Demandas, Programação, Diário (com a aba Envio ao diário
-  quando a empresa tem o conector), Mapa da rodovia (o mapa, os pontos com mais repetição e os itens de demanda
+  quando a empresa tem o conector), Diagrama da rodovia (o diagrama, os pontos com mais repetição e os itens de demanda
   pendentes agrupados pela distância), Fotos e mapa, Alertas e Cadastro (contratos, frentes, serviços, equipamentos, a
   memória e a meta). Não há medição nem preço do contrato no sistema.
 - **Estoque** (ferramenta estoque): tanques de material betuminoso ou de combustível e depósitos da obra, cada um

@@ -1,5 +1,5 @@
 /**
- * Escala do mapa da rodovia: a classe de cada célula (faixa × lado) conforme o "Ver por", a legenda e o texto que
+ * Escala do diagrama da rodovia: a classe de cada célula (faixa × lado) conforme o "Ver por", a legenda e o texto que
  * descreve a célula (título e leitor de tela). A cor nunca é a única pista: cada classe tem rótulo, a célula sem
  * execução leva um padrão hachurado e o valor vai no texto da célula.
  *

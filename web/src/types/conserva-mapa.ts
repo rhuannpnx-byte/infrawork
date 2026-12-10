@@ -1,5 +1,5 @@
 /**
- * Tipos do mapa da rodovia (migração 0085): a memória de quantidades por local, a meta diária da frente e o mapa por
+ * Tipos do diagrama da rodovia (migração 0085): a memória de quantidades por local, a meta diária da frente e o mapa por
  * faixa e lado (conserva_mapa).
  */
 import type { Lado } from '@/types/conserva'
@@ -51,7 +51,7 @@ export interface LinhaMemoriaInput {
   origem?: MemoriaOrigem
 }
 
-// ── Mapa da rodovia (conserva_mapa) ──
+// ── Diagrama da rodovia (conserva_mapa) ──
 
 export type PassoMapa = 1000 | 500 | 200
 

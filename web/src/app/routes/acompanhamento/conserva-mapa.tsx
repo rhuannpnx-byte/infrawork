@@ -5,14 +5,14 @@ import { RequireConserva } from '@/features/conserva/components/RequireConserva'
 import { MapaRodovia } from '@/features/conserva/mapa/components/MapaRodovia'
 
 /**
- * Mapa da rodovia: o local em faixas de km × lados (dias desde a última execução, % coberto da memória de
+ * Diagrama da rodovia: o local em faixas de km × lados (dias desde a última execução, % coberto da memória de
  * quantidades, reincidência), os totais por lado e os pontos de demanda agrupados.
  */
 export function AcompanhamentoConservaMapaPage(): ReactNode {
   return (
-    <RequireRole allow={['god', 'adm', 'engenheiro', 'apoio']} pageTitle="Mapa da rodovia">
-      <RequireObra pageTitle="Mapa da rodovia">
-        <RequireConserva titulo="Mapa da rodovia">
+    <RequireRole allow={['god', 'adm', 'engenheiro', 'apoio']} pageTitle="Diagrama da rodovia">
+      <RequireObra pageTitle="Diagrama da rodovia">
+        <RequireConserva titulo="Diagrama da rodovia">
           <MapaRodovia />
         </RequireConserva>
       </RequireObra>

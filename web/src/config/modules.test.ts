@@ -30,7 +30,7 @@ describe('menu por modalidade da obra', () => {
         'Demandas',
         'Programação',
         'Diário',
-        'Mapa da rodovia',
+        'Diagrama da rodovia',
         'Fotos e mapa',
         'Alertas',
         'Cadastro'
