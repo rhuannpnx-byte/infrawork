@@ -28,13 +28,7 @@ describe('menu por modalidade da obra', () => {
       CONFIGURAÇÃO: ['Calendário', 'Locais e serviços', 'Parametrização']
     })
     expect(m.acompanhamento).toEqual({
-      CONSERVA: [
-        'Lançamentos',
-        'Diário',
-        'Diagrama da rodovia',
-        'Fotos e mapa',
-        'Alertas'
-      ],
+      CONSERVA: ['Dashboard', 'Lançamentos', 'Diário', 'Fotos e mapa', 'Alertas'],
       ADMINISTRAÇÃO: ['Vínculo com o SIGA', 'Lançamentos no SIGA']
     })
   })

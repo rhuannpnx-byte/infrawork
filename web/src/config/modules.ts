@@ -411,6 +411,16 @@ export const MODULES: ModuleConfig[] = [
         requiredRoles: ['god', 'adm', 'engenheiro', 'apoio', 'cliente'],
         items: [
           {
+            // programação cumprida, atendimento das demandas, deslocamento, equipes e o diagrama da rodovia
+            icon: 'gauge',
+            label: 'Dashboard',
+            route: '/acompanhamento/conserva/painel',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
             icon: 'tractor',
             label: 'Lançamentos',
             route: '/acompanhamento/conserva',
@@ -428,16 +438,6 @@ export const MODULES: ModuleConfig[] = [
             route: '/acompanhamento/conserva/diario',
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio', 'cliente'],
-            requer: 'conserva',
-            modalidade: ['conserva']
-          },
-          {
-            // o local em faixas de km × lados: dias desde a última execução, % coberto, reincidência
-            icon: 'map',
-            label: 'Diagrama da rodovia',
-            route: '/acompanhamento/conserva/mapa',
-            requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
             requer: 'conserva',
             modalidade: ['conserva']
           },

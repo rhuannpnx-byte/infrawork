@@ -103,10 +103,11 @@ const CENARIOS = [
   // diário de obra: o PDF do período e, com a capacidade diario_obra, o sistema de diário (vínculo e relatórios)
   ['/acompanhamento/conserva/diario', 'PDF do período'],
   ['/acompanhamento/conserva/diario', 'Sistema de diário', { exato: false }],
-  // diagrama da rodovia: a importação da memória, o painel de uma faixa (célula do diagrama); em Locais e serviços, a
-  // importação e a memória por km (na tabela da memória e na coluna do eixo)
-  ['/acompanhamento/conserva/mapa', 'Importar memória'],
-  ['/acompanhamento/conserva/mapa', 'última execução em', { exato: false }],
+  // dashboard da conserva: o filtro, o painel de uma faixa do diagrama (na aba Geral) e o dia a dia de uma equipe;
+  // em Locais e serviços, a importação e a memória por km (na tabela da memória e na coluna do eixo)
+  ['/acompanhamento/conserva/painel', 'Filtros', { exato: false }],
+  ['/acompanhamento/conserva/painel', 'última execução em', { exato: false }],
+  ['/acompanhamento/conserva/painel', 'Ver o dia a dia de ', { exato: false, aba: 'Equipes' }],
   ['/planejamento/trechos', 'Importar memória…'],
   ['/planejamento/trechos', 'Ver a memória de ', { exato: false }],
   ['/planejamento/trechos', 'Memória de ', { exato: false }],

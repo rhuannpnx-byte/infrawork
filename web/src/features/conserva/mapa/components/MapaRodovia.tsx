@@ -1,23 +1,22 @@
 /**
- * Diagrama da rodovia (Conserva › Diagrama da rodovia): o local em faixas de km × lados, com o que foi executado, há quantos
+ * Diagrama da rodovia (dentro do dashboard da conserva, que passa o período, os tipos, os serviços e as rodovias do
+ * filtro dele): o local em faixas de km × lados, com o que foi executado, há quantos
  * dias, quanto da memória de quantidades foi coberto e onde o serviço se repete.
  *
- *  - filtros: local, frentes (várias juntas = "serviço acabado": a mecanizada e a manual cobrem o mesmo trecho uma
- *    vez só), serviços, período, ciclo em dias (a última passada), faixa de 1 km, 500 m ou 200 m e o recorte de km
+ *  - filtros do dashboard: período, tipos de equipe (vários juntos = "serviço acabado": a mecanizada e a manual
+ *    cobrem o mesmo trecho uma vez só; sem tipo, os de área), serviços e rodovias;
+ *  - filtros daqui: local, ciclo em dias (a última passada), faixa de 1 km, 500 m ou 200 m e o recorte de km
  *    (obrigatório nas faixas menores em local longo: a resposta de 200 m da rodovia inteira passa de 1 MB);
  *  - "Ver por": dias desde a última execução, % coberto, lançamentos ou quantidade numa unidade;
  *  - totais por lado (executado, % coberto, memória, meta por dia e dias para completar);
  *  - pontos com mais repetição e pontos de demanda pendentes agrupados pela distância.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Upload } from 'lucide-react'
 import { EmptyState } from '@/components/layout/EmptyState'
-import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { DateRangePopover } from '@/components/ui/DateRangePopover'
 import { EstadoConsulta } from '@/components/ui/estado'
-import { BarraFiltros, Filtro, FiltroMulti } from '@/components/ui/filtros'
+import { BarraFiltros, Filtro } from '@/components/ui/filtros'
 import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
 import { Input } from '@/components/ui/input'
 import { Secao } from '@/components/ui/secao'
@@ -26,12 +25,11 @@ import { Select } from '@/components/ui/select'
 import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { formatNumber } from '@/lib/format'
-import { dataBR, hojeLocalISO } from '@/lib/format/local-date'
+import { dataBR } from '@/lib/format/local-date'
 import { numeroParaCampo } from '@/lib/mascara/numero'
 import { contar, rotuloLado } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { kmDaPosicao, posicaoDoKm } from '@/lib/xlsx/conserva/layouts'
-import type { LocalMemoria } from '@/lib/xlsx/memoria/ler'
 import { usePermissao } from '@/hooks/usePermissao'
 import type { ConservaMapaFiltro, PassoMapa } from '@/types/conserva-mapa'
 import { useFrentes, useServicosConserva } from '../../hooks'
@@ -46,14 +44,8 @@ import {
   textoFaixa,
   type VerPor
 } from '../escala'
-import {
-  useConservaMapa,
-  useDemandasPendentesDoLocal,
-  useMemoriaObra,
-  type LancamentoDaFaixa
-} from '../hooks'
+import { useConservaMapa, useDemandasPendentesDoLocal, type LancamentoDaFaixa } from '../hooks'
 import { DiagramaRodovia, type Selecao } from './DiagramaRodovia'
-import { ImportarMemoriaDialog } from './ImportarMemoriaDialog'
 import { PainelFaixa } from './PainelFaixa'
 
 /** O maior recorte (em metros) que cada faixa aceita em local longo. */
@@ -76,17 +68,32 @@ const numCampo = (s: string): number | null => {
   return Number.isFinite(n) ? n : null
 }
 
-export function MapaRodovia(): ReactNode {
+/** O filtro que vem do dashboard (o diagrama não repete os filtros dele). */
+export interface FiltroDoDashboard {
+  de: string
+  ate: string
+  frentes: readonly string[]
+  servicos: readonly string[]
+  locais: readonly string[]
+}
+
+export function MapaRodovia({ embutido }: { embutido: FiltroDoDashboard }): ReactNode {
   const { obraId } = useCurrentScope()
   const podePlanejar = usePermissao('acompanhamento').edita
   const trechos = useObraTrechos(obraId)
   const frentes = useFrentes(obraId)
   const servicos = useServicosConserva(obraId)
-  const memoria = useMemoriaObra(obraId)
 
+  const locaisDoDashboard = embutido.locais.join(',')
   const eixos = useMemo(
-    () => (trechos.data ?? []).filter((t) => t.tipo === 'eixo' && Number(t.comprimento_m ?? 0) > 0),
-    [trechos.data]
+    () =>
+      (trechos.data ?? []).filter(
+        (t) =>
+          t.tipo === 'eixo' &&
+          Number(t.comprimento_m ?? 0) > 0 &&
+          (!locaisDoDashboard || locaisDoDashboard.split(',').includes(t.id))
+      ),
+    [trechos.data, locaisDoDashboard]
   )
   const [trechoEscolhido, setTrecho] = useState<string | null>(null)
   const trecho = eixos.find((t) => t.id === trechoEscolhido) ?? eixos[0] ?? null
@@ -116,13 +123,10 @@ export function MapaRodovia(): ReactNode {
         .map((f) => f.id),
     [frentes.data]
   )
-  const [frentesSel, setFrentesSel] = useState<string[] | null>(null)
-  const frentesEf = frentesSel ?? frentesArea
-  const [servicosSel, setServicosSel] = useState<string[]>([])
-  const [periodo, setPeriodo] = useState<{ de: string | null; ate: string | null }>({
-    de: null,
-    ate: null
-  })
+  // sem tipo escolhido no dashboard, as frentes de área
+  const frentesEf = embutido.frentes.length ? [...embutido.frentes] : frentesArea
+  const servicosEf = [...embutido.servicos]
+  const periodo = { de: embutido.de, ate: embutido.ate }
   const [cicloTxt, setCicloTxt] = useState(String(CICLO_PADRAO))
   const cicloNum = numCampo(cicloTxt)
   const cicloValido =
@@ -136,7 +140,6 @@ export function MapaRodovia(): ReactNode {
   const [ver, setVer] = useState<VerPor>('ciclo')
   const [unidadeQ, setUnidadeQ] = useState<string | null>(null)
   const [selecao, setSelecao] = useState<Selecao | null>(null)
-  const [importar, setImportar] = useState(false)
   const [distancia, setDistancia] = useState<'1000' | '2000' | '5000'>('2000')
   const [criterio, setCriterio] = useState<'lancamentos' | 'quantidade'>('lancamentos')
 
@@ -179,10 +182,13 @@ export function MapaRodovia(): ReactNode {
   }
 
   const usaCiclo = ver === 'ciclo' || ver === 'cobertura'
+  // as listas viram texto para o filtro só mudar quando o conteúdo muda (no dashboard elas chegam novas a cada desenho)
+  const chaveFrentes = [...frentesEf].sort().join(',')
+  const chaveServicos = [...servicosEf].sort().join(',')
   const filtro = useMemo((): ConservaMapaFiltro => {
     const f: ConservaMapaFiltro = { passo_m: passo }
-    if (frentesEf.length) f.frentes = [...frentesEf].sort()
-    if (servicosSel.length) f.servicos = [...servicosSel].sort()
+    if (chaveFrentes) f.frentes = chaveFrentes.split(',')
+    if (chaveServicos) f.servicos = chaveServicos.split(',')
     if (periodo.de) f.de = periodo.de
     if (periodo.ate) f.ate = periodo.ate
     if (usaCiclo) f.ciclo_dias = ciclo
@@ -191,7 +197,7 @@ export function MapaRodovia(): ReactNode {
       f.km_final = Math.max(kmDe, kmAte)
     }
     return f
-  }, [frentesEf, servicosSel, periodo, usaCiclo, ciclo, passo, kmDe, kmAte])
+  }, [chaveFrentes, chaveServicos, periodo.de, periodo.ate, usaCiclo, ciclo, passo, kmDe, kmAte])
   const mapa = useConservaMapa(obraId, trecho?.id, filtro, !erroRecorte && !frentes.isLoading)
   const m = mapa.data && mapa.data.trecho.id === trecho?.id ? mapa.data : null
   const demandas = useDemandasPendentesDoLocal(obraId, trecho?.id)
@@ -295,34 +301,9 @@ export function MapaRodovia(): ReactNode {
     return null
   })()
 
-  const opcoesFrentes = (frentes.data ?? []).map((f) => ({ valor: f.id, rotulo: f.nome }))
-  const opcoesServicos = (servicos.data ?? []).map((s) => ({
-    valor: s.id,
-    rotulo: `${s.descricao}${s.unidade ? ` (${s.unidade})` : ''}`
-  }))
-  const limpar =
-    frentesSel !== null ||
-    servicosSel.length ||
-    periodo.de ||
-    periodo.ate ||
-    kmDeTxt ||
-    kmAteTxt ||
-    cicloTxt !== String(CICLO_PADRAO)
-      ? () => {
-          setFrentesSel(null)
-          setServicosSel([])
-          setPeriodo({ de: null, ate: null })
-          setKmDe('')
-          setKmAte('')
-          setCicloTxt(String(CICLO_PADRAO))
-          setPasso(1000)
-        }
-      : null
-
   if (!trechos.isLoading && !eixos.length)
     return (
-      <div className="flex h-full flex-col">
-        <PageHeader title="Diagrama da rodovia" />
+      <div className="flex flex-col">
         <EmptyState
           icon="map"
           title="Nenhum local com eixo"
@@ -332,25 +313,8 @@ export function MapaRodovia(): ReactNode {
     )
 
   return (
-    <div className="flex h-full flex-col">
-      <PageHeader
-        title="Diagrama da rodovia"
-        subtitle="Onde o serviço passou, há quantos dias, quanto da área foi coberto e onde ele se repete."
-        actions={
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!podePlanejar}
-            title={
-              podePlanejar ? undefined : 'Só quem planeja a obra importa a memória de quantidades'
-            }
-            onClick={() => setImportar(true)}
-          >
-            <Upload size={12} /> Importar memória
-          </Button>
-        }
-      />
-      <BarraFiltros aoLimpar={limpar}>
+    <div className="flex flex-col rounded border border-border">
+      <BarraFiltros className="rounded-t">
         <Filtro rotulo="Local">
           <Select
             value={trecho?.id ?? ''}
@@ -369,28 +333,6 @@ export function MapaRodovia(): ReactNode {
               </option>
             ))}
           </Select>
-        </Filtro>
-        <FiltroMulti
-          rotulo="Frentes"
-          opcoes={opcoesFrentes}
-          selecionados={frentesEf}
-          aoMudar={setFrentesSel}
-          todos="Todas"
-        />
-        <FiltroMulti
-          rotulo="Serviços"
-          opcoes={opcoesServicos}
-          selecionados={servicosSel}
-          aoMudar={setServicosSel}
-          todos="Todos"
-        />
-        <Filtro rotulo="Período">
-          <DateRangePopover
-            from={periodo.de}
-            to={periodo.ate}
-            onChange={(de, ate) => setPeriodo({ de, ate })}
-            placeholder={`Até hoje (${dataBR(hojeLocalISO())})`}
-          />
         </Filtro>
         <Filtro rotulo="Ciclo (dias)">
           <Input
@@ -452,7 +394,7 @@ export function MapaRodovia(): ReactNode {
         ) : null}
       </BarraFiltros>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-5">
+      <div className="flex min-h-0 flex-col gap-4 bg-bg-panel p-5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="text-sm text-text-muted">Ver por</span>
           <Segmentado
@@ -598,8 +540,8 @@ export function MapaRodovia(): ReactNode {
                   {!m.faixas.some((f) => f.lados.some((c) => c.area_memoria_m2 != null)) ? (
                     <p className="text-xs text-text-muted">
                       O local não tem memória de quantidades
-                      {podePlanejar ? ' (importe pelo botão Importar memória)' : ''}: o % coberto é
-                      a extensão executada de cada faixa.
+                      {podePlanejar ? ' (importe em Planejamento › Locais e serviços)' : ''}: o %
+                      coberto é a extensão executada de cada faixa.
                     </p>
                   ) : null}
                 </div>
@@ -877,25 +819,6 @@ export function MapaRodovia(): ReactNode {
             mudarPasso(200, c)
           }}
           onClose={() => setSelecao(null)}
-        />
-      ) : null}
-      {importar && local ? (
-        <ImportarMemoriaDialog
-          locais={eixos.map((t): LocalMemoria => ({
-            id: t.id,
-            nome: t.nome,
-            tipo: t.tipo,
-            comprimento_m: Number(t.comprimento_m),
-            unidade_espaco_padrao: t.unidade_espaco_padrao,
-            unidade_custom_divisor_m: t.unidade_custom_divisor_m,
-            marcador_valor_inicial: Number(t.marcador_valor_inicial ?? 0),
-            geometry_sentido: t.geometry_sentido,
-            lado_rotulos: t.lado_rotulos ?? null
-          }))}
-          obraId={obraId!}
-          servicos={servicos.data ?? []}
-          memoria={memoria.data ?? []}
-          onClose={() => setImportar(false)}
         />
       ) : null}
     </div>

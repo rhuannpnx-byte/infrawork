@@ -48,7 +48,7 @@ import { useModalidadeObra } from '@/features/conserva/hooks'
 
 export function AcompanhamentoIndex(): ReactNode {
   // O cliente não vê o dashboard: para ele o módulo abre no calendário previsto e executado. A obra de conserva não
-  // tem plano: abre nos lançamentos (o cliente, no diário).
+  // tem plano: abre no dashboard dela (o cliente, no diário).
   const role = useAuthStore((s) => s.profile?.role ?? null)
   const navigate = useNavigate()
   const { obraId } = useCurrentScope()
@@ -59,7 +59,7 @@ export function AcompanhamentoIndex(): ReactNode {
     : modalidade.data === 'conserva'
       ? role === 'cliente'
         ? '/acompanhamento/conserva/diario'
-        : '/acompanhamento/conserva'
+        : '/acompanhamento/conserva/painel'
       : role === 'cliente'
         ? '/acompanhamento/calendario'
         : null

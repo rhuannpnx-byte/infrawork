@@ -54,6 +54,6 @@ export const ROTAS = [
   '/planejamento/rotinas/demandas',
   '/planejamento/rotinas/programacao',
   '/acompanhamento/conserva/diario',
-  '/acompanhamento/conserva/mapa',
+  '/acompanhamento/conserva/painel',
   '/lancar'
 ]
