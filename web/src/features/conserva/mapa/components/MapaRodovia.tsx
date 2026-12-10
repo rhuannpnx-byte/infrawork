@@ -675,7 +675,7 @@ export function MapaRodovia(): ReactNode {
             <p className="px-4 py-2 text-xs text-text-muted">
               {filtro.frentes?.length
                 ? metaUnidade
-                  ? `Dias para completar: o que falta ${metaUnidade === 'm²' ? 'da memória' : 'da extensão'} na última passada, dividido pela soma das metas por dia das frentes no lado (cadastre a meta em Conserva › Cadastro).`
+                  ? `Dias para completar: o que falta ${metaUnidade === 'm²' ? 'da memória' : 'da extensão'} na última passada, dividido pela soma das metas por dia das frentes no lado (cadastre a meta em Planejamento › Parametrização).`
                   : 'Dias para completar: escolha frentes do mesmo tipo (todas de área ou todas de extensão).'
                 : 'Escolha as frentes para ver a meta por dia e os dias para completar.'}
             </p>

@@ -494,9 +494,9 @@ export function PainelDemandas(): ReactNode {
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => navigateActiveTab('/acompanhamento/conserva/cadastro')}
+                  onClick={() => navigateActiveTab('/planejamento/parametrizacao')}
                 >
-                  Abrir Conserva › Cadastro
+                  Abrir Planejamento › Parametrização
                 </Button>
               ) : undefined
             }

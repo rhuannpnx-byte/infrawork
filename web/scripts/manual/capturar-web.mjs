@@ -472,18 +472,18 @@ const CONSERVA = {
     await foto(p, 'conserva-modalidade', dialogo(p))
   },
   'conserva-cadastro': async (p) => {
-    await ir(p, '/acompanhamento/conserva/cadastro')
+    await ir(p, '/planejamento/parametrizacao')
     await assentar(p, 1500)
     await foto(p, 'conserva-cadastro')
   },
   'conserva-frente': async (p) => {
-    await ir(p, '/acompanhamento/conserva/cadastro')
+    await ir(p, '/planejamento/parametrizacao')
     await p.getByRole('button', { name: 'Editar a frente Remendos' }).click()
     await p.waitForTimeout(1200)
     await foto(p, 'conserva-frente', dialogo(p))
   },
   'conserva-servico': async (p) => {
-    await ir(p, '/acompanhamento/conserva/cadastro')
+    await ir(p, '/planejamento/parametrizacao')
     await p.getByRole('button', { name: 'Editar o serviço Roçada mecanizada' }).click()
     await p.waitForTimeout(1200)
     await foto(p, 'conserva-servico', dialogo(p))
@@ -659,7 +659,7 @@ const CONSERVA = {
     await p.keyboard.press('Escape')
   },
   'conserva-tipos-demanda': async (p) => {
-    await ir(p, '/acompanhamento/conserva/cadastro')
+    await ir(p, '/planejamento/parametrizacao')
     const secao = p.getByRole('region', { name: 'Tipos de demanda', exact: true })
     await secao.scrollIntoViewIfNeeded()
     await p.waitForTimeout(600)
@@ -742,7 +742,7 @@ const CONSERVA = {
     await p.keyboard.press('Escape')
   },
   'conserva-memoria': async (p) => {
-    await ir(p, '/acompanhamento/conserva/cadastro')
+    await ir(p, '/planejamento/parametrizacao')
     const secao = p.getByRole('region', { name: 'Memória de quantidades', exact: true })
     await secao.scrollIntoViewIfNeeded()
     await p.waitForTimeout(600)

@@ -201,7 +201,6 @@ export const MODULES: ModuleConfig[] = [
             icon: 'sliders-horizontal',
             label: 'Parametrização',
             route: '/planejamento/parametrizacao',
-            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
@@ -431,15 +430,6 @@ export const MODULES: ModuleConfig[] = [
             route: '/acompanhamento/alertas',
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
-            modalidade: ['conserva']
-          },
-          {
-            icon: 'clipboard-list',
-            label: 'Cadastro',
-            route: '/acompanhamento/conserva/cadastro',
-            requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
-            requer: 'conserva',
             modalidade: ['conserva']
           }
         ]

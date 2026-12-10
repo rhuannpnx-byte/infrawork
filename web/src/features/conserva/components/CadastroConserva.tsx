@@ -1,5 +1,5 @@
 /**
- * Cadastro da obra de conserva: contratos, frentes de serviço (com o layout da aba e os serviços), serviços com a
+ * Parametrização da obra de conserva (Planejamento › Parametrização): contratos, frentes de serviço (com o layout da aba e os serviços), serviços com a
  * forma de medir, os equipamentos da obra com o apelido do campo, a memória de quantidades e a meta por dia das
  * frentes (o diagrama da rodovia) e os tipos de demanda do cliente. A prontidão da obra diz o que falta.
  */
@@ -70,7 +70,7 @@ export function CadastroConserva(): ReactNode {
   const excluirFrente = useExcluirFrente()
   const excluirEquipamento = useExcluirEquipamento()
   const fechar = (): void => setDialogo(null)
-  const motivoRo = ro ? 'Só quem planeja a obra altera o cadastro' : undefined
+  const motivoRo = ro ? 'Só quem planeja a obra altera a parametrização' : undefined
 
   const excluir = async (
     titulo: string,
@@ -108,8 +108,8 @@ export function CadastroConserva(): ReactNode {
   return (
     <div className="flex h-full flex-col">
       <PageHeader
-        title="Cadastro da conserva"
-        subtitle="Contratos e preços, frentes de serviço, serviços, equipamentos, memória de quantidades e tipos de demanda."
+        title="Parametrização"
+        subtitle="Contratos, frentes de serviço, serviços, equipamentos, memória de quantidades e tipos de demanda."
         actions={
           <Button
             size="sm"

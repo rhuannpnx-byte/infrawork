@@ -436,7 +436,7 @@ export function LancamentosConserva(): ReactNode {
           <EstadoConsulta
             consulta={frentes}
             vazio
-            textoVazio="O contrato não tem frentes de serviço: cadastre-as em Conserva › Cadastro."
+            textoVazio="O contrato não tem frentes de serviço: cadastre-as em Planejamento › Parametrização."
           >
             {null}
           </EstadoConsulta>

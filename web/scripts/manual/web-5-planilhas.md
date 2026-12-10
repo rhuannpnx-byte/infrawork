@@ -12,7 +12,7 @@ O InfraWork importa nove tipos de planilha. Nos sete primeiros, o modelo é baix
 | Produção diária | Acompanhamento › Produção › Importar planilha | Baixar modelo (.xlsx) |
 | Produção da conserva | Acompanhamento › Conserva › Lançamentos › Importar | Exportar (a planilha do próprio contrato) |
 | Demandas do cliente | Acompanhamento › Conserva › Demandas › Importar planilha | A planilha do cliente; a resposta sai em Exportar resposta |
-| Memória de quantidades | Acompanhamento › Conserva › Cadastro › Importar memória | A planilha de áreas por km do cliente |
+| Memória de quantidades | Planejamento › Parametrização › Importar memória | A planilha de áreas por km do cliente |
 
 ## Regras comuns
 
@@ -210,7 +210,7 @@ O mesmo número em abas diferentes é uma demanda só. O tipo da demanda, quem m
 
 ## Memória de quantidades
 
-A planilha da área de cada km da rodovia, importada em **Conserva › Cadastro › Memória de quantidades** (seção 10.10):
+A planilha da área de cada km da rodovia, importada em **Planejamento › Parametrização › Memória de quantidades** (seção 10.10):
 
 - **Uma aba por rodovia**, ligada a um local da obra na prévia.
 - **Uma linha por km**, com o km como número na primeira coluna e uma coluna com a área de cada lado.
@@ -317,7 +317,7 @@ A obra não está na modalidade conserva, ou a conserva não está habilitada pa
 
 ### O apontador não vê a programação nem as demandas no aplicativo.
 
-O aplicativo mostra o cartão **Programação** só quando a semana atual ou a próxima têm itens, e o cartão **Demandas** só quando a obra tem tipos de demanda ou itens. Confira a programação em Conserva › Programação e os tipos em Conserva › Cadastro (seções 10.7 e 10.8), e peça ao apontador para abrir o aplicativo com internet.
+O aplicativo mostra o cartão **Programação** só quando a semana atual ou a próxima têm itens, e o cartão **Demandas** só quando a obra tem tipos de demanda ou itens. Confira a programação em Conserva › Programação e os tipos em Planejamento › Parametrização (seções 10.7 e 10.8), e peça ao apontador para abrir o aplicativo com internet.
 
 ### Importei uma planilha de produção errada.
 

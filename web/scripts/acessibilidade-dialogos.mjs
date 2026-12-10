@@ -64,14 +64,14 @@ const CENARIOS = [
   ['/acompanhamento/producao', 'Importar planilha'],
   ['/acompanhamento/producao', 'Lançar produção'],
   // conserva: só em obra de conserva (empresa com a capacidade `conserva`)
-  ['/acompanhamento/conserva/cadastro', 'Novo contrato'],
-  ['/acompanhamento/conserva/cadastro', 'Nova frente'],
-  ['/acompanhamento/conserva/cadastro', 'Novo serviço'],
-  ['/acompanhamento/conserva/cadastro', 'Novo equipamento'],
+  ['/planejamento/parametrizacao', 'Novo contrato'],
+  ['/planejamento/parametrizacao', 'Nova frente'],
+  ['/planejamento/parametrizacao', 'Novo serviço'],
+  ['/planejamento/parametrizacao', 'Novo equipamento'],
   ['/acompanhamento/conserva', 'Importar'],
   ['/acompanhamento/conserva', 'Lançar produção'],
   // demandas do cliente: o item e o atender só aparecem com uma demanda pendente (a mais urgente abre sozinha)
-  ['/acompanhamento/conserva/cadastro', 'Novo tipo de demanda'],
+  ['/planejamento/parametrizacao', 'Novo tipo de demanda'],
   ['/acompanhamento/conserva/demandas', 'Nova demanda'],
   ['/acompanhamento/conserva/demandas', 'Importar planilha'],
   ['/acompanhamento/conserva/demandas', 'Abrir o item', { exato: false }],
@@ -97,8 +97,8 @@ const CENARIOS = [
   // da frente
   ['/acompanhamento/conserva/mapa', 'Importar memória'],
   ['/acompanhamento/conserva/mapa', 'última execução em', { exato: false }],
-  ['/acompanhamento/conserva/cadastro', 'Ver a memória de ', { exato: false }],
-  ['/acompanhamento/conserva/cadastro', 'Editar a meta por dia de ', { exato: false }],
+  ['/planejamento/parametrizacao', 'Ver a memória de ', { exato: false }],
+  ['/planejamento/parametrizacao', 'Editar a meta por dia de ', { exato: false }],
   // lados e marcos de km de um eixo
   ['/planejamento/trechos', 'Lados e marcos de km de', { exato: false }],
   // só aparece em empresa com a integração do SIGA habilitada

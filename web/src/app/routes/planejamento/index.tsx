@@ -22,7 +22,7 @@ export function PlanejamentoIndex(): ReactNode {
   const modalidade = useModalidadeObra(obraId)
   const conserva = modalidade.data === 'conserva'
   useEffect(() => {
-    if (conserva) void navigate({ to: '/planejamento/trechos', replace: true })
+    if (conserva) void navigate({ to: '/planejamento/parametrizacao', replace: true })
   }, [conserva, navigate])
   if (conserva) return null
   if (obraId && modalidade.isLoading) return <PulseBlock h={256} className="m-5" />

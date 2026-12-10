@@ -293,8 +293,8 @@ o vínculo e os lançamentos de lá).
   lançamentos e toneladas. Em local longo, recorte com km_inicial/km_final ou peça faixas "com_lancamento".
 - **Telas da conserva no web**: Conserva › Lançamentos, Demandas, Programação, Diário (com a aba Envio ao diário
   quando a empresa tem o conector), Diagrama da rodovia (o diagrama, os pontos com mais repetição e os itens de demanda
-  pendentes agrupados pela distância), Fotos e mapa, Alertas e Cadastro (contratos, frentes, serviços, equipamentos, a
-  memória e a meta). Não há medição nem preço do contrato no sistema.
+  pendentes agrupados pela distância), Fotos e mapa e Alertas; Planejamento › Parametrização (contratos, frentes, serviços,
+  equipamentos, a memória e a meta, os tipos de demanda), Calendário e Locais. Não há medição nem preço do contrato no sistema.
 - **Estoque** (ferramenta estoque): tanques de material betuminoso ou de combustível e depósitos da obra, cada um
   num ponto do mapa. Combustível (recurso do grupo COMBUSTIVEL) só em tanque; o depósito guarda material.
   O saldo do tanque é em litros; o do depósito, na unidade do material. A leitura que ajusta é o ponto de partida:

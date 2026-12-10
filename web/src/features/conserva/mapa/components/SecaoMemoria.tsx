@@ -1,5 +1,5 @@
 /**
- * Memória de quantidades no Cadastro da conserva: por local e lado, a área (m² e ha), o número de faixas e o trecho
+ * Memória de quantidades na Parametrização da conserva: por local e lado, a área (m² e ha), o número de faixas e o trecho
  * de km; a importação da planilha; a visão por km (somente leitura); excluir a memória de um local; e a meta por dia
  * de cada frente, por lado (a que o mapa usa nos dias para completar).
  */

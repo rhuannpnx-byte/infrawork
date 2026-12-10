@@ -135,7 +135,8 @@ export function ProgramacaoSemanal(): ReactNode {
   )
   const semFrentes = !frentesQ.isLoading && cad.frentes.filter((f) => f.ativa).length === 0
   const motivoMontar =
-    motivoTravado ?? (semFrentes ? 'Cadastre as frentes em Conserva › Cadastro' : undefined)
+    motivoTravado ??
+    (semFrentes ? 'Cadastre as frentes em Planejamento › Parametrização' : undefined)
   const itensAnterior = anterior.data?.itens ?? 0
 
   // ── ações ──
@@ -442,7 +443,7 @@ export function ProgramacaoSemanal(): ReactNode {
               vazio={itens.length === 0}
               textoVazio={
                 semFrentes
-                  ? 'A obra não tem frentes de serviço ativas: cadastre-as em Conserva › Cadastro.'
+                  ? 'A obra não tem frentes de serviço ativas: cadastre-as em Planejamento › Parametrização.'
                   : `Nada programado na semana de ${rotuloSemana(inicio)}. Comece pela sugestão de onde cada um parou, copie a semana anterior ou acrescente os itens.`
               }
               acaoVazio={

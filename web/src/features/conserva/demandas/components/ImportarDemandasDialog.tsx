@@ -323,8 +323,8 @@ export function ImportarDemandasDialog({
             </p>
             {tipos.filter((t) => t.ativo).length === 0 ? (
               <p className="text-sm text-warn">
-                A obra não tem tipo de demanda ativo: cadastre um em Conserva › Cadastro antes de
-                importar.
+                A obra não tem tipo de demanda ativo: cadastre um em Planejamento › Parametrização
+                antes de importar.
               </p>
             ) : null}
             <div className="flex items-center gap-2">

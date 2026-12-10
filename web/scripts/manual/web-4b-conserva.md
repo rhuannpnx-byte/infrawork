@@ -20,7 +20,7 @@ A conserva é habilitada por empresa, pelo suporte do InfraWork. Sem ela, a opç
 
 1. **Modalidade.** Marque a obra como conserva (seção 10.2).
 2. **Rodovias.** Cadastre os eixos das rodovias em Planejamento › Locais, com o traçado, e dê a cada um os lados e os marcos de km (seção 10.3).
-3. **Cadastro.** Em Acompanhamento › Conserva › Cadastro, cadastre os contratos, os serviços com a forma de medir, as frentes de serviço e os equipamentos com o apelido usado no campo (seção 10.4).
+3. **Parametrização.** Em Planejamento › Parametrização, cadastre os contratos, os serviços com a forma de medir, as frentes de serviço e os equipamentos com o apelido usado no campo (seção 10.4).
 4. **Equipes e apontadores.** Cadastre as equipes da obra (seção 8.5) e libere a obra aos apontadores (seção 6.3).
 5. **Dia a dia.** A produção chega do aplicativo de campo ou é lançada no web; o escritório confere em **Lançamentos** (seção 10.5) e tira a planilha do contrato (seção 10.6).
 6. **Demandas.** Cadastre os tipos de demanda, registre ou importe os pedidos do cliente e acompanhe os prazos; o campo atende pelo aplicativo (seção 10.7).
@@ -28,7 +28,7 @@ A conserva é habilitada por empresa, pelo suporte do InfraWork. Sem ela, a opç
 8. **Diário.** Monte e aprove o diário de obra de cada dia (seção 10.9).
 9. **Diagrama da rodovia.** Acompanhe a cobertura e a repetição do serviço ao longo de cada rodovia (seção 10.10).
 
-A página **Cadastro** tem ao lado o quadro **O que falta para lançar**, com as etapas da obra de conserva: contratos e frentes de serviço, serviços e forma de medir, equipes, locais com eixo e lados, equipamentos, tipos de demanda, apontadores e produção lançada. Cada etapa diz o que falta e leva à tela onde se resolve, pelo botão [[Resolver]].
+A página **Parametrização** tem ao lado o quadro **O que falta para lançar**, com as etapas da obra de conserva: contratos e frentes de serviço, serviços e forma de medir, equipes, locais com eixo e lados, equipamentos, tipos de demanda, apontadores e produção lançada. Cada etapa diz o que falta e leva à tela onde se resolve, pelo botão [[Resolver]].
 
 ## Marcar a obra como conserva
 
@@ -40,7 +40,7 @@ A modalidade é definida pelo administrador, nos dados da obra:
 
 ![Modalidade da obra nos dados da obra](conserva-modalidade.jpg)
 
-Com a obra em conserva, o menu mostra só o que ela usa. O Orçamento sai do menu. O Planejamento fica com **Locais** e **Calendário**. O Acompanhamento ganha o grupo **Conserva**, com as páginas **Lançamentos**, **Demandas**, **Programação**, **Diário**, **Diagrama da rodovia**, **Fotos e mapa**, **Alertas** e **Cadastro**, e mantém **Equipes e encarregados** em Administração. Ao abrir o Acompanhamento, a obra de conserva abre em **Lançamentos**.
+Com a obra em conserva, o menu mostra só o que ela usa. O Orçamento sai do menu. O Planejamento fica com **Parametrização**, **Calendário** e **Locais**, e abre na Parametrização. O Acompanhamento ganha o grupo **Conserva**, com as páginas **Lançamentos**, **Demandas**, **Programação**, **Diário**, **Diagrama da rodovia**, **Fotos e mapa** e **Alertas**, e mantém **Equipes e encarregados** em Administração. Ao abrir o Acompanhamento, a obra de conserva abre em **Lançamentos**.
 
 ## Rodovias: lados e marcos de km
 
@@ -70,11 +70,11 @@ O mapa mostra os marcos sobre o traçado, e a lista abaixo dele traz o km, a dis
 Os marcos precisam do traçado do eixo. Sem o mapa vinculado, a janela pede para vincular o mapa antes de importar os marcos.
 :::
 
-## Cadastro da conserva
+## Parametrização da conserva
 
-Em **Acompanhamento › Conserva › Cadastro** ficam os contratos, as frentes de serviço, os serviços, os equipamentos, a memória de quantidades e os tipos de demanda da obra. O administrador e o engenheiro alteram o cadastro; o apoio só consulta. O botão [[Locais (rodovias, lados e marcos)]] leva à página de locais.
+Em **Planejamento › Parametrização** ficam os contratos, as frentes de serviço, os serviços, os equipamentos, a memória de quantidades e os tipos de demanda da obra. Na obra de conserva, essa página substitui a parametrização dos serviços das demais obras. O administrador e o engenheiro alteram a parametrização; o apoio só consulta. O botão [[Locais (rodovias, lados e marcos)]] leva à página de locais.
 
-![Cadastro da conserva: contratos, frentes de serviço e serviços](conserva-cadastro.jpg)
+![Parametrização da conserva: contratos, frentes de serviço e serviços](conserva-cadastro.jpg)
 
 ### Contratos
 
@@ -222,7 +222,7 @@ A página fica em **Acompanhamento › Conserva › Demandas**. Quem lança na o
 
 ### Tipos de demanda e prazos
 
-Cada obra tem os seus tipos de demanda, cadastrados em **Conserva › Cadastro › Tipos de demanda**:
+Cada obra tem os seus tipos de demanda, cadastrados em **Planejamento › Parametrização › Tipos de demanda**:
 
 1. Clique em [[Novo tipo de demanda]].
 2. Informe o **Nome curto**, como "Ocorrência", e o **Prazo (horas)**, como 24 para um pedido com prazo de 24 h. Vazio, o tipo não tem prazo padrão.
@@ -491,7 +491,7 @@ Clique numa faixa para ver o detalhe de cada lado: o executado, o % coberto, a m
 
 ### Memória de quantidades e meta por dia
 
-A **memória de quantidades** é a área de cada faixa de km em cada lado da rodovia, como a área roçável entre a pista e a cerca. Ela é a base do % coberto e dos dias para completar. Fica em **Conserva › Cadastro › Memória de quantidades**, por local e lado, com a área, o número de faixas e o trecho de km.
+A **memória de quantidades** é a área de cada faixa de km em cada lado da rodovia, como a área roçável entre a pista e a cerca. Ela é a base do % coberto e dos dias para completar. Fica em **Planejamento › Parametrização › Memória de quantidades**, por local e lado, com a área, o número de faixas e o trecho de km.
 
 ![Memória de quantidades e meta por dia das frentes](conserva-memoria.jpg)
 

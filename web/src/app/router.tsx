@@ -206,10 +206,6 @@ const AcompanhamentoConservaPage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/conserva'),
   'AcompanhamentoConservaPage'
 )
-const AcompanhamentoConservaCadastroPage = lazyRouteComponent(
-  () => import('@/app/routes/acompanhamento/conserva'),
-  'AcompanhamentoConservaCadastroPage'
-)
 const AcompanhamentoConservaDemandasPage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/conserva'),
   'AcompanhamentoConservaDemandasPage'
@@ -586,9 +582,12 @@ function buildRouteTree() {
       component: AcompanhamentoConservaPage
     }),
     createRoute({
+      // o cadastro da conserva virou a Parametrização do Planejamento: o endereço antigo abre nela
       getParentRoute: () => acompanhamentoLayout,
       path: 'conserva/cadastro',
-      component: AcompanhamentoConservaCadastroPage
+      beforeLoad: () => {
+        throw redirect({ to: '/planejamento/parametrizacao' })
+      }
     }),
     createRoute({
       getParentRoute: () => acompanhamentoLayout,

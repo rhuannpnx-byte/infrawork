@@ -52,7 +52,7 @@ O painel **O que falta nesta obra** percorre as etapas da implantação, da plan
 
 ## Parametrização dos serviços
 
-Em **Planejamento › Parametrização** você define como cada serviço será lançado em campo. Faça isso antes de montar o cronograma e de levar os apontadores a campo.
+Em **Planejamento › Parametrização** você define como cada serviço será lançado em campo. Faça isso antes de montar o cronograma e de levar os apontadores a campo. Na obra de conserva, esta página traz a parametrização da conserva: contratos, frentes, serviços, equipamentos, memória de quantidades e tipos de demanda (seção 10.4).
 
 ![Parametrização dos serviços](parametrizacao.jpg)
 

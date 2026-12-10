@@ -184,7 +184,8 @@ export function DemandaDialog({
   // validação
   const errosCab: Record<string, string> = {}
   if (!cab.tipo_id)
-    errosCab.tipo = 'Escolha o tipo da demanda (cadastre os tipos em Conserva › Cadastro).'
+    errosCab.tipo =
+      'Escolha o tipo da demanda (cadastre os tipos em Planejamento › Parametrização).'
   if (!cab.numero.trim()) errosCab.numero = 'Informe o número da demanda.'
   if (!cab.recebida) errosCab.recebida = 'Informe quando a demanda chegou.'
   const errosItem = (i: ItemForm): Record<string, string> => {

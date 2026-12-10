@@ -35,7 +35,7 @@ export function SecaoTiposDemanda({ obraId, ro }: { obraId: string; ro: boolean 
   const salvar = useSalvarTiposDemanda()
   const confirm = useConfirm()
   const [dialogo, setDialogo] = useState<{ tipo: TipoDemandaComUso | null } | null>(null)
-  const motivoRo = ro ? 'Só quem planeja a obra altera o cadastro' : undefined
+  const motivoRo = ro ? 'Só quem planeja a obra altera a parametrização' : undefined
   const lista = tipos.data ?? []
 
   const excluir = async (t: TipoDemandaComUso): Promise<void> => {
