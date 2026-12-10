@@ -453,8 +453,8 @@ export function MapaRodovia({ embutido }: { embutido: FiltroDoDashboard }): Reac
               tamanho="sm"
               titulo={
                 m.totais.area_memoria_m2
-                  ? 'A área da memória dentro do executado, sobre a área da memória'
-                  : 'Sem memória de quantidades: a extensão executada sobre a extensão dos lados'
+                  ? 'A área prevista dentro do executado, sobre a área prevista nas quantidades'
+                  : 'Sem quantidades no local: a extensão executada sobre a extensão dos lados'
               }
             >
               <span className="text-xs">
@@ -539,7 +539,7 @@ export function MapaRodovia({ embutido }: { embutido: FiltroDoDashboard }): Reac
                   />
                   {!m.faixas.some((f) => f.lados.some((c) => c.area_memoria_m2 != null)) ? (
                     <p className="text-xs text-text-muted">
-                      O local não tem memória de quantidades
+                      O local não tem quantidades
                       {podePlanejar ? ' (importe em Planejamento › Locais e serviços)' : ''}: o %
                       coberto é a extensão executada de cada faixa.
                     </p>

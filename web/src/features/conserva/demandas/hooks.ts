@@ -302,6 +302,13 @@ export function useSalvarDemanda(): ReturnType<
   })
 }
 
+/** O número da demanda (a avulsa ganha o da obra, AAAA-NNNN, ao ser criada). */
+export async function numeroDaDemanda(id: string): Promise<string | null> {
+  const { data, error } = await supabase.from('demanda').select('numero').eq('id', id).maybeSingle()
+  if (error) return null
+  return (data as { numero: string } | null)?.numero ?? null
+}
+
 export function useImportarDemandas(): ReturnType<
   typeof useMutation<DemandasImportacaoResultado, Error, { obra_id: string; lote: DemandasLote }>
 > {

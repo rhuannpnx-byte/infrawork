@@ -1,7 +1,9 @@
 /**
- * Nova demanda (o pedido que chega por mensagem) ou edição de uma demanda: tipo, número, quem mandou, quando chegou,
- * prazo e os itens (local, km, lado, elemento, ação, detalhe, prazo próprio, equipe ou frente e a foto de evidência).
- * Grava por `demanda_salvar`, numa transação; na edição só vai o que mudou.
+ * Nova demanda (o pedido que chega por mensagem) ou edição de uma demanda: tipo, quem mandou, quando chegou, prazo e os
+ * itens (equipe, serviço, local, km, um ou mais lados, elemento, ação, detalhe, prazo próprio e a foto de evidência).
+ * A demanda nova ganha o número da obra (AAAA-NNNN) ao ser criada. Na obra montada pelo organograma, cada item vai para
+ * uma equipe e pede um serviço do pacote do tipo dela (o que ela lança no app). Grava por `demanda_salvar`, numa
+ * transação; na edição só vai o que mudou.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -25,6 +27,7 @@ import { Select } from '@/components/ui/select'
 import { parseNumero } from '@/lib/format'
 import { numeroParaCampo } from '@/lib/mascara/numero'
 import { contar, rotuloDemandaItemSituacao, rotuloLado } from '@/lib/rotulos'
+import { servicosDoItem } from '@/lib/xlsx/demandas/montar'
 import { posicaoDoKm } from '@/lib/xlsx/conserva/layouts'
 import { momentoLocal } from '@/lib/xlsx/demandas/montar'
 import { LADOS, type Lado } from '@/types/conserva'
@@ -37,7 +40,7 @@ import type {
 } from '@/types/demandas'
 import { obraTemOrganograma, opcoesDeEquipe, type EquipeDaObra } from '../equipes-da-obra'
 import { descartarArquivos, subirArquivos } from '../fotos'
-import { carregarItens, useSalvarDemanda, type TipoDemandaComUso } from '../hooks'
+import { carregarItens, numeroDaDemanda, useSalvarDemanda, type TipoDemandaComUso } from '../hooks'
 import { agoraCampoDataHora, paraCampoDataHora } from '../prazo'
 import { kmDoItem, type NumeracaoDoLocal } from '../resposta'
 import { AREA_TEXTO } from './AtenderDialog'
@@ -48,6 +51,23 @@ export interface LocalDoForm extends NumeracaoDoLocal {
   lado_rotulos?: Partial<Record<Lado, string>> | null
 }
 
+/** O tipo de equipe (frente) com o pacote de serviços. */
+export interface TipoDoForm {
+  id: string
+  nome: string
+  servicos?: { item_orcamentario_id: string; rotulo: string | null }[]
+}
+
+/** Um serviço da obra (o que a equipe lança no app). */
+export interface ServicoDoForm {
+  id: string
+  descricao: string
+  unidade: string | null
+}
+
+const MARCA =
+  'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded border border-border-strong bg-bg-panel px-2 text-sm text-text has-[:checked]:border-accent-line has-[:checked]:bg-accent-glow has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60'
+
 interface ItemForm {
   chave: string
   id?: string
@@ -56,11 +76,11 @@ interface ItemForm {
   fotosEvidencia?: number
   kmComoVeio?: string | null
   remover?: boolean
-  grupo: string
   equipe_id: string
   frente_id: string
+  servico_id: string
   trecho_id: string
-  lado: '' | Lado
+  lados: Lado[]
   km_ini: string
   km_fim: string
   elemento: string
@@ -72,11 +92,11 @@ interface ItemForm {
 
 const novoItem = (base?: Partial<ItemForm>): ItemForm => ({
   chave: crypto.randomUUID(),
-  grupo: '',
   equipe_id: '',
   frente_id: '',
+  servico_id: '',
   trecho_id: '',
-  lado: '',
+  lados: [],
   km_ini: '',
   km_fim: '',
   elemento: '',
@@ -89,11 +109,11 @@ const novoItem = (base?: Partial<ItemForm>): ItemForm => ({
 
 /** Os campos do item que a edição compara com o que veio do banco. */
 type CampoItem =
-  | 'grupo'
   | 'equipe_id'
   | 'frente_id'
+  | 'servico_id'
   | 'trecho_id'
-  | 'lado'
+  | 'lados'
   | 'km_ini'
   | 'km_fim'
   | 'elemento'
@@ -108,6 +128,7 @@ export function DemandaDialog({
   locais,
   equipes,
   frentes,
+  servicos,
   onClose
 }: {
   obra: { id: string; empresa_id: string }
@@ -116,10 +137,12 @@ export function DemandaDialog({
   tipos: TipoDemandaComUso[]
   locais: LocalDoForm[]
   equipes: EquipeDaObra[]
-  frentes: { id: string; nome: string }[]
+  frentes: TipoDoForm[]
+  servicos: ServicoDoForm[]
   onClose: () => void
 }): ReactNode {
   const salvar = useSalvarDemanda()
+  const organograma = obraTemOrganograma(equipes)
   const itensBanco = useQuery({
     queryKey: ['conserva', 'demandas', 'itens-da-demanda', demanda?.id],
     enabled: !!demanda,
@@ -138,11 +161,11 @@ export function DemandaDialog({
             producoes: i.producoes,
             fotosEvidencia: i.fotos_evidencia,
             kmComoVeio: i.km_texto,
-            grupo: i.grupo ?? '',
             equipe_id: i.equipe_id ?? '',
             frente_id: i.frente_id ?? '',
+            servico_id: i.item_orcamentario_id ?? '',
             trecho_id: i.trecho_id ?? '',
-            lado: i.lado ?? '',
+            lados: i.lados?.length ? i.lados : i.lado ? [i.lado] : [],
             km_ini: numeroParaCampo(km.ini, 3),
             km_fim: numeroParaCampo(km.fim, 3),
             elemento: i.elemento ?? '',
@@ -157,7 +180,6 @@ export function DemandaDialog({
   const cab0 = useMemo(
     () => ({
       tipo_id: demanda?.tipo_id ?? ativos[0]?.id ?? '',
-      numero: demanda?.numero ?? '',
       origem: demanda?.origem ?? '',
       recebida: demanda ? paraCampoDataHora(demanda.recebida_em) : agoraCampoDataHora(),
       prazo: demanda ? paraCampoDataHora(demanda.prazo_em) : '',
@@ -187,11 +209,18 @@ export function DemandaDialog({
   if (!cab.tipo_id)
     errosCab.tipo =
       'Escolha o tipo da demanda (cadastre os tipos em Planejamento › Parametrização).'
-  if (!cab.numero.trim()) errosCab.numero = 'Informe o número da demanda.'
   if (!cab.recebida) errosCab.recebida = 'Informe quando a demanda chegou.'
   const errosItem = (i: ItemForm): Record<string, string> => {
     const r: Record<string, string> = {}
     if (i.remover) return r
+    if (organograma && !i.equipe_id) r.equipe_id = 'Escolha a equipe que vai atender.'
+    if (organograma && !i.servico_id) r.servico_id = 'Escolha o serviço.'
+    else if (
+      i.servico_id &&
+      i.equipe_id &&
+      !servicosDoItem(i.equipe_id, equipes, frentes, servicos).some((s) => s.id === i.servico_id)
+    )
+      r.servico_id = 'O serviço não é do tipo da equipe: escolha outro.'
     if (!i.elemento.trim() && !i.acao.trim() && !i.detalhe.trim())
       r.elemento = 'Diga o elemento, a ação ou o detalhe do item.'
     const ini = i.km_ini.trim() ? parseNumero(i.km_ini) : null
@@ -211,8 +240,8 @@ export function DemandaDialog({
         if (p < -0.005 || (comp > 0 && p > comp + 0.005)) r[k] = `Fora do local ${local.nome}.`
       }
     }
-    if (i.lado && !(local?.lado_rotulos && i.lado in local.lado_rotulos))
-      r.lado = 'O local não tem esse lado.'
+    if (i.lados.some((l) => !(local?.lado_rotulos && l in local.lado_rotulos)))
+      r.lados = 'O local não tem esse lado.'
     return r
   }
   const vivos = itens.filter((i) => !i.remover)
@@ -225,16 +254,17 @@ export function DemandaDialog({
     fotos: DemandaFotoEntrada[]
   ): DemandaItemEntrada | null => {
     if (i.remover) return i.id ? { id: i.id, remover: true } : null
-    const mudou = (k: CampoItem): boolean => !o || o[k] !== i[k]
+    const mudou = (k: CampoItem): boolean =>
+      !o || (k === 'lados' ? o.lados.join() !== i.lados.join() : o[k] !== i[k])
     const out: DemandaItemEntrada = i.id ? { id: i.id } : {}
     const texto = (v: string): string | null => v.trim() || null
-    if (mudou('grupo')) out.grupo = texto(i.grupo)
     if (mudou('equipe_id')) out.equipe_id = i.equipe_id || null
-    if (mudou('frente_id')) out.frente_id = i.frente_id || null
-    const posMudou = mudou('trecho_id') || mudou('km_ini') || mudou('km_fim') || mudou('lado')
+    if (mudou('frente_id') && !organograma) out.frente_id = i.frente_id || null
+    if (mudou('servico_id')) out.item_orcamentario_id = i.servico_id || null
+    const posMudou = mudou('trecho_id') || mudou('km_ini') || mudou('km_fim') || mudou('lados')
     if (posMudou) {
       out.trecho_id = i.trecho_id || null
-      out.lado = i.lado || null
+      out.lados = i.lados
       const ini = i.km_ini.trim() ? parseNumero(i.km_ini) : null
       const fim = i.km_fim.trim() ? parseNumero(i.km_fim) : null
       if (ini != null) {
@@ -285,7 +315,6 @@ export function DemandaDialog({
         ? {
             id: demanda.id,
             ...(cab.tipo_id !== cab0.tipo_id ? { tipo_id: cab.tipo_id } : {}),
-            ...(cab.numero.trim() !== cab0.numero ? { numero: cab.numero.trim() } : {}),
             ...(cab.origem !== cab0.origem ? { origem: cab.origem.trim() || null } : {}),
             ...(cab.recebida !== cab0.recebida ? { recebida_em: momentoLocal(cab.recebida) } : {}),
             ...(cab.prazo !== cab0.prazo
@@ -298,19 +327,17 @@ export function DemandaDialog({
           }
         : {
             tipo_id: cab.tipo_id,
-            numero: cab.numero.trim(),
             origem: cab.origem.trim() || null,
             recebida_em: momentoLocal(cab.recebida),
             prazo_em: cab.prazo ? momentoLocal(cab.prazo) : null,
             descricao: cab.descricao.trim() || null,
             itens: itensEntrada
           }
-      await salvar.mutateAsync({ obra_id: obra.id, dados })
+      const id = await salvar.mutateAsync({ obra_id: obra.id, dados })
       const tipoNome = tipos.find((t) => t.id === cab.tipo_id)?.nome ?? ''
+      const numero = demanda ? demanda.numero : await numeroDaDemanda(id)
       toast.success(
-        demanda
-          ? `${tipoNome} ${cab.numero.trim()} salva.`
-          : `${tipoNome} ${cab.numero.trim()} criada.`
+        `${[tipoNome, numero].filter(Boolean).join(' ')} ${demanda ? 'salva' : 'criada'}.`
       )
       onClose()
     } catch (x) {
@@ -339,6 +366,7 @@ export function DemandaDialog({
           <DialogDescription>
             O pedido do cliente com prazo. Sem prazo na demanda nem no item, vale a chegada mais o
             prazo do tipo.
+            {demanda ? null : ' O número da demanda é dado ao criar (ano e sequência da obra).'}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="min-h-0 flex-1 space-y-4 overflow-y-auto">
@@ -358,14 +386,6 @@ export function DemandaDialog({
                   </option>
                 ))}
               </Select>
-            </Campo>
-            <Campo rotulo="Número" obrigatorio erro={ec('numero')}>
-              <Input
-                value={cab.numero}
-                maxLength={60}
-                onChange={(e) => setCab({ ...cab, numero: e.target.value })}
-                placeholder="Ex.: 23112026"
-              />
             </Campo>
             <Campo rotulo="Quem mandou">
               <Input
@@ -415,9 +435,9 @@ export function DemandaDialog({
                   setItens((l) => [
                     ...l,
                     novoItem({
-                      grupo: ultimo?.grupo ?? '',
                       equipe_id: ultimo?.equipe_id ?? '',
                       frente_id: ultimo?.frente_id ?? '',
+                      servico_id: ultimo?.servico_id ?? '',
                       trecho_id: ultimo?.trecho_id ?? ''
                     })
                   ])
@@ -448,6 +468,7 @@ export function DemandaDialog({
                 locais={locais}
                 equipes={equipes}
                 frentes={frentes}
+                servicos={servicos}
                 ocupado={ocupado}
                 aoMudar={(p) => mudar(i.chave, p)}
                 aoTirar={() =>
@@ -484,6 +505,7 @@ function ItemCampos({
   locais,
   equipes,
   frentes,
+  servicos,
   ocupado,
   aoMudar,
   aoTirar
@@ -493,7 +515,8 @@ function ItemCampos({
   erros: Record<string, string>
   locais: LocalDoForm[]
   equipes: EquipeDaObra[]
-  frentes: { id: string; nome: string }[]
+  frentes: TipoDoForm[]
+  servicos: ServicoDoForm[]
   ocupado: boolean
   aoMudar: (p: Partial<ItemForm>) => void
   aoTirar: () => void
@@ -503,6 +526,20 @@ function ItemCampos({
   const opcoesEquipe = useMemo(() => opcoesDeEquipe(equipes, frentes), [equipes, frentes])
   const local = locais.find((l) => l.id === i.trecho_id)
   const lados = local?.lado_rotulos ? LADOS.filter((l) => l in local.lado_rotulos!) : []
+  const opcoesServico = useMemo(
+    () => servicosDoItem(i.equipe_id, equipes, frentes, servicos),
+    [i.equipe_id, equipes, frentes, servicos]
+  )
+  const trocarEquipe = (equipe_id: string): void => {
+    const doTipo = servicosDoItem(equipe_id, equipes, frentes, servicos)
+    const servico_id = doTipo.some((s) => s.id === i.servico_id)
+      ? i.servico_id
+      : doTipo.length === 1
+        ? doTipo[0]!.id
+        : ''
+    aoMudar({ equipe_id, servico_id })
+  }
+  const idLados = `demanda-item-${i.chave}-lados`
   const travado = !!i.id && (i.situacao !== 'aberto' || (i.producoes ?? 0) > 0)
   if (i.remover)
     return (
@@ -538,19 +575,42 @@ function ItemCampos({
         </IconButton>
       </legend>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Campo rotulo="Grupo" dica="A quem o pedido foi endereçado, como veio.">
-          <Input
-            value={i.grupo}
-            maxLength={120}
-            onChange={(e) => aoMudar({ grupo: e.target.value })}
-          />
-        </Campo>
-        <Campo rotulo="Equipe" dica={organograma ? 'O tipo do serviço sai da equipe.' : undefined}>
-          <Select value={i.equipe_id} onChange={(e) => aoMudar({ equipe_id: e.target.value })}>
-            <option value="">Sem equipe</option>
+        <Campo
+          rotulo="Equipe"
+          obrigatorio={organograma}
+          erro={erros.equipe_id}
+          dica={organograma ? 'A equipe que vai atender: o item aparece no app dela.' : undefined}
+        >
+          <Select value={i.equipe_id} onChange={(e) => trocarEquipe(e.target.value)}>
+            <option value="">{organograma ? 'Escolha a equipe' : 'Sem equipe'}</option>
             {opcoesEquipe.map((q) => (
               <option key={q.id} value={q.id}>
                 {q.rotulo}
+              </option>
+            ))}
+          </Select>
+        </Campo>
+        <Campo
+          rotulo="Serviço"
+          obrigatorio={organograma}
+          erro={erros.servico_id}
+          className={organograma ? 'sm:col-span-2' : undefined}
+          dica={
+            organograma && !i.equipe_id
+              ? 'Escolha a equipe: os serviços são os do tipo dela.'
+              : undefined
+          }
+        >
+          <Select
+            value={i.servico_id}
+            onChange={(e) => aoMudar({ servico_id: e.target.value })}
+            disabled={organograma && !i.equipe_id}
+            title={organograma && !i.equipe_id ? 'Escolha a equipe antes' : undefined}
+          >
+            <option value="">{organograma ? 'Escolha o serviço' : 'Sem serviço'}</option>
+            {opcoesServico.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.rotulo}
               </option>
             ))}
           </Select>
@@ -568,11 +628,11 @@ function ItemCampos({
           </Campo>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Campo rotulo="Local" className="col-span-2 sm:col-span-1">
           <Select
             value={i.trecho_id}
-            onChange={(e) => aoMudar({ trecho_id: e.target.value, lado: '' })}
+            onChange={(e) => aoMudar({ trecho_id: e.target.value, lados: [] })}
           >
             <option value="">Sem local</option>
             {locais.map((l) => (
@@ -604,28 +664,48 @@ function ItemCampos({
             className="text-right tabular"
           />
         </Campo>
-        <Campo rotulo="Lado" erro={erros.lado}>
-          <Select
-            value={i.lado}
-            onChange={(e) => aoMudar({ lado: e.target.value as '' | Lado })}
-            disabled={lados.length === 0}
-            title={
-              lados.length === 0
-                ? i.trecho_id
-                  ? 'O local não tem lados cadastrados'
-                  : 'Escolha o local antes'
-                : undefined
-            }
-          >
-            <option value="">Sem lado</option>
-            {lados.map((l) => (
-              <option key={l} value={l}>
-                {rotuloLado(l, local?.lado_rotulos)}
-              </option>
-            ))}
-          </Select>
-        </Campo>
       </div>
+      <fieldset
+        className="space-y-1"
+        aria-describedby={erros.lados ? `${idLados}-erro` : undefined}
+      >
+        <legend className="text-sm font-medium text-text">Lados</legend>
+        {lados.length ? (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {lados.map((l) => (
+              <label key={l} className={MARCA}>
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-[var(--accent)]"
+                  checked={i.lados.includes(l)}
+                  onChange={(e) =>
+                    aoMudar({
+                      lados: e.target.checked
+                        ? LADOS.filter((x) => x === l || i.lados.includes(x))
+                        : i.lados.filter((x) => x !== l)
+                    })
+                  }
+                />
+                {rotuloLado(l, local?.lado_rotulos)}
+              </label>
+            ))}
+            <span className="self-center text-xs text-text-muted">
+              Marque todos os lados do pedido: é um item só.
+            </span>
+          </div>
+        ) : (
+          <p className="text-xs text-text-muted">
+            {i.trecho_id
+              ? 'O local não tem lados cadastrados.'
+              : 'Escolha o local para ver os lados.'}
+          </p>
+        )}
+        {erros.lados ? (
+          <span id={`${idLados}-erro`} role="alert" className="text-xs font-medium text-danger">
+            {erros.lados}
+          </span>
+        ) : null}
+      </fieldset>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Campo rotulo="Elemento" erro={erros.elemento}>
           <Input

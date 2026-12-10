@@ -35,7 +35,7 @@ import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { usePermissao } from '@/hooks/usePermissao'
 import type { DemandaItemVista, DemandaResumo } from '@/types/demandas'
-import { useFrentes } from '../../hooks'
+import { useFrentes, useServicosConserva } from '../../hooks'
 import { exportarResposta } from '../exportar-resposta'
 import {
   useDemandas,
@@ -116,8 +116,14 @@ export function PainelDemandas(): ReactNode {
   const { data: equipes = [] } = useEquipes(obraId)
   const frentesQ = useFrentes(obraId)
   const frentes = useMemo(
-    () => (frentesQ.data ?? []).map((f) => ({ id: f.id, nome: f.nome })),
+    () => (frentesQ.data ?? []).map((f) => ({ id: f.id, nome: f.nome, servicos: f.servicos })),
     [frentesQ.data]
+  )
+  const servicosQ = useServicosConserva(obraId)
+  const servicos = useMemo(
+    () =>
+      (servicosQ.data ?? []).map((s) => ({ id: s.id, descricao: s.descricao, unidade: s.unidade })),
+    [servicosQ.data]
   )
   const confirm = useConfirm()
   const excluir = useExcluirDemanda()
@@ -693,6 +699,7 @@ export function PainelDemandas(): ReactNode {
           locais={locais}
           equipes={equipes}
           frentes={frentes}
+          servicos={servicos}
           podePlanejar={podePlanejar}
           agora={agora}
           aoEditarDemanda={(id) => {
@@ -721,6 +728,7 @@ export function PainelDemandas(): ReactNode {
           locais={locais}
           equipes={equipes}
           frentes={frentes}
+          servicos={servicos}
           onClose={() => setDialogo(null)}
         />
       ) : null}
@@ -731,6 +739,7 @@ export function PainelDemandas(): ReactNode {
           locais={locais}
           equipes={equipes}
           frentes={frentes}
+          servicos={servicos}
           open
           onOpenChange={(o) => !o && setDialogo(null)}
         />

@@ -58,6 +58,8 @@ export interface DemandaDaSessao {
   posicaoInicioM: number | null
   posicaoFimM: number | null
   lado: LadoChave | null
+  /** o serviço que o item pede: a sessão já abre o formulário dele */
+  servicoId?: string | null
   /** os lançamentos feitos nesta sessão (ligados ao item ao finalizar) */
   producaoIds: string[]
 }

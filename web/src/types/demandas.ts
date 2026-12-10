@@ -69,7 +69,12 @@ export interface DemandaItem {
   equipe_id: string | null
   frente_id: string | null
   trecho_id: string | null
+  /** o lado quando o item tem um só (os lados ficam em `lados`) */
   lado: Lado | null
+  /** os lados do item: "podar dos dois lados neste ponto" é um item só */
+  lados: Lado[]
+  /** o serviço que o item pede (do pacote do tipo da equipe) */
+  item_orcamentario_id: string | null
   /** metros internos do local; sem a final = um ponto */
   posicao_inicio_m: number | null
   posicao_fim_m: number | null
@@ -107,8 +112,10 @@ export interface DemandaItemVista extends DemandaItem {
   frente_nome: string | null
   trecho_nome: string | null
   trecho_tipo: 'eixo' | 'area' | null
-  /** o nome do lado no local ("Sul") */
+  /** os nomes dos lados no local ("Sul", "Sul e Norte") */
   lado_rotulo: string | null
+  servico_nome: string | null
+  servico_unidade: string | null
   prazo_efetivo: string | null
   prazo_origem: DemandaPrazoOrigem | null
   /** pendente com o prazo antes de agora */
@@ -179,7 +186,12 @@ export interface DemandaItemEntrada {
   equipe_id?: string | null
   frente_id?: string | null
   trecho_id?: string | null
+  /** o formato antigo (um lado); prefira `lados` */
   lado?: Lado | null
+  /** códigos (LD, CC, LE) ou os nomes dos lados no local */
+  lados?: Lado[] | string | null
+  /** o serviço do item; na obra do organograma, obrigatório e do pacote do tipo da equipe */
+  item_orcamentario_id?: string | null
   posicao_inicio_m?: number | null
   posicao_fim_m?: number | null
   /** km na unidade do local: o banco converte pela numeração do local (quando não vem a posição) */
@@ -207,6 +219,7 @@ export interface DemandaEntrada {
   tipo_id?: string
   /** o nome curto do tipo, no lugar do tipo_id */
   tipo?: string
+  /** vazio na demanda avulsa: o banco dá o número da obra (AAAA-NNNN) */
   numero?: string
   descricao?: string | null
   origem?: string | null

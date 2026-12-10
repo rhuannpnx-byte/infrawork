@@ -24,9 +24,11 @@ describe('menu por modalidade da obra', () => {
     const m = menu('conserva')
     expect(Object.keys(m)).not.toContain('orcamento')
     expect(m.planejamento).toEqual({
-      ROTINAS: ['Demandas', 'Programação'],
-      CONFIGURAÇÃO: ['Calendário', 'Locais e serviços', 'Parametrização']
+      CONFIGURAÇÃO: ['Calendário', 'Locais e serviços', 'Parametrização'],
+      ROTINAS: ['Demandas', 'Programação']
     })
+    // de cima para baixo, na ordem em que a obra se monta: a configuração antes das rotinas
+    expect(Object.keys(m.planejamento)).toEqual(['CONFIGURAÇÃO', 'ROTINAS'])
     expect(m.acompanhamento).toEqual({
       CONSERVA: ['Dashboard', 'Lançamentos', 'Diário', 'Fotos e mapa', 'Alertas'],
       ADMINISTRAÇÃO: ['Vínculo com o SIGA', 'Lançamentos no SIGA']

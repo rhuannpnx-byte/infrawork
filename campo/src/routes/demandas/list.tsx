@@ -292,7 +292,11 @@ function CartaoDoItem({ x, agora, onClick }: { x: ItemNoAparelho; agora: number;
         </div>
         <p className="mt-1 font-medium text-on-surface">{oQueFazer(i) ?? 'Sem descrição'}</p>
         <p className="text-sm text-on-surface-dim">{ondeFica(i) ?? 'Local não informado'}</p>
-        {grupo && <p className="text-xs text-on-surface-dim">{grupo}</p>}
+        {(grupo || i.servico_nome) && (
+          <p className="text-xs text-on-surface-dim">
+            {[i.servico_nome, grupo].filter(Boolean).join(' · ')}
+          </p>
+        )}
         <div className="mt-1 flex flex-wrap items-center gap-2">
           {x.situacao === 'em_atendimento' && (
             <span className="selo bg-info/15 text-info">{NOME_DA_SITUACAO.em_atendimento}</span>

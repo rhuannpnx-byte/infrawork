@@ -276,6 +276,7 @@ export function DemandaItemRoute() {
             {i.origem && <Linha rotulo="De" valor={i.origem} />}
             {grupoDoItem(i) && <Linha rotulo="Para" valor={grupoDoItem(i)!} />}
             {i.frente_nome && <Linha rotulo="Frente" valor={i.frente_nome} />}
+            {i.servico_nome && <Linha rotulo="Serviço" valor={i.servico_nome} />}
           </dl>
         </section>
 

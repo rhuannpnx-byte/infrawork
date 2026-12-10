@@ -1,5 +1,6 @@
 // Sessão do navegador para os roteiros de tela: abre o web, entra e grava o escopo (empresa e obra).
 //   E2E_EMAIL=… E2E_PASSWORD=… E2E_EMPRESA_ID=… E2E_OBRA_ID=… [E2E_URL=http://localhost:5174]
+import ExcelJS from 'exceljs'
 import { chromium } from 'playwright'
 
 export const URL_BASE = process.env.E2E_URL ?? 'http://localhost:5174'
@@ -94,5 +95,61 @@ export const ESTADOS = {
     await aba.click()
     await page.waitForTimeout(600)
     return true
-  }
+  },
+  // importação de demandas com a árvore montada: uma planilha de TRO pequena, gerada aqui (duas abas, três itens)
+  'importar-demandas': async (page) => {
+    const botao = page.getByRole('button', { name: 'Importar planilha', exact: true }).first()
+    if (!(await botao.count()) || !(await botao.isEnabled().catch(() => false))) return false
+    await botao.click()
+    const wb = new ExcelJS.Workbook()
+    const cab = ['RODOVIA', 'SENTIDO', 'KM INICIAL', 'ELEMENTO', 'AÇÃO', 'Nº TRO', 'DATA LIMITE']
+    const abas = {
+      'Equipe Roçada': [['BR 060', 'NORTE', 165.2, 'VEGETAÇÃO', 'ROÇAR', 91000001, '20/12/2026']],
+      'Equipe Poda': [
+        ['BR 060', 'SUL', 170.4, 'ÁRVORE', 'PODAR', 91000001, '20/12/2026'],
+        ['BR 060', 'CC', 171.1, 'ÁRVORE', 'PODAR', 91000002, '22/12/2026']
+      ]
+    }
+    for (const [nome, linhas] of Object.entries(abas)) {
+      const ws = wb.addWorksheet(nome)
+      ws.addRow(cab)
+      for (const l of linhas) ws.addRow(l)
+    }
+    const buffer = Buffer.from(await wb.xlsx.writeBuffer())
+    await page
+      .getByRole('dialog')
+      .last()
+      .locator('input[type="file"]')
+      .setInputFiles({
+        name: 'TROs-axe.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer
+      })
+    await page.getByRole('dialog').last().getByRole('table').first().waitFor({ timeout: 15000 })
+    await page.waitForTimeout(500)
+    return true
+  },
+  // a janela de quantidades de um eixo, aberta num dos modos de importação ('Importar modelo…' ou 'Planilha do cliente…')
+  ...Object.fromEntries(
+    [
+      ['quantidades-modelo', 'Importar modelo…'],
+      ['quantidades-cliente', 'Planilha do cliente…']
+    ].map(([chave, rotulo]) => [
+      chave,
+      async (page) => {
+        const abrir = page.getByRole('button', { name: 'Quantidades de ', exact: false }).first()
+        if (!(await abrir.count())) return false
+        await abrir.click()
+        const modo = page
+          .getByRole('dialog')
+          .last()
+          .getByRole('button', { name: rotulo, exact: true })
+        await modo.waitFor({ timeout: 10000 })
+        if (!(await modo.isEnabled().catch(() => false))) return false
+        await modo.click()
+        await page.waitForTimeout(500)
+        return true
+      }
+    ])
+  )
 }

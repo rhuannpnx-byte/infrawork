@@ -29,7 +29,10 @@ import {
   fotosParaEnviar,
   loteDaPrevia,
   montarPrevia,
+  servicosDoItem,
   sugerirMapa,
+  sugerirServico,
+  trocarEquipe,
   type CadastroDemandas
 } from './montar'
 
@@ -453,16 +456,9 @@ describe('prévia e lote da importação', () => {
     const mapa = sugerirMapa(p, CADASTRO, '2026-10-27T08:00')
     expect(mapa.tipoId).toBe('t-tro')
     expect(mapa.locais).toEqual({ 'br 452': 'l-452', 'br 999': null })
-    expect(mapa.grupos['Equipe EPS']).toEqual({
-      importar: true,
-      equipe_id: 'e-eps',
-      frente_id: null
-    })
-    expect(mapa.grupos['Equipe Roçada']).toEqual({
-      importar: true,
-      equipe_id: 'e-roc',
-      frente_id: null
-    })
+    // a aba sugere a equipe de cada item; sem organograma, o serviço sai do texto (aqui, nenhum casa)
+    expect(mapa.itens['Equipe EPS!2']).toMatchObject({ equipe_id: 'e-eps', frente_id: null })
+    expect(mapa.itens['Equipe Roçada!2']).toMatchObject({ equipe_id: 'e-roc', frente_id: null })
     mapa.origem = 'Fiscal'
 
     const pr = montarPrevia(p, CADASTRO, mapa)
@@ -478,7 +474,7 @@ describe('prévia e lote da importação', () => {
     expect(i1).toMatchObject({
       grupo: 'Equipe EPS',
       trecho_id: 'l-452',
-      lado: 'LE',
+      lados: ['LE'],
       lado_texto: 'OESTE',
       km_inicial: 187.9,
       km_final: null,
@@ -488,7 +484,7 @@ describe('prévia e lote da importação', () => {
     })
     expect(i2).toMatchObject({
       grupo: 'Equipe Roçada',
-      lado: 'LD',
+      lados: ['LD'],
       km_texto: '196 a 197',
       prazo_em: '2026-11-11',
       equipe_id: 'e-roc'
@@ -498,12 +494,12 @@ describe('prévia e lote da importação', () => {
     const placa = pr.demandas[1]!.itens[0]!
     expect(placa.extras).toEqual({ TIPO: 'PARE', DIMENSÃO: '0,60 m' })
     expect(placa.detalhe).toBe('Tipo: PARE · Dimensão: 0,60 m')
-    expect(placa.lado).toBe('CC')
+    expect(placa.lados).toEqual(['CC'])
     // rodovia sem local: sem lado nem posição, com o texto
     const semLocal = pr.demandas[1]!.itens[1]!
     expect(semLocal).toMatchObject({
       trecho_id: null,
-      lado: null,
+      lados: [],
       lado_texto: 'NÃO CONSTA',
       km_texto: '82'
     })
@@ -538,7 +534,8 @@ describe('prévia e lote da importação', () => {
       correcoes: [{ storage_key: 'e/o/demanda/1.jpg' }],
       km_inicial: 187.9,
       trecho_id: 'l-452',
-      lado: 'LE'
+      lados: ['LE'],
+      item_orcamentario_id: null
     })
   })
 
@@ -565,8 +562,162 @@ describe('prévia e lote da importação', () => {
     const p = await lerPlanilhaDemandas(arquivo)
     const pr = montarPrevia(p, CADASTRO, sugerirMapa(p, CADASTRO, '2026-10-27T08:00'))
     const it = pr.demandas[0]!.itens[0]!
-    expect(it).toMatchObject({ trecho_id: 'l-060', lado: null, km_inicial: null, km_texto: '500' })
+    expect(it).toMatchObject({ trecho_id: 'l-060', lados: [], km_inicial: null, km_texto: '500' })
     expect(it.avisos.join(' | ')).toMatch(/não tem o lado CC.*fora do local/)
+  })
+
+  it('um item com mais de um lado é um item só; o lado que o local não tem sai, com aviso', async () => {
+    const arquivo = await planilhaComFotosNaCelula(
+      [
+        {
+          nome: 'Equipe X',
+          celulas: [
+            ...['RODOVIA', 'SENTIDO', 'KM INICIAL', 'ELEMENTO', 'Nº TRO'].map((v, i) => ({
+              ref: `${'ABCDE'[i]}1`,
+              v
+            })),
+            { ref: 'A2', v: 'BR-060' },
+            { ref: 'B2', v: 'SUL/NORTE' },
+            { ref: 'C2', v: 200 },
+            { ref: 'D2', v: 'ÁRVORE' },
+            { ref: 'E2', v: 'T2' },
+            { ref: 'A3', v: 'BR-060' },
+            { ref: 'B3', v: 'SUL/CANTEIRO' },
+            { ref: 'C3', v: 201 },
+            { ref: 'D3', v: 'ÁRVORE' },
+            { ref: 'E3', v: 'T2' }
+          ]
+        }
+      ],
+      []
+    )
+    const p = await lerPlanilhaDemandas(arquivo)
+    const mapa = sugerirMapa(p, CADASTRO, '2026-10-27T08:00')
+    const pr = montarPrevia(p, CADASTRO, mapa)
+    const [a, b] = pr.demandas[0]!.itens
+    expect(a!.lados).toEqual(['LD', 'LE'])
+    expect(a!.avisos).toEqual([])
+    expect(b!.lados).toEqual(['LD'])
+    expect(b!.avisos.join()).toMatch(/não tem o lado CC: fica de fora do item/)
+    const lote = loteDaPrevia(pr, mapa, 'x.xlsx', new Map())
+    expect(lote.demandas[0]!.itens!.map((i) => i.lados)).toEqual([['LD', 'LE'], ['LD']])
+  })
+})
+
+describe('a quem vai cada item: equipe e serviço', () => {
+  const servicos = [
+    { id: 's-poda', descricao: 'Poda de árvores', unidade: 'un' },
+    { id: 's-roc', descricao: 'Roçada manual', unidade: 'm²' },
+    { id: 's-placa', descricao: 'Recuperação de placas', unidade: 'un' },
+    { id: 's-def', descricao: 'Recuperação de defensas', unidade: 'm' }
+  ]
+  const frentes = [
+    {
+      id: 'f-man',
+      nome: 'ROÇADA MANUAL',
+      servicos: [
+        { item_orcamentario_id: 's-roc', rotulo: null },
+        { item_orcamentario_id: 's-poda', rotulo: 'Poda' }
+      ]
+    },
+    { id: 'f-civ', nome: 'CIVIL', servicos: [{ item_orcamentario_id: 's-placa', rotulo: null }] },
+    {
+      id: 'f-mul',
+      nome: 'MULTIFUNCIONAL',
+      servicos: [
+        { item_orcamentario_id: 's-placa', rotulo: null },
+        { item_orcamentario_id: 's-def', rotulo: null }
+      ]
+    }
+  ]
+  const equipes = [
+    { id: 'm1', nome: 'ROÇADA MANUAL 01', frente_id: 'f-man', base: 'BR-060' },
+    { id: 'm2', nome: 'ROÇADA MANUAL 02', frente_id: 'f-man', base: 'BR-452' },
+    { id: 'c1', nome: 'CIVIL 01', frente_id: 'f-civ', base: null },
+    { id: 'u1', nome: 'MULTIFUNCIONAL 01', frente_id: 'f-mul', base: null }
+  ]
+  const cad: CadastroDemandas = { ...CADASTRO, equipes, frentes, servicos, existentes: [] }
+
+  it('as opções de serviço são as do pacote do tipo da equipe (com o rótulo do pacote)', () => {
+    expect(servicosDoItem('m1', equipes, frentes, servicos)).toEqual([
+      { id: 's-roc', rotulo: 'Roçada manual (m²)' },
+      { id: 's-poda', rotulo: 'Poda (un)' }
+    ])
+    expect(servicosDoItem(null, equipes, frentes, servicos)).toHaveLength(4)
+  })
+
+  it('sugere o serviço: a única opção, ou o que divide mais palavras com o texto (sem empate)', () => {
+    const op = servicosDoItem('u1', equipes, frentes, servicos)
+    expect(sugerirServico('DEFENSA METÁLICA AMASSADA', op)).toBe('s-def')
+    expect(sugerirServico('PLACAS SUJAS', op)).toBe('s-placa')
+    expect(sugerirServico('BURACO', op)).toBeNull()
+    expect(sugerirServico('RECUPERAÇÃO', op)).toBeNull()
+    expect(sugerirServico('qualquer coisa', servicosDoItem('c1', equipes, frentes, servicos))).toBe(
+      's-placa'
+    )
+  })
+
+  it('trocar a equipe leva o tipo dela; o serviço fica se estiver no pacote novo, senão é sugerido de novo', () => {
+    const a = { equipe_id: 'm1', frente_id: 'f-man', servico_id: 's-poda', pela_base: true }
+    expect(trocarEquipe(a, 'm2', cad)).toEqual({
+      equipe_id: 'm2',
+      frente_id: 'f-man',
+      servico_id: 's-poda',
+      pela_base: false
+    })
+    expect(trocarEquipe(a, 'c1', cad)).toMatchObject({ frente_id: 'f-civ', servico_id: 's-placa' })
+    expect(trocarEquipe(a, 'u1', cad, 'defensa caída')).toMatchObject({ servico_id: 's-def' })
+    expect(trocarEquipe(a, null, cad)).toMatchObject({ equipe_id: null, servico_id: null })
+  })
+
+  it('aba com o nome do tipo reparte os itens pela base da equipe e já sugere o serviço; o lote leva o serviço', async () => {
+    const arquivo = await planilhaComFotosNaCelula(
+      [
+        {
+          nome: 'ROÇADA MANUAL',
+          celulas: [
+            ...['RODOVIA', 'SENTIDO', 'KM INICIAL', 'ELEMENTO', 'AÇÃO', 'Nº TRO'].map((v, i) => ({
+              ref: `${'ABCDEF'[i]}1`,
+              v
+            })),
+            { ref: 'A2', v: 'BR-060' },
+            { ref: 'B2', v: 'SUL' },
+            { ref: 'C2', v: 200 },
+            { ref: 'D2', v: 'ÁRVORE' },
+            { ref: 'E2', v: 'PODAR' },
+            { ref: 'F2', v: 'T9' },
+            { ref: 'A3', v: 'BR 452' },
+            { ref: 'B3', v: 'LESTE' },
+            { ref: 'C3', v: 10 },
+            { ref: 'D3', v: 'MATO ALTO' },
+            { ref: 'E3', v: 'ROÇAR' },
+            { ref: 'F3', v: 'T9' }
+          ]
+        }
+      ],
+      []
+    )
+    const p = await lerPlanilhaDemandas(arquivo)
+    const mapa = sugerirMapa(p, cad, '2026-10-27T08:00')
+    expect(mapa.itens['ROÇADA MANUAL!2']).toEqual({
+      equipe_id: 'm1',
+      frente_id: 'f-man',
+      servico_id: 's-poda',
+      pela_base: true
+    })
+    expect(mapa.itens['ROÇADA MANUAL!3']).toMatchObject({ equipe_id: 'm2', servico_id: 's-roc' })
+    const pr = montarPrevia(p, cad, mapa)
+    expect(pr.demandas[0]!.itens.map((i) => [i.equipe_id, i.servico_id, i.equipePelaBase])).toEqual(
+      [
+        ['m1', 's-poda', true],
+        ['m2', 's-roc', true]
+      ]
+    )
+    const lote = loteDaPrevia(pr, mapa, 'x.xlsx', new Map())
+    expect(lote.demandas[0]!.itens!.map((i) => [i.equipe_id, i.item_orcamentario_id])).toEqual([
+      ['m1', 's-poda'],
+      ['m2', 's-roc']
+    ])
   })
 })
 

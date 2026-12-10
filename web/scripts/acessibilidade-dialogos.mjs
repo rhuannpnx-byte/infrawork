@@ -11,7 +11,7 @@ import { ESTADOS, URL_BASE, abrirSessao } from './sessao-telas.mjs'
 
 // rota e nome acessível do botão que abre o diálogo (texto ou aria-label); `menu` = abre antes esse menu e o
 // gatilho é um item dele; `aba` = clica antes nessa aba da tela; `estado` = o diálogo é aberto e levado ao ponto a
-// conferir por ESTADOS (sessao-telas.mjs)
+// conferir por ESTADOS (sessao-telas.mjs); `esc` = quantos Esc fecham tudo (padrão 1)
 const CENARIOS = [
   ['/', 'Buscar páginas, obras e ações', { exato: false }],
   ['/', 'App de campo (celular)…', { menu: 'Menu do usuário' }],
@@ -103,13 +103,16 @@ const CENARIOS = [
   ['/acompanhamento/conserva/diario', 'PDF do período'],
   ['/acompanhamento/conserva/diario', 'Sistema de diário', { exato: false }],
   // dashboard da conserva: o filtro, o painel de uma faixa do diagrama (na aba Geral) e o dia a dia de uma equipe;
-  // em Locais e serviços, a importação e a memória por km (na tabela da memória e na coluna do eixo)
+  // em Locais e serviços, as quantidades de um eixo (ver, importar pelo modelo do sistema e pela planilha do cliente)
   ['/acompanhamento/conserva/painel', 'Filtros', { exato: false }],
   ['/acompanhamento/conserva/painel', 'última execução em', { exato: false }],
   ['/acompanhamento/conserva/painel', 'Ver o dia a dia de ', { exato: false, aba: 'Equipes' }],
-  ['/planejamento/trechos', 'Importar memória…'],
-  ['/planejamento/trechos', 'Ver a memória de ', { exato: false }],
-  ['/planejamento/trechos', 'Memória de ', { exato: false }],
+  ['/planejamento/trechos', 'Quantidades de ', { exato: false }],
+  // a importação abre por cima das quantidades: o 1º Esc volta à lista, o 2º fecha
+  ['/planejamento/trechos', 'Quantidades › importar o modelo', { estado: 'quantidades-modelo', esc: 2 }],
+  ['/planejamento/trechos', 'Quantidades › planilha do cliente', { estado: 'quantidades-cliente', esc: 2 }],
+  // demandas: a importação com a árvore TRO › aba › itens (equipe e serviço por item)
+  ['/planejamento/rotinas/demandas', 'Importar planilha › árvore', { estado: 'importar-demandas' }],
   // lados e marcos de km de um eixo
   ['/planejamento/trechos', 'Lados e marcos de km de', { exato: false }],
   // só aparece em empresa com a integração do SIGA habilitada
@@ -192,8 +195,10 @@ for (const [rota, botao, opcoes] of CENARIOS) {
     const nome = `${TEMA}__${rota.slice(1).replace(/\//g, '_') || 'inicio'}__${botao.toLowerCase().replace(/[^a-z0-9à-ú]+/gi, '-')}`
     await page.screenshot({ path: join(SAIDA, `${nome}.png`) })
   }
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(300)
+  for (let i = 0; i < (opcoes?.esc ?? 1); i++) {
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+  }
   const fechou = (await page.locator('[role="dialog"], [data-portal-popover]').count()) === 0
   const ok = violations.length === 0 && fechou
   if (!ok) falhas++

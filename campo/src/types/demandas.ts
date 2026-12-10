@@ -71,9 +71,15 @@ export interface DemandaItemDto {
   frente_nome: string | null
   trecho_id: string | null
   trecho_nome: string | null
+  /** o lado, quando o item pede um só (com vários, null: ver `lados`) */
   lado: LadoChave | null
-  /** o nome do lado no local ("Leste") */
+  /** todos os lados do item (podar dos dois lados da pista é um item só) */
+  lados?: LadoChave[] | null
+  /** o nome dos lados no local ("Leste", "Sul e Norte") */
   lado_rotulo: string | null
+  /** o serviço que o item pede (o que a equipe lança) */
+  item_orcamentario_id?: string | null
+  servico_nome?: string | null
   /** metros internos do local; sem a final = um ponto */
   posicao_inicio_m: number | null
   posicao_fim_m: number | null

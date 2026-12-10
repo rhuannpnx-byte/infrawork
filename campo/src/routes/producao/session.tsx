@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Camera, CloudRain, Plus, X } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
@@ -48,7 +48,8 @@ const FORMA_CURTA: Record<ModoMedicao, string | null> = {
  *   frentes, só os da frente da sessão
  * - Cada lançamento abre o `ServicoFormSheet` (guiado pela parametrização e pela forma de medir do serviço)
  * - "Finalizar sessão" grava na fila e tenta enviar na hora
- * - sessão aberta pelo "Lançar a produção" de um item de demanda: o formulário vem com o local, o km e o lado do item,
+ * - sessão aberta pelo "Lançar a produção" de um item de demanda: abre o formulário do serviço do item (quando ele
+ *   pede um), com o local, o km e o lado do item,
  *   e ao finalizar os lançamentos ficam ligados ao item (e a tela volta para ele)
  * - sessão aberta pelo "Lançar aqui" de um item da programação semanal: o formulário vem com o local, o lado e o km
  *   onde a execução parou (contando os lançamentos desta sessão), e ao finalizar a tela volta para a semana
@@ -81,6 +82,17 @@ export function ProducaoSessionRoute() {
   // finalizou e está saindo: o rascunho já foi limpo, e a tela não pode mandar para a lista por cima da navegação
   // para o item da demanda
   const saindo = useRef(false)
+  // sessão de um item de demanda que pede um serviço: o formulário dele abre sozinho, uma vez
+  const abriuDaDemanda = useRef(false)
+  const servicoDaDemanda = store.demanda?.servicoId
+    ? (servicos.find((s) => s.id === store.demanda!.servicoId) ?? null)
+    : null
+  const semItens = store.itens.length === 0
+  useEffect(() => {
+    if (abriuDaDemanda.current || !servicoDaDemanda || !semItens) return
+    abriuDaDemanda.current = true
+    setEditingServico(servicoDaDemanda)
+  }, [servicoDaDemanda, semItens])
 
   if (!authed) return <Navigate to="/login" replace />
   // Se o usuário entrou direto em /producao/session sem store, manda pra LISTA

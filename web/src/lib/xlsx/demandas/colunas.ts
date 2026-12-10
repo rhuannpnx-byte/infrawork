@@ -93,6 +93,8 @@ const SEM_LADO = /^(nao consta|nao informado|nao se aplica|sem lado|sem sentido|
 
 export interface LadoDoSentido {
   lado: Lado | null
+  /** todos os lados do texto (um item pode pedir mais de um lado: "SUL/NORTE") */
+  lados: Lado[]
   /** ok = um lado; sem_lado = o pedido diz que não tem; varios = mais de um lado; desconhecido = texto que não casa */
   situacao: 'ok' | 'sem_lado' | 'varios' | 'desconhecido' | 'vazio'
 }
@@ -106,13 +108,14 @@ export function ladoDoSentido(
   rotulos?: LadoRotulos | null
 ): LadoDoSentido {
   const t = String(texto ?? '').trim()
-  if (!t) return { lado: null, situacao: 'vazio' }
+  if (!t) return { lado: null, lados: [], situacao: 'vazio' }
   const n = normalizarTitulo(t)
-  if (SEM_LADO.test(n) || /^[-–—\s]+$/.test(t)) return { lado: null, situacao: 'sem_lado' }
+  if (SEM_LADO.test(n) || /^[-–—\s]+$/.test(t))
+    return { lado: null, lados: [], situacao: 'sem_lado' }
   const lados = ladosDoSentido(t, rotulos)
-  if (!lados || lados.length === 0) return { lado: null, situacao: 'desconhecido' }
-  if (lados.length > 1) return { lado: null, situacao: 'varios' }
-  return { lado: lados[0]!, situacao: 'ok' }
+  if (!lados || lados.length === 0) return { lado: null, lados: [], situacao: 'desconhecido' }
+  if (lados.length > 1) return { lado: null, lados, situacao: 'varios' }
+  return { lado: lados[0]!, lados, situacao: 'ok' }
 }
 
 // ── Valores ────────────────────────────────────────────────────────────────────────────────────────────────

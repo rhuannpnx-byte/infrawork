@@ -278,6 +278,14 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'interna: registra a foto de evidência ou de correção de um item (usada por demanda_salvar, demandas_importar, demanda_item_atender e demanda_foto_registrar)',
   fn_demanda_momento:
     'interna: converte a data informada (só a data vale o fim do dia no prazo e o começo na chegada, -03:00)',
+  fn_demanda_proximo_numero:
+    'interna: o número da demanda avulsa (ano e sequência da obra, AAAA-NNNN), dado por fn_demanda_gravar',
+  fn_lados_rotulo:
+    'interna: o nome dos lados de um item ("Sul e Norte"), usado pelas views e pelo diário',
+  fn_lados_do_texto:
+    'interna: os lados de um item a partir dos códigos ou dos nomes do local, usada por fn_demanda_gravar',
+  fn_obra_tem_organograma:
+    'interna: se a obra distribui o trabalho pelas equipes do organograma (exige equipe e serviço no item)',
   fn_trecho_posicao_km:
     'interna: a posição (metros internos) de um km na numeração do local, para os itens de demanda informados por km',
   campo_programacao:

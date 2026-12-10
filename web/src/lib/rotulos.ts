@@ -145,6 +145,15 @@ export const rotuloLado = (
   rotulos?: Record<string, string> | null
 ): string => (lado ? (rotulos?.[lado] ?? ROTULO_LADO[lado] ?? lado) : '—')
 
+/** Os lados de um item ("Sul, CC e Norte"), como o banco escreve (`fn_lados_rotulo`); sem lado, "—". */
+export const rotuloLados = (
+  lados: readonly string[] | null | undefined,
+  rotulos?: Record<string, string> | null
+): string => {
+  const n = (lados ?? []).map((l) => rotuloLado(l, rotulos))
+  return n.length <= 1 ? (n[0] ?? '—') : `${n.slice(0, -1).join(', ')} e ${n[n.length - 1]}`
+}
+
 // ── Demandas do cliente ──
 /** Situação do item da demanda (`demanda_item.situacao`). */
 export const ROTULO_DEMANDA_ITEM_SITUACAO: Record<string, string> = {

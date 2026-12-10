@@ -1,9 +1,10 @@
 /**
- * Prévia da importação da planilha de demandas: cada aba vira o `grupo` dos itens (associado a uma equipe ou frente),
- * cada linha vira um item, o "Nº" agrupa os itens numa demanda (mesmo número em abas diferentes = a mesma demanda),
- * a rodovia vira o local (associado na prévia), o sentido vira o lado e a data limite, o prazo do item. A demanda que
- * já existe na obra fica de fora (com aviso). Sai o lote de `demandas_importar`, sem as fotos: quem chama sobe as
- * fotos e põe as chaves no lote (`loteDaPrevia`).
+ * Prévia da importação da planilha de demandas: cada aba vira o `grupo` dos itens, cada linha vira um item, o "Nº"
+ * agrupa os itens numa demanda (mesmo número em abas diferentes = a mesma demanda), a rodovia vira o local (associado
+ * na prévia), o sentido vira os lados (um item pode pedir mais de um) e a data limite, o prazo do item. Cada item vai
+ * para uma equipe e um serviço (sugeridos pelo nome da aba, pela base da equipe e pelo texto do item; a prévia
+ * troca um a um). A demanda que já existe na obra fica de fora (com aviso). Sai o lote de `demandas_importar`, sem as
+ * fotos: quem chama sobe as fotos e põe as chaves no lote (`loteDaPrevia`).
  */
 import type { Lado, LadoRotulos } from '@/types/conserva'
 import type { DemandaFotoEntrada, DemandaItemEntrada, DemandasLote } from '@/types/demandas'
@@ -38,19 +39,44 @@ export interface EquipeDemanda {
   base?: string | null
 }
 
+/** Tipo de equipe (frente), com o pacote de serviços que as equipes dele lançam. */
+export interface TipoEquipeDemanda {
+  id: string
+  nome: string
+  servicos?: { item_orcamentario_id: string; rotulo: string | null }[]
+}
+
+/** Serviço da obra (o que o item pede e a equipe lança no app). */
+export interface ServicoDemanda {
+  id: string
+  descricao: string
+  unidade: string | null
+}
+
 export interface CadastroDemandas {
   tipos: { id: string; nome: string; ativo: boolean }[]
   locais: LocalDemanda[]
   equipes: EquipeDemanda[]
-  frentes: { id: string; nome: string }[]
+  frentes: TipoEquipeDemanda[]
+  /** serviços da obra; no organograma, o item escolhe um do pacote do tipo da equipe */
+  servicos?: ServicoDemanda[]
   /** demandas da obra (tipo e número) */
   existentes: { id: string; tipo_id: string; numero: string }[]
 }
 
+/** A equipe ou o tipo que o nome de uma aba sugere. */
 export interface GrupoMapa {
-  importar: boolean
   equipe_id: string | null
   frente_id: string | null
+}
+
+/** A quem vai um item: a equipe, o tipo (obra sem organograma) e o serviço. */
+export interface AtribuicaoItem {
+  equipe_id: string | null
+  frente_id: string | null
+  servico_id: string | null
+  /** a equipe saiu da base dela na rodovia do item (sugestão) */
+  pela_base?: boolean
 }
 
 export interface MapaDemandas {
@@ -61,11 +87,13 @@ export interface MapaDemandas {
   recebidaEm: string
   /** rodovia normalizada → local (null = sem local: fica o texto) */
   locais: Record<string, string | null>
-  /** aba → equipe/frente e se entra */
-  grupos: Record<string, GrupoMapa>
+  /** item (`chaveItem`: aba!linha) → equipe, tipo e serviço */
+  itens: Record<string, AtribuicaoItem>
 }
 
 export interface ItemPrevia {
+  /** aba!linha (a chave da atribuição no mapa) */
+  chave: string
   aba: string
   linha: number
   numero: string | null
@@ -74,7 +102,7 @@ export interface ItemPrevia {
   rodovia: string | null
   trecho_id: string | null
   trecho_nome: string | null
-  lado: Lado | null
+  lados: Lado[]
   lado_texto: string | null
   km_inicial: number | null
   km_final: number | null
@@ -86,6 +114,7 @@ export interface ItemPrevia {
   prazo_em: string | null
   equipe_id: string | null
   frente_id: string | null
+  servico_id: string | null
   /** organograma: a equipe foi escolhida pela base dela na rodovia do item */
   equipePelaBase: boolean
   evidencias: FotoNaPlanilha[]
@@ -121,6 +150,105 @@ export interface PreviaDemandas {
 /** A chave de uma rodovia da planilha ("BR 452" e "BR-452" → "br 452"). */
 export const chaveRodovia = (s: string): string => normalizarTitulo(s)
 
+/** A chave de um item da planilha (a aba e a linha). */
+export const chaveItem = (aba: string, linha: number): string => `${aba}!${linha}`
+
+/** Os serviços que o item pode pedir: os do pacote do tipo da equipe; sem tipo (ou sem pacote), os da obra. */
+export function servicosDoItem(
+  equipeId: string | null | undefined,
+  equipes: readonly { id: string; frente_id?: string | null }[],
+  frentes: readonly TipoEquipeDemanda[],
+  servicos: readonly ServicoDemanda[]
+): { id: string; rotulo: string }[] {
+  const tipo = equipeId
+    ? frentes.find((f) => f.id === equipes.find((e) => e.id === equipeId)?.frente_id)
+    : undefined
+  const rotulo = (s: ServicoDemanda, r?: string | null): string =>
+    `${r || s.descricao}${s.unidade ? ` (${s.unidade})` : ''}`
+  if (tipo?.servicos?.length)
+    return tipo.servicos.flatMap((p) => {
+      const s = servicos.find((x) => x.id === p.item_orcamentario_id)
+      return s ? [{ id: s.id, rotulo: rotulo(s, p.rotulo) }] : []
+    })
+  return servicos.map((s) => ({ id: s.id, rotulo: rotulo(s) }))
+}
+
+const PALAVRAS_VAZIAS = new Set([
+  'para',
+  'com',
+  'sem',
+  'das',
+  'dos',
+  'nas',
+  'nos',
+  'pela',
+  'pelo',
+  'de',
+  'da',
+  'do'
+])
+
+/** As raízes das palavras de um texto (4 letras: "placas" casa com "placa" e "podar", com "poda"). */
+function raizes(texto: string): Set<string> {
+  return new Set(
+    normalizarTitulo(texto.replace(/\([^)]*\)/g, ' '))
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3 && !PALAVRAS_VAZIAS.has(w))
+      .map((w) => w.slice(0, 4))
+  )
+}
+
+/**
+ * O serviço que o texto do item sugere entre as opções: a única opção; ou a que divide mais palavras com o texto
+ * (sem empate). Sem palavra em comum, nenhum.
+ */
+export function sugerirServico(
+  texto: string,
+  opcoes: readonly { id: string; rotulo: string }[]
+): string | null {
+  if (opcoes.length === 1) return opcoes[0]!.id
+  const alvo = raizes(texto)
+  let melhor: string | null = null
+  let nota = 0
+  let empate = false
+  for (const o of opcoes) {
+    let n = 0
+    for (const w of raizes(o.rotulo)) if (alvo.has(w)) n++
+    if (n > nota) {
+      melhor = o.id
+      nota = n
+      empate = false
+    } else if (n === nota && n > 0) empate = true
+  }
+  return nota > 0 && !empate ? melhor : null
+}
+
+/**
+ * Troca a equipe de uma atribuição: o tipo vem da equipe e o serviço fica quando está no pacote do tipo novo; senão,
+ * a única opção (ou o que o texto do item sugere).
+ */
+export function trocarEquipe(
+  a: AtribuicaoItem,
+  equipeId: string | null,
+  c: Pick<CadastroDemandas, 'equipes' | 'frentes' | 'servicos'>,
+  texto = ''
+): AtribuicaoItem {
+  const eq = equipeId ? c.equipes.find((e) => e.id === equipeId) : undefined
+  const opcoes = equipeId ? servicosDoItem(equipeId, c.equipes, c.frentes, c.servicos ?? []) : []
+  const servico =
+    a.servico_id && opcoes.some((o) => o.id === a.servico_id)
+      ? a.servico_id
+      : equipeId
+        ? sugerirServico(texto, opcoes)
+        : null
+  return {
+    equipe_id: equipeId,
+    frente_id: eq?.frente_id ?? (equipeId ? null : a.frente_id),
+    servico_id: servico,
+    pela_base: false
+  }
+}
+
 /** O local com o mesmo número de rodovia (BR 452 ↔ BR-452) ou o mesmo nome. */
 export function sugerirLocal(rodovia: string, locais: readonly LocalDemanda[]): string | null {
   const eixos = locais.filter((l) => l.tipo === 'eixo')
@@ -142,26 +270,73 @@ export function sugerirGrupo(aba: string, c: CadastroDemandas): GrupoMapa {
     return x === n || x === sem || x.replace(/^(equipe|eq|frente)\s+/, '') === sem
   }
   return {
-    importar: true,
     equipe_id: c.equipes.find((e) => casa(e.nome))?.id ?? null,
     frente_id: c.frentes.find((f) => casa(f.nome))?.id ?? null
   }
 }
 
-/** Associações iniciais: o primeiro tipo ativo, os locais pelo número da rodovia e os grupos pelo nome da aba. */
+/** O texto de uma linha que ajuda a achar o serviço: o elemento, a ação e o detalhe (a aba é a equipe, não o pedido). */
+function textoDaLinha(l: LinhaLida): string {
+  return [
+    textoDaCelula(l.valores.elemento ?? null),
+    textoDaCelula(l.valores.acao ?? null),
+    textoDaCelula(l.valores.detalhe ?? null)
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/**
+ * Associações iniciais: o primeiro tipo ativo, os locais pelo número da rodovia e, em cada item, a equipe (pelo nome
+ * da aba; aba com o nome de um tipo reparte entre as equipes dele pela base na rodovia) e o serviço (a única opção do
+ * pacote, ou o que o texto do item sugere).
+ */
 export function sugerirMapa(
   planilha: Pick<PlanilhaDemandas, 'abas'>,
   c: CadastroDemandas,
   agora: string
 ): MapaDemandas {
   const locais: Record<string, string | null> = {}
-  const grupos: Record<string, GrupoMapa> = {}
+  const linhas: {
+    chave: string
+    texto: string
+    atr: AtribuicaoItem & { trecho_id: string | null }
+  }[] = []
   for (const a of planilha.abas) {
     if (a.cabecalho == null) continue
-    grupos[a.nome] = sugerirGrupo(a.nome, c)
+    const g = sugerirGrupo(a.nome, c)
     for (const l of a.linhas) {
       const r = textoDaCelula(l.valores.rodovia ?? null)
       if (r && !(chaveRodovia(r) in locais)) locais[chaveRodovia(r)] = sugerirLocal(r, c.locais)
+      const eq = g.equipe_id ? c.equipes.find((e) => e.id === g.equipe_id) : undefined
+      linhas.push({
+        chave: chaveItem(a.nome, l.linha),
+        texto: textoDaLinha(l),
+        atr: {
+          equipe_id: g.equipe_id,
+          frente_id: eq?.frente_id ?? g.frente_id,
+          servico_id: null,
+          pela_base: false,
+          trecho_id: r ? (locais[chaveRodovia(r)] ?? null) : null
+        }
+      })
+    }
+  }
+  distribuirPelaBase(
+    linhas.map((x) => x.atr),
+    c
+  )
+  const itens: Record<string, AtribuicaoItem> = {}
+  for (const x of linhas) {
+    const opcoes =
+      x.atr.equipe_id || !c.equipes.some((e) => e.frente_id)
+        ? servicosDoItem(x.atr.equipe_id, c.equipes, c.frentes, c.servicos ?? [])
+        : []
+    itens[x.chave] = {
+      equipe_id: x.atr.equipe_id,
+      frente_id: x.atr.frente_id,
+      servico_id: sugerirServico(x.texto, opcoes),
+      pela_base: !!x.atr.pela_base
     }
   }
   return {
@@ -169,7 +344,7 @@ export function sugerirMapa(
     origem: '',
     recebidaEm: agora,
     locais,
-    grupos
+    itens
   }
 }
 
@@ -181,7 +356,8 @@ function itemDaLinha(
 ): ItemPrevia {
   const erros: string[] = []
   const avisos: string[] = []
-  const grupoMapa = mapa.grupos[aba.nome]
+  const chave = chaveItem(aba.nome, l.linha)
+  const atr = mapa.itens[chave]
   const numero = numeroDaCelula(l.valores.numero ?? null)
   if (!numero) erros.push('Sem o número da demanda')
 
@@ -201,18 +377,21 @@ function itemDaLinha(
   const local = trechoId ? (c.locais.find((x) => x.id === trechoId) ?? null) : null
   if (rodovia && !local) avisos.push(`Rodovia "${rodovia}" sem local: o item guarda o texto`)
 
-  // lado
+  // lados (um item pode pedir mais de um: "SUL/NORTE")
   const sentido = textoDaCelula(l.valores.sentido ?? null)
   const ld = ladoDoSentido(sentido, local?.lado_rotulos)
-  let lado: Lado | null = ld.lado
-  if (ld.situacao === 'varios')
-    avisos.push(`Sentido "${sentido}" com mais de um lado: o item fica sem lado`)
-  else if (ld.situacao === 'desconhecido')
+  let lados: Lado[] = ld.lados
+  if (ld.situacao === 'desconhecido')
     avisos.push(`Sentido "${sentido}" não reconhecido: o item fica sem lado`)
-  if (lado && !local) lado = null
-  else if (lado && local && !(local.lado_rotulos && lado in local.lado_rotulos)) {
-    avisos.push(`O local ${local.nome} não tem o lado ${lado}: o item fica sem lado`)
-    lado = null
+  if (lados.length && !local) lados = []
+  else if (lados.length && local) {
+    const fora = lados.filter((x) => !(local.lado_rotulos && x in local.lado_rotulos))
+    if (fora.length) {
+      avisos.push(
+        `O local ${local.nome} não tem o lado ${fora.join(' e ')}: ${fora.length === lados.length ? 'o item fica sem lado' : 'fica de fora do item'}`
+      )
+      lados = lados.filter((x) => !fora.includes(x))
+    }
   }
 
   // km
@@ -261,9 +440,10 @@ function itemDaLinha(
 
   for (const o of l.outrasFotos)
     avisos.push(`Foto na coluna ${o.coluna} (fora de EVIDÊNCIA e CORREÇÃO) fica de fora`)
-  if (grupoMapa && !grupoMapa.importar) erros.push('Aba fora da importação')
 
+  const equipe = atr?.equipe_id ? c.equipes.find((e) => e.id === atr.equipe_id) : undefined
   return {
+    chave,
     aba: aba.nome,
     linha: l.linha,
     numero,
@@ -272,7 +452,7 @@ function itemDaLinha(
     rodovia,
     trecho_id: local?.id ?? null,
     trecho_nome: local?.nome ?? null,
-    lado,
+    lados,
     lado_texto: sentido,
     km_inicial: kmIni,
     km_final: kmFim,
@@ -282,9 +462,10 @@ function itemDaLinha(
     detalhe,
     extras: Object.keys(extras).length ? extras : null,
     prazo_em: pz.valor,
-    equipe_id: grupoMapa?.equipe_id ?? null,
-    frente_id: grupoMapa?.frente_id ?? null,
-    equipePelaBase: false,
+    equipe_id: equipe?.id ?? null,
+    frente_id: equipe?.frente_id ?? atr?.frente_id ?? null,
+    servico_id: atr?.servico_id ?? null,
+    equipePelaBase: !!(equipe && atr?.pela_base),
     evidencias: l.evidencias,
     correcoes: l.correcoes,
     erros,
@@ -297,7 +478,16 @@ function itemDaLinha(
  * a base na rodovia do item; entre as que servem (ou todas do tipo, quando nenhuma tem a base ali), a que recebeu menos
  * itens até agora, na ordem da planilha.
  */
-export function distribuirPelaBase(itens: ItemPrevia[], c: Pick<CadastroDemandas, 'equipes' | 'locais'>): void {
+export function distribuirPelaBase(
+  itens: {
+    equipe_id: string | null
+    frente_id: string | null
+    trecho_id: string | null
+    equipePelaBase?: boolean
+    pela_base?: boolean
+  }[],
+  c: Pick<CadastroDemandas, 'equipes' | 'locais'>
+): void {
   const localDaBase = new Map(
     c.equipes.map((e) => [e.id, e.base ? sugerirLocal(e.base, c.locais) : null])
   )
@@ -312,7 +502,8 @@ export function distribuirPelaBase(itens: ItemPrevia[], c: Pick<CadastroDemandas
       (carga.get(b.id) ?? 0) < (carga.get(a.id) ?? 0) ? b : a
     )
     it.equipe_id = escolhida.id
-    it.equipePelaBase = naBase.length > 0
+    if ('pela_base' in it) it.pela_base = naBase.length > 0
+    else it.equipePelaBase = naBase.length > 0
     carga.set(escolhida.id, (carga.get(escolhida.id) ?? 0) + 1)
   }
 }
@@ -360,10 +551,6 @@ export function montarPrevia(
       if (it.prazo_em && (!d.prazo || it.prazo_em < d.prazo)) d.prazo = it.prazo_em
     }
   }
-  distribuirPelaBase(
-    [...porChave.values()].flatMap((d) => d.itens),
-    c
-  )
   const avisosGerais: string[] = []
   const abasIgnoradas = planilha.abas.filter((a) => a.cabecalho == null).map((a) => a.nome)
   for (const a of planilha.abas)
@@ -446,8 +633,9 @@ export function loteDaPrevia(
           grupo: it.grupo.slice(0, 120),
           equipe_id: it.equipe_id,
           frente_id: it.frente_id,
+          item_orcamentario_id: it.servico_id,
           trecho_id: it.trecho_id,
-          lado: it.lado,
+          lados: it.lados,
           km_inicial: it.trecho_id ? it.km_inicial : null,
           km_final: it.trecho_id ? it.km_final : null,
           local_texto: it.rodovia,

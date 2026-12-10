@@ -30,11 +30,7 @@ import { useObra } from '@/features/gerencial/hooks'
 import { useModalidadeObra, useServicosConserva } from '@/features/conserva/hooks'
 import { SecaoServicos } from '@/features/conserva/components/SecaoServicos'
 import { useMemoriaObra } from '@/features/conserva/mapa/hooks'
-import {
-  MemoriaPorKmDialog,
-  SecaoMemoria,
-  localMemoria
-} from '@/features/conserva/mapa/components/SecaoMemoria'
+import { QuantidadesLocalDialog } from '@/features/conserva/mapa/components/QuantidadesLocalDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { usePermissao } from '@/hooks/usePermissao'
 import { downloadBlob, nomeComStamp } from '@/lib/files/download'
@@ -86,13 +82,12 @@ export function LocaisPagina(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
   const readOnly = !usePermissao('planejamento').edita
-  // obra de conserva: "Locais e serviços", com a memória de quantidades no lugar das quantidades por serviço e o
-  // cadastro único dos serviços
+  // obra de conserva: "Locais e serviços", com as quantidades de cada rodovia (a área por km e lado, vista e
+  // importada na janela do local) e o cadastro único dos serviços
   const modalidade = useModalidadeObra(obraId)
   const conserva = modalidade.data === 'conserva'
   const memoria = useMemoriaObra(conserva ? obraId : null)
   const servicosConserva = useServicosConserva(conserva ? obraId : null)
-  const [importarMemoria, setImportarMemoria] = useState(false)
   const [memoriaDe, setMemoriaDe] = useState<ObraTrecho | null>(null)
   // por local: a área da memória (a geral, a do diagrama; sem ela, a do primeiro serviço) e qual delas abrir por km
   const memoriaPorLocal = useMemo(() => {
@@ -216,22 +211,13 @@ export function LocaisPagina(): ReactNode {
         title={conserva ? 'Locais e serviços' : 'Locais'}
         subtitle={
           conserva
-            ? 'Rodovias e áreas da obra, a memória de quantidades e os serviços (um cadastro só, para todos os locais).'
+            ? 'Rodovias e áreas da obra, as quantidades de cada rodovia e os serviços (um cadastro só, para todos os locais).'
             : 'Eixos e áreas da obra, com as quantidades por serviço.'
         }
         actions={
           conserva ? (
             !readOnly ? (
               <>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={!eixos.length}
-                  title={!eixos.length ? 'Crie o eixo (a rodovia) antes' : undefined}
-                  onClick={() => setImportarMemoria(true)}
-                >
-                  <Upload size={12} /> Importar memória…
-                </Button>
                 <Button size="sm" variant="outline" onClick={() => setNovo('area')}>
                   <Plus size={12} /> Nova área
                 </Button>
@@ -289,7 +275,7 @@ export function LocaisPagina(): ReactNode {
         <div className="space-y-4 p-5">
           <p className="max-w-[75ch] text-sm text-text-muted">
             {conserva
-              ? 'Um eixo é a rodovia, com estacas, lados e marcos de km; uma área não tem estacas. A memória de quantidades dá a área de cada km e lado, a base do % coberto no diagrama da rodovia.'
+              ? 'Um eixo é a rodovia, com estacas, lados e marcos de km; uma área não tem estacas. As quantidades dão a área de cada km e lado, a base do % coberto no diagrama da rodovia.'
               : 'Um eixo tem estaqueamento; uma área não tem estacas. As tarefas do cronograma tiram a posição e a quantidade destes locais.'}
           </p>
           {isPending ? (
@@ -302,7 +288,7 @@ export function LocaisPagina(): ReactNode {
               title="Nenhum local ainda"
               description={
                 conserva
-                  ? 'Crie o eixo da rodovia (nome, estaca inicial e estaca final; o mapa é opcional) ou uma área. Depois importe a memória de quantidades.'
+                  ? 'Crie o eixo da rodovia (nome, estaca inicial e estaca final; o mapa é opcional) ou uma área. Depois importe as quantidades de cada eixo.'
                   : 'Crie um eixo (nome, estaca inicial e estaca final; o mapa é opcional) ou uma área. Depois informe as quantidades por serviço, na grade ou importando a planilha, e crie as tarefas a partir delas.'
               }
               action={
@@ -344,9 +330,7 @@ export function LocaisPagina(): ReactNode {
                       <th className="w-[180px] px-2 py-2 text-left font-semibold">
                         Lados e marcos
                       </th>
-                      <th className="w-[190px] px-2 py-2 text-left font-semibold">
-                        {conserva ? 'Memória' : 'Quantidades'}
-                      </th>
+                      <th className="w-[190px] px-2 py-2 text-left font-semibold">Quantidades</th>
                       <th className="w-24 px-2 py-2" aria-label="Ações" />
                     </tr>
                   </thead>
@@ -369,10 +353,7 @@ export function LocaisPagina(): ReactNode {
                             ? {
                                 pendente: memoria.isPending,
                                 area: memoriaPorLocal.get(t.id)?.area ?? 0,
-                                abrir: () =>
-                                  memoriaPorLocal.has(t.id)
-                                    ? setMemoriaDe(t)
-                                    : !readOnly && setImportarMemoria(true)
+                                abrir: () => setMemoriaDe(t)
                               }
                             : undefined
                         }
@@ -423,10 +404,7 @@ export function LocaisPagina(): ReactNode {
                             ? {
                                 pendente: memoria.isPending,
                                 area: memoriaPorLocal.get(t.id)?.area ?? 0,
-                                abrir: () =>
-                                  memoriaPorLocal.has(t.id)
-                                    ? setMemoriaDe(t)
-                                    : !readOnly && setImportarMemoria(true)
+                                abrir: () => setMemoriaDe(t)
                               }
                             : undefined
                         }
@@ -440,13 +418,6 @@ export function LocaisPagina(): ReactNode {
 
           {conserva ? (
             <>
-              <SecaoMemoria
-                obraId={obraId}
-                servicos={servicosConserva.data ?? []}
-                podePlanejar={!readOnly}
-                importar={importarMemoria}
-                onImportar={setImportarMemoria}
-              />
               <SecaoServicos obraId={obraId} />
             </>
           ) : trechos.length > 0 ? (
@@ -484,21 +455,13 @@ export function LocaisPagina(): ReactNode {
           obraNome={obraNome}
         />
       ) : null}
-      {memoriaDe && memoriaPorLocal.has(memoriaDe.id) ? (
-        <MemoriaPorKmDialog
-          local={localMemoria(memoriaDe)}
-          titulo={
-            memoriaPorLocal.get(memoriaDe.id)!.item
-              ? (servicosConserva.data?.find(
-                  (s) => s.id === memoriaPorLocal.get(memoriaDe.id)!.item
-                )?.descricao ?? 'Serviço')
-              : 'Geral (diagrama)'
-          }
-          faixas={(memoria.data ?? []).filter(
-            (x) =>
-              x.trecho_id === memoriaDe.id &&
-              x.item_orcamentario_id === memoriaPorLocal.get(memoriaDe.id)!.item
-          )}
+      {memoriaDe ? (
+        <QuantidadesLocalDialog
+          obraId={obraId}
+          trecho={trechos.find((t) => t.id === memoriaDe.id) ?? memoriaDe}
+          memoria={memoria.data ?? []}
+          servicos={servicosConserva.data ?? []}
+          podePlanejar={!readOnly}
           onClose={() => setMemoriaDe(null)}
         />
       ) : null}
@@ -542,7 +505,7 @@ function LinhaLocal({
   onQuantidades: () => void
   onNasTarefas: () => void
   confirm: ReturnType<typeof useConfirm>
-  /** obra de conserva: a coluna mostra a memória de quantidades do eixo (as áreas não têm memória) */
+  /** obra de conserva: a coluna mostra as quantidades do eixo (as áreas não têm) */
   memoria?: { pendente: boolean; area: number; abrir: () => void }
 }): ReactNode {
   const updTrecho = useUpdateTrecho()
@@ -801,7 +764,6 @@ function LinhaLocal({
               ) : (
                 <button
                   type="button"
-                  disabled={readOnly && memoria.area <= 0}
                   onClick={memoria.abrir}
                   className={cn(
                     BOTAO_CELULA,
@@ -810,17 +772,19 @@ function LinhaLocal({
                   style={memoria.area > 0 ? { borderColor: trecho.cor } : undefined}
                   title={
                     memoria.area > 0
-                      ? 'Ver a memória por km e lado'
-                      : 'Importar a planilha com a área de cada km e lado'
+                      ? 'Ver as quantidades por serviço, km e lado'
+                      : 'Importar a área de cada km e lado'
                   }
                   aria-label={
                     memoria.area > 0
-                      ? `Memória de ${trecho.nome}: ${formatNumber(memoria.area / 10000, 2)} ha. Ver por km`
-                      : `Importar a memória de ${trecho.nome}`
+                      ? `Quantidades de ${trecho.nome}: ${formatNumber(memoria.area / 10000, 2)} ha. Abrir`
+                      : `Quantidades de ${trecho.nome}: sem quantidades. Abrir`
                   }
                 >
                   <ClipboardList size={12} />
-                  {memoria.area > 0 ? `${formatNumber(memoria.area / 10000, 2)} ha` : 'Sem memória'}
+                  {memoria.area > 0
+                    ? `${formatNumber(memoria.area / 10000, 2)} ha`
+                    : 'Sem quantidades'}
                 </button>
               )}
             </td>

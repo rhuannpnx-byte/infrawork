@@ -22,6 +22,8 @@ import { oQueFazer, rotuloDoItem } from './regras'
  * o km e o lado do item (`sugestaoDaDemanda`), e os lançamentos feitos nela são ligados ao item ao finalizar
  * (`ligarProducoesAoItem`).
  *
+ * O item que pede um serviço já abre o formulário dele (a tela da sessão faz isso uma vez).
+ *
  * Obra montada pelo organograma: a equipe do item manda. O tipo dela é a frente (quando o item não diz outra), o
  * encarregado vem dela e, no tipo que lança por equipamento, o equipamento da equipe entra sozinho quando ela tem um.
  */
@@ -42,6 +44,7 @@ export function abrirSessaoDaDemanda(
     posicaoInicioM: item.posicao_inicio_m,
     posicaoFimM: item.posicao_fim_m,
     lado: item.lado,
+    servicoId: item.item_orcamentario_id ?? null,
     producaoIds: [],
   }
   if (obraComOrganograma(catalogo) && item.equipe_id) {

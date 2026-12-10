@@ -1,6 +1,6 @@
 /**
  * Serviços da conserva (Planejamento › Locais e serviços): o cadastro único da obra, que vale para todos os locais,
- * com a unidade, a forma de medir, o que o lançamento pede, a meta por dia e as frentes que usam cada serviço.
+ * com a unidade, a forma de medir, o que o lançamento pede, a meta por dia e os tipos de equipe que usam cada serviço.
  */
 import { useState, type ReactNode } from 'react'
 import { Pencil, Plus } from 'lucide-react'
@@ -63,7 +63,7 @@ export function SecaoServicos({ obraId }: { obraId: string }): ReactNode {
                 <th className="px-2 py-2 text-right font-semibold">Fator</th>
                 <th className="px-2 py-2 font-semibold">Pede</th>
                 <th className="px-2 py-2 font-semibold">Meta por dia</th>
-                <th className="px-2 py-2 font-semibold">Frentes</th>
+                <th className="px-2 py-2 font-semibold">Tipos de equipe</th>
                 <th className="w-14 px-2 py-2" aria-label="Ações" />
               </tr>
             </thead>
@@ -102,7 +102,7 @@ export function SecaoServicos({ obraId }: { obraId: string }): ReactNode {
                       {fs.length ? (
                         fs.join(', ')
                       ) : (
-                        <span className="text-warn">Fora das frentes</span>
+                        <span className="text-warn">Em nenhum tipo</span>
                       )}
                     </td>
                     <td className="px-2 py-1.5 text-right">

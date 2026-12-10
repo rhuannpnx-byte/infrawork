@@ -1,14 +1,13 @@
 /**
- * Importação da planilha de demandas do cliente, com prévia: cada aba vira o grupo (associado a uma equipe ou
- * frente), o número agrupa os itens em demandas, a rodovia vira o local e o sentido, o lado. As fotos de dentro das
- * células sobem convertidas para JPEG; o item que já veio com a foto de correção entra atendido. As demandas que já
- * existem ficam de fora. Grava por `demandas_importar` (um lote, com desfazer).
+ * Importação da planilha de demandas do cliente, com prévia em árvore (demanda › aba › item): o número agrupa os
+ * itens em demandas, a rodovia vira o local e o sentido, os lados; cada item vai para uma equipe e um serviço. As
+ * fotos de dentro das células sobem convertidas para JPEG; o item que já veio com a foto de correção entra atendido.
+ * As demandas que já existem ficam de fora. Grava por `demandas_importar` (um lote, com desfazer).
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AlertTriangle, CheckCircle2, FileUp, Loader2, XCircle } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Campo } from '@/components/ui/campo'
 import {
@@ -20,23 +19,22 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
-import { contar, rotuloLado } from '@/lib/rotulos'
+import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { lerPlanilhaDemandas, tipoDaImagem, type PlanilhaDemandas } from '@/lib/xlsx/demandas/ler'
 import {
-  OBS_ATENDIDO_ANTES,
   fotosParaEnviar,
   loteDaPrevia,
   montarPrevia,
   sugerirMapa,
   type CadastroDemandas,
   type EquipeDemanda,
-  type ItemPrevia,
   type LocalDemanda,
-  type MapaDemandas
+  type MapaDemandas,
+  type ServicoDemanda,
+  type TipoEquipeDemanda
 } from '@/lib/xlsx/demandas/montar'
 import type { DemandaFotoEntrada, DemandasImportacaoResultado } from '@/types/demandas'
 import { descartarArquivos, emParalelo, paraJpeg, subirFotoDemanda } from '../fotos'
@@ -46,12 +44,10 @@ import {
   useImportarDemandas,
   type TipoDemandaComUso
 } from '../hooks'
-import { agoraCampoDataHora, prazoBR } from '../prazo'
+import { agoraCampoDataHora } from '../prazo'
+import { ArvoreImportacao } from './ArvoreImportacao'
 
 type Passo = 'arquivo' | 'previa' | 'gravando' | 'resultado'
-const MAX_LINHAS = 300
-const CAB =
-  'sticky top-0 bg-bg-elevated text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
 
 const MIME: Record<string, string> = {
   png: 'image/png',
@@ -61,53 +57,13 @@ const MIME: Record<string, string> = {
   webp: 'image/webp'
 }
 
-/** Miniatura de uma foto da planilha (lida do arquivo, sem subir nada). */
-function Miniatura({
-  planilha,
-  caminho,
-  rotulo
-}: {
-  planilha: PlanilhaDemandas
-  caminho: string
-  rotulo: string
-}): ReactNode {
-  const [url, setUrl] = useState<string | null>(null)
-  useEffect(() => {
-    let u: string | null = null
-    let vivo = true
-    void planilha
-      .lerFoto(caminho)
-      .then((b) => {
-        if (!vivo) return
-        u = URL.createObjectURL(
-          new Blob([new Uint8Array(b)], { type: MIME[tipoDaImagem(b) ?? 'png'] ?? 'image/png' })
-        )
-        setUrl(u)
-      })
-      .catch(() => undefined)
-    return () => {
-      vivo = false
-      if (u) URL.revokeObjectURL(u)
-    }
-  }, [planilha, caminho])
-  return url ? (
-    <img
-      src={url}
-      alt={rotulo}
-      loading="lazy"
-      className="h-12 w-16 rounded-sm border border-border object-cover"
-    />
-  ) : (
-    <span className="inline-block h-12 w-16 rounded-sm border border-border bg-bg-elevated" />
-  )
-}
-
 export function ImportarDemandasDialog({
   obra,
   tipos,
   locais,
   equipes,
   frentes,
+  servicos,
   open,
   onOpenChange
 }: {
@@ -115,11 +71,12 @@ export function ImportarDemandasDialog({
   tipos: TipoDemandaComUso[]
   locais: LocalDemanda[]
   equipes: EquipeDemanda[]
-  frentes: { id: string; nome: string }[]
+  frentes: TipoEquipeDemanda[]
+  servicos: ServicoDemanda[]
   open: boolean
   onOpenChange: (o: boolean) => void
 }): ReactNode {
-  // organograma: a aba vai para uma equipe ou para um tipo (a equipe sai da base dela na rodovia de cada item)
+  // organograma: cada item vai para uma equipe e um serviço do pacote do tipo dela
   const organograma = equipes.some((e) => !!e.frente_id)
   const importar = useImportarDemandas()
   const desfazer = useDesfazerImportacaoDemandas()
@@ -134,7 +91,6 @@ export function ImportarDemandasDialog({
   const [erro, setErro] = useState<string | null>(null)
   const [planilha, setPlanilha] = useState<PlanilhaDemandas | null>(null)
   const [mapa, setMapa] = useState<MapaDemandas | null>(null)
-  const [soProblemas, setSoProblemas] = useState(false)
   const [progresso, setProgresso] = useState('')
   const [tentou, setTentou] = useState(false)
   const [resultado, setResultado] = useState<
@@ -148,47 +104,30 @@ export function ImportarDemandasDialog({
       locais,
       equipes,
       frentes,
+      servicos,
       existentes: existentes.data ?? []
     }),
-    [tipos, locais, equipes, frentes, existentes.data]
+    [tipos, locais, equipes, frentes, servicos, existentes.data]
   )
   const previa = useMemo(
     () => (planilha && mapa ? montarPrevia(planilha, cadastro, mapa) : null),
     [planilha, mapa, cadastro]
   )
   const novas = previa?.demandas.filter((d) => !d.existente) ?? []
-  /** "Manual 01 (5) · Manual 02 (7)": como os itens novos da aba foram distribuídos às equipes */
-  const distribuicao = (aba: string): string | null => {
-    if (!organograma) return null
-    const n = new Map<string, number>()
-    for (const it of novas.flatMap((d) => d.itens))
-      if (it.aba === aba && it.equipe_id) n.set(it.equipe_id, (n.get(it.equipe_id) ?? 0) + 1)
-    if (n.size < 1 || mapa?.grupos[aba]?.equipe_id) return null
-    return [...n.entries()]
-      .map(([id, k]) => `${equipes.find((e) => e.id === id)?.nome ?? '?'} (${k})`)
-      .join(' · ')
-  }
-  const jaExistem = previa?.demandas.filter((d) => d.existente) ?? []
   const itensNovos = novas.flatMap((d) => d.itens)
   const envio = previa ? fotosParaEnviar(previa) : []
   const atendidos = itensNovos.filter((i) => i.correcoes.length > 0).length
-  // os itens na ordem da planilha (aba, linha), com os recusados no lugar deles
-  const abaOrdem = new Map((planilha?.abas ?? []).map((a, i) => [a.nome, i]))
-  const ordenados = (
-    previa ? [...previa.demandas.flatMap((d) => d.itens), ...previa.recusados] : []
-  ).sort((a, b) => (abaOrdem.get(a.aba) ?? 0) - (abaOrdem.get(b.aba) ?? 0) || a.linha - b.linha)
-  const visiveis = ordenados.filter((i) => !soProblemas || i.erros.length || i.avisos.length)
+  // no organograma, todo item novo precisa da equipe e do serviço (o banco também confere)
+  const semAtribuicao = organograma
+    ? itensNovos.filter((i) => !i.equipe_id || !i.servico_id).length
+    : 0
   const agora = agoraCampoDataHora()
   const avisosPrevia = previa
     ? [
         ...previa.avisosGerais,
         ...(previa.abasIgnoradas.length
           ? [`Abas sem as colunas de demanda ficam de fora: ${previa.abasIgnoradas.join(', ')}`]
-          : []),
-        ...jaExistem.map(
-          (d) =>
-            `${d.tipoNome} ${d.numero} já existe nesta obra: fica de fora (${contar(d.itens.length, 'item', 'itens')})`
-        )
+          : [])
       ]
     : []
   const erroRecebida =
@@ -230,7 +169,8 @@ export function ImportarDemandasDialog({
       !planilha ||
       !mapa.tipoId ||
       !mapa.recebidaEm ||
-      mapa.recebidaEm > agoraCampoDataHora()
+      mapa.recebidaEm > agoraCampoDataHora() ||
+      semAtribuicao > 0
     )
       return
     setErro(null)
@@ -290,20 +230,6 @@ export function ImportarDemandasDialog({
     onOpenChange(o)
   }
 
-  const setGrupo = (aba: string, p: Partial<MapaDemandas['grupos'][string]>): void =>
-    setMapa((m) => (m ? { ...m, grupos: { ...m.grupos, [aba]: { ...m.grupos[aba]!, ...p } } } : m))
-
-  const localDoItem = (i: ItemPrevia): string => {
-    const local = locais.find((l) => l.id === i.trecho_id)
-    return [
-      i.trecho_nome ?? i.rodovia ?? '—',
-      i.km_texto ? `km ${i.km_texto}` : null,
-      i.lado ? rotuloLado(i.lado, local?.lado_rotulos) : i.lado_texto ? `(${i.lado_texto})` : null
-    ]
-      .filter(Boolean)
-      .join(' · ')
-  }
-
   return (
     <Dialog
       open={open}
@@ -318,7 +244,7 @@ export function ImportarDemandasDialog({
           {passo === 'arquivo'
             ? 'Envie a planilha do cliente (.xlsx): uma aba por equipe, uma linha por item, com as fotos nas células.'
             : passo === 'previa'
-              ? 'Confira as associações e cada item. Nada é gravado antes de importar.'
+              ? 'Confira cada item e a quem ele vai (equipe e serviço). Nada é gravado antes de importar.'
               : passo === 'gravando'
                 ? 'Gravando, sem fechar a janela.'
                 : 'Resultado da importação.'}
@@ -408,45 +334,6 @@ export function ImportarDemandasDialog({
               </Campo>
             </div>
 
-            <FaixaIndicadores rotulo="Resumo da prévia">
-              <Indicador
-                rotulo="Demandas novas"
-                valor={<span className="tabular">{novas.length.toLocaleString('pt-BR')}</span>}
-                tom="success"
-                tamanho="sm"
-              />
-              <Indicador
-                rotulo="Itens para importar"
-                valor={<span className="tabular">{itensNovos.length.toLocaleString('pt-BR')}</span>}
-                tamanho="sm"
-              />
-              <Indicador
-                rotulo="Fotos para enviar"
-                valor={<span className="tabular">{envio.length.toLocaleString('pt-BR')}</span>}
-                tamanho="sm"
-              />
-              <Indicador
-                rotulo="Itens já atendidos"
-                titulo={`Vieram com a foto de correção: entram atendidos (${OBS_ATENDIDO_ANTES.toLowerCase()})`}
-                valor={<span className="tabular">{atendidos.toLocaleString('pt-BR')}</span>}
-                tamanho="sm"
-              />
-              <Indicador
-                rotulo="Já existem (ficam de fora)"
-                valor={<span className="tabular">{jaExistem.length.toLocaleString('pt-BR')}</span>}
-                tom={jaExistem.length ? 'warn' : 'neutro'}
-                tamanho="sm"
-              />
-              <Indicador
-                rotulo="Linhas recusadas"
-                valor={
-                  <span className="tabular">{previa.recusados.length.toLocaleString('pt-BR')}</span>
-                }
-                tom={previa.recusados.length ? 'danger' : 'neutro'}
-                tamanho="sm"
-              />
-            </FaixaIndicadores>
-
             {avisosPrevia.length ? (
               <ul className="space-y-1 text-sm text-text">
                 {avisosPrevia.map((a, i) => (
@@ -458,367 +345,88 @@ export function ImportarDemandasDialog({
               </ul>
             ) : null}
 
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-              <section aria-label="Abas e grupos" className="rounded border border-border">
-                <h3 className="border-b border-border px-3 py-2 text-md font-semibold text-text">
-                  Abas (grupos) e a quem atribuir
-                </h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[640px] text-sm">
-                    <thead>
-                      <tr className={CAB}>
-                        <th className="px-3 py-1.5 text-left">Aba</th>
-                        <th className="px-2 py-1.5 text-right">Linhas</th>
-                        <th className="px-2 py-1.5 text-right">Fotos</th>
-                        <th className="px-2 py-1.5 text-left">
-                          {organograma ? 'Distribuir para' : 'Equipe'}
-                        </th>
-                        {!organograma && <th className="px-2 py-1.5 text-left">Frente</th>}
-                        <th className="px-2 py-1.5 text-left">Importar</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {planilha.abas
-                        .filter((a) => a.cabecalho != null)
-                        .map((a) => {
-                          const g = mapa.grupos[a.nome]!
-                          return (
-                            <tr key={a.nome} className="border-t border-border">
-                              <td className="px-3 py-1.5 font-medium text-text">{a.nome}</td>
-                              <td className="px-2 py-1.5 text-right tabular text-text-muted">
-                                {a.linhas.length}
-                              </td>
-                              <td className="px-2 py-1.5 text-right tabular text-text-muted">
-                                {a.linhas.reduce(
-                                  (s, l) => s + l.evidencias.length + l.correcoes.length,
-                                  0
-                                )}
-                              </td>
-                              {organograma ? (
-                                <td className="px-2 py-1.5">
-                                  <div className="w-56">
-                                    <Select
-                                      value={
-                                        g.equipe_id
-                                          ? `equipe:${g.equipe_id}`
-                                          : g.frente_id
-                                            ? `tipo:${g.frente_id}`
-                                            : ''
-                                      }
-                                      aria-label={`Para quem vão os itens da aba ${a.nome}`}
-                                      onChange={(e) => {
-                                        const [qual, id] = e.target.value.split(':')
-                                        setGrupo(a.nome, {
-                                          equipe_id: qual === 'equipe' ? (id ?? null) : null,
-                                          frente_id: qual === 'tipo' ? (id ?? null) : null
-                                        })
-                                      }}
-                                      className="h-7"
-                                    >
-                                      <option value="">Sem equipe</option>
-                                      <optgroup label="Tipo de equipe (pela base na rodovia)">
-                                        {frentes.map((f) => (
-                                          <option key={f.id} value={`tipo:${f.id}`}>
-                                            {f.nome}
-                                          </option>
-                                        ))}
-                                      </optgroup>
-                                      <optgroup label="Equipe">
-                                        {equipes.map((q) => (
-                                          <option key={q.id} value={`equipe:${q.id}`}>
-                                            {q.nome}
-                                          </option>
-                                        ))}
-                                      </optgroup>
-                                    </Select>
-                                  </div>
-                                  {distribuicao(a.nome) && (
-                                    <p className="mt-1 text-xs text-text-muted">
-                                      {distribuicao(a.nome)}
-                                    </p>
-                                  )}
-                                </td>
-                              ) : (
-                                <>
-                                <td className="px-2 py-1.5">
-                                  <div className="w-48">
-                                    <Select
-                                      value={g.equipe_id ?? ''}
-                                      aria-label={`Equipe da aba ${a.nome}`}
-                                      onChange={(e) =>
-                                        setGrupo(a.nome, { equipe_id: e.target.value || null })
-                                      }
-                                      className="h-7"
-                                    >
-                                      <option value="">Sem equipe</option>
-                                      {equipes.map((q) => (
-                                        <option key={q.id} value={q.id}>
-                                          {q.nome}
-                                        </option>
-                                      ))}
-                                    </Select>
-                                  </div>
-                                </td>
-                                <td className="px-2 py-1.5">
-                                  <div className="w-48">
-                                    <Select
-                                      value={g.frente_id ?? ''}
-                                      aria-label={`Frente da aba ${a.nome}`}
-                                      onChange={(e) =>
-                                        setGrupo(a.nome, { frente_id: e.target.value || null })
-                                      }
-                                      className="h-7"
-                                    >
-                                      <option value="">Sem frente</option>
-                                      {frentes.map((f) => (
-                                        <option key={f.id} value={f.id}>
-                                          {f.nome}
-                                        </option>
-                                      ))}
-                                    </Select>
-                                  </div>
-                                </td>
-                                </>
-                              )}
-                              <td className="px-2 py-1.5">
-                                <label className="flex items-center gap-1.5 text-sm text-text">
-                                  <input
-                                    type="checkbox"
-                                    checked={g.importar}
-                                    onChange={(e) =>
-                                      setGrupo(a.nome, { importar: e.target.checked })
-                                    }
-                                    className="h-4 w-4 accent-[var(--accent)]"
-                                  />
-                                  {g.importar ? 'Sim' : 'Não'}
-                                </label>
-                              </td>
-                            </tr>
-                          )
-                        })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-              <section aria-label="Rodovias" className="rounded border border-border">
-                <h3 className="border-b border-border px-3 py-2 text-md font-semibold text-text">
-                  Rodovias (coluna RODOVIA)
-                </h3>
-                <table className="w-full text-sm">
-                  <tbody>
-                    {previa.rodovias.map((r) => (
-                      <tr key={r.chave} className="border-t border-border first:border-t-0">
-                        <td className="px-3 py-1.5 text-text">
-                          {r.texto}{' '}
-                          <span className="text-xs text-text-muted">
-                            ({contar(r.itens, 'item', 'itens')})
-                          </span>
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <div className="w-48">
-                            <Select
-                              value={mapa.locais[r.chave] ?? ''}
-                              aria-label={`Local da rodovia ${r.texto}`}
-                              onChange={(e) =>
-                                setMapa({
-                                  ...mapa,
-                                  locais: { ...mapa.locais, [r.chave]: e.target.value || null }
-                                })
-                              }
-                              className="h-7"
-                            >
-                              <option value="">Sem local (fica o texto)</option>
-                              {locais
-                                .filter((l) => l.tipo === 'eixo')
-                                .map((l) => (
-                                  <option key={l.id} value={l.id}>
-                                    {l.nome}
-                                  </option>
-                                ))}
-                            </Select>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            </div>
-
-            <section aria-label="Demandas da planilha" className="rounded border border-border">
-              <h3 className="border-b border-border px-3 py-2 text-md font-semibold text-text">
-                Demandas
-              </h3>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-sm">
-                  <thead>
-                    <tr className={CAB}>
-                      <th className="px-3 py-1.5 text-left">Demanda</th>
-                      <th className="px-2 py-1.5 text-right">Itens</th>
-                      <th className="px-2 py-1.5 text-right">Fotos</th>
-                      <th className="px-2 py-1.5 text-left">Grupos</th>
-                      <th className="px-2 py-1.5 text-left">Menor prazo</th>
-                      <th className="px-2 py-1.5 text-left">Situação</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {previa.demandas.map((d) => (
-                      <tr key={d.chave} className="border-t border-border">
-                        <td className="px-3 py-1.5 font-medium text-text tabular">
-                          {d.tipoNome} {d.numero}
-                        </td>
-                        <td className="px-2 py-1.5 text-right tabular">{d.itens.length}</td>
-                        <td className="px-2 py-1.5 text-right tabular text-text-muted">
-                          {d.itens.reduce(
-                            (s, i) => s + i.evidencias.length + i.correcoes.length,
-                            0
-                          )}
-                        </td>
-                        <td className="px-2 py-1.5 text-text-muted">
-                          {[...new Set(d.itens.map((i) => i.grupo))].join(', ')}
-                        </td>
-                        <td className="px-2 py-1.5 tabular">
-                          {d.prazo
-                            ? prazoBR(/T/.test(d.prazo) ? d.prazo : `${d.prazo}T23:59:59-03:00`)
-                            : '—'}
-                        </td>
-                        <td className="px-2 py-1.5">
-                          {d.existente ? (
-                            <Badge variant="warn">Já existe: fica de fora</Badge>
-                          ) : (
-                            <Badge variant="success">Nova</Badge>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <section aria-label="Itens da prévia" className="rounded border border-border">
-              <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-                <h3 className="text-md font-semibold text-text">Itens</h3>
-                <label className="ml-auto flex items-center gap-1.5 text-sm text-text-muted">
-                  <input
-                    type="checkbox"
-                    checked={soProblemas}
-                    onChange={(e) => setSoProblemas(e.target.checked)}
-                    className="h-4 w-4 accent-[var(--accent)]"
-                  />
-                  Só com erro ou aviso
-                </label>
-              </div>
-              <div
-                className="max-h-[56vh] overflow-auto"
-                tabIndex={0}
-                role="region"
-                aria-label="Prévia dos itens"
+            {previa.rodovias.length ? (
+              <section
+                aria-label="Rodovias"
+                className="flex flex-wrap items-center gap-x-4 gap-y-2"
               >
-                <table className="w-full min-w-[1100px] text-sm" data-sem-ajuste>
-                  <thead>
-                    <tr className={CAB}>
-                      <th className="px-3 py-1.5 text-left">Evidência</th>
-                      <th className="px-2 py-1.5 text-left">Aba · linha</th>
-                      <th className="px-2 py-1.5 text-left">Nº</th>
-                      <th className="px-2 py-1.5 text-left">Local · km · lado</th>
-                      <th className="px-2 py-1.5 text-left">Elemento — ação</th>
-                      <th className="px-2 py-1.5 text-left">Data limite</th>
-                      <th className="px-2 py-1.5 text-left">Situação</th>
-                      <th className="px-2 py-1.5 text-left">Mensagens</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visiveis.slice(0, MAX_LINHAS).map((i) => {
-                      const existe = previa.demandas.find((d) => d.itens.includes(i))?.existente
-                      return (
-                        <tr
-                          key={`${i.aba}-${i.linha}`}
-                          className={cn(
-                            'border-t border-border align-top',
-                            i.erros.length && 'bg-danger/5'
-                          )}
-                        >
-                          <td className="px-3 py-1">
-                            {i.evidencias[0] ? (
-                              <Miniatura
-                                planilha={planilha}
-                                caminho={i.evidencias[0].caminho}
-                                rotulo={`Evidência da linha ${i.linha} da aba ${i.aba}`}
-                              />
-                            ) : (
-                              <span className="text-text-dim">—</span>
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-1 text-text-muted">
-                            {i.aba} · {i.linha}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-1 tabular">{i.numero ?? '—'}</td>
-                          <td className="px-2 py-1">{localDoItem(i)}</td>
-                          <td className="px-2 py-1">
-                            {[i.elemento, i.acao].filter(Boolean).join(' — ') || '—'}
-                            {i.detalhe ? (
-                              <span className="block text-xs text-text-muted">{i.detalhe}</span>
-                            ) : null}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-1 tabular">
-                            {i.prazo_em
-                              ? prazoBR(
-                                  /T/.test(i.prazo_em) ? i.prazo_em : `${i.prazo_em}T23:59:59-03:00`
-                                )
-                              : '—'}
-                          </td>
-                          <td className="px-2 py-1">
-                            {i.erros.length ? (
-                              <Badge variant="danger">Recusado</Badge>
-                            ) : existe ? (
-                              <Badge variant="warn">Fica de fora</Badge>
-                            ) : i.correcoes.length ? (
-                              <Badge variant="success">Já atendido</Badge>
-                            ) : (
-                              <Badge>Aberto</Badge>
-                            )}
-                            <span className="mt-0.5 block text-xs text-text-muted">
-                              {contar(i.evidencias.length + i.correcoes.length, 'foto', 'fotos')}
-                            </span>
-                          </td>
-                          <td className="px-2 py-1 text-sm">
-                            {i.erros.map((e, j) => (
-                              <div key={`e${j}`} className="flex items-start gap-1 text-danger">
-                                <XCircle size={14} className="mt-0.5 shrink-0" aria-hidden />
-                                <span>
-                                  <span className="sr-only">Erro: </span>
-                                  {e}
-                                </span>
-                              </div>
-                            ))}
-                            {i.avisos.map((a, j) => (
-                              <div key={`a${j}`} className="flex items-start gap-1 text-text">
-                                <AlertTriangle
-                                  size={14}
-                                  className="mt-0.5 shrink-0 text-warn"
-                                  aria-hidden
-                                />
-                                <span>
-                                  <span className="sr-only">Aviso: </span>
-                                  {a}
-                                </span>
-                              </div>
-                            ))}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-                {visiveis.length > MAX_LINHAS ? (
-                  <p className="border-t border-border px-3 py-1.5 text-sm text-text-muted">
-                    Mostrando os primeiros {MAX_LINHAS} de {visiveis.length.toLocaleString('pt-BR')}
-                    . Todos os itens válidos são importados.
-                  </p>
-                ) : null}
-              </div>
-            </section>
+                <h3 className="text-sm font-semibold text-text">Rodovias da planilha</h3>
+                {previa.rodovias.map((r) => (
+                  <div key={r.chave} className="flex items-center gap-2 text-sm">
+                    <span className="text-text">
+                      {r.texto}{' '}
+                      <span className="text-xs text-text-muted">
+                        ({contar(r.itens, 'item', 'itens')})
+                      </span>
+                    </span>
+                    <div className="w-48">
+                      <Select
+                        value={mapa.locais[r.chave] ?? ''}
+                        aria-label={`Local da rodovia ${r.texto}`}
+                        onChange={(e) =>
+                          setMapa({
+                            ...mapa,
+                            locais: { ...mapa.locais, [r.chave]: e.target.value || null }
+                          })
+                        }
+                        className="h-7"
+                      >
+                        <option value="">Sem local (fica o texto)</option>
+                        {locais
+                          .filter((l) => l.tipo === 'eixo')
+                          .map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.nome}
+                            </option>
+                          ))}
+                      </Select>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ) : null}
+
+            <ArvoreImportacao
+              planilha={planilha}
+              previa={previa}
+              mapa={mapa}
+              onMapa={setMapa}
+              cadastro={cadastro}
+              organograma={organograma}
+              tentou={tentou}
+            />
+
+            {previa.recusados.length ? (
+              <section aria-label="Linhas que não entram" className="rounded border border-border">
+                <h3 className="border-b border-border px-3 py-2 text-md font-semibold text-text">
+                  {contar(previa.recusados.length, 'linha não entra', 'linhas não entram')}
+                </h3>
+                <ul className="divide-y divide-border text-sm">
+                  {previa.recusados.map((i) => (
+                    <li
+                      key={i.chave}
+                      className="flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-1.5"
+                    >
+                      <span className="whitespace-nowrap text-text-muted">
+                        {i.aba} · linha {i.linha}
+                      </span>
+                      <span className="text-text">
+                        {[i.elemento, i.acao].filter(Boolean).join(' · ') || '—'}
+                      </span>
+                      {i.erros.map((e, j) => (
+                        <span key={j} className="flex items-start gap-1 text-danger">
+                          <XCircle size={14} className="mt-0.5 shrink-0" aria-hidden />
+                          <span>
+                            <span className="sr-only">Erro: </span>
+                            {e}
+                          </span>
+                        </span>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
           </>
         ) : null}
 
@@ -901,13 +509,19 @@ export function ImportarDemandasDialog({
             <Button variant="secondary" onClick={() => setPasso('arquivo')}>
               Voltar
             </Button>
+            <span className="mr-auto text-sm text-text-muted">
+              {contar(itensNovos.length, 'item', 'itens')} · {contar(envio.length, 'foto', 'fotos')}
+              {atendidos ? ` · ${contar(atendidos, 'já atendido', 'já atendidos')}` : ''}
+            </span>
             <Button
               onClick={() => void gravar()}
-              disabled={novas.length === 0}
+              disabled={novas.length === 0 || semAtribuicao > 0}
               title={
                 novas.length === 0
-                  ? 'Nenhuma demanda nova: confira as associações e o tipo'
-                  : undefined
+                  ? 'Nenhuma demanda nova: confira o tipo e as rodovias'
+                  : semAtribuicao > 0
+                    ? `Escolha a equipe e o serviço de ${contar(semAtribuicao, 'item', 'itens')}`
+                    : undefined
               }
             >
               Importar {contar(novas.length, 'demanda', 'demandas')}

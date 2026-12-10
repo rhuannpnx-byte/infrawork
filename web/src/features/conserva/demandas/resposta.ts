@@ -33,7 +33,8 @@ export type ItemParaResposta = Pick<
   | 'prazo_efetivo'
   | 'situacao'
   | 'atendido_em'
->
+> &
+  Partial<Pick<DemandaItemVista, 'lados'>>
 
 export type NumeracaoDoLocal = NumeracaoLocal & { id: string }
 
@@ -69,9 +70,12 @@ export function kmDoItem(
 
 /** O lado como a tela mostra: o nome no local ("Oeste"), o texto do pedido ou o rótulo padrão. */
 export function ladoDoItem(
-  i: Pick<ItemParaResposta, 'lado' | 'lado_rotulo' | 'lado_texto'>
+  i: Pick<ItemParaResposta, 'lado' | 'lados' | 'lado_rotulo' | 'lado_texto'>
 ): string | null {
-  if (i.lado) return i.lado_rotulo || rotuloLado(i.lado)
+  // o nome dos lados no local ("Sul e Norte") vem do banco; sem ele, o código do lado ou como veio no pedido
+  const temLado = !!i.lado || (i.lados?.length ?? 0) > 0
+  if (temLado && i.lado_rotulo) return i.lado_rotulo
+  if (i.lado) return rotuloLado(i.lado)
   return i.lado_texto
 }
 

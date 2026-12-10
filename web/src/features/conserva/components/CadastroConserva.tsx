@@ -2,7 +2,7 @@
  * Parametrização da obra de conserva (Planejamento › Parametrização), em abas: o organograma (encarregados e equipes,
  * com o tipo, o contrato, a base, os fiscais e o login do app), os tipos de equipe (o pacote de serviços e os
  * recursos), os contratos, os equipamentos da obra com o apelido do campo e os tipos de demanda do cliente. A prontidão
- * da obra diz o que falta. Os serviços (com a meta por dia) e a memória de quantidades ficam em Locais e serviços.
+ * da obra diz o que falta. Os serviços (com a meta por dia) e as quantidades de cada eixo ficam em Locais e serviços.
  */
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'

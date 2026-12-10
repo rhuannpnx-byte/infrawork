@@ -32,6 +32,8 @@ import {
 import { dataHoraBR, pendente } from '../prazo'
 import { kmDoItem, ladoDoItem, textoResposta, type NumeracaoDoLocal } from '../resposta'
 import { AtenderDialog } from './AtenderDialog'
+import { servicosDoItem } from '@/lib/xlsx/demandas/montar'
+import type { ServicoDoForm, TipoDoForm } from './DemandaDialog'
 import { FotosDoItem } from './FotosDoItem'
 import { MapaItemDemanda } from './MapaItemDemanda'
 import { Prazo, SeloItem } from './Selos'
@@ -65,6 +67,7 @@ export function ItemDemandaPainel({
   locais,
   equipes,
   frentes,
+  servicos,
   podePlanejar,
   agora,
   aoEditarDemanda,
@@ -75,7 +78,8 @@ export function ItemDemandaPainel({
   trechos: ObraTrecho[]
   locais: NumeracaoDoLocal[]
   equipes: EquipeDaObra[]
-  frentes: { id: string; nome: string }[]
+  frentes: TipoDoForm[]
+  servicos: ServicoDoForm[]
   podePlanejar: boolean
   agora: number
   aoEditarDemanda: (demandaId: string) => void
@@ -92,7 +96,19 @@ export function ItemDemandaPainel({
   const [dialogo, setDialogo] = useState<'atender' | 'cancelar' | null>(null)
   const [equipeId, setEquipeId] = useState(item.equipe_id ?? '')
   const [frenteId, setFrenteId] = useState(item.frente_id ?? '')
+  const [servicoId, setServicoId] = useState(item.item_orcamentario_id ?? '')
   const organograma = obraTemOrganograma(equipes)
+  const opcoesServico = useMemo(
+    () => servicosDoItem(equipeId, equipes, frentes, servicos),
+    [equipeId, equipes, frentes, servicos]
+  )
+  const trocarEquipe = (id: string): void => {
+    const doTipo = servicosDoItem(id, equipes, frentes, servicos)
+    setEquipeId(id)
+    setServicoId((s) =>
+      doTipo.some((x) => x.id === s) ? s : doTipo.length === 1 ? doTipo[0]!.id : ''
+    )
+  }
   const opcoesEquipe = useMemo(() => opcoesDeEquipe(equipes, frentes), [equipes, frentes])
   const [subindo, setSubindo] = useState(false)
   const inputEvidencia = useRef<HTMLInputElement>(null)
@@ -132,7 +148,14 @@ export function ItemDemandaPainel({
         obra_id: obra.id,
         dados: {
           id: item.demanda_id,
-          itens: [{ id: item.id, equipe_id: equipeId || null, frente_id: frenteId || null }]
+          itens: [
+            {
+              id: item.id,
+              equipe_id: equipeId || null,
+              ...(organograma ? {} : { frente_id: frenteId || null }),
+              item_orcamentario_id: servicoId || null
+            }
+          ]
         }
       })
       toast.success('Atribuição salva.')
@@ -217,7 +240,10 @@ export function ItemDemandaPainel({
   }
 
   const atribuicaoMudou =
-    (equipeId || null) !== item.equipe_id || (frenteId || null) !== item.frente_id
+    (equipeId || null) !== item.equipe_id ||
+    (!organograma && (frenteId || null) !== item.frente_id) ||
+    (servicoId || null) !== item.item_orcamentario_id
+  const atribuicaoIncompleta = organograma && (!equipeId || !servicoId)
   const nomeFoto = `${item.tipo_nome} ${item.numero} item ${item.ordem}`
 
   return (
@@ -291,21 +317,40 @@ export function ItemDemandaPainel({
 
           <Bloco titulo="A quem">
             {item.grupo ? (
-              <p className="text-sm text-text-muted">Grupo do pedido: {item.grupo}</p>
+              <p className="text-sm text-text-muted">Aba da planilha: {item.grupo}</p>
             ) : null}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-sm font-medium text-text">
                 Equipe
                 <Select
                   value={equipeId}
-                  onChange={(e) => setEquipeId(e.target.value)}
+                  onChange={(e) => trocarEquipe(e.target.value)}
                   disabled={!podePlanejar || ocupado}
                   title={motivoPlanejar}
                 >
-                  <option value="">Sem equipe</option>
+                  <option value="">{organograma ? 'Escolha a equipe' : 'Sem equipe'}</option>
                   {opcoesEquipe.map((q) => (
                     <option key={q.id} value={q.id}>
                       {q.rotulo}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <label className="flex flex-col gap-1 text-sm font-medium text-text">
+                Serviço
+                <Select
+                  value={servicoId}
+                  onChange={(e) => setServicoId(e.target.value)}
+                  disabled={!podePlanejar || ocupado || (organograma && !equipeId)}
+                  title={
+                    motivoPlanejar ??
+                    (organograma && !equipeId ? 'Escolha a equipe antes' : undefined)
+                  }
+                >
+                  <option value="">{organograma ? 'Escolha o serviço' : 'Sem serviço'}</option>
+                  {opcoesServico.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.rotulo}
                     </option>
                   ))}
                 </Select>
@@ -333,7 +378,8 @@ export function ItemDemandaPainel({
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={ocupado}
+                disabled={ocupado || atribuicaoIncompleta}
+                title={atribuicaoIncompleta ? 'Escolha a equipe e o serviço' : undefined}
                 onClick={() => void salvarAtribuicao()}
               >
                 Salvar a atribuição

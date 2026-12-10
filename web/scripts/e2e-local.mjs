@@ -2065,7 +2065,7 @@ const dem = {}
   )
 
   // recusas: lado que o local não tem, fora do local, lado sem local, equipe de outra obra, número repetido, tipo que
-  // não existe, sem número, data inválida; erro num item desfaz a demanda inteira e diz qual item
+  // não existe, número apagado, data inválida; erro num item desfaz a demanda inteira e diz qual item
   const [eqOutra] = await q('equipe', (t) => t.select('id').eq('obra_id', obraCampo.id).limit(1))
   const tentarD = (d) => sb.rpc('demanda_salvar', { _obra_id: OC, _dados: d })
   const recusas = {
@@ -2075,16 +2075,16 @@ const dem = {}
     equipeAlheia: await tentarD({ tipo: 'TRO', numero: 'X1', itens: [{ equipe_id: eqOutra.id }] }),
     repetida: await tentarD({ tipo: 'TRO', numero: '22712026' }),
     tipoNao: await tentarD({ tipo: 'XYZ', numero: '1' }),
-    semNumero: await tentarD({ tipo: 'TRO' }),
+    numeroVazio: await tentarD({ id: idTro, numero: ' ' }),
     dataRuim: await tentarD({ tipo: 'TRO', numero: 'X2', prazo_em: 'amanhã' }),
     atomica: await tentarD({ tipo: 'TRO', numero: 'X3', itens: [{ elemento: 'ok' }, { trecho_id: BR, km_inicial: 300 }] })
   }
   const x3 = await q('demanda', (t) => t.select('id').eq('obra_id', OC).in('numero', ['X1', 'X2', 'X3']))
   check(
-    'demanda: lado que o local não tem, fora do local, lado sem local, equipe de outra obra, número repetido, tipo que não existe, sem número e data inválida são recusados; erro no item desfaz tudo e diz qual',
+    'demanda: lado que o local não tem, fora do local, lado sem local, equipe de outra obra, número repetido, tipo que não existe, número apagado na edição e data inválida são recusados; erro no item desfaz tudo e diz qual',
     /não tem o lado CC/.test(motivo(recusas.ladoCC)) && /fora do local/.test(motivo(recusas.fora)) && /local do item para dizer o lado/.test(motivo(recusas.ladoSemLocal)) &&
       /Equipe de outra obra/.test(motivo(recusas.equipeAlheia)) && /Já existe a demanda TRO 22712026/.test(motivo(recusas.repetida)) && /não cadastrado/.test(motivo(recusas.tipoNao)) &&
-      /número/.test(motivo(recusas.semNumero)) && /Data inválida/.test(motivo(recusas.dataRuim)) && /TRO X3, item 2: Posição fora do local/.test(motivo(recusas.atomica)) && x3.length === 0,
+      /número da demanda não pode ficar vazio/.test(motivo(recusas.numeroVazio)) && /Data inválida/.test(motivo(recusas.dataRuim)) && /TRO X3, item 2: Posição fora do local/.test(motivo(recusas.atomica)) && x3.length === 0,
     Object.entries(recusas).map(([k, r]) => `${k}: ${motivo(r).slice(0, 45)}`).join(' | ')
   )
 
@@ -4128,6 +4128,73 @@ const med = { obra: obraMed.id }
     await fn('revoke-obra-permissao', { obra_id: OM, user_id: apt.id })
     const internas = await Promise.all(['fn_login_equipes', 'fn_login_garante_acesso'].map((f) => u.eng.c.rpc(f, f === 'fn_login_equipes' ? { _obra_id: OM } : { _obra_id: OM, _user_id: eng.id })))
     check('app pelo organograma: as funções do login são internas', internas.every((r) => !!r.error), internas.map((r) => r.error?.code ?? 'passou').join(' / '))
+
+    // 0108: a demanda pela equipe e pelo serviço. A avulsa ganha o número da obra (AAAA-NNNN); um item vale para vários
+    // lados; o serviço é do pacote do tipo da equipe; no organograma o item pede equipe e serviço e a programação, a equipe
+    {
+      const motivo = (r) => r.error?.message ?? 'passou'
+      const ano = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(0, 4)
+      const nomeTipo = `AV-${STAMP}`
+      const [dtA] = await q('obra_demanda_tipo', (t) => t.insert({ obra_id: OM, nome: nomeTipo }).select('id'))
+      const itemOk = { trecho_id: med.trecho, km_inicial: 103.2, lados: ['LD', 'LE'], equipe_id: rm.id, item_orcamentario_id: med.sMec, elemento: 'ÁRVORE', acao: 'PODAR' }
+      const salvarD = (d) => sb.rpc('demanda_salvar', { _obra_id: OM, _dados: d })
+      const d1 = await rpc('demanda_salvar', { _obra_id: OM, _dados: { tipo_id: dtA.id, itens: [itemOk] } })
+      const d2 = await rpc('demanda_salvar', { _obra_id: OM, _dados: { tipo: nomeTipo, itens: [{ ...itemOk, lados: ['Canteiro'] }] } })
+      const nums = Object.fromEntries((await q('demanda', (t) => t.select('id, numero').in('id', [d1, d2]))).map((d) => [d.id, d.numero]))
+      const [iv1] = await q('vw_demanda_item', (t) => t.select('id, lado, lados, lado_rotulo, item_orcamentario_id, servico_nome, frente_id').eq('demanda_id', d1))
+      const [iv2] = await q('vw_demanda_item', (t) => t.select('lado, lados, lado_rotulo').eq('demanda_id', d2))
+      const recD = {
+        foraDoPacote: await salvarD({ tipo_id: dtA.id, itens: [{ ...itemOk, item_orcamentario_id: svCq.item_orcamentario_id }] }),
+        semEquipe: await salvarD({ tipo_id: dtA.id, itens: [{ ...itemOk, equipe_id: null }] }),
+        semServico: await salvarD({ tipo_id: dtA.id, itens: [{ ...itemOk, item_orcamentario_id: null }] }),
+        tirarEquipe: await salvarD({ id: d1, itens: [{ id: iv1?.id, equipe_id: null }] }),
+        tirarServico: await salvarD({ id: d1, itens: [{ id: iv1?.id, item_orcamentario_id: null }] }),
+        outraEmpresa: await u.admB.c.rpc('demanda_salvar', { _obra_id: OM, _dados: { tipo_id: dtA.id, itens: [itemOk] } })
+      }
+      const d3 = await rpc('demanda_salvar', { _obra_id: OM, _dados: { tipo_id: dtA.id, itens: [{ ...itemOk, lados: ['LD'] }] } })
+      const [n3] = await q('demanda', (t) => t.select('numero').eq('id', d3))
+      check(
+        'demanda avulsa no organograma: número da obra em sequência (AAAA-NNNN); um item em dois lados fica com os dois e o rótulo junta os nomes; o serviço vem com o item; serviço fora do pacote do tipo, item sem equipe ou sem serviço e outra empresa são recusados, e a recusa não gasta número',
+        nums[d1] === `${ano}-0001` && nums[d2] === `${ano}-0002` && n3?.numero === `${ano}-0003` &&
+          iv1?.lados?.join() === 'LD,LE' && iv1?.lado === null && iv1?.lado_rotulo === 'Sul e Norte' && iv1?.item_orcamentario_id === med.sMec && !!iv1?.servico_nome && iv1?.frente_id === rm.frente_id &&
+          iv2?.lados?.join() === 'CC' && iv2?.lado === 'CC' && iv2?.lado_rotulo === 'Canteiro' &&
+          /não está no pacote do tipo/.test(motivo(recD.foraDoPacote)) && /escolha a equipe do item/.test(motivo(recD.semEquipe)) && /escolha o serviço do item/.test(motivo(recD.semServico)) &&
+          /não fica sem equipe/.test(motivo(recD.tirarEquipe)) && /não fica sem serviço/.test(motivo(recD.tirarServico)) && !!recD.outraEmpresa.error,
+        JSON.stringify({ nums, n3: n3?.numero, iv1, iv2, rec: Object.fromEntries(Object.entries(recD).map(([k, r]) => [k, motivo(r).slice(0, 60)])) })
+      )
+
+      const loteOrg = (itens, numero = `IMP-${STAMP}`) => ({ demandas: [{ tipo: nomeTipo, numero, itens }] })
+      const itemImp = { trecho_id: med.trecho, km_inicial: 104, lados: ['LD', 'CC'], equipe_id: cq.id, item_orcamentario_id: svCq.item_orcamentario_id, elemento: 'MATO', acao: 'CAPINAR' }
+      const impOrg = await rpc('demandas_importar', { _obra_id: OM, _lote: loteOrg([itemImp]) })
+      const [ivImp] = await q('vw_demanda_item', (t) => t.select('lados, equipe_id, item_orcamentario_id, frente_id').in('id', impOrg.demandas.flatMap((d) => d.itens)))
+      const recImp = {
+        semNumero: await sb.rpc('demandas_importar', { _obra_id: OM, _lote: { demandas: [{ tipo: nomeTipo, itens: [itemImp] }] } }),
+        semServico: await sb.rpc('demandas_importar', { _obra_id: OM, _lote: loteOrg([{ ...itemImp, item_orcamentario_id: null }], `IMP2-${STAMP}`) }),
+        semEquipe: await sb.rpc('demandas_importar', { _obra_id: OM, _lote: loteOrg([{ ...itemImp, equipe_id: null }], `IMP3-${STAMP}`) })
+      }
+      check(
+        'importação no organograma: cada item leva a equipe, o serviço e os lados; sem número, sem serviço ou sem equipe a importação é recusada inteira',
+        ivImp?.lados?.join() === 'LD,CC' && ivImp?.equipe_id === cq.id && ivImp?.item_orcamentario_id === svCq.item_orcamentario_id && ivImp?.frente_id === cq.frente_id &&
+          /Informe o número da demanda/.test(motivo(recImp.semNumero)) && /escolha o serviço do item/.test(motivo(recImp.semServico)) && /escolha a equipe do item/.test(motivo(recImp.semEquipe)),
+        JSON.stringify({ ivImp, rec: Object.fromEntries(Object.entries(recImp).map(([k, r]) => [k, motivo(r).slice(0, 60)])) })
+      )
+
+      const segProx = new Date(seg); segProx.setDate(segProx.getDate() + 21)
+      const progSemEquipe = await sb.rpc('programacao_salvar', { _obra_id: OM, _dados: { inicio: iso(segProx), itens: [{ frente_id: cq.frente_id, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 3000, posicao_fim_m: 3500 }] } })
+      const semProx = await q('programacao_semana', (t) => t.select('id').eq('obra_id', OM).eq('inicio', iso(segProx)))
+      const internas108 = await Promise.all([
+        u.eng.c.rpc('fn_demanda_proximo_numero', { _obra_id: OM, _em: new Date().toISOString() }),
+        u.eng.c.rpc('fn_obra_tem_organograma', { _obra_id: OM }),
+        u.eng.c.rpc('fn_lados_do_texto', { _trecho_id: med.trecho, _v: ['LD'] })
+      ])
+      check(
+        'programação no organograma: item sem equipe é recusado e a semana não nasce; as funções internas da demanda não são chamadas pelo engenheiro',
+        /Escolha a equipe do item da programação/.test(motivo(progSemEquipe)) && semProx.length === 0 && internas108.every((r) => !!r.error),
+        `${motivo(progSemEquipe).slice(0, 80)} / ${semProx.length} / ${internas108.map((r) => r.error?.code ?? 'passou').join(',')}`
+      )
+      await q('demanda', (t) => t.delete().eq('tipo_id', dtA.id).select('id'))
+      await q('obra_demanda_tipo', (t) => t.delete().eq('id', dtA.id).select('id'))
+    }
   }
 
   // 0069: estoque. O saldo segue a leitura que ajusta; quem é de outra empresa não lê nem lança; o cliente não vê.

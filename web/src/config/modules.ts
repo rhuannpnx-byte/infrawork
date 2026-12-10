@@ -195,31 +195,6 @@ export const MODULES: ModuleConfig[] = [
         ]
       },
       {
-        // obra de conserva: o que se repete toda semana (as demandas do cliente distribuídas às equipes e a
-        // programação semanal de cada equipe)
-        title: 'ROTINAS',
-        items: [
-          {
-            icon: 'clipboard-check',
-            label: 'Demandas',
-            route: '/planejamento/rotinas/demandas',
-            requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
-            requer: 'conserva',
-            modalidade: ['conserva']
-          },
-          {
-            icon: 'calendar-range',
-            label: 'Programação',
-            route: '/planejamento/rotinas/programacao',
-            requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
-            requer: 'conserva',
-            modalidade: ['conserva']
-          }
-        ]
-      },
-      {
         title: 'CONFIGURAÇÃO',
         items: [
           {
@@ -249,8 +224,8 @@ export const MODULES: ModuleConfig[] = [
             ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
-          // obra de conserva: os locais com a memória e o cadastro dos serviços; a parametrização (contratos, frentes,
-          // equipamentos e tipos de demanda) fica por último
+          // obra de conserva, na ordem em que se monta: o calendário, os locais (com as quantidades) e o cadastro dos
+          // serviços, e a parametrização (contratos, tipos de equipe com os serviços, organograma e tipos de demanda)
           {
             icon: 'route',
             label: 'Locais e serviços',
@@ -264,6 +239,31 @@ export const MODULES: ModuleConfig[] = [
             route: '/planejamento/parametrizacao',
             modalidade: ['conserva'],
             requiresObra: true
+          }
+        ]
+      },
+      {
+        // obra de conserva: o que se repete toda semana (as demandas do cliente distribuídas às equipes e a
+        // programação semanal de cada equipe), depois da configuração de que dependem
+        title: 'ROTINAS',
+        items: [
+          {
+            icon: 'clipboard-check',
+            label: 'Demandas',
+            route: '/planejamento/rotinas/demandas',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
+            icon: 'calendar-range',
+            label: 'Programação',
+            route: '/planejamento/rotinas/programacao',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
           }
         ]
       },
