@@ -2,7 +2,8 @@
  * Nova demanda (o pedido que chega por mensagem) ou edição de uma demanda: tipo, quem mandou, quando chegou, prazo e os
  * itens (equipe, serviço, local, km, um ou mais lados, elemento, ação, detalhe, prazo próprio e a foto de evidência).
  * A demanda nova ganha o número da obra (AAAA-NNNN) ao ser criada. Na obra montada pelo organograma, cada item vai para
- * uma equipe e pede um serviço do pacote do tipo dela (o que ela lança no app). Grava por `demanda_salvar`, numa
+ * uma equipe e pede um serviço do pacote do tipo dela (o que ela lança no app); sem equipe, o item aguarda a atribuição
+ * e não aparece no app. Grava por `demanda_salvar`, numa
  * transação; na edição só vai o que mudou.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
@@ -213,8 +214,8 @@ export function DemandaDialog({
   const errosItem = (i: ItemForm): Record<string, string> => {
     const r: Record<string, string> = {}
     if (i.remover) return r
-    if (organograma && !i.equipe_id) r.equipe_id = 'Escolha a equipe que vai atender.'
-    if (organograma && !i.servico_id) r.servico_id = 'Escolha o serviço.'
+    if (organograma && i.equipe_id && !i.servico_id)
+      r.servico_id = 'Escolha o serviço que a equipe vai lançar.'
     else if (
       i.servico_id &&
       i.equipe_id &&
@@ -577,12 +578,17 @@ function ItemCampos({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Campo
           rotulo="Equipe"
-          obrigatorio={organograma}
           erro={erros.equipe_id}
-          dica={organograma ? 'A equipe que vai atender: o item aparece no app dela.' : undefined}
+          dica={
+            organograma
+              ? i.equipe_id
+                ? 'O item aparece no app desta equipe.'
+                : 'Sem equipe, o item aguarda a atribuição e não aparece no app.'
+              : undefined
+          }
         >
           <Select value={i.equipe_id} onChange={(e) => trocarEquipe(e.target.value)}>
-            <option value="">{organograma ? 'Escolha a equipe' : 'Sem equipe'}</option>
+            <option value="">{organograma ? 'Sem equipe (atribuir depois)' : 'Sem equipe'}</option>
             {opcoesEquipe.map((q) => (
               <option key={q.id} value={q.id}>
                 {q.rotulo}
@@ -592,7 +598,7 @@ function ItemCampos({
         </Campo>
         <Campo
           rotulo="Serviço"
-          obrigatorio={organograma}
+          obrigatorio={organograma && !!i.equipe_id}
           erro={erros.servico_id}
           className={organograma ? 'sm:col-span-2' : undefined}
           dica={

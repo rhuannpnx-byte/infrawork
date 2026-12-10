@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils'
 import { usePermissao } from '@/hooks/usePermissao'
 import type { DemandaItemVista, DemandaResumo } from '@/types/demandas'
 import { useFrentes, useServicosConserva } from '../../hooks'
+import { obraTemOrganograma } from '../equipes-da-obra'
 import { exportarResposta } from '../exportar-resposta'
 import {
   useDemandas,
@@ -72,6 +73,8 @@ type Dialogo =
   | { tipo: 'atender'; item: DemandaItemVista }
 
 const CAB = 'text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
+/** O valor do filtro "A quem" para os itens que ainda aguardam a equipe (obra com organograma). */
+const SEM_EQUIPE = 'sem-equipe'
 
 /** As chaves do filtro de grupo que o item atende: o grupo como veio, a equipe e a frente. */
 const chaveGrupo = (i: DemandaItemVista): string[] =>
@@ -114,6 +117,7 @@ export function PainelDemandas(): ReactNode {
   const itens = useItensDemanda(obraId, periodo)
   const { data: trechos = [] } = useObraTrechos(obraId)
   const { data: equipes = [] } = useEquipes(obraId)
+  const organograma = obraTemOrganograma(equipes)
   const frentesQ = useFrentes(obraId)
   const frentes = useMemo(
     () => (frentesQ.data ?? []).map((f) => ({ id: f.id, nome: f.nome, servicos: f.servicos })),
@@ -156,17 +160,18 @@ export function PainelDemandas(): ReactNode {
       if (i.equipe_id) m.set(`e:${i.equipe_id}`, `Equipe ${i.equipe_nome ?? ''}`)
       if (i.frente_id) m.set(`f:${i.frente_id}`, `Frente ${i.frente_nome ?? ''}`)
     }
-    return [...m.entries()]
+    const ops = [...m.entries()]
       .map(([valor, rotulo]) => ({ valor, rotulo }))
       .sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'))
-  }, [listaItens])
+    return organograma ? [{ valor: SEM_EQUIPE, rotulo: 'Sem equipe (aguardando)' }, ...ops] : ops
+  }, [listaItens, organograma])
   const numeroBusca = busca.trim().toLowerCase()
   const itensFiltrados = useMemo(
     () =>
       listaItens.filter(
         (i) =>
           (!tipoId || i.tipo_id === tipoId) &&
-          (!grupo || chaveGrupo(i).includes(grupo)) &&
+          (!grupo || (grupo === SEM_EQUIPE ? !i.equipe_id : chaveGrupo(i).includes(grupo))) &&
           (!numeroBusca || i.numero.toLowerCase().includes(numeroBusca))
       ),
     [listaItens, tipoId, grupo, numeroBusca]
@@ -214,6 +219,10 @@ export function PainelDemandas(): ReactNode {
     })
   }, [demandas.data, tipoId, numeroBusca, grupo, situacao, itensPorDemanda, agora])
   const ind = useMemo(() => indicadores(itensFiltrados, agora), [itensFiltrados, agora])
+  // itens ainda não distribuídos: sem equipe, não aparecem no app
+  const aguardandoEquipe = organograma
+    ? listaItens.filter((i) => !i.equipe_id && pendente(i.situacao)).length
+    : 0
 
   // a mais urgente começa aberta (até o usuário abrir ou fechar alguma)
   const abertas = expandidas ?? new Set(lista[0] ? [lista[0].id] : [])
@@ -397,7 +406,7 @@ export function PainelDemandas(): ReactNode {
           largura={200}
         />
         <FiltroUnico
-          rotulo="Grupo"
+          rotulo={organograma ? 'A quem' : 'Grupo'}
           opcoes={opcoesGrupo}
           valor={grupo}
           aoMudar={setGrupo}
@@ -427,6 +436,19 @@ export function PainelDemandas(): ReactNode {
           </p>
         ) : null}
         <FaixaIndicadores rotulo="Itens das demandas">
+          {organograma ? (
+            <Indicador
+              rotulo="Sem equipe"
+              valor={<span className="tabular">{aguardandoEquipe.toLocaleString('pt-BR')}</span>}
+              tom={aguardandoEquipe ? 'warn' : 'neutro'}
+              tamanho="sm"
+              carregando={itens.isLoading}
+              aoClicar={() => {
+                setGrupo(SEM_EQUIPE)
+                setSituacao('pendentes')
+              }}
+            />
+          ) : null}
           <Indicador
             rotulo="Pendentes"
             valor={<span className="tabular">{ind.pendentes.toLocaleString('pt-BR')}</span>}
@@ -672,6 +694,7 @@ export function PainelDemandas(): ReactNode {
                             <td colSpan={7} className="bg-bg-elevated px-3 pb-3 pt-1">
                               <ItensDaDemanda
                                 itens={its}
+                                organograma={organograma}
                                 locais={locais}
                                 agora={agora}
                                 aoAbrir={(i) => setItemAberto(i.id)}
@@ -750,12 +773,14 @@ export function PainelDemandas(): ReactNode {
 
 function ItensDaDemanda({
   itens,
+  organograma,
   locais,
   agora,
   aoAbrir,
   aoAtender
 }: {
   itens: DemandaItemVista[]
+  organograma: boolean
   locais: LocalDoForm[]
   agora: number
   aoAbrir: (i: DemandaItemVista) => void
@@ -785,8 +810,16 @@ function ItensDaDemanda({
             <tr key={i.id} className="border-t border-border align-top hover:bg-bg-hover">
               <td className="px-2 py-1.5 text-right tabular text-text-muted">{i.ordem}</td>
               <td className="px-2 py-1.5 text-text">
-                {i.equipe_nome ?? i.frente_nome ?? (
-                  <span className="text-text-muted">{i.grupo ?? '—'}</span>
+                {organograma && !i.equipe_id ? (
+                  <>
+                    <span className="text-warn">Aguardando equipe</span>
+                    {i.grupo ? (
+                      <span className="block text-xs text-text-muted">{i.grupo}</span>
+                    ) : null}
+                  </>
+                ) : (
+                  (i.equipe_nome ??
+                  i.frente_nome ?? <span className="text-text-muted">{i.grupo ?? '—'}</span>)
                 )}
                 {i.equipe_nome && i.frente_nome ? (
                   <span className="block text-xs text-text-muted">{i.frente_nome}</span>

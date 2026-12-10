@@ -243,7 +243,9 @@ export function ItemDemandaPainel({
     (equipeId || null) !== item.equipe_id ||
     (!organograma && (frenteId || null) !== item.frente_id) ||
     (servicoId || null) !== item.item_orcamentario_id
-  const atribuicaoIncompleta = organograma && (!equipeId || !servicoId)
+  // com equipe, o serviço é obrigatório; sem equipe, o item aguarda a atribuição e não aparece no app
+  const atribuicaoIncompleta = organograma && !!equipeId && !servicoId
+  const emAtendimento = organograma && item.situacao === 'em_atendimento' && !!item.equipe_id
   const nomeFoto = `${item.tipo_nome} ${item.numero} item ${item.ordem}`
 
   return (
@@ -328,7 +330,13 @@ export function ItemDemandaPainel({
                   disabled={!podePlanejar || ocupado}
                   title={motivoPlanejar}
                 >
-                  <option value="">{organograma ? 'Escolha a equipe' : 'Sem equipe'}</option>
+                  <option value="" disabled={emAtendimento}>
+                    {organograma
+                      ? emAtendimento
+                        ? 'Sem equipe (o item está em atendimento)'
+                        : 'Sem equipe (atribuir depois)'
+                      : 'Sem equipe'}
+                  </option>
                   {opcoesEquipe.map((q) => (
                     <option key={q.id} value={q.id}>
                       {q.rotulo}
@@ -374,12 +382,19 @@ export function ItemDemandaPainel({
                 </label>
               )}
             </div>
+            {organograma && !equipeId ? (
+              <p className="text-sm text-text-muted">
+                Sem equipe: o item aguarda a atribuição e não aparece no app.
+              </p>
+            ) : null}
             {podePlanejar && atribuicaoMudou ? (
               <Button
                 size="sm"
                 variant="secondary"
                 disabled={ocupado || atribuicaoIncompleta}
-                title={atribuicaoIncompleta ? 'Escolha a equipe e o serviço' : undefined}
+                title={
+                  atribuicaoIncompleta ? 'Escolha o serviço que a equipe vai lançar' : undefined
+                }
                 onClick={() => void salvarAtribuicao()}
               >
                 Salvar a atribuição

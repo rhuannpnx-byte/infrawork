@@ -1,6 +1,7 @@
 /**
  * Importação da planilha de demandas do cliente, com prévia em árvore (demanda › aba › item): o número agrupa os
- * itens em demandas, a rodovia vira o local e o sentido, os lados; cada item vai para uma equipe e um serviço. As
+ * itens em demandas, a rodovia vira o local e o sentido, os lados; cada item vai para uma equipe e um serviço, ou entra
+ * sem equipe e aguarda a atribuição (só aparece no app depois dela). As
  * fotos de dentro das células sobem convertidas para JPEG; o item que já veio com a foto de correção entra atendido.
  * As demandas que já existem ficam de fora. Grava por `demandas_importar` (um lote, com desfazer).
  */
@@ -94,7 +95,13 @@ export function ImportarDemandasDialog({
   const [progresso, setProgresso] = useState('')
   const [tentou, setTentou] = useState(false)
   const [resultado, setResultado] = useState<
-    (DemandasImportacaoResultado & { fotos: number; falhas: number; atendidos: number }) | null
+    | (DemandasImportacaoResultado & {
+        fotos: number
+        falhas: number
+        atendidos: number
+        semEquipe: number
+      })
+    | null
   >(null)
   const input = useRef<HTMLInputElement>(null)
 
@@ -117,10 +124,11 @@ export function ImportarDemandasDialog({
   const itensNovos = novas.flatMap((d) => d.itens)
   const envio = previa ? fotosParaEnviar(previa) : []
   const atendidos = itensNovos.filter((i) => i.correcoes.length > 0).length
-  // no organograma, todo item novo precisa da equipe e do serviço (o banco também confere)
+  // no organograma, o item com equipe precisa do serviço (o banco também confere); sem equipe, aguarda a atribuição
   const semAtribuicao = organograma
-    ? itensNovos.filter((i) => !i.equipe_id || !i.servico_id).length
+    ? itensNovos.filter((i) => !!i.equipe_id && !i.servico_id).length
     : 0
+  const semEquipe = organograma ? itensNovos.filter((i) => !i.equipe_id).length : 0
   const agora = agoraCampoDataHora()
   const avisosPrevia = previa
     ? [
@@ -204,7 +212,7 @@ export function ImportarDemandasDialog({
       setProgresso('Gravando as demandas…')
       const lote = loteDaPrevia(previa, mapa, arquivo ?? 'planilha.xlsx', enviadas)
       const r = await importar.mutateAsync({ obra_id: obra.id, lote })
-      setResultado({ ...r, fotos: enviadas.size, falhas, atendidos })
+      setResultado({ ...r, fotos: enviadas.size, falhas, atendidos, semEquipe })
       setPasso('resultado')
       toast.success(
         `Importação concluída: ${contar(r.demandas.length, 'demanda', 'demandas')}, ${contar(r.itens, 'item', 'itens')}.`
@@ -244,7 +252,7 @@ export function ImportarDemandasDialog({
           {passo === 'arquivo'
             ? 'Envie a planilha do cliente (.xlsx): uma aba por equipe, uma linha por item, com as fotos nas células.'
             : passo === 'previa'
-              ? 'Confira cada item e a quem ele vai (equipe e serviço). Nada é gravado antes de importar.'
+              ? 'Confira cada item e a quem ele vai (equipe e serviço). Pode deixar sem equipe e atribuir depois. Nada é gravado antes de importar.'
               : passo === 'gravando'
                 ? 'Gravando, sem fechar a janela.'
                 : 'Resultado da importação.'}
@@ -448,6 +456,12 @@ export function ImportarDemandasDialog({
               {contar(resultado.fotos, 'foto', 'fotos')}.
             </p>
             <ul className="space-y-1 text-sm text-text-muted">
+              {resultado.semEquipe ? (
+                <li>
+                  {contar(resultado.semEquipe, 'item ficou sem equipe', 'itens ficaram sem equipe')}
+                  : atribua na lista de demandas (filtro “Sem equipe”) para que apareçam no app.
+                </li>
+              ) : null}
               {resultado.atendidos ? (
                 <li>
                   {contar(resultado.atendidos, 'item entrou atendido', 'itens entraram atendidos')}{' '}
@@ -512,6 +526,7 @@ export function ImportarDemandasDialog({
             <span className="mr-auto text-sm text-text-muted">
               {contar(itensNovos.length, 'item', 'itens')} · {contar(envio.length, 'foto', 'fotos')}
               {atendidos ? ` · ${contar(atendidos, 'já atendido', 'já atendidos')}` : ''}
+              {semEquipe ? ` · ${contar(semEquipe, 'sem equipe', 'sem equipe')}` : ''}
             </span>
             <Button
               onClick={() => void gravar()}
@@ -520,7 +535,7 @@ export function ImportarDemandasDialog({
                 novas.length === 0
                   ? 'Nenhuma demanda nova: confira o tipo e as rodovias'
                   : semAtribuicao > 0
-                    ? `Escolha a equipe e o serviço de ${contar(semAtribuicao, 'item', 'itens')}`
+                    ? `Escolha o serviço de ${contar(semAtribuicao, 'item com equipe', 'itens com equipe')}`
                     : undefined
               }
             >

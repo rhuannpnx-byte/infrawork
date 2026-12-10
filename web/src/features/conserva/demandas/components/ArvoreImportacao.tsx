@@ -1,6 +1,8 @@
 /**
  * A prévia da importação em árvore: demanda (TRO) › aba (grupo) › item. Cada item vai para uma equipe e um serviço; a
- * escolha feita na demanda ou na aba vale para todos os itens dela. A demanda que já existe na obra fica de fora.
+ * escolha feita na demanda ou na aba vale para todos os itens dela. O item pode entrar sem equipe: fica aguardando a
+ * atribuição e só aparece no app depois dela. Com equipe, ele precisa do serviço. A demanda que já existe na obra fica
+ * de fora.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react'
@@ -118,9 +120,11 @@ export function ArvoreImportacao({
     equipeId || !organograma
       ? servicosDoItem(equipeId, cadastro.equipes, cadastro.frentes, servicos)
       : []
+  // com equipe, o serviço é obrigatório; sem equipe, o item só aguarda a atribuição (não impede importar)
   const falta = (i: ItemPrevia): string | null =>
-    !organograma ? null : !i.equipe_id ? 'Falta a equipe' : !i.servico_id ? 'Falta o serviço' : null
-  const pendente = (i: ItemPrevia): boolean => !!falta(i) || i.avisos.length > 0
+    organograma && i.equipe_id && !i.servico_id ? 'Falta o serviço' : null
+  const aguarda = (i: ItemPrevia): boolean => organograma && !i.equipe_id
+  const pendente = (i: ItemPrevia): boolean => !!falta(i) || aguarda(i) || i.avisos.length > 0
 
   const alternar = (k: string): void =>
     setFechados((s) => {
@@ -186,7 +190,6 @@ export function ArvoreImportacao({
           ? 'As equipes destes itens lançam serviços diferentes: escolha item a item'
           : 'O tipo desta equipe não tem serviço no pacote'
         : undefined
-    const invalidoEq = !!item && tentou && organograma && !item.equipe_id
     const invalidoSv = !!item && tentou && organograma && !!item.equipe_id && !item.servico_id
     return (
       <>
@@ -194,7 +197,6 @@ export function ArvoreImportacao({
           <Select
             value={eq ?? ''}
             aria-label={`Equipe ${nome}`}
-            aria-invalid={invalidoEq || undefined}
             onChange={(e) => porEquipe(itens, e.target.value || null)}
             className="h-7"
           >
@@ -203,7 +205,7 @@ export function ArvoreImportacao({
                 Várias equipes
               </option>
             )}
-            <option value="">{organograma ? 'Escolha a equipe' : 'Sem equipe'}</option>
+            <option value="">{organograma ? 'Sem equipe (atribuir depois)' : 'Sem equipe'}</option>
             {cadastro.equipes.map((q) => (
               <option key={q.id} value={q.id}>
                 {q.nome}
@@ -286,10 +288,9 @@ export function ArvoreImportacao({
       </button>
     )
   }
-  const pendentes = previa.demandas
-    .filter((d) => !d.existente)
-    .flatMap((d) => d.itens)
-    .filter((i) => falta(i)).length
+  const itensNovos = previa.demandas.filter((d) => !d.existente).flatMap((d) => d.itens)
+  const pendentes = itensNovos.filter((i) => falta(i)).length
+  const aguardando = itensNovos.filter(aguarda).length
 
   return (
     <section aria-label="Itens da prévia" className="rounded border border-border">
@@ -297,7 +298,13 @@ export function ArvoreImportacao({
         <h3 className="text-md font-semibold text-text">Demandas e itens</h3>
         {pendentes > 0 && (
           <span className="text-sm text-warn">
-            {contar(pendentes, 'item sem equipe ou serviço', 'itens sem equipe ou serviço')}
+            {contar(pendentes, 'item com equipe e sem serviço', 'itens com equipe e sem serviço')}
+          </span>
+        )}
+        {aguardando > 0 && (
+          <span className="text-sm text-text-muted">
+            {contar(aguardando, 'item sem equipe', 'itens sem equipe')}: só aparecem no app depois
+            de atribuídos
           </span>
         )}
         <div className="ml-auto flex items-center gap-3">
@@ -308,7 +315,7 @@ export function ArvoreImportacao({
               onChange={(e) => setSoPendentes(e.target.checked)}
               className="h-4 w-4 accent-[var(--accent)]"
             />
-            Só com pendência ou aviso
+            Só sem equipe, com pendência ou aviso
           </label>
           <Button
             size="sm"
@@ -479,6 +486,10 @@ export function ArvoreImportacao({
                                         )}
                                       >
                                         {f}
+                                      </span>
+                                    ) : aguarda(i) ? (
+                                      <span className="text-xs text-text-muted">
+                                        Aguarda equipe
                                       </span>
                                     ) : (
                                       <Badge>Aberto</Badge>

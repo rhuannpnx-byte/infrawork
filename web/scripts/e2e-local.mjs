@@ -4198,22 +4198,42 @@ const med = { obra: obraMed.id }
       const [iv2] = await q('vw_demanda_item', (t) => t.select('lado, lados, lado_rotulo').eq('demanda_id', d2))
       const recD = {
         foraDoPacote: await salvarD({ tipo_id: dtA.id, itens: [{ ...itemOk, item_orcamentario_id: svCq.item_orcamentario_id }] }),
-        semEquipe: await salvarD({ tipo_id: dtA.id, itens: [{ ...itemOk, equipe_id: null }] }),
         semServico: await salvarD({ tipo_id: dtA.id, itens: [{ ...itemOk, item_orcamentario_id: null }] }),
-        tirarEquipe: await salvarD({ id: d1, itens: [{ id: iv1?.id, equipe_id: null }] }),
         tirarServico: await salvarD({ id: d1, itens: [{ id: iv1?.id, item_orcamentario_id: null }] }),
         outraEmpresa: await u.admB.c.rpc('demanda_salvar', { _obra_id: OM, _dados: { tipo_id: dtA.id, itens: [itemOk] } })
       }
       const d3 = await rpc('demanda_salvar', { _obra_id: OM, _dados: { tipo_id: dtA.id, itens: [{ ...itemOk, lados: ['LD'] }] } })
       const [n3] = await q('demanda', (t) => t.select('numero').eq('id', d3))
       check(
-        'demanda avulsa no organograma: número da obra em sequência (AAAA-NNNN); um item em dois lados fica com os dois e o rótulo junta os nomes; o serviço vem com o item; serviço fora do pacote do tipo, item sem equipe ou sem serviço e outra empresa são recusados, e a recusa não gasta número',
+        'demanda avulsa no organograma: número da obra em sequência (AAAA-NNNN); um item em dois lados fica com os dois e o rótulo junta os nomes; o serviço vem com o item; serviço fora do pacote do tipo, item com equipe e sem serviço e outra empresa são recusados, e a recusa não gasta número',
         nums[d1] === `${ano}-0001` && nums[d2] === `${ano}-0002` && n3?.numero === `${ano}-0003` &&
           iv1?.lados?.join() === 'LD,LE' && iv1?.lado === null && iv1?.lado_rotulo === 'Sul e Norte' && iv1?.item_orcamentario_id === med.sMec && !!iv1?.servico_nome && iv1?.frente_id === rm.frente_id &&
           iv2?.lados?.join() === 'CC' && iv2?.lado === 'CC' && iv2?.lado_rotulo === 'Canteiro' &&
-          /não está no pacote do tipo/.test(motivo(recD.foraDoPacote)) && /escolha a equipe do item/.test(motivo(recD.semEquipe)) && /escolha o serviço do item/.test(motivo(recD.semServico)) &&
-          /não fica sem equipe/.test(motivo(recD.tirarEquipe)) && /não fica sem serviço/.test(motivo(recD.tirarServico)) && !!recD.outraEmpresa.error,
+          /não está no pacote do tipo/.test(motivo(recD.foraDoPacote)) && /escolha o serviço do item/.test(motivo(recD.semServico)) &&
+          /escolha o serviço do item/.test(motivo(recD.tirarServico)) && !!recD.outraEmpresa.error,
         JSON.stringify({ nums, n3: n3?.numero, iv1, iv2, rec: Object.fromEntries(Object.entries(recD).map(([k, r]) => [k, motivo(r).slice(0, 60)])) })
+      )
+
+      // 0110: o item pode ficar sem equipe; aguarda a atribuição e só aparece no app depois dela
+      const noApp = async (id) => ((await sb.rpc('campo_demandas', { _obra_id: OM })).data?.itens ?? []).some((x) => x.id === id)
+      const d4 = await rpc('demanda_salvar', { _obra_id: OM, _dados: { tipo_id: dtA.id, itens: [{ ...itemOk, equipe_id: null, item_orcamentario_id: null }] } })
+      const [iv4] = await q('demanda_item', (t) => t.select('id, equipe_id, item_orcamentario_id').eq('demanda_id', d4))
+      const antesApp = await noApp(iv4?.id)
+      const atribuiSemServico = await salvarD({ id: d4, itens: [{ id: iv4?.id, equipe_id: rm.id }] })
+      const atribui = await salvarD({ id: d4, itens: [{ id: iv4?.id, equipe_id: rm.id, item_orcamentario_id: med.sMec }] })
+      const depoisApp = await noApp(iv4?.id)
+      const tiraAberto = await salvarD({ id: d4, itens: [{ id: iv4?.id, equipe_id: null }] })
+      const tiradoApp = await noApp(iv4?.id)
+      await salvarD({ id: d4, itens: [{ id: iv4?.id, equipe_id: rm.id, item_orcamentario_id: med.sMec }] })
+      await q('demanda_item', (t) => t.update({ situacao: 'em_atendimento' }).eq('id', iv4?.id).select('id'))
+      const tiraEmAtendimento = await salvarD({ id: d4, itens: [{ id: iv4?.id, equipe_id: null }] })
+      const [n4] = await q('demanda', (t) => t.select('numero').eq('id', d4))
+      check(
+        'demanda sem atribuição: o item entra sem equipe e fora do app; com equipe pede o serviço; atribuído aparece no app; a equipe sai do item aberto (e ele some do app), não do que está em atendimento',
+        n4?.numero === `${ano}-0004` && iv4?.equipe_id === null && iv4?.item_orcamentario_id === null && antesApp === false &&
+          /escolha o serviço do item/.test(motivo(atribuiSemServico)) && !atribui.error && depoisApp === true &&
+          !tiraAberto.error && tiradoApp === false && /em atendimento pela equipe/.test(motivo(tiraEmAtendimento)),
+        JSON.stringify({ n4: n4?.numero, iv4, antesApp, semServico: motivo(atribuiSemServico).slice(0, 60), atribui: motivo(atribui).slice(0, 60), depoisApp, tiraAberto: motivo(tiraAberto).slice(0, 60), tiradoApp, emAt: motivo(tiraEmAtendimento).slice(0, 60) })
       )
 
       const loteOrg = (itens, numero = `IMP-${STAMP}`) => ({ demandas: [{ tipo: nomeTipo, numero, itens }] })
@@ -4222,14 +4242,18 @@ const med = { obra: obraMed.id }
       const [ivImp] = await q('vw_demanda_item', (t) => t.select('lados, equipe_id, item_orcamentario_id, frente_id').in('id', impOrg.demandas.flatMap((d) => d.itens)))
       const recImp = {
         semNumero: await sb.rpc('demandas_importar', { _obra_id: OM, _lote: { demandas: [{ tipo: nomeTipo, itens: [itemImp] }] } }),
-        semServico: await sb.rpc('demandas_importar', { _obra_id: OM, _lote: loteOrg([{ ...itemImp, item_orcamentario_id: null }], `IMP2-${STAMP}`) }),
-        semEquipe: await sb.rpc('demandas_importar', { _obra_id: OM, _lote: loteOrg([{ ...itemImp, equipe_id: null }], `IMP3-${STAMP}`) })
+        semServico: await sb.rpc('demandas_importar', { _obra_id: OM, _lote: loteOrg([{ ...itemImp, item_orcamentario_id: null }], `IMP2-${STAMP}`) })
       }
+      const impSemEquipe = await rpc('demandas_importar', { _obra_id: OM, _lote: loteOrg([{ ...itemImp, equipe_id: null, item_orcamentario_id: null }, itemImp], `IMP3-${STAMP}`) })
+      const ivSemEq = await q('demanda_item', (t) => t.select('id, equipe_id, item_orcamentario_id').in('id', impSemEquipe?.demandas?.flatMap((d) => d.itens) ?? []).order('ordem'))
+      const appImp = ((await sb.rpc('campo_demandas', { _obra_id: OM })).data?.itens ?? []).map((x) => x.id)
       check(
-        'importação no organograma: cada item leva a equipe, o serviço e os lados; sem número, sem serviço ou sem equipe a importação é recusada inteira',
+        'importação no organograma: cada item leva a equipe, o serviço e os lados; sem número ou com equipe e sem serviço a importação é recusada inteira; o item sem equipe entra e fica fora do app até ser atribuído',
         ivImp?.lados?.join() === 'LD,CC' && ivImp?.equipe_id === cq.id && ivImp?.item_orcamentario_id === svCq.item_orcamentario_id && ivImp?.frente_id === cq.frente_id &&
-          /Informe o número da demanda/.test(motivo(recImp.semNumero)) && /escolha o serviço do item/.test(motivo(recImp.semServico)) && /escolha a equipe do item/.test(motivo(recImp.semEquipe)),
-        JSON.stringify({ ivImp, rec: Object.fromEntries(Object.entries(recImp).map(([k, r]) => [k, motivo(r).slice(0, 60)])) })
+          /Informe o número da demanda/.test(motivo(recImp.semNumero)) && /escolha o serviço do item/.test(motivo(recImp.semServico)) &&
+          ivSemEq.length === 2 && ivSemEq[0].equipe_id === null && ivSemEq[1].equipe_id === cq.id &&
+          !appImp.includes(ivSemEq[0].id) && appImp.includes(ivSemEq[1].id),
+        JSON.stringify({ ivImp, ivSemEq, appImp: appImp.length, rec: Object.fromEntries(Object.entries(recImp).map(([k, r]) => [k, motivo(r).slice(0, 60)])) })
       )
 
       const segProx = new Date(seg); segProx.setDate(segProx.getDate() + 21)
