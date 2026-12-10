@@ -138,6 +138,11 @@ describe('planilha da programação', () => {
     )
     const ws = wb.worksheets[0]!
     expect(ws.getCell('A1').value).toBe('PROGRAMAÇÃO SEMANAL · SEMANA DE 07/12/2026 A 13/12/2026')
+    // o visual do cronograma do cliente: Calibri 11, título da frente em 14, executor sem negrito
+    expect(ws.getCell('B4').font).toMatchObject({ name: 'Calibri', size: 14, bold: true })
+    expect(ws.getCell('B5').font).toMatchObject({ size: 11, bold: true })
+    expect(ws.getCell('C6').font).toMatchObject({ name: 'Calibri', size: 11 })
+    expect(ws.getCell('A10').font?.bold).toBeFalsy()
     expect(String(ws.getCell('A2').value)).toContain('Obra 6.509 Conserva')
     // primeira seção: título na linha 4, cabeçalho na 5, um item na 6
     expect(ws.getCell('B4').value).toBe('ROÇADA MANUAL')

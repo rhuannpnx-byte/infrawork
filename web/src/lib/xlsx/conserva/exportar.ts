@@ -29,6 +29,13 @@ import {
   type NumeracaoLocal
 } from './layouts'
 import { nomeDoSistema } from '@/lib/marca/local'
+import {
+  ESTILO_DA_ABA,
+  estilizarCabecalho,
+  estilizarDado,
+  estilizarTotalDoDia,
+  estilizarTotalSolto
+} from './estilo'
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
@@ -565,16 +572,53 @@ export function escreverAba(
     }
   }
 
-  // congelamento e filtro, como na original
+  // o visual da planilha do cliente (estilo.ts)
+  const estilo = ESTILO_DA_ABA[frente.layout]
+  for (let r = spec.linhaCabecalho; r < r0; r++)
+    colunas.forEach((c) =>
+      estilizarCabecalho(
+        ws.getRow(r).getCell(colDe.get(c)!),
+        frente.layout,
+        c,
+        r === spec.linhaCabecalho
+      )
+    )
+  if (spec.linhaTotais) {
+    const total =
+      frente.layout === 'area_tres_lados'
+        ? achar('total')
+        : frente.layout === 'extensao'
+          ? achar('producao_km')
+          : undefined
+    if (total) {
+      const cel = ws.getRow(spec.linhaTotais).getCell(colDe.get(total)!)
+      if (frente.layout === 'area_tres_lados') estilizarTotalDoDia(cel)
+      else estilizarTotalSolto(cel)
+    }
+  }
+  linhas.forEach((_, k) => {
+    const row = ws.getRow(r0 + k)
+    colunas.forEach((c) => estilizarDado(row.getCell(colDe.get(c)!), frente.layout, c))
+    if (estilo.alturaDados) row.height = estilo.alturaDados
+  })
+  for (const [r, h] of Object.entries(estilo.alturas ?? {})) ws.getRow(Number(r)).height = h
+
+  // congelamento, zoom e filtro, como na original
   const cN = c0 + colunas.length - 1
+  const zoom = estilo.zoom ? { zoomScale: estilo.zoom } : {}
   if (spec.congelar) {
     const ate = spec.congelar.xAte
       ? colunas.find((c) => c.campo === spec.congelar!.xAte)
       : undefined
     ws.views = [
-      { state: 'frozen', ySplit: spec.congelar.ySplit, xSplit: ate ? colDe.get(ate)! : 0 }
+      {
+        state: 'frozen',
+        ySplit: spec.congelar.ySplit,
+        xSplit: ate ? colDe.get(ate)! : 0,
+        ...zoom
+      }
     ]
-  }
+  } else if (estilo.zoom) ws.views = [{ state: 'normal', ...zoom }]
   ws.autoFilter = {
     from: { row: spec.linhaCabecalho, column: c0 },
     to: { row: Math.max(rN, spec.linhaCabecalho), column: cN }

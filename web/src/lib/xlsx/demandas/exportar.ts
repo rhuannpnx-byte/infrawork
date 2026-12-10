@@ -140,15 +140,15 @@ export function colunasDaResposta(itens: readonly ItemResposta[]): ColunaExport[
   const fotosEm = (p: 'evidencias' | 'correcoes'): number =>
     Math.max(1, ...itens.map((i) => i[p].length))
   const cols: ColunaExport[] = [
-    { titulo: 'RODOVIA', campo: 'rodovia', largura: 15 },
-    { titulo: 'SENTIDO', campo: 'sentido', largura: 15 },
-    { titulo: 'KM INICIAL', campo: 'km_inicial', largura: 15 }
+    { titulo: 'RODOVIA', campo: 'rodovia', largura: 16.8 },
+    { titulo: 'SENTIDO', campo: 'sentido', largura: 16.4 },
+    { titulo: 'KM INICIAL', campo: 'km_inicial', largura: 18.3 }
   ]
   if (itens.some((i) => i.km_final != null))
-    cols.push({ titulo: 'KM FINAL', campo: 'km_final', largura: 15 })
+    cols.push({ titulo: 'KM FINAL', campo: 'km_final', largura: 18.3 })
   cols.push(
-    { titulo: 'ELEMENTO', campo: 'elemento', largura: 22 },
-    { titulo: 'AÇÃO', campo: 'acao', largura: 16 },
+    { titulo: 'ELEMENTO', campo: 'elemento', largura: 18.3 },
+    { titulo: 'AÇÃO', campo: 'acao', largura: 15.8 },
     { titulo: 'EVIDÊNCIA', campo: 'evidencia', largura: LARGURA_FOTO_CH * fotosEm('evidencias') }
   )
   for (const k of extras) cols.push({ titulo: k, campo: 'extra', largura: 22, chave: k })
@@ -166,12 +166,12 @@ export function colunasDaResposta(itens: readonly ItemResposta[]): ColunaExport[
     cols.push({
       titulo: `Nº ${(tipos[0] ?? 'DEMANDA').toUpperCase()}`,
       campo: 'numero',
-      largura: 14
+      largura: 14.6
     })
   cols.push(
-    { titulo: 'DATA LIMITE', campo: 'prazo', largura: 18 },
+    { titulo: 'DATA LIMITE', campo: 'prazo', largura: 19.7 },
     { titulo: 'SITUAÇÃO', campo: 'situacao', largura: 17 },
-    { titulo: 'ATENDIDO EM', campo: 'atendido_em', largura: 19 }
+    { titulo: 'ATENDIDO EM', campo: 'atendido_em', largura: 19.7 }
   )
   return cols
 }
@@ -180,32 +180,41 @@ export function colunasDaResposta(itens: readonly ItemResposta[]): ColunaExport[
 const numeroNaCelula = (n: string): string | number =>
   /^\d{1,15}$/.test(n) && !/^0\d/.test(n) ? Number(n) : n
 
-const BORDA: Partial<ExcelJS.Borders> = {
-  top: { style: 'thin', color: { argb: 'FFBFBFBF' } },
-  left: { style: 'thin', color: { argb: 'FFBFBFBF' } },
-  bottom: { style: 'thin', color: { argb: 'FFBFBFBF' } },
-  right: { style: 'thin', color: { argb: 'FFBFBFBF' } }
-}
+// O visual da planilha do fiscal: Aptos Narrow, cabeçalho 13 em negrito, branco sobre o verde (Destaque 6 do tema
+// do Office 2023, 4EA72E), linhas 11 em negrito, tudo centralizado e com borda fina; zoom de 70%, filtro no cabeçalho
+// e sem congelar. Cores em RGB: o tema que o ExcelJS grava é outro.
+const FONTE_TRO = 'Aptos Narrow'
+const VERDE_TRO = 'FF4EA72E'
+const fina = { style: 'thin' as const }
+const BORDA: Partial<ExcelJS.Borders> = { top: fina, left: fina, bottom: fina, right: fina }
 
 /** px de uma coluna de `ch` caracteres (Calibri 11) e de uma linha de `pt` pontos. */
 const pxDaColuna = (ch: number): number => Math.trunc(ch * 7 + 5)
 const pxDaLinha = (pt: number): number => (pt * 96) / 72
 
 function abaDoGrupo(wb: ExcelJS.Workbook, nome: string, itens: readonly ItemResposta[]): void {
-  const ws = wb.addWorksheet(nome, { views: [{ state: 'frozen', ySplit: 1 }] })
+  const ws = wb.addWorksheet(nome, { views: [{ state: 'normal', zoomScale: 70 }] })
   const cols = colunasDaResposta(itens)
   ws.columns = cols.map((c) => ({ width: c.largura }))
   const cab = ws.getRow(1)
   cols.forEach((c, i) => {
     const cel = cab.getCell(i + 1)
     cel.value = c.titulo
-    cel.font = { bold: true }
-    cel.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }
-    cel.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9D9D9' } }
+    cel.font = { name: FONTE_TRO, size: 13, bold: true, color: { argb: 'FFFFFFFF' } }
+    cel.alignment = {
+      vertical: 'middle',
+      horizontal: 'center',
+      ...(c.campo === 'rodovia' ? { wrapText: true } : {})
+    }
+    cel.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: VERDE_TRO } }
     cel.border = BORDA
+    if (c.campo === 'km_inicial' || c.campo === 'km_final') cel.numFmt = '0.000'
   })
-  cab.height = 18
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } }
+  cab.height = 17.4
+  ws.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: Math.max(1, itens.length + 1), column: cols.length }
+  }
 
   itens.forEach((it, k) => {
     const r = k + 2
@@ -213,6 +222,7 @@ function abaDoGrupo(wb: ExcelJS.Workbook, nome: string, itens: readonly ItemResp
     cols.forEach((c, i) => {
       const cel = row.getCell(i + 1)
       cel.border = BORDA
+      cel.font = { name: FONTE_TRO, size: 11, bold: true }
       cel.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }
       switch (c.campo) {
         case 'rodovia':
@@ -257,7 +267,8 @@ function abaDoGrupo(wb: ExcelJS.Workbook, nome: string, itens: readonly ItemResp
           const d = dataExcel(it.prazo)
           if (d) {
             cel.value = d.valor
-            cel.numFmt = d.soData ? 'dd/mm/yyyy' : 'dd/mm/yyyy hh:mm'
+            // a data curta do Excel (a da planilha do fiscal), que segue o idioma de quem abre
+            cel.numFmt = d.soData ? 'mm-dd-yy' : 'dd/mm/yyyy hh:mm'
           }
           break
         }

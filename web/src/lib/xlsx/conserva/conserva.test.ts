@@ -300,10 +300,53 @@ async function exportar(): Promise<ExcelJS.Workbook> {
     locais: [BR060, BR452]
   })
   expect(r.nomeArquivo).toBe('Produção diária DEMO contrato 010-26.xlsx')
-  return abrirPlanilhaConserva(new Uint8Array(await r.blob.arrayBuffer()))
+  const bytes = new Uint8Array(await r.blob.arrayBuffer())
+  return abrirPlanilhaConserva(bytes)
 }
 
 describe('exportar', () => {
+  it('sai com o visual da planilha do cliente', async () => {
+    const wb = await exportar()
+    const azul = { fgColor: { argb: 'FFB4C6E7' } }
+    const verde = { fgColor: { argb: 'FFE2EFDA' } }
+    const mec = wb.getWorksheet('ROC. MEC.')!
+    expect(mec.getCell('A1').font).toMatchObject({ name: 'Calibri Light', size: 12, bold: true })
+    expect(mec.getCell('A1').fill).toMatchObject(azul)
+    expect(mec.getCell('I2').fill).toMatchObject(azul)
+    expect(mec.getCell('D3').font).toMatchObject({ name: 'Calibri Light', size: 12 })
+    expect(mec.getCell('D3').border?.top?.style).toBe('thin')
+    expect(mec.getCell('D3').alignment).toMatchObject({ horizontal: 'center', vertical: 'middle' })
+    expect(mec.getCell('M3').alignment).toEqual({ vertical: 'middle' })
+    // roçada manual: áreas, total e observação em verde; a área em vermelho; o total do dia azul e maior
+    const man = wb.getWorksheet('ROÇADA MANUAL')!
+    expect(man.getCell('I1').fill).toMatchObject(azul)
+    expect(man.getCell('J1').fill).toMatchObject(verde)
+    expect(man.getCell('N3').fill).toMatchObject(verde)
+    expect(man.getCell('J3').font).toMatchObject({ color: { argb: 'FFFF0000' } })
+    expect(man.getCell('M2').font).toMatchObject({
+      size: 14,
+      bold: true,
+      color: { argb: 'FF00B0F0' }
+    })
+    expect(man.views[0]).toMatchObject({ state: 'frozen', zoomScale: 85 })
+    expect(man.getRow(2).height).toBe(18)
+    // limpeza de drenagem: descrição à esquerda, total solto acima do cabeçalho, linhas de 15,6
+    const limp = wb.getWorksheet('LIMPEZA DE DRENAGEM')!
+    expect(limp.getCell('C3').alignment).toMatchObject({ horizontal: 'left' })
+    expect(limp.getCell('H1').font).toMatchObject({ name: 'Calibri', size: 11 })
+    expect((limp.getCell('H1').fill as ExcelJS.FillPattern | undefined)?.pattern).not.toBe('solid')
+    expect(limp.getRow(3).height).toBe(15.6)
+    // cerca a cerca: só o sentido e os lados centralizam o título
+    const cerca = wb.getWorksheet('APROPRIAÇÃO CERCA A CERCA')!
+    expect(cerca.getCell('A1').alignment).toEqual({ vertical: 'middle' })
+    expect(cerca.getCell('G1').alignment).toMatchObject({ horizontal: 'center' })
+    // limpa rodas: título em 14, linha alta, data em Calibri
+    const rodas = wb.getWorksheet('LIMPA RODAS')!
+    expect(rodas.getCell('A1').font).toMatchObject({ size: 14, bold: true })
+    expect(rodas.getRow(1).height).toBe(38.4)
+    expect(rodas.getCell('A3').font).toMatchObject({ name: 'Calibri', size: 12 })
+  })
+
   it('reagrupa os lados numa linha e escreve fórmulas com o valor calculado', async () => {
     const linhas = linhasDaAba(
       { id: 'f2', nome: 'ROÇADA MANUAL', layout: 'area_tres_lados' },

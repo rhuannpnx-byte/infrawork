@@ -6,6 +6,7 @@
  * A planilha real do fiscal entra só com DEMANDAS_XLSX_REAL=<caminho do .xlsx> (não fica no repositório).
  */
 import { existsSync, readFileSync } from 'node:fs'
+import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import {
@@ -797,6 +798,22 @@ describe('resposta no layout do fiscal (ida e volta)', () => {
       'ATENDIDO EM'
     ])
     const buf = await gerarRespostaDemandas(itens)
+    // o visual da planilha do fiscal: Aptos Narrow, cabeçalho branco no verde, linhas em negrito, zoom de 70%
+    const visual = new ExcelJS.Workbook()
+    await visual.xlsx.load(buf)
+    const wsEps = visual.getWorksheet('Equipe EPS')!
+    expect(wsEps.getCell('A1').font).toMatchObject({
+      name: 'Aptos Narrow',
+      size: 13,
+      bold: true,
+      color: { argb: 'FFFFFFFF' }
+    })
+    expect(wsEps.getCell('A1').fill).toMatchObject({ fgColor: { argb: 'FF4EA72E' } })
+    expect(wsEps.getCell('C2').font).toMatchObject({ name: 'Aptos Narrow', size: 11, bold: true })
+    expect(wsEps.getCell('C2').numFmt).toBe('0.000')
+    expect(wsEps.getCell('K2').numFmt).toBe('mm-dd-yy')
+    expect(wsEps.views[0]).toMatchObject({ zoomScale: 70 })
+    expect(wsEps.views[0]?.state).not.toBe('frozen')
     const volta = await lerPlanilhaDemandas(new Uint8Array(buf))
     expect(volta.abas.map((a) => [a.nome, a.linhas.length])).toEqual([
       ['Equipe EPS', 2],

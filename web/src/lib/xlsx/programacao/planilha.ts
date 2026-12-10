@@ -1,8 +1,10 @@
 /**
  * A programação da semana no formato que vai ao centro de operação do cliente (o cronograma semanal que a
  * sinalização usa): uma aba, o título com a semana, e uma seção por frente de serviço com o título da frente e o
- * cabeçalho RODOVIA | KM INICIAL | KM FINAL | SENTIDO | ÁREA | INTERDIÇÃO | OBS; à esquerda da tabela, a coluna do
- * executor (equipamento ou equipe), mesclada quando o mesmo executor tem itens seguidos.
+ * cabeçalho RODOVIA | KM INICIAL | KM FINAL | SENTIDO | AREA | INTERDIÇÃO | OBS. (como no cronograma do cliente); à
+ * esquerda da tabela, a coluna do executor (equipamento ou equipe), mesclada quando o mesmo executor tem itens
+ * seguidos. O visual também é o do cronograma: Calibri 11, título da frente em 14 negrito, cabeçalho em negrito no
+ * cinza, tudo centralizado e com borda fina.
  *
  * Valores: a rodovia é o número do local ("BR-060" → 60; sem número, o nome); o km na numeração do local, na ordem do
  * trabalho (km 393,6 → 385), com 3 casas; o sentido pelos nomes dos lados no local ("SUL/NORTE"); área e interdição
@@ -64,7 +66,7 @@ export const COLUNAS_PROGRAMACAO = [
   'KM INICIAL',
   'KM FINAL',
   'SENTIDO',
-  'ÁREA',
+  'AREA',
   'INTERDIÇÃO',
   'OBS.'
 ] as const
@@ -207,7 +209,7 @@ export async function gerarPlanilhaProgramacao(e: PlanilhaProgramacaoEntrada): P
     ws.mergeCells(r, PRIMEIRA, r, ULTIMA)
     const tf = ws.getCell(r, PRIMEIRA)
     tf.value = s.frente.toLocaleUpperCase('pt-BR')
-    tf.font = { name: FONTE, bold: true, size: 12 }
+    tf.font = { name: FONTE, bold: true, size: 14 }
     tf.alignment = CENTRO
     for (let c = PRIMEIRA; c <= ULTIMA; c++) ws.getCell(r, c).border = BORDA
     ws.getRow(r).height = 20
@@ -216,7 +218,7 @@ export async function gerarPlanilhaProgramacao(e: PlanilhaProgramacaoEntrada): P
     COLUNAS_PROGRAMACAO.forEach((titulo, k) => {
       const c = ws.getCell(r, PRIMEIRA + k)
       c.value = titulo
-      c.font = { name: FONTE, bold: true, size: 10 }
+      c.font = { name: FONTE, bold: true, size: 11 }
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: CINZA } }
       c.alignment = CENTRO
       c.border = BORDA
@@ -237,14 +239,14 @@ export async function gerarPlanilhaProgramacao(e: PlanilhaProgramacaoEntrada): P
       valores.forEach((v, j) => {
         const c = ws.getCell(r, PRIMEIRA + j)
         c.value = v
-        c.font = { name: FONTE, size: 10 }
+        c.font = { name: FONTE, size: 11 }
         c.alignment = CENTRO
         c.border = BORDA
         if (j === 1 || j === 2) c.numFmt = '#,##0.000'
       })
       const ex = ws.getCell(r, 1)
       ex.value = l.executor
-      ex.font = { name: FONTE, bold: true, size: 10 }
+      ex.font = { name: FONTE, size: 11 }
       ex.alignment = CENTRO
       ex.border = BORDA
       const proxima = s.linhas[k + 1]
