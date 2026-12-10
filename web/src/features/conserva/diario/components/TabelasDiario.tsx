@@ -20,15 +20,15 @@ import {
   type LinhaEquipamento
 } from '../regras'
 
-const CAB = 'text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
-const TH = `${CAB} px-1.5 py-1.5 text-left font-semibold`
+export const CAB = 'text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
+export const TH = `${CAB} px-1.5 py-1.5 text-left font-semibold`
 
-interface Trava {
+export interface Trava {
   travado: boolean
   motivo?: string
 }
 
-function Celula({
+export function Celula({
   rotulo,
   valor,
   erro,
@@ -90,7 +90,7 @@ function Celula({
   )
 }
 
-function Remover({
+export function Remover({
   rotulo,
   trava,
   aoRemover
@@ -107,7 +107,7 @@ function Remover({
   )
 }
 
-function Rolagem({ rotulo, children }: { rotulo: string; children: ReactNode }): ReactNode {
+export function Rolagem({ rotulo, children }: { rotulo: string; children: ReactNode }): ReactNode {
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={rotulo}>
       {children}
@@ -115,7 +115,11 @@ function Rolagem({ rotulo, children }: { rotulo: string; children: ReactNode }):
   )
 }
 
-function trocar<T extends { chave: string }>(lista: T[], chave: string, parcial: Partial<T>): T[] {
+export function trocar<T extends { chave: string }>(
+  lista: T[],
+  chave: string,
+  parcial: Partial<T>
+): T[] {
   return lista.map((l) => (l.chave === chave ? { ...l, ...parcial } : l))
 }
 

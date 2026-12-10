@@ -10,8 +10,12 @@ import {
   corpoDaCriacao,
   dataDoApp,
   dataIso,
-  descricaoDaAtividade,
+  atividadesPorServico,
+  categoriaDoVinculo,
+  corpoDoCadastro,
   descricaoDaHora,
+  kmDoDiario,
+  linhaDoTrecho,
   foraDoModelo,
   hora,
   itensDoCadastro,
@@ -35,7 +39,9 @@ const DIA: DiarioDoDia = {
     { funcao: 'Operador de trator', quantidade: 2 },
     { funcao: 'Ajudante', quantidade: 0 },
     { funcao: 'operador de TRATOR ', quantidade: 1 },
-    { funcao: 'Encarregado', quantidade: '1' }
+    { funcao: 'Encarregado', quantidade: '1' },
+    { funcao: 'Motorista de prancha', quantidade: 1, vinculo: 'terceiros' },
+    { funcao: 'Sem número', quantidade: null }
   ],
   equipamentos: [
     { descricao: 'Trator com roçadeira', quantidade: 1, horas: 8 },
@@ -106,11 +112,90 @@ describe('formatos', () => {
     expect(climaDoApp(null).ativo).toBe(false)
   })
 
-  it('a descrição da atividade junta serviço, local, km e lado', () => {
-    expect(descricaoDaAtividade(DIA.atividades[0]!)).toBe(
-      'Roçada mecanizada — BR-060 km 190,4 a 190,9 (Sul)'
-    )
-    expect(descricaoDaAtividade({})).toBe('Atividade')
+  it('km com três casas, como nos diários de lá', () => {
+    expect(kmDoDiario(208)).toBe('208,000')
+    expect(kmDoDiario(1190.4)).toBe('1190,400')
+  })
+
+  it('a linha do trecho: local, km das faixas, lado e equipe', () => {
+    expect(
+      linhaDoTrecho({
+        local: 'BR-060',
+        km_texto: '208 a 210',
+        faixas: [{ km_inicial: 208, km_final: 210 }],
+        lado_rotulo: 'Sul',
+        equipe_nome: 'Roçada manual 01'
+      })
+    ).toBe('Trecho: BR-060 km 208,000 ao km 210,000 Sul (Roçada manual 01)')
+    // km mudado à mão no diário: vale o texto
+    expect(
+      linhaDoTrecho({
+        local: 'BR-060',
+        km_texto: '209',
+        faixas: [{ km_inicial: 208, km_final: 210 }]
+      })
+    ).toBe('Trecho: BR-060 km 209')
+    expect(linhaDoTrecho({})).toBeNull()
+  })
+})
+
+describe('atividadesPorServico', () => {
+  const ativ = [
+    {
+      item_orcamentario_id: 's1',
+      servico: 'Roçada manual',
+      local: 'BR-060',
+      lado_rotulo: 'Sul',
+      km_texto: '208 a 210',
+      faixas: [{ km_inicial: 208, km_final: 210 }],
+      equipe_nome: 'Roçada manual 01',
+      quantidade: 1.5,
+      unidade: 'ha',
+      texto_diario: 'Roçada manual da faixa de domínio.'
+    },
+    {
+      item_orcamentario_id: 's1',
+      servico: 'Roçada manual',
+      local: 'BR-060',
+      lado_rotulo: 'Norte',
+      km_texto: '352,6 a 353,1',
+      faixas: [{ km_inicial: 352.6, km_final: 353.1 }],
+      equipe_nome: 'Roçada manual 02',
+      quantidade: 0.75,
+      unidade: 'ha',
+      chuva: true
+    },
+    { item_orcamentario_id: 's2', servico: 'Limpa rodas', quantidade: 3, unidade: 'un' },
+    { item_orcamentario_id: 's3', servico: 'Capina', quantidade: 2, unidade: 'm²' },
+    { item_orcamentario_id: 's3', servico: 'Capina', quantidade: 1, unidade: 'm' }
+  ]
+  const r = atividadesPorServico(ativ)
+
+  it('uma atividade por serviço, no formato dos diários de lá', () => {
+    expect(r).toHaveLength(3)
+    expect(r[0]).toEqual({
+      descricao:
+        'Serviço Executado: Roçada manual – BR-060 (Sul - Norte)\n\n' +
+        'Roçada manual da faixa de domínio.\n\n' +
+        'Trecho: BR-060 km 208,000 ao km 210,000 Sul (Roçada manual 01)\n' +
+        'Trecho: BR-060 km 352,600 ao km 353,100 Norte (Roçada manual 02)',
+      observacao: 'Com chuva.',
+      realizado: 2.25,
+      unidade: 'ha',
+      status: 2
+    })
+  })
+
+  it('sem local nem texto, só o nome do serviço', () => {
+    expect(r[1]).toMatchObject({
+      descricao: 'Serviço Executado: Limpa rodas',
+      realizado: 3,
+      unidade: 'un'
+    })
+  })
+
+  it('unidades diferentes no mesmo serviço: sem produção somada', () => {
+    expect(r[2]).toMatchObject({ realizado: null, unidade: null })
   })
 })
 
@@ -139,16 +224,64 @@ describe('montarRelatorioDoApp', () => {
     expect(r.clima.noite.ativo).toBe(false)
   })
 
-  it('mão de obra: sem quantidade fica fora, mesma função se soma e liga ao cadastro de lá', () => {
+  it('mão de obra: zero vai como zero, sem número fica fora, mesma função se soma e liga ao cadastro de lá', () => {
     expect(r.maoDeObra).toEqual([
       {
         descricao: 'Operador de trator',
         quantidade: 3,
         horas: null,
-        cadastro: { _id: 'mdo-1', descricao: 'Operador de Trator' }
+        vinculo: 'propria',
+        cadastro: { _id: 'mdo-1', descricao: 'Operador de Trator' },
+        categoria: null
       },
-      { descricao: 'Encarregado', quantidade: 1, horas: null, cadastro: null }
+      {
+        descricao: 'Ajudante',
+        quantidade: 0,
+        horas: null,
+        vinculo: 'propria',
+        cadastro: null,
+        categoria: null
+      },
+      {
+        descricao: 'Encarregado',
+        quantidade: 1,
+        horas: null,
+        vinculo: 'propria',
+        cadastro: null,
+        categoria: null
+      },
+      {
+        descricao: 'Motorista de prancha',
+        quantidade: 1,
+        horas: null,
+        vinculo: 'terceiros',
+        cadastro: null,
+        categoria: null
+      }
     ])
+  })
+
+  it('a função nova leva a categoria de lá que combina com o vínculo', () => {
+    const propria = { _id: 'c1', descricao: 'Mão de Obra Própria' }
+    const terceiros = { _id: 'c2', descricao: 'Terceiros' }
+    const cad = [
+      { _id: 'a', descricao: 'Engenheiro', categoria: propria },
+      { _id: 'b', descricao: 'Sinaleiro', categoria: propria },
+      { _id: 'c', descricao: 'Motorista de carreta', categoria: terceiros }
+    ]
+    expect(categoriaDoVinculo(cad, 'propria')).toEqual(propria)
+    expect(categoriaDoVinculo(cad, 'terceiros')).toEqual(terceiros)
+    // sem categoria de terceiros lá: a mais usada
+    expect(categoriaDoVinculo(cad.slice(0, 2), 'terceiros')).toEqual(propria)
+    expect(categoriaDoVinculo([{ _id: 'x', descricao: 'X' }], 'propria')).toBeNull()
+    const rel = montarRelatorioDoApp(DIA, [], { maoDeObra: cad, equipamentos: [] })
+    expect(rel.maoDeObra.find((l) => l.descricao === 'Motorista de prancha')?.categoria).toEqual(
+      terceiros
+    )
+    expect(rel.maoDeObra.find((l) => l.descricao === 'Encarregado')?.categoria).toEqual(propria)
+    expect(corpoDoCadastro('maoDeObra', 'Encarregado', propria)).toMatchObject({
+      categoria: propria
+    })
   })
 
   it('equipamentos: mesma descrição soma quantidade e horas; sem descrição, o apelido', () => {
@@ -157,23 +290,37 @@ describe('montarRelatorioDoApp', () => {
         descricao: 'Trator com roçadeira',
         quantidade: 2,
         horas: 15.5,
-        cadastro: { _id: 'eqp-1', descricao: 'trator com roçadeira' }
+        vinculo: null,
+        cadastro: { _id: 'eqp-1', descricao: 'trator com roçadeira' },
+        categoria: null
       },
-      { descricao: 'MF 4292 (TP 03)', quantidade: 1, horas: null, cadastro: null }
+      {
+        descricao: 'MF 4292 (TP 03)',
+        quantidade: 1,
+        horas: null,
+        vinculo: null,
+        cadastro: null,
+        categoria: null
+      }
     ])
   })
 
   it('atividades do dia em andamento e as demandas atendidas como concluídas', () => {
     expect(r.atividades).toHaveLength(3)
     expect(r.atividades[0]).toEqual({
-      descricao: 'Roçada mecanizada — BR-060 km 190,4 a 190,9 (Sul)',
-      observacao: 'Executado por Equipe 01. Frente Roçada 01. Com chuva.',
+      descricao:
+        'Serviço Executado: Roçada mecanizada – BR-060 (Sul)\n\nTrecho: BR-060 km 190,4 a 190,9 Sul (Equipe 01)',
+      observacao: 'Com chuva.',
       realizado: 0.48,
       unidade: 'ha',
       status: 2
     })
     // sem quantidade, sem produção
-    expect(r.atividades[1]).toMatchObject({ descricao: 'Limpeza', realizado: null, unidade: null })
+    expect(r.atividades[1]).toMatchObject({
+      descricao: 'Serviço Executado: Limpeza',
+      realizado: null,
+      unidade: null
+    })
     expect(r.atividades[2]).toEqual({
       descricao: 'Atendimento TRO 22712026 item 1 — Sarjeta: limpeza — BR-060 km 191 (Norte)',
       observacao: 'Atendido às 10:15 por Fulano.',

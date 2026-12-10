@@ -29,6 +29,7 @@ import {
 import { cn } from '@/lib/utils'
 import { TIPO_VEICULO_LABEL, type TipoVeiculo } from '@/features/acompanhamento/hooks/viagens'
 import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
+import { AREA_TEXTO } from '@/features/conserva/demandas/components/AtenderDialog'
 import type { MetaDiaria } from '@/types/conserva-mapa'
 import { chavesMeta, nomesDosLados, unidadeMeta, type ChaveMeta } from '../meta'
 import {
@@ -448,6 +449,7 @@ export function ServicoDialog({
       Object.entries(servico?.meta_diaria ?? {}).map(([k, v]) => [k, numeroParaCampo(v ?? null, 3)])
     )
   )
+  const [textoDiario, setTextoDiario] = useState(servico?.texto_diario ?? '')
   const fatorNum = parseNumero(fator)
   const qtdNum = quantidade.trim() ? parseNumero(quantidade) : null
   const usaFator = modo !== 'quantidade' && modo !== 'contagem'
@@ -497,7 +499,8 @@ export function ServicoDialog({
           ...(modo === 'quantidade'
             ? { pede_lado: false, pede_faixa: false, pede_chuva: false, pede_gps: false }
             : pede),
-          meta_diaria: Object.keys(metaDiaria).length ? metaDiaria : null
+          meta_diaria: Object.keys(metaDiaria).length ? metaDiaria : null,
+          texto_diario: textoDiario.trim() || null
         }
       },
       {
@@ -658,6 +661,19 @@ export function ServicoDialog({
               ))}
             </div>
           </fieldset>
+          <Campo
+            rotulo="Texto no diário"
+            dica="O parágrafo que descreve o serviço no diário de obra, entre o nome do serviço e o trecho. Vazio: só o nome e o trecho."
+          >
+            <textarea
+              value={textoDiario}
+              onChange={(x) => setTextoDiario(x.target.value)}
+              rows={3}
+              maxLength={4000}
+              className={AREA_TEXTO}
+              placeholder="Ex.: Roçada mecanizada da faixa de domínio, com trator e roçadeira, mantendo a vegetação baixa."
+            />
+          </Campo>
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={onClose} disabled={salvar.isPending}>

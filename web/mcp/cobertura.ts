@@ -47,6 +47,7 @@ export const LEGIVEIS: string[] = [
   'obra_contrato',
   'obra_demanda_tipo',
   'obra_diario',
+  'obra_diario_administracao',
   'obra_diario_foto',
   'obra_equipamento',
   'obra_fleet_obra',
@@ -161,7 +162,9 @@ export const TABELAS_IGNORADAS: Record<string, string> = {
   equipe_fiscal:
     'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
   obra_frente_recurso:
-    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva'
+    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
+  obra_diario_administracao:
+    'PENDENTE da atualização do MCP desta rodada (composição do diário): vai para a ferramenta do diário'
 }
 
 /** RPCs que as ferramentas acionam por outro caminho (Edge Function ou módulo do web), com o caminho. */
@@ -376,7 +379,9 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fn_programacao_item_lacunas:
     'interna: os trechos que o item da programação não executou, por lado (usada por programacao_absorver)',
   programacao_absorver:
-    'PENDENTE da atualização do MCP desta rodada (rotinas por equipe): vai para a ferramenta da programação'
+    'PENDENTE da atualização do MCP desta rodada (rotinas por equipe): vai para a ferramenta da programação',
+  diario_administracao_salvar:
+    'PENDENTE da atualização do MCP desta rodada (composição do diário): vai para a ferramenta do diário'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */

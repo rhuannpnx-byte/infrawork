@@ -10,12 +10,14 @@
 import { numeroParaCampo } from '@/lib/mascara/numero'
 import { contar } from '@/lib/rotulos'
 import type {
+  DiarioAdministracaoItem,
   DiarioAtividade,
   DiarioClima,
   DiarioClimaCondicao,
   DiarioDemandaAtendida,
   DiarioEfetivo,
   DiarioEquipamento,
+  DiarioEquipeDaObra,
   DiarioExterno,
   DiarioFotoCandidata,
   DiarioFotoPapel,
@@ -24,6 +26,7 @@ import type {
   DiarioRetrato,
   DiarioSalvar,
   DiarioSituacao,
+  DiarioVinculo,
   ObraDiarioFoto,
   ObraDiarioResumo
 } from '@/types/diario'
@@ -306,6 +309,8 @@ export interface LinhaEfetivo {
   funcao: string
   /** canônico da máscara (inteiro) ou '' = a informar */
   quantidade: string
+  vinculo: DiarioVinculo
+  /** o que veio da montagem e segue junto (grupo, equipe) */
   extra: Record<string, unknown>
 }
 
@@ -371,11 +376,12 @@ function normalizarClima(c: Partial<DiarioClima> | null | undefined): DiarioClim
 }
 
 export function linhaEfetivo(e: Partial<DiarioEfetivo> = {}): LinhaEfetivo {
-  const { funcao, quantidade, ...extra } = e
+  const { funcao, quantidade, vinculo, ...extra } = e
   return {
     chave: novaChave(),
     funcao: texto(funcao),
     quantidade: numeroParaCampo(quantidade ?? null, 0),
+    vinculo: vinculo === 'terceiros' ? 'terceiros' : 'propria',
     extra
   }
 }
@@ -533,16 +539,18 @@ export function formDaProposta(p: DiarioProposta): FormDiario {
 }
 
 /**
- * "Montar de novo" num rascunho: o clima, os equipamentos e as atividades passam a ser os da proposta; o resto
- * (índice de chuva, efetivo, expediente, ocorrências, comentários e fotos escolhidas) fica como está, e o que estiver
- * vazio é preenchido pela proposta.
+ * "Montar de novo" num rascunho: o clima e as atividades passam a ser os da proposta; o resto (índice de chuva,
+ * efetivo, expediente, ocorrências, comentários e fotos escolhidas) fica como está, e o que estiver vazio é preenchido
+ * pela proposta. Os equipamentos também vêm da proposta, menos quando o dia é montado pela composição (administração e
+ * equipes): aí eles são da composição, que quem monta já editou.
  */
 export function aplicarMontagem(form: FormDiario, p: DiarioProposta): FormDiario {
   const novo = formDaProposta(p)
+  const composicao = p.efetivo_origem?.tipo === 'composicao' || temComposicao(form)
   return {
     ...form,
     clima: novo.clima,
-    equipamentos: novo.equipamentos,
+    equipamentos: composicao && form.equipamentos.length ? form.equipamentos : novo.equipamentos,
     atividades: novo.atividades,
     efetivo: form.efetivo.length ? form.efetivo : novo.efetivo,
     expediente_inicio: form.expediente_inicio || novo.expediente_inicio,
@@ -572,6 +580,297 @@ export function moverFoto(
   ;[out[i], out[j]] = [out[j]!, out[i]!]
   return out
 }
+
+// ── Composição do dia (administração e equipes) ───────────────────────────────────────────────────────────────
+
+/** Um bloco da composição: a administração da obra, uma equipe de campo ou as linhas avulsas. */
+export interface GrupoComposicao {
+  /** 'administracao', 'equipe:<id>' ou 'avulsas' */
+  chave: string
+  tipo: 'administracao' | 'equipe' | 'avulsas'
+  equipe_id: string | null
+  titulo: string
+  efetivo: LinhaEfetivo[]
+  equipamentos: LinhaEquipamento[]
+}
+
+const textoOuNulo = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+
+/** A chave do bloco de uma linha (pelo grupo e pela equipe que vieram com ela). */
+export function chaveDoGrupo(extra: Record<string, unknown>): string {
+  if (extra.grupo === 'administracao') return 'administracao'
+  const eq = textoOuNulo(extra.equipe_id)
+  if (extra.grupo === 'equipe' && eq) return `equipe:${eq}`
+  return 'avulsas'
+}
+
+/** O diário já está montado pela composição (alguma linha tem grupo). */
+export function temComposicao(form: Pick<FormDiario, 'efetivo' | 'equipamentos'>): boolean {
+  return [...form.efetivo, ...form.equipamentos].some((l) => chaveDoGrupo(l.extra) !== 'avulsas')
+}
+
+/**
+ * Os blocos da composição, na ordem: a administração, as equipes (na ordem em que aparecem) e as avulsas. Um bloco
+ * só existe com alguma linha; a administração aparece sempre (vazia, para quem quer preenchê-la no dia).
+ */
+export function gruposDaComposicao(
+  form: Pick<FormDiario, 'efetivo' | 'equipamentos'>
+): GrupoComposicao[] {
+  const grupos = new Map<string, GrupoComposicao>()
+  const garantir = (extra: Record<string, unknown>): GrupoComposicao => {
+    const chave = chaveDoGrupo(extra)
+    let g = grupos.get(chave)
+    if (!g) {
+      const tipo: GrupoComposicao['tipo'] =
+        chave === 'administracao' ? 'administracao' : chave === 'avulsas' ? 'avulsas' : 'equipe'
+      g = {
+        chave,
+        tipo,
+        equipe_id: tipo === 'equipe' ? textoOuNulo(extra.equipe_id) : null,
+        titulo:
+          tipo === 'administracao'
+            ? 'Administração da obra'
+            : tipo === 'avulsas'
+              ? 'Outros'
+              : (textoOuNulo(extra.equipe_nome) ?? 'Equipe'),
+        efetivo: [],
+        equipamentos: []
+      }
+      grupos.set(chave, g)
+    }
+    return g
+  }
+  garantir({ grupo: 'administracao' })
+  for (const l of form.efetivo) garantir(l.extra).efetivo.push(l)
+  for (const l of form.equipamentos) garantir(l.extra).equipamentos.push(l)
+  const lista = [...grupos.values()]
+  return [
+    ...lista.filter((g) => g.tipo === 'administracao'),
+    ...lista.filter((g) => g.tipo === 'equipe'),
+    ...lista.filter((g) => g.tipo === 'avulsas')
+  ]
+}
+
+const extraDoGrupo = (
+  grupo: 'administracao' | 'equipe',
+  equipe?: { equipe_id: string; nome: string }
+): Record<string, unknown> =>
+  grupo === 'administracao'
+    ? { grupo }
+    : { grupo, equipe_id: equipe?.equipe_id ?? null, equipe_nome: equipe?.nome ?? null }
+
+/** As linhas da administração da obra (a estrutura padrão). */
+export function linhasDaAdministracao(adm: readonly DiarioAdministracaoItem[]): {
+  efetivo: LinhaEfetivo[]
+  equipamentos: LinhaEquipamento[]
+} {
+  return {
+    efetivo: adm
+      .filter((a) => a.categoria === 'mao_de_obra')
+      .map((a) =>
+        linhaEfetivo({
+          funcao: a.descricao,
+          quantidade: Number(a.quantidade),
+          vinculo: a.vinculo ?? 'propria',
+          grupo: 'administracao'
+        })
+      ),
+    equipamentos: adm
+      .filter((a) => a.categoria === 'equipamento')
+      .map((a) =>
+        linhaEquipamento({
+          descricao: a.descricao,
+          quantidade: Number(a.quantidade),
+          grupo: 'administracao'
+        })
+      )
+  }
+}
+
+/** As linhas de uma equipe: os recursos do tipo (sem recurso, uma linha de efetivo em branco para preencher). */
+export function linhasDaEquipe(eq: DiarioEquipeDaObra): {
+  efetivo: LinhaEfetivo[]
+  equipamentos: LinhaEquipamento[]
+} {
+  const extra = extraDoGrupo('equipe', eq)
+  const efetivo = eq.recursos
+    .filter((r) => r.categoria === 'mao_de_obra')
+    .map((r) =>
+      linhaEfetivo({
+        ...extra,
+        funcao: r.descricao,
+        quantidade: Number(r.quantidade),
+        vinculo: r.vinculo
+      })
+    )
+  const equipamentos = eq.recursos
+    .filter((r) => r.categoria === 'equipamento')
+    .map((r) =>
+      linhaEquipamento({ ...extra, descricao: r.descricao, quantidade: Number(r.quantidade) })
+    )
+  return {
+    efetivo:
+      efetivo.length || equipamentos.length ? efetivo : [linhaEfetivo({ ...extra, funcao: '' })],
+    equipamentos
+  }
+}
+
+/** As equipes que já estão no diário (pelas linhas). */
+export function equipesNoDiario(form: Pick<FormDiario, 'efetivo' | 'equipamentos'>): Set<string> {
+  const ids = new Set<string>()
+  for (const l of [...form.efetivo, ...form.equipamentos]) {
+    const k = chaveDoGrupo(l.extra)
+    if (k.startsWith('equipe:')) ids.add(k.slice(7))
+  }
+  return ids
+}
+
+/** Põe a equipe no diário, com os recursos do tipo (no fim, depois das equipes que já estão). */
+export function adicionarEquipe(form: FormDiario, eq: DiarioEquipeDaObra): FormDiario {
+  if (equipesNoDiario(form).has(eq.equipe_id)) return form
+  const novas = linhasDaEquipe(eq)
+  return {
+    ...form,
+    efetivo: [...form.efetivo, ...novas.efetivo],
+    equipamentos: [...form.equipamentos, ...novas.equipamentos]
+  }
+}
+
+/** Tira a equipe do diário (todas as linhas dela). */
+export function tirarEquipe(form: FormDiario, equipeId: string): FormDiario {
+  const fora = (l: { extra: Record<string, unknown> }): boolean =>
+    chaveDoGrupo(l.extra) !== `equipe:${equipeId}`
+  return {
+    ...form,
+    efetivo: form.efetivo.filter(fora),
+    equipamentos: form.equipamentos.filter(fora)
+  }
+}
+
+/** Troca as linhas da administração pela estrutura padrão da obra (as das equipes e as avulsas ficam). */
+export function restaurarAdministracao(
+  form: FormDiario,
+  adm: readonly DiarioAdministracaoItem[]
+): FormDiario {
+  const novas = linhasDaAdministracao(adm)
+  const fora = (l: { extra: Record<string, unknown> }): boolean =>
+    chaveDoGrupo(l.extra) !== 'administracao'
+  return {
+    ...form,
+    efetivo: [...novas.efetivo, ...form.efetivo.filter(fora)],
+    equipamentos: [...novas.equipamentos, ...form.equipamentos.filter(fora)]
+  }
+}
+
+/** Uma linha nova no bloco (logo depois da última linha dele). */
+export function novaLinhaNoGrupo<T extends { extra: Record<string, unknown> }>(
+  lista: readonly T[],
+  grupo: GrupoComposicao,
+  linha: T
+): T[] {
+  const extra: Record<string, unknown> =
+    grupo.tipo === 'administracao'
+      ? { grupo: 'administracao' }
+      : grupo.tipo === 'equipe'
+        ? { grupo: 'equipe', equipe_id: grupo.equipe_id, equipe_nome: grupo.titulo }
+        : {}
+  const nova = { ...linha, extra: { ...linha.extra, ...extra } }
+  let ultimo = -1
+  lista.forEach((l, i) => {
+    if (chaveDoGrupo(l.extra) === grupo.chave) ultimo = i
+  })
+  if (ultimo < 0) return grupo.tipo === 'administracao' ? [nova, ...lista] : [...lista, nova]
+  return [...lista.slice(0, ultimo + 1), nova, ...lista.slice(ultimo + 1)]
+}
+
+/** As equipes sugeridas pela montagem (lançaram ou atenderam demanda) que ainda não estão no diário. */
+export function sugeridasForaDoDiario(
+  form: Pick<FormDiario, 'efetivo' | 'equipamentos'>,
+  equipes: readonly DiarioEquipeDaObra[]
+): DiarioEquipeDaObra[] {
+  const ja = equipesNoDiario(form)
+  return equipes.filter((e) => e.sugerida && !ja.has(e.equipe_id))
+}
+
+/** Os totais do dia: pessoas (próprias e de terceiros), equipamentos e linhas ainda sem quantidade. */
+export function totaisDaComposicao(form: Pick<FormDiario, 'efetivo' | 'equipamentos'>): {
+  pessoas: number
+  proprias: number
+  terceiros: number
+  equipamentos: number
+  aInformar: number
+} {
+  let proprias = 0
+  let terceiros = 0
+  let aInformar = 0
+  for (const l of form.efetivo) {
+    const q = numeroDoCampo(l.quantidade)
+    if (q == null) aInformar += 1
+    else if (l.vinculo === 'terceiros') terceiros += q
+    else proprias += q
+  }
+  const equipamentos = form.equipamentos.reduce((s, l) => s + (numeroDoCampo(l.quantidade) ?? 0), 0)
+  return { pessoas: proprias + terceiros, proprias, terceiros, equipamentos, aInformar }
+}
+
+const chaveTexto = (s: string): string =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/**
+ * O efetivo e os equipamentos como vão no relatório: as linhas de mesma função e vínculo (e de mesmo equipamento)
+ * somadas, na ordem em que aparecem pela primeira vez. Linha sem quantidade fica de fora; zero fica (quem faltou).
+ */
+export function resumoParaRelatorio(form: Pick<FormDiario, 'efetivo' | 'equipamentos'>): {
+  efetivo: Array<{ funcao: string; vinculo: DiarioVinculo; quantidade: number }>
+  equipamentos: Array<{ descricao: string; quantidade: number }>
+} {
+  const ef = new Map<string, { funcao: string; vinculo: DiarioVinculo; quantidade: number }>()
+  for (const l of form.efetivo) {
+    const q = numeroDoCampo(l.quantidade)
+    if (q == null || !l.funcao.trim()) continue
+    const k = `${chaveTexto(l.funcao)}|${l.vinculo}`
+    const atual = ef.get(k)
+    if (atual) atual.quantidade += q
+    else ef.set(k, { funcao: l.funcao.trim(), vinculo: l.vinculo, quantidade: q })
+  }
+  const eq = new Map<string, { descricao: string; quantidade: number }>()
+  for (const l of form.equipamentos) {
+    const d = l.descricao.trim() || l.apelido.trim()
+    if (!d) continue
+    const q = numeroDoCampo(l.quantidade) ?? 0
+    const k = chaveTexto(d)
+    const atual = eq.get(k)
+    if (atual) atual.quantidade += q
+    else eq.set(k, { descricao: d, quantidade: q })
+  }
+  return { efetivo: [...ef.values()], equipamentos: [...eq.values()] }
+}
+
+/** O item da programação em uma linha: "Roçada mecanizada 01 · BR-060 km 200 a 205 (Sul / Norte)". */
+export function textoDaProgramacao(i: {
+  executor: string | null
+  frente: string
+  local: string
+  km_inicial: number | null
+  km_final: number | null
+  lados: string | null
+  demanda?: string | null
+}): string {
+  const km =
+    i.km_inicial != null
+      ? ` km ${kmTexto(i.km_inicial)}${i.km_final != null && i.km_final !== i.km_inicial ? ` a ${kmTexto(i.km_final)}` : ''}`
+      : ''
+  const onde = `${i.local}${km}${i.lados ? ` (${i.lados})` : ''}`
+  return [i.executor ?? i.frente, onde, i.demanda ?? null].filter(Boolean).join(' · ')
+}
+
+const kmTexto = (n: number): string =>
+  n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 3 })
 
 // ── Conferência e gravação ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -642,7 +941,8 @@ export function paraSalvar(form: FormDiario, chave: { id?: string; data?: string
     efetivo: form.efetivo.map((l) => ({
       ...l.extra,
       funcao: l.funcao.trim(),
-      quantidade: numeroDoCampo(l.quantidade)
+      quantidade: numeroDoCampo(l.quantidade),
+      vinculo: l.vinculo
     })),
     equipamentos: form.equipamentos.map((l) => ({
       ...l.extra,

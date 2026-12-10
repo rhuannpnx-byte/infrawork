@@ -2721,6 +2721,58 @@ let apiDiario = null
   const futuro = await sb.rpc('diario_montar', { _obra_id: OD, _data: somaDias(T, 1) })
   check('diário/montar: dia futuro é recusado', /data é futura/.test(motivo(futuro)), motivo(futuro))
 
+  // composição do dia: a administração da obra (fora das equipes de campo) e as equipes com os recursos do tipo
+  const admSalvar = (itens) => sb.rpc('diario_administracao_salvar', { _obra_id: OD, _itens: itens })
+  const admRecusas = {
+    categoria: await admSalvar([{ categoria: 'material', descricao: 'Areia' }]),
+    vazio: await admSalvar([{ descricao: '  ' }]),
+    negativo: await admSalvar([{ descricao: 'Engenheiro', quantidade: -1 }]),
+    vinculo: await admSalvar([{ descricao: 'Engenheiro', vinculo: 'cooperado' }])
+  }
+  const nAdm = await rpc('diario_administracao_salvar', { _obra_id: OD, _itens: [
+    { categoria: 'mao_de_obra', descricao: 'Engenheiro', quantidade: 1 },
+    { categoria: 'mao_de_obra', descricao: 'Motorista de prancha', quantidade: 1, vinculo: 'terceiros' },
+    { categoria: 'equipamento', descricao: 'Caminhão comboio', quantidade: 1, vinculo: 'terceiros' }
+  ] })
+  const admLida = await q('obra_diario_administracao', (t) => t.select('categoria, descricao, quantidade, vinculo, ordem').eq('obra_id', OD).order('ordem'))
+  check(
+    'diário/administração: grava a estrutura padrão da obra (vínculo só na mão de obra, própria por padrão) e recusa categoria, descrição vazia, quantidade negativa e vínculo inválidos',
+    nAdm === 3 && admLida.length === 3 && admLida[0].vinculo === 'propria' && admLida[1].vinculo === 'terceiros' && admLida[2].categoria === 'equipamento' && admLida[2].vinculo === null &&
+      /categoria/.test(motivo(admRecusas.categoria)) && /informe a função/.test(motivo(admRecusas.vazio)) && /negativa/.test(motivo(admRecusas.negativo)) && /vínculo/.test(motivo(admRecusas.vinculo)),
+    JSON.stringify({ nAdm, admLida, recusas: Object.fromEntries(Object.entries(admRecusas).map(([k, r]) => [k, motivo(r).slice(0, 60)])) })
+  )
+  await rpc('conserva_frente_recursos_salvar', { _frente_id: fRoc.id, _recursos: [
+    { categoria: 'mao_de_obra', descricao: 'Operador de trator', quantidade: 2 },
+    { categoria: 'mao_de_obra', descricao: 'Sinaleiro', quantidade: 1, vinculo: 'terceiros' },
+    { categoria: 'equipamento', descricao: 'Trator com roçadeira', quantidade: 2 }
+  ] })
+  await q('equipe', (t) => t.update({ frente_id: fRoc.id }).eq('id', eRoc.id).select('id'))
+  await rpc('conserva_servico_salvar', { _obra_id: OD, _servico: { id: sRoc, texto_diario: 'Roçada mecanizada da faixa de domínio.' } })
+  const recRoc = await q('obra_frente_recurso', (t) => t.select('descricao, vinculo').eq('frente_id', fRoc.id).order('ordem'))
+  const mc = await rpc('diario_montar', { _obra_id: OD, _data: D })
+  const eqRoc = mc.equipes_da_obra.find((e) => e.equipe_id === eRoc.id)
+  const eqDren = mc.equipes_da_obra.find((e) => e.equipe_id === eDren.id)
+  const efAdm = mc.efetivo.filter((e) => e.grupo === 'administracao')
+  const efRoc = mc.efetivo.filter((e) => e.grupo === 'equipe' && e.equipe_id === eRoc.id)
+  const atRoc = mc.atividades.find((a) => a.item_orcamentario_id === sRoc)
+  check(
+    'diário/montar com composição: a administração e as equipes que trabalharam no dia (a do trator pelo equipamento), com os recursos do tipo e o vínculo; o serviço leva o texto do diário e a equipe',
+    mc.efetivo_origem?.tipo === 'composicao' && mc.administracao.length === 3 &&
+      efAdm.map((e) => `${e.funcao}:${e.vinculo}:${e.quantidade}`).join() === 'Engenheiro:propria:1,Motorista de prancha:terceiros:1' &&
+      eqRoc?.sugerida === true && eqRoc.lancamentos === 4 && eqRoc.recursos.length === 3 && eqDren?.sugerida === true && eqDren.recursos.length === 0 &&
+      efRoc.map((e) => `${e.funcao}:${e.vinculo}:${e.quantidade}`).join() === 'Operador de trator:propria:2,Sinaleiro:terceiros:1' && efRoc[0].equipe_nome === 'Roçada A' &&
+      mc.equipamentos.some((e) => e.grupo === 'administracao' && e.descricao === 'Caminhão comboio') &&
+      mc.equipamentos.some((e) => e.grupo === 'equipe' && e.equipe_id === eRoc.id && e.descricao === 'Trator com roçadeira' && Number(e.quantidade) === 2) &&
+      atRoc?.texto_diario === 'Roçada mecanizada da faixa de domínio.' && atRoc?.equipe_nome === 'Roçada A' && Array.isArray(mc.programacao) &&
+      recRoc.map((r) => r.vinculo).join() === 'propria,terceiros,propria',
+    JSON.stringify({ origem: mc.efetivo_origem, efetivo: mc.efetivo.map((e) => [e.grupo, e.equipe_nome, e.funcao, e.vinculo, e.quantidade]), equipes: mc.equipes_da_obra.map((e) => [e.nome, e.sugerida, e.lancamentos, e.recursos.length]), atRoc: [atRoc?.texto_diario, atRoc?.equipe_nome] })
+  )
+  // volta ao cadastro sem composição: o resto da seção confere o diário montado pelas equipes
+  await rpc('diario_administracao_salvar', { _obra_id: OD, _itens: [] })
+  await rpc('conserva_frente_recursos_salvar', { _frente_id: fRoc.id, _recursos: [] })
+  await q('equipe', (t) => t.update({ frente_id: null }).eq('id', eRoc.id).select('id'))
+  await rpc('conserva_servico_salvar', { _obra_id: OD, _servico: { id: sRoc, texto_diario: null } })
+
   // salvar: as recusas (nada fica gravado) e o rascunho com as fotos e legendas
   const salvar = (d) => sb.rpc('diario_salvar', { _obra_id: OD, _dados: d })
   const [fotoAlheia] = await q('acompanhamento_foto', (t) => t.select('id').eq('obra_id', obraCons.id).is('excluida_em', null).limit(1))
@@ -3821,7 +3873,7 @@ const med = { obra: obraMed.id }
   {
     const OD = rdo.obra
     for (const p of [eng, cli, apt]) await fn('grant-obra-permissao', { obra_id: OD, user_id: p.id })
-    const tabelasR = ['obra_diario', 'obra_diario_foto', 'vw_obra_diario', 'vw_obra_diario_foto', 'diario_obra_vinculo']
+    const tabelasR = ['obra_diario', 'obra_diario_foto', 'vw_obra_diario', 'vw_obra_diario_foto', 'diario_obra_vinculo', 'obra_diario_administracao']
     const leituraR = {}
     for (const t of tabelasR) {
       const le = async (c) => {
@@ -3854,7 +3906,8 @@ const med = { obra: obraMed.id }
       ['diario_montar', { _obra_id: OD, _data: rdo.dia }],
       ['diario_salvar', { _obra_id: OD, _dados: { data: rdo.diaAnterior, ocorrencias: 'Invasor' } }],
       ['diario_aprovar', { _diario_id: rdo.rascunho }],
-      ['diario_reabrir', { _diario_id: rdo.aprovado }]
+      ['diario_reabrir', { _diario_id: rdo.aprovado }],
+      ['diario_administracao_salvar', { _obra_id: OD, _itens: [{ descricao: 'Invasor' }] }]
     ]
     for (const [f, a] of fnsR) {
       const an = await novoCliente().rpc(f, a)

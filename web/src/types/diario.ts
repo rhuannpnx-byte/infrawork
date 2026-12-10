@@ -30,12 +30,26 @@ export const DIARIO_PERIODOS: readonly DiarioPeriodo[] = ['manha', 'tarde', 'noi
 
 export type DiarioClima = Record<DiarioPeriodo, DiarioClimaCondicao | null>
 
+/** Vínculo de quem trabalha no dia: mão de obra própria ou de terceiros (o relatório separa as duas). */
+export type DiarioVinculo = 'propria' | 'terceiros'
+export const DIARIO_VINCULOS: readonly DiarioVinculo[] = ['propria', 'terceiros']
+
+/**
+ * De onde a linha do efetivo ou do equipamento vem na composição do dia: a administração da obra (a estrutura que
+ * entra em todo diário) ou uma equipe de campo (os recursos do tipo, editados no dia). Sem grupo: linha avulsa.
+ */
+export type DiarioGrupo = 'administracao' | 'equipe'
+
 /** Uma linha do efetivo: a função e o número de pessoas (inteiro; null = a informar). */
 export interface DiarioEfetivo {
   funcao: string
   quantidade: number | null
-  /** na proposta: a equipe de onde a linha veio */
+  /** padrão: própria */
+  vinculo?: DiarioVinculo | null
+  grupo?: DiarioGrupo | null
+  /** a equipe de onde a linha veio */
   equipe_id?: string | null
+  equipe_nome?: string | null
 }
 
 /** Um equipamento do dia. `equipamento_id`, quando vem, é um obra_equipamento da obra. */
@@ -49,6 +63,9 @@ export interface DiarioEquipamento {
   /** na proposta: quantos lançamentos e em quais frentes */
   lancamentos?: number
   frentes?: string[]
+  grupo?: DiarioGrupo | null
+  equipe_id?: string | null
+  equipe_nome?: string | null
 }
 
 /** Uma faixa de km (na numeração do local; km_inicial ≤ km_final). */
@@ -82,6 +99,13 @@ export interface DiarioAtividade {
   lancamentos?: number
   chuva?: boolean
   obs?: string | null
+  /** a equipe que executou (a do lançamento ou a do equipamento) */
+  equipe_id?: string | null
+  equipe_nome?: string | null
+  /** a produção atendeu um item da programação da semana */
+  programado?: boolean
+  /** o parágrafo padrão do serviço no relatório (cadastro do serviço) */
+  texto_diario?: string | null
 }
 
 /** O estado do diário no sistema externo (só o conector grava). */
@@ -270,11 +294,65 @@ export interface DiarioDemandaAtendida {
 
 /** De onde veio a proposta do efetivo ou do expediente. */
 export interface DiarioOrigem {
-  tipo: 'ultimo_diario' | 'equipes' | 'calendario'
+  /** composicao: a administração da obra e as equipes do dia (com os recursos do tipo) */
+  tipo: 'ultimo_diario' | 'equipes' | 'calendario' | 'composicao'
+  /** composicao: quantas equipes foram sugeridas */
+  equipes?: number
   /** ultimo_diario: o dia do diário copiado */
   data?: string
   /** calendario: as horas do dia no calendário padrão */
   horas?: number
+}
+
+/** Um item da administração da obra (`obra_diario_administracao`): entra em todo diário. */
+export interface DiarioAdministracaoItem {
+  categoria: 'mao_de_obra' | 'equipamento'
+  descricao: string
+  quantidade: number
+  /** só na mão de obra */
+  vinculo: DiarioVinculo | null
+}
+
+/** Um recurso do tipo de equipe, como a equipe leva ao diário. */
+export interface DiarioRecursoEquipe {
+  categoria: 'mao_de_obra' | 'equipamento'
+  descricao: string
+  quantidade: number
+  vinculo: DiarioVinculo
+}
+
+/** Uma equipe da obra na montagem do dia: o que fez no dia e os recursos do tipo. */
+export interface DiarioEquipeDaObra {
+  equipe_id: string
+  nome: string
+  tipo: string | null
+  frente_id: string | null
+  encarregado_id: string | null
+  encarregado: string | null
+  contrato_id: string | null
+  lancamentos: number
+  demandas: number
+  programacao: number
+  /** lançou ou atendeu demanda no dia */
+  sugerida: boolean
+  recursos: DiarioRecursoEquipe[]
+}
+
+/** Um item da programação marcado para o dia. */
+export interface DiarioProgramacaoDoDia {
+  item_id: string
+  equipe_id: string | null
+  executor: string | null
+  frente: string
+  local: string
+  km_inicial: number | null
+  km_final: number | null
+  lados: string | null
+  demanda: string | null
+  percentual_semana: number | null
+  lancamentos_semana: number
+  lancamentos_no_dia: number
+  obs: string | null
 }
 
 /** A proposta do dia (`diario_montar`, não grava). */
@@ -295,6 +373,12 @@ export interface DiarioProposta {
   efetivo: DiarioEfetivo[]
   efetivo_origem: DiarioOrigem | null
   equipes: Array<{ equipe_id: string; nome: string; tipo: string; lancamentos: number }>
+  /** a administração da obra (a estrutura padrão do diário) */
+  administracao: DiarioAdministracaoItem[]
+  /** as equipes ativas da obra, com o que fizeram no dia e os recursos do tipo */
+  equipes_da_obra: DiarioEquipeDaObra[]
+  /** a programação da semana marcada para o dia */
+  programacao: DiarioProgramacaoDoDia[]
   equipamentos: DiarioEquipamento[]
   atividades: DiarioAtividade[]
   demandas: DiarioDemandaAtendida[]
@@ -410,7 +494,11 @@ export interface DiarioLinhaDoApp {
   descricao: string
   quantidade: number
   horas: number | null
+  /** só mão de obra: própria ou de terceiros */
+  vinculo: DiarioVinculo | null
   cadastro: { _id: string; descricao: string } | null
+  /** mão de obra nova: a categoria de lá com que o envio cria o item */
+  categoria: { _id: string | null; descricao: string | null } | null
 }
 
 /** O relatório como vai ao sistema de diário (`_shared/diario-app.ts`, montarRelatorioDoApp). */

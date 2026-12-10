@@ -289,9 +289,18 @@ export const rotuloDiarioFotoPapel = (p: string): string => ROTULO_DIARIO_FOTO_P
 export const ROTULO_DIARIO_ORIGEM: Record<string, string> = {
   ultimo_diario: 'Do último diário',
   equipes: 'Das equipes com lançamento no dia',
-  calendario: 'Do calendário da obra'
+  calendario: 'Do calendário da obra',
+  composicao: 'Da administração da obra e das equipes do dia'
 }
 export const rotuloDiarioOrigem = (o: string): string => ROTULO_DIARIO_ORIGEM[o] ?? o
+
+/** Vínculo de quem trabalha no dia (diário de obra). */
+export const ROTULO_DIARIO_VINCULO: Record<string, string> = {
+  propria: 'Própria',
+  terceiros: 'Terceiros'
+}
+export const rotuloDiarioVinculo = (v: string | null | undefined): string =>
+  ROTULO_DIARIO_VINCULO[v ?? 'propria'] ?? (v as string)
 
 /** Código de recusa do conector do sistema de diário de obra (Edge Function diario-obra, campo `codigo`). */
 export const ROTULO_DIARIO_OBRA_CODIGO: Record<string, string> = {

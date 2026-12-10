@@ -1,15 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import type {
   DiarioObraStatus,
+  DiarioEquipeDaObra,
   DiarioProposta,
   DiarioRetrato,
   ObraDiarioFoto
 } from '@/types/diario'
 import { tamanhoReduzido } from './imagens'
-import { atividadesPorFrente, esc, montarHtmlRdo, quantidadeComUnidade, type RdoPdf } from './pdf'
 import {
+  atividadesPorFrente,
+  efetivoDoRelatorio,
+  esc,
+  montarHtmlRdo,
+  quantidadeComUnidade,
+  type RdoPdf
+} from './pdf'
+import {
+  adicionarEquipe,
   aplicarMontagem,
   assinatura,
+  gruposDaComposicao,
+  resumoParaRelatorio,
+  restaurarAdministracao,
+  sugeridasForaDoDiario,
+  temComposicao,
+  textoDaProgramacao,
+  tirarEquipe,
+  totaisDaComposicao,
   candidatasForaDoDiario,
   choveuNoDia,
   descricaoDoDia,
@@ -160,7 +177,10 @@ const PROPOSTA: DiarioProposta = {
     }
   ],
   fotos_total: 2,
-  avisos: []
+  avisos: [],
+  administracao: [],
+  equipes_da_obra: [],
+  programacao: []
 }
 
 const diarioDoMes = (
@@ -294,8 +314,8 @@ describe('formulário do dia', () => {
     expect(p.clima).toEqual({ manha: 'chuva', tarde: 'chuva', noite: null })
     expect(p.expediente_inicio).toBe('07:00')
     expect(p.efetivo).toEqual([
-      { equipe_id: 'e1', funcao: 'Manual 01', quantidade: null },
-      { equipe_id: 'e2', funcao: 'Multi 01', quantidade: null }
+      { equipe_id: 'e1', funcao: 'Manual 01', quantidade: null, vinculo: 'propria' },
+      { equipe_id: 'e2', funcao: 'Multi 01', quantidade: null, vinculo: 'propria' }
     ])
     expect(p.equipamentos?.[0]).toMatchObject({
       descricao: 'Trator (TP 01)',
@@ -317,7 +337,11 @@ describe('formulário do dia', () => {
     expect(p.ocorrencias).toBeNull()
     expect(p.fotos).toEqual([
       { foto_id: 'ft1', legenda: 'Roçada mecanizada · BR-060 km 166 · Sul', ordem: 1 },
-      { foto_id: 'ft2', legenda: 'Correção TRO 1: SARJETA — LIMPAR · BR-060 km 102 · Sul', ordem: 2 }
+      {
+        foto_id: 'ft2',
+        legenda: 'Correção TRO 1: SARJETA — LIMPAR · BR-060 km 102 · Sul',
+        ordem: 2
+      }
     ])
   })
 
@@ -485,7 +509,12 @@ describe('conector do sistema de diário', () => {
     expect(ok?.tom).toBe('success')
     expect(ok?.texto).toMatch(/relatório nº 37/)
     const recusado = frasePorTentativa({
-      ultima_tentativa: { em: '2026-11-26T13:00:00Z', ok: false, codigo: 'LOGIN_RECUSADO', erro: 'Senha errada' }
+      ultima_tentativa: {
+        em: '2026-11-26T13:00:00Z',
+        ok: false,
+        codigo: 'LOGIN_RECUSADO',
+        erro: 'Senha errada'
+      }
     })
     expect(recusado?.tom).toBe('danger')
     expect(recusado?.texto).toMatch(/Senha errada/)
@@ -707,5 +736,203 @@ describe('PDF do diário', () => {
     expect(tamanhoReduzido(4000, 3000, 1100)).toEqual({ largura: 1100, altura: 825 })
     expect(tamanhoReduzido(800, 600, 1100)).toEqual({ largura: 800, altura: 600 })
     expect(tamanhoReduzido(1080, 1920, 1000)).toEqual({ largura: 563, altura: 1000 })
+  })
+})
+
+describe('composição do diário (administração e equipes)', () => {
+  const adm = [
+    {
+      categoria: 'mao_de_obra' as const,
+      descricao: 'Engenheiro',
+      quantidade: 1,
+      vinculo: 'propria' as const
+    },
+    {
+      categoria: 'mao_de_obra' as const,
+      descricao: 'Motorista de prancha',
+      quantidade: 1,
+      vinculo: 'terceiros' as const
+    },
+    {
+      categoria: 'equipamento' as const,
+      descricao: 'Caminhão comboio',
+      quantidade: 1,
+      vinculo: null
+    }
+  ]
+  const equipe = (id: string, nome: string, sugerida: boolean): DiarioEquipeDaObra => ({
+    equipe_id: id,
+    nome,
+    tipo: 'ROÇADA MANUAL',
+    frente_id: 'f1',
+    encarregado_id: 'enc1',
+    encarregado: 'Encarregado A',
+    contrato_id: null,
+    lancamentos: sugerida ? 2 : 0,
+    demandas: 0,
+    programacao: 0,
+    sugerida,
+    recursos: [
+      {
+        categoria: 'mao_de_obra' as const,
+        descricao: 'Roçador',
+        quantidade: 6,
+        vinculo: 'propria' as const
+      },
+      {
+        categoria: 'equipamento' as const,
+        descricao: 'Roçadeira costal',
+        quantidade: 6,
+        vinculo: 'propria' as const
+      }
+    ]
+  })
+  const PROP_COMP: DiarioProposta = {
+    ...PROPOSTA,
+    efetivo: [
+      { funcao: 'Engenheiro', quantidade: 1, vinculo: 'propria', grupo: 'administracao' },
+      {
+        funcao: 'Roçador',
+        quantidade: 6,
+        vinculo: 'propria',
+        grupo: 'equipe',
+        equipe_id: 'e1',
+        equipe_nome: 'Roçada manual 01'
+      }
+    ],
+    efetivo_origem: { tipo: 'composicao', equipes: 1 },
+    equipamentos: [
+      {
+        descricao: 'Roçadeira costal',
+        quantidade: 6,
+        grupo: 'equipe',
+        equipe_id: 'e1',
+        equipe_nome: 'Roçada manual 01'
+      }
+    ],
+    administracao: adm,
+    equipes_da_obra: [
+      equipe('e1', 'Roçada manual 01', true),
+      equipe('e2', 'Roçada manual 02', true)
+    ]
+  }
+
+  it('a proposta da composição vira blocos: a administração primeiro, depois as equipes', () => {
+    const f = formDaProposta(PROP_COMP)
+    expect(temComposicao(f)).toBe(true)
+    const g = gruposDaComposicao(f)
+    expect(g.map((x) => [x.tipo, x.titulo, x.efetivo.length, x.equipamentos.length])).toEqual([
+      ['administracao', 'Administração da obra', 1, 0],
+      ['equipe', 'Roçada manual 01', 1, 1]
+    ])
+    // sem composição, a administração aparece vazia para quem quer preencher
+    expect(temComposicao(formDaProposta(PROPOSTA))).toBe(false)
+  })
+
+  it('pôr uma equipe traz os recursos do tipo; pôr de novo não duplica; tirar leva só ela', () => {
+    const f = formDaProposta(PROP_COMP)
+    expect(sugeridasForaDoDiario(f, PROP_COMP.equipes_da_obra).map((e) => e.equipe_id)).toEqual([
+      'e2'
+    ])
+    const com = adicionarEquipe(f, PROP_COMP.equipes_da_obra[1]!)
+    expect(com.efetivo).toHaveLength(3)
+    expect(com.equipamentos).toHaveLength(2)
+    expect(adicionarEquipe(com, PROP_COMP.equipes_da_obra[1]!)).toBe(com)
+    expect(sugeridasForaDoDiario(com, PROP_COMP.equipes_da_obra)).toEqual([])
+    const sem = tirarEquipe(com, 'e1')
+    expect(gruposDaComposicao(sem).map((x) => x.titulo)).toEqual([
+      'Administração da obra',
+      'Roçada manual 02'
+    ])
+  })
+
+  it('a estrutura padrão da administração troca só as linhas dela', () => {
+    const f = restaurarAdministracao(formDaProposta(PROP_COMP), adm)
+    const g = gruposDaComposicao(f)
+    expect(g[0]!.efetivo.map((l) => [l.funcao, l.vinculo])).toEqual([
+      ['Engenheiro', 'propria'],
+      ['Motorista de prancha', 'terceiros']
+    ])
+    expect(g[0]!.equipamentos.map((l) => l.descricao)).toEqual(['Caminhão comboio'])
+    expect(g[1]!.titulo).toBe('Roçada manual 01')
+  })
+
+  it('totais por vínculo e o relatório soma a mesma função das equipes (zero fica)', () => {
+    let f = restaurarAdministracao(formDaProposta(PROP_COMP), adm)
+    f = adicionarEquipe(f, PROP_COMP.equipes_da_obra[1]!)
+    // desfalque no dia: a equipe 02 veio com 4 roçadores e sem roçadeira
+    f = {
+      ...f,
+      efetivo: f.efetivo.map((l) => (l.extra.equipe_id === 'e2' ? { ...l, quantidade: '4' } : l)),
+      equipamentos: f.equipamentos.map((l) =>
+        l.extra.equipe_id === 'e2' ? { ...l, quantidade: '0' } : l
+      )
+    }
+    expect(totaisDaComposicao(f)).toEqual({
+      pessoas: 12,
+      proprias: 11,
+      terceiros: 1,
+      equipamentos: 7,
+      aInformar: 0
+    })
+    expect(resumoParaRelatorio(f)).toEqual({
+      efetivo: [
+        { funcao: 'Engenheiro', vinculo: 'propria', quantidade: 1 },
+        { funcao: 'Motorista de prancha', vinculo: 'terceiros', quantidade: 1 },
+        { funcao: 'Roçador', vinculo: 'propria', quantidade: 10 }
+      ],
+      equipamentos: [
+        { descricao: 'Caminhão comboio', quantidade: 1 },
+        { descricao: 'Roçadeira costal', quantidade: 6 }
+      ]
+    })
+    // o grupo e a equipe vão junto para o diario_salvar
+    const salvo = paraSalvar(f, { data: '2026-11-25' })
+    expect(salvo.efetivo?.find((e) => e.funcao === 'Roçador')).toMatchObject({
+      grupo: 'equipe',
+      equipe_id: 'e1',
+      vinculo: 'propria'
+    })
+  })
+
+  it('montar de novo na composição mantém efetivo e equipamentos e troca as atividades', () => {
+    const f = adicionarEquipe(formDaProposta(PROP_COMP), PROP_COMP.equipes_da_obra[1]!)
+    const m = aplicarMontagem(f, { ...PROP_COMP, atividades: [] })
+    expect(m.efetivo).toBe(f.efetivo)
+    expect(m.equipamentos).toBe(f.equipamentos)
+    expect(m.atividades).toEqual([])
+  })
+
+  it('o item da programação em uma linha', () => {
+    expect(
+      textoDaProgramacao({
+        executor: 'Roçada mecanizada 01',
+        frente: 'ROÇADA MECANIZADA',
+        local: 'BR-060',
+        km_inicial: 200,
+        km_final: 205,
+        lados: 'Sul / Norte'
+      })
+    ).toContain('Roçada mecanizada 01')
+  })
+})
+
+describe('efetivo no PDF', () => {
+  it('junta a mesma função e vínculo das equipes; zero fica, sem número vira traço', () => {
+    expect(
+      efetivoDoRelatorio([
+        { funcao: 'Roçador', quantidade: 6, vinculo: 'propria' },
+        { funcao: 'roçador ', quantidade: 4 },
+        { funcao: 'Roçador', quantidade: 2, vinculo: 'terceiros' },
+        { funcao: 'Sinaleiro', quantidade: 0 },
+        { funcao: 'Ajudante', quantidade: null },
+        { funcao: '  ', quantidade: 3 }
+      ])
+    ).toEqual([
+      { funcao: 'Roçador', vinculo: 'propria', quantidade: 10 },
+      { funcao: 'Roçador', vinculo: 'terceiros', quantidade: 2 },
+      { funcao: 'Sinaleiro', vinculo: 'propria', quantidade: 0 },
+      { funcao: 'Ajudante', vinculo: 'propria', quantidade: null }
+    ])
   })
 })

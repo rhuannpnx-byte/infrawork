@@ -39,6 +39,7 @@ import { useOrganograma, type EncarregadoOrg, type EquipeOrg } from '../organogr
 import { Organograma } from '../organograma/components/Organograma'
 import { EncarregadoOrgDialog, EquipeDialog } from '../organograma/components/DialogosOrganograma'
 import { SecaoTiposEquipe } from '../organograma/components/TiposEquipe'
+import { SecaoAdministracaoObra } from '../diario/components/AdministracaoObra'
 import { ContratoDialog, EquipamentoDialog, rotuloVeiculo } from './DialogosCadastro'
 
 const CAB =
@@ -50,11 +51,12 @@ type Dialogo =
   | { tipo: 'equipe'; item: EquipeOrg | null; encarregado?: string | null }
   | { tipo: 'encarregado'; item: EncarregadoOrg | null }
 
-type Aba = 'organograma' | 'tipos' | 'contratos' | 'equipamentos' | 'demandas'
+type Aba = 'organograma' | 'tipos' | 'administracao' | 'contratos' | 'equipamentos' | 'demandas'
 
 const ABAS: { valor: Aba; rotulo: string }[] = [
   { valor: 'organograma', rotulo: 'Organograma' },
   { valor: 'tipos', rotulo: 'Tipos de equipe' },
+  { valor: 'administracao', rotulo: 'Administração' },
   { valor: 'contratos', rotulo: 'Contratos' },
   { valor: 'equipamentos', rotulo: 'Equipamentos' },
   { valor: 'demandas', rotulo: 'Tipos de demanda' }
@@ -373,6 +375,11 @@ export function CadastroConserva(): ReactNode {
                   ) : null}
                 </EstadoConsulta>
               </Secao>
+            ) : null}
+
+            {/* A administração da obra no diário (não é equipe de campo) */}
+            {aba === 'administracao' && obraId ? (
+              <SecaoAdministracaoObra obraId={obraId} ro={ro} />
             ) : null}
 
             {/* Tipos de demanda do cliente */}

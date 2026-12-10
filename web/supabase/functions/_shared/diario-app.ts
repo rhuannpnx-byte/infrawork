@@ -27,7 +27,7 @@ export interface DiarioDoDia {
   /** 'HH:MM' ou 'HH:MM:SS' */
   expediente_inicio: string | null
   expediente_fim: string | null
-  efetivo: Array<{ funcao?: unknown; quantidade?: unknown }>
+  efetivo: Array<{ funcao?: unknown; quantidade?: unknown; vinculo?: unknown }>
   equipamentos: Array<{ descricao?: unknown; apelido?: unknown; quantidade?: unknown; horas?: unknown }>
   atividades: Json[]
   ocorrencias: string | null
@@ -50,6 +50,8 @@ export interface ItemDoCadastro {
   categoria?: Json | null
 }
 
+export type Vinculo = 'propria' | 'terceiros'
+
 /** Uma linha de mão de obra ou de equipamento, com o item do cadastro de lá que ela usa (null = será criado). */
 export interface LinhaDoCadastro {
   /** a descrição como vai lá (e a chave de comparação com o cadastro) */
@@ -57,8 +59,12 @@ export interface LinhaDoCadastro {
   quantidade: number
   /** só equipamentos: horas no dia (todas as unidades juntas) */
   horas: number | null
+  /** só mão de obra: própria ou de terceiros (null nos equipamentos) */
+  vinculo: Vinculo | null
   /** o item do cadastro de lá com a mesma descrição; null = o envio cria no cadastro */
   cadastro: ItemDoCadastro | null
+  /** mão de obra que o envio cria: a categoria de lá que combina com o vínculo (null = o cadastro de lá não tem) */
+  categoria: Json | null
 }
 
 export interface AtividadeDoApp {
@@ -183,26 +189,100 @@ export function climaDoApp(c: unknown): ClimaDoApp {
 
 // ── Atividades ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A descrição da atividade lá: "Roçada mecanizada — BR-060 km 190,4 a 190,9 (Sul)". */
-export function descricaoDaAtividade(a: Json): string {
-  const onde = [texto(a.local), texto(a.km_texto) ? `km ${texto(a.km_texto)}` : null].filter(Boolean).join(' ')
-  const lado = texto(a.lado_rotulo) ? `(${texto(a.lado_rotulo)})` : null
-  const lugar = [onde || null, lado].filter(Boolean).join(' ')
-  const cabeca = texto(a.servico) ?? texto(a.frente) ?? texto(a.obs) ?? 'Atividade'
-  return [cabeca, lugar || null].filter(Boolean).join(' — ')
+/** km com 3 casas, como nos diários de lá: 208 → "208,000". */
+export function kmDoDiario(n: number): string {
+  return n.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false })
 }
 
-/** A observação da atividade lá: quem executou, a frente (quando o serviço tem nome próprio) e a observação. */
-function observacaoDaAtividade(a: Json): string | null {
-  const partes: string[] = []
-  const executor = texto(a.executor)
-  if (executor) partes.push(`Executado por ${executor}`)
-  const frente = texto(a.frente)
-  if (frente && texto(a.servico) && chave(frente) !== chave(texto(a.servico)!)) partes.push(`Frente ${frente}`)
-  if (a.chuva === true) partes.push('Com chuva')
-  const obs = texto(a.obs)
-  if (obs && obs !== texto(a.servico)) partes.push(obs)
-  return partes.length ? partes.join('. ') + '.' : null
+const kmCurto = (n: number): string => n.toLocaleString('pt-BR', { maximumFractionDigits: 3, useGrouping: false })
+
+/**
+ * Os km de uma atividade: "km 208,000 ao km 210,000" por faixa. Quando o km foi mudado à mão no diário (não bate
+ * mais com as faixas dos lançamentos), vale o texto do diário.
+ */
+function kmsDaAtividade(a: Json): string | null {
+  const faixas = (Array.isArray(a.faixas) ? (a.faixas as unknown[]) : []).flatMap((f) => {
+    const o = f && typeof f === 'object' ? (f as Json) : {}
+    const i = numero(o.km_inicial)
+    const fim = numero(o.km_final)
+    return i == null ? [] : [{ i, fim: fim != null && fim > i ? fim : null }]
+  })
+  const km = texto(a.km_texto)
+  const doLancamento = faixas.map((f) => kmCurto(f.i) + (f.fim != null ? ` a ${kmCurto(f.fim)}` : '')).join('; ')
+  if (faixas.length && (!km || km === doLancamento))
+    return faixas
+      .map((f) => (f.fim != null ? `km ${kmDoDiario(f.i)} ao km ${kmDoDiario(f.fim)}` : `km ${kmDoDiario(f.i)}`))
+      .join('; ')
+  return km ? `km ${km}` : null
+}
+
+/** A linha do trecho de um lançamento: "Trecho: BR-060 km 208,000 ao km 210,000 Sul (Roçada manual 01)". */
+export function linhaDoTrecho(a: Json): string | null {
+  const onde = [texto(a.local), kmsDaAtividade(a), texto(a.lado_rotulo)].filter(Boolean).join(' ')
+  if (!onde) return null
+  const quem = texto(a.equipe_nome) ?? texto(a.executor)
+  return `Trecho: ${onde}${quem ? ` (${quem})` : ''}`
+}
+
+/** Os textos sem repetir (a comparação ignora acento, caixa e espaço), na ordem em que aparecem. */
+function unicos(xs: Array<string | null>): string[] {
+  const vistos = new Map<string, string>()
+  for (const x of xs) if (x && !vistos.has(chave(x))) vistos.set(chave(x), x)
+  return [...vistos.values()]
+}
+
+/** O nome do serviço de uma atividade do diário. */
+const nomeDoServico = (a: Json): string => texto(a.servico) ?? texto(a.frente) ?? texto(a.obs) ?? 'Atividade'
+
+/**
+ * As atividades do dia, uma por serviço, no formato dos diários de lá:
+ *
+ *   Serviço Executado: Roçada manual – BR-060 (Sul - Norte)
+ *
+ *   <o texto do serviço no diário>
+ *
+ *   Trecho: BR-060 km 208,000 ao km 210,000 Sul (Roçada manual 01)
+ *   Trecho: BR-060 km 352,600 ao km 351,700 Norte (Roçada manual 02)
+ *
+ * A produção do dia vai somada quando os lançamentos do serviço têm a mesma unidade.
+ */
+export function atividadesPorServico(atividades: Json[]): AtividadeDoApp[] {
+  const grupos = new Map<string, Json[]>()
+  for (const a of atividades) {
+    const k = texto(a.item_orcamentario_id) ?? chave(nomeDoServico(a))
+    const g = grupos.get(k)
+    if (g) g.push(a)
+    else grupos.set(k, [a])
+  }
+  return [...grupos.values()].map((g) => {
+    const nome = nomeDoServico(g[0]!)
+    const locais = unicos(g.map((a) => texto(a.local)))
+    const lados = unicos(g.map((a) => texto(a.lado_rotulo)))
+    const cabeca =
+      `Serviço Executado: ${nome}` +
+      (locais.length ? ` – ${locais.join(' / ')}` : '') +
+      (lados.length ? ` (${lados.join(' - ')})` : '')
+    const padrao = g.map((a) => texto(a.texto_diario)).find(Boolean) ?? null
+    const trechos = unicos(g.map(linhaDoTrecho))
+    const descricao = [cabeca, padrao, trechos.length ? trechos.join('\n') : null].filter(Boolean).join('\n\n')
+    const obs = unicos(
+      g.flatMap((a) => {
+        const o = texto(a.obs)
+        return [a.chuva === true ? 'Com chuva.' : null, o && chave(o) !== chave(nome) ? o : null]
+      })
+    )
+    const comQtd = g.filter((a) => (numero(a.quantidade) ?? 0) > 0)
+    const unidades = unicos(comQtd.map((a) => texto(a.unidade)))
+    const soma = comQtd.reduce((t, a) => t + (numero(a.quantidade) ?? 0), 0)
+    const comProducao = soma > 0 && unidades.length === 1 && comQtd.every((a) => !!texto(a.unidade))
+    return {
+      descricao,
+      observacao: obs.length ? obs.join(' ') : null,
+      realizado: comProducao ? Math.round(soma * 100) / 100 : null,
+      unidade: comProducao ? unidades[0]! : null,
+      status: 2 as const
+    }
+  })
 }
 
 /** Uma demanda atendida no dia vira atividade concluída: "Atendimento TRO 22712026 item 1 — Sarjeta: limpeza". */
@@ -239,21 +319,63 @@ export function paragrafos(t: string | null | undefined): string[] {
 
 // ── Mão de obra e equipamentos ─────────────────────────────────────────────────────────────────────────────────
 
-/** Junta as linhas de mesma descrição (somando quantidade e horas) e liga cada uma ao item do cadastro de lá. */
+/** A chave de uma linha: a descrição; na mão de obra de terceiros, a descrição e o vínculo. */
+export function chaveDaLinha(l: { descricao: string; vinculo?: Vinculo | null }): string {
+  return chave(l.descricao) + (l.vinculo === 'terceiros' ? '|terceiros' : '')
+}
+
+/**
+ * A categoria de lá para a mão de obra que o envio cria: a que tem "terceir" no nome para terceiros, a de "própria"
+ * para a própria; sem ela, a mais usada no cadastro (lá a categoria é obrigatória). Cadastro sem categoria: null.
+ */
+export function categoriaDoVinculo(cadastro: ItemDoCadastro[], vinculo: Vinculo): Json | null {
+  const cats = new Map<string, { cat: Json; n: number }>()
+  for (const c of cadastro) {
+    const cat = c.categoria
+    const id = cat ? texto(cat._id) : null
+    if (!cat || !id) continue
+    const atual = cats.get(id)
+    if (atual) atual.n++
+    else cats.set(id, { cat, n: 1 })
+  }
+  const todas = [...cats.values()].sort((a, b) => b.n - a.n)
+  const nome = (x: { cat: Json }): string => chave(texto(x.cat.descricao) ?? '')
+  const achou =
+    vinculo === 'terceiros'
+      ? todas.find((x) => nome(x).includes('terceir'))
+      : todas.find((x) => nome(x).includes('propri')) ?? todas.find((x) => !nome(x).includes('terceir'))
+  const cat = (achou ?? todas[0])?.cat
+  return cat ? { _id: texto(cat._id), descricao: texto(cat.descricao) } : null
+}
+
+/**
+ * Junta as linhas de mesma descrição (e vínculo), somando quantidade e horas, e liga cada uma ao item do cadastro de
+ * lá com a mesma descrição. A linha sem item leva a categoria que o envio usa para criá-lo.
+ */
 function linhasDoCadastro(
-  linhas: Array<{ descricao: string; quantidade: number; horas: number | null }>,
+  linhas: Array<{ descricao: string; quantidade: number; horas: number | null; vinculo: Vinculo | null }>,
   cadastro: ItemDoCadastro[]
 ): LinhaDoCadastro[] {
   const porChave = new Map<string, ItemDoCadastro>()
-  for (const c of cadastro) if (c?._id && texto(c.descricao)) porChave.set(chave(c.descricao), c)
+  for (const c of cadastro) if (c?._id && texto(c.descricao) && !porChave.has(chave(c.descricao))) porChave.set(chave(c.descricao), c)
   const juntas = new Map<string, LinhaDoCadastro>()
   for (const l of linhas) {
-    const k = chave(l.descricao)
+    const k = chaveDaLinha(l)
     const atual = juntas.get(k)
     if (atual) {
       atual.quantidade += l.quantidade
       atual.horas = atual.horas == null && l.horas == null ? null : (atual.horas ?? 0) + (l.horas ?? 0)
-    } else juntas.set(k, { descricao: l.descricao, quantidade: l.quantidade, horas: l.horas, cadastro: porChave.get(k) ?? null })
+    } else {
+      const item = porChave.get(chave(l.descricao)) ?? null
+      juntas.set(k, {
+        descricao: l.descricao,
+        quantidade: l.quantidade,
+        horas: l.horas,
+        vinculo: l.vinculo,
+        cadastro: item,
+        categoria: !item && l.vinculo ? categoriaDoVinculo(cadastro, l.vinculo) : null
+      })
+    }
   }
   return [...juntas.values()]
 }
@@ -277,34 +399,28 @@ export function montarRelatorioDoApp(
   const ini = hora(d.expediente_inicio)
   const fim = hora(d.expediente_fim)
   const trabalhadas = minutosEntre(ini, fim)
+  // a linha com zero vai como zero (os diários de lá listam a estrutura toda, com 0 em quem faltou no dia)
   const maoDeObra = linhasDoCadastro(
-    (d.efetivo ?? [])
-      .map((e) => ({ descricao: texto(e.funcao), quantidade: Math.max(0, Math.round(numero(e.quantidade) ?? 0)) }))
-      .filter((e): e is { descricao: string; quantidade: number } => !!e.descricao && e.quantidade > 0)
-      .map((e) => ({ ...e, horas: null })),
+    (d.efetivo ?? []).flatMap((e) => {
+      const descricao = texto(e.funcao)
+      const q = numero(e.quantidade)
+      if (!descricao || q == null || q < 0) return []
+      const vinculo: Vinculo = e.vinculo === 'terceiros' ? 'terceiros' : 'propria'
+      return [{ descricao, quantidade: Math.round(q), horas: null, vinculo }]
+    }),
     cadastros.maoDeObra
   )
   const equipamentos = linhasDoCadastro(
-    (d.equipamentos ?? [])
-      .map((e) => ({
-        descricao: descricaoDoEquipamento(e),
-        quantidade: Math.max(1, Math.round(numero(e.quantidade) ?? 1)),
-        horas: numero(e.horas)
-      }))
-      .filter((e): e is { descricao: string; quantidade: number; horas: number | null } => !!e.descricao),
+    (d.equipamentos ?? []).flatMap((e) => {
+      const descricao = descricaoDoEquipamento(e)
+      if (!descricao) return []
+      const q = numero(e.quantidade)
+      return [{ descricao, quantidade: q == null ? 1 : Math.max(0, Math.round(q)), horas: numero(e.horas), vinculo: null }]
+    }),
     cadastros.equipamentos
   )
   const atividades: AtividadeDoApp[] = [
-    ...(d.atividades ?? []).map((a) => {
-      const q = numero(a.quantidade)
-      return {
-        descricao: descricaoDaAtividade(a),
-        observacao: observacaoDaAtividade(a),
-        realizado: q != null && q > 0 ? Math.round(q * 100) / 100 : null,
-        unidade: q != null && q > 0 ? texto(a.unidade) : null,
-        status: 2 as const
-      }
-    }),
+    ...atividadesPorServico(d.atividades ?? []),
     ...(d.demandas ?? []).map(atividadeDaDemanda)
   ]
   return {
@@ -425,14 +541,29 @@ export function relatorioAtualizado(
   const horarioAtual = (existente.horarioDeTrabalho && typeof existente.horarioDeTrabalho === 'object'
     ? existente.horarioDeTrabalho
     : {}) as Json
-  const mao = r.maoDeObra.flatMap((l) => {
-    const item = itens.maoDeObra.get(chave(l.descricao))
-    return item
-      ? [{ _id: item._id, descricao: item.descricao, quantidade: l.quantidade, ativo: true, categoria: item.categoria ?? { _id: null, descricao: null } }]
-      : []
-  })
+  // duas linhas no mesmo item de lá (a mesma função própria e de terceiros) viram uma, somada
+  const mao: Json[] = []
+  const porId = new Map<string, Json>()
+  for (const l of r.maoDeObra) {
+    const item = itens.maoDeObra.get(chaveDaLinha(l))
+    if (!item) continue
+    const ja = porId.get(item._id)
+    if (ja) {
+      ja.quantidade = (ja.quantidade as number) + l.quantidade
+      continue
+    }
+    const linha: Json = {
+      _id: item._id,
+      descricao: item.descricao,
+      quantidade: l.quantidade,
+      ativo: true,
+      categoria: item.categoria ?? { _id: null, descricao: null }
+    }
+    porId.set(item._id, linha)
+    mao.push(linha)
+  }
   const eqp = r.equipamentos.flatMap((l) => {
-    const item = itens.equipamentos.get(chave(l.descricao))
+    const item = itens.equipamentos.get(chaveDaLinha(l))
     return item ? [equipamentoNoRelatorio(l, item)] : []
   })
   return {
@@ -495,11 +626,14 @@ export function corpoDoComentario(descricao: string): Json {
   return { _id: null, descricao, camposPersonalizados: [] }
 }
 
-/** O corpo de um item novo no cadastro de lá (POST /equipamentos ou /mao-de-obra-padrao). */
-export function corpoDoCadastro(tipo: 'equipamento' | 'maoDeObra', descricao: string): Json {
+/**
+ * O corpo de um item novo no cadastro de lá (POST /equipamentos ou /mao-de-obra-padrao). A mão de obra vai com a
+ * categoria (lá ela é obrigatória: sem ela o sistema responde com erro).
+ */
+export function corpoDoCadastro(tipo: 'equipamento' | 'maoDeObra', descricao: string, categoria?: Json | null): Json {
   return tipo === 'equipamento'
     ? { _id: null, descricao, quantidade: 1, ativo: true, horario: { inicio: null, fim: null, total: null, segundos: 0, descricao: null } }
-    : { _id: null, descricao, quantidade: 1, ativo: true, categoria: { _id: null, descricao: null } }
+    : { _id: null, descricao, quantidade: 1, ativo: true, categoria: categoria ?? { _id: null, descricao: null } }
 }
 
 // ── Leitura das respostas de lá ─────────────────────────────────────────────────────────────────────────────────

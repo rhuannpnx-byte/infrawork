@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Save,
   Send,
+  StickyNote,
   Unlock,
   WandSparkles
 } from 'lucide-react'
@@ -63,8 +64,12 @@ import {
   numeroNoMes,
   paraSalvar,
   rotuloDaSituacao,
+  temComposicao,
+  textoDaProgramacao,
   type FormDiario
 } from '../regras'
+import { AdministracaoDialog } from './AdministracaoObra'
+import { ComposicaoDiario } from './ComposicaoDiario'
 import { LEITURA } from './estilos'
 import { FotosDiario } from './FotosDiario'
 import { TabelaAtividades, TabelaEfetivo, TabelaEquipamentos } from './TabelasDiario'
@@ -130,6 +135,7 @@ export function EditorDiario({
   const [tentou, setTentou] = useState<false | 'salvar' | 'aprovar'>(false)
   const [gerando, setGerando] = useState<string | null>(null)
   const [aplicada, setAplicada] = useState<string | null>(null)
+  const [editandoAdm, setEditandoAdm] = useState(false)
 
   // o formulário segue o diário gravado: na abertura do dia e depois de cada gravação (não apaga o que está sendo
   // digitado numa releitura qualquer: só quando o diário ou as fotos mudaram no banco). Estado derivado na própria
@@ -182,6 +188,14 @@ export function EditorDiario({
 
   const mudar = (parcial: Partial<FormDiario>): void =>
     setForm((f) => (f ? { ...f, ...parcial } : f))
+  const usarComposicao =
+    !!form &&
+    (temComposicao(form) ||
+      (!aprovado &&
+        !!p &&
+        (p.efetivo_origem?.tipo === 'composicao' ||
+          p.administracao.length > 0 ||
+          p.equipes_da_obra.some((e) => e.recursos.length > 0))))
 
   const focarErro = (): void => {
     setTimeout(() => {
@@ -288,10 +302,12 @@ export function EditorDiario({
       setForm(formDaProposta(r.data))
       return
     }
+    const composicao = r.data.efetivo_origem?.tipo === 'composicao' || temComposicao(form)
     const ok = await confirm({
       title: 'Montar de novo a partir dos lançamentos?',
-      description:
-        'O clima, os equipamentos e as atividades passam a ser os dos lançamentos do dia. O índice de chuva, o efetivo, o expediente, as ocorrências, os comentários e as fotos escolhidas ficam como estão.',
+      description: composicao
+        ? 'O clima e as atividades passam a ser os dos lançamentos do dia. O efetivo e os equipamentos (a administração e as equipes), o índice de chuva, o expediente, as ocorrências, os comentários e as fotos escolhidas ficam como estão: para pôr as equipes que trabalharam, use o botão da composição.'
+        : 'O clima, os equipamentos e as atividades passam a ser os dos lançamentos do dia. O índice de chuva, o efetivo, o expediente, as ocorrências, os comentários e as fotos escolhidas ficam como estão.',
       confirmLabel: 'Montar de novo'
     })
     if (ok) setForm(aplicarMontagem(form, r.data))
@@ -678,24 +694,48 @@ export function EditorDiario({
             </div>
           </Secao>
 
-          <div className="grid gap-4 2xl:grid-cols-2">
-            <Secao titulo="Efetivo" nota={origemTexto(!d ? p?.efetivo_origem : null) ?? undefined}>
-              <TabelaEfetivo
-                linhas={form.efetivo}
+          {usarComposicao ? (
+            <Secao
+              titulo="Efetivo e equipamentos"
+              nota={
+                origemTexto(!d ? p?.efetivo_origem : null) ??
+                'A administração da obra e as equipes de campo do dia.'
+              }
+            >
+              <ComposicaoDiario
+                form={form}
+                equipes={p?.equipes_da_obra ?? []}
+                administracao={p?.administracao ?? []}
                 erros={erros}
                 trava={trava}
-                aoMudar={(efetivo) => mudar({ efetivo })}
+                podeEditarEstrutura={podePlanejar}
+                aoMudar={(partes) => mudar(partes)}
+                aoEditarEstrutura={() => setEditandoAdm(true)}
               />
             </Secao>
-            <Secao titulo="Equipamentos">
-              <TabelaEquipamentos
-                linhas={form.equipamentos}
-                erros={erros}
-                trava={trava}
-                aoMudar={(equipamentos) => mudar({ equipamentos })}
-              />
-            </Secao>
-          </div>
+          ) : (
+            <div className="grid gap-4 2xl:grid-cols-2">
+              <Secao
+                titulo="Efetivo"
+                nota={origemTexto(!d ? p?.efetivo_origem : null) ?? undefined}
+              >
+                <TabelaEfetivo
+                  linhas={form.efetivo}
+                  erros={erros}
+                  trava={trava}
+                  aoMudar={(efetivo) => mudar({ efetivo })}
+                />
+              </Secao>
+              <Secao titulo="Equipamentos">
+                <TabelaEquipamentos
+                  linhas={form.equipamentos}
+                  erros={erros}
+                  trava={trava}
+                  aoMudar={(equipamentos) => mudar({ equipamentos })}
+                />
+              </Secao>
+            </div>
+          )}
 
           <Secao
             titulo="Atividades"
@@ -708,6 +748,70 @@ export function EditorDiario({
               aoMudar={(atividades) => mudar({ atividades })}
             />
           </Secao>
+
+          {!retrato && podeMontar && p?.programacao.length ? (
+            <Secao
+              titulo="Programação do dia"
+              nota="Os itens da programação da semana marcados para este dia e o que foi lançado neles."
+            >
+              <ul className="divide-y divide-border">
+                {p.programacao.map((it) => {
+                  const feito = it.lancamentos_no_dia > 0
+                  const linha = textoDaProgramacao(it)
+                  return (
+                    <li
+                      key={it.item_id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+                    >
+                      <span className="min-w-0">
+                        <span className="text-text">{linha}</span>
+                        <span className="block text-text-muted">
+                          {[
+                            it.frente,
+                            feito
+                              ? contar(
+                                  it.lancamentos_no_dia,
+                                  'lançamento no dia',
+                                  'lançamentos no dia'
+                                )
+                              : 'sem lançamento no dia',
+                            it.percentual_semana != null
+                              ? `${String(it.percentual_semana).replace('.', ',')}% da semana`
+                              : null
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <Badge variant={feito ? 'success' : 'warn'}>
+                          {feito ? 'Atendida no dia' : 'Não atendida no dia'}
+                        </Badge>
+                        {!feito && editavel ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              mudar({
+                                ocorrencias: [
+                                  form.ocorrencias.trim(),
+                                  `Programado e não executado: ${linha}.`
+                                ]
+                                  .filter(Boolean)
+                                  .join('\n\n')
+                              })
+                            }
+                          >
+                            <StickyNote size={12} /> Anotar em ocorrências
+                          </Button>
+                        ) : null}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </Secao>
+          ) : null}
 
           {retrato || podeMontar ? (
             <Secao
@@ -796,6 +900,13 @@ export function EditorDiario({
           </Secao>
         </>
       )}
+      {editandoAdm ? (
+        <AdministracaoDialog
+          obraId={obra.id}
+          itens={p?.administracao ?? []}
+          onClose={() => setEditandoAdm(false)}
+        />
+      ) : null}
     </section>
   )
 }

@@ -36,10 +36,10 @@
 import { handlePreflight, json } from '../_shared/cors.ts'
 import { assertRole, resolveCaller, type CallerContext } from '../_shared/auth.ts'
 import {
-  chave,
   corpoDaAtividade,
   corpoDaCriacao,
   corpoDaOcorrencia,
+  chaveDaLinha,
   corpoDoCadastro,
   corpoDoComentario,
   foraDoModelo,
@@ -520,13 +520,22 @@ function avisosDoConteudo(
   r: RelatorioDoApp,
   origem: 'diario' | 'proposta',
   fotosQueVao: number,
-  fotosFora: number
+  fotosFora: number,
+  cadastroLido: boolean
 ): string[] {
   const avisos: string[] = []
-  const semQtd = (dia.efetivo ?? []).filter((e) => e?.funcao && !(Number(e.quantidade) > 0)).length
+  // zero vai como zero (quem faltou no dia); só a função sem número fica de fora
+  const semQtd = (dia.efetivo ?? []).filter(
+    (e) => e?.funcao && (e.quantidade == null || e.quantidade === '' || !(Number(e.quantidade) >= 0))
+  ).length
   if (semQtd)
     avisos.push(
       `${semQtd === 1 ? 'Uma função' : `${semQtd} funções`} do efetivo sem quantidade não ${semQtd === 1 ? 'vai' : 'vão'} para a mão de obra: informe no diário do dia.`
+    )
+  const semCategoria = cadastroLido ? r.maoDeObra.filter((l) => !l.cadastro && !l.categoria).length : 0
+  if (semCategoria)
+    avisos.push(
+      `${semCategoria === 1 ? 'Uma função nova' : `${semCategoria} funções novas`} sem categoria: o cadastro de mão de obra do sistema de diário não tem categoria para copiar. Cadastre lá antes de enviar.`
     )
   if (origem === 'proposta') {
     const fotos = !fotosQueVao
@@ -782,7 +791,7 @@ async function previa(
     fotos_fora: origem === 'diario' ? fotosForaDoDia : [],
     fora_do_modelo: fora,
     avisos: [
-      ...avisosDoConteudo(dia, relatorio, origem, fotos.length, fotosForaDoDia.length),
+      ...avisosDoConteudo(dia, relatorio, origem, fotos.length, fotosForaDoDia.length, !!externo),
       ...avisoSemArquivo(fotos.filter((f) => !f.storage_bucket || !f.storage_key).length),
       ...avisos,
       ...avisosDeLa
@@ -965,14 +974,16 @@ async function enviar(
         let item = l.cadastro
         if (!item) {
           const novo = objeto(
-            await cliente.chamar('POST', rotaCad, { corpo: corpoDoCadastro(tipo === 'equipamentos' ? 'equipamento' : 'maoDeObra', l.descricao) })
+            await cliente.chamar('POST', rotaCad, {
+              corpo: corpoDoCadastro(tipo === 'equipamentos' ? 'equipamento' : 'maoDeObra', l.descricao, l.categoria)
+            })
           )
           const id = idDe(novo)
           if (!id) throw new ErroApi(`O sistema de diário não devolveu o cadastro de ${l.descricao}`, 502, 'ERRO_EXTERNO')
           item = { _id: id, descricao: nomeDe(novo) ?? l.descricao, categoria: (novo.categoria as Json | null) ?? null }
           criados[tipo]++
         }
-        itens[tipo].set(chave(l.descricao), item)
+        itens[tipo].set(chaveDaLinha(l), item)
       }
     }
 

@@ -10,7 +10,7 @@
  *
  * Sem variável de tema: o papel impresso é sempre claro (cores fixas em oklch, sem hexadecimal).
  */
-import { rotuloDiarioClima, rotuloDiarioPeriodo } from '@/lib/rotulos'
+import { rotuloDiarioClima, rotuloDiarioPeriodo, rotuloDiarioVinculo } from '@/lib/rotulos'
 import type {
   DiarioAtividade,
   DiarioClima,
@@ -145,18 +145,49 @@ function blocoClima(r: RdoPdf): string {
   </div>`
 }
 
+/**
+ * O efetivo do relatório: a mesma função (e vínculo) de várias equipes vira uma linha, somada; zero fica (quem faltou
+ * no dia), sem número fica com traço.
+ */
+export function efetivoDoRelatorio(
+  ef: DiarioEfetivo[]
+): Array<{ funcao: string; vinculo: 'propria' | 'terceiros'; quantidade: number | null }> {
+  const juntas = new Map<
+    string,
+    { funcao: string; vinculo: 'propria' | 'terceiros'; quantidade: number | null }
+  >()
+  for (const e of ef) {
+    const funcao = (e.funcao ?? '').trim()
+    if (!funcao) continue
+    const vinculo = e.vinculo === 'terceiros' ? 'terceiros' : 'propria'
+    const k = `${funcao
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')}|${vinculo}`
+    const q =
+      e.quantidade == null || Number.isNaN(Number(e.quantidade)) ? null : Number(e.quantidade)
+    const atual = juntas.get(k)
+    if (!atual) juntas.set(k, { funcao, vinculo, quantidade: q })
+    else if (q != null) atual.quantidade = (atual.quantidade ?? 0) + q
+  }
+  return [...juntas.values()]
+}
+
 function blocoEfetivo(r: RdoPdf): string {
-  if (!r.efetivo.length)
+  const ef = efetivoDoRelatorio(r.efetivo)
+  if (!ef.length)
     return `<div class="bloco"><h2>Efetivo</h2><p class="vazio">Sem registro.</p></div>`
-  const total = r.efetivo.reduce((s, e) => s + (Number(e.quantidade) || 0), 0)
-  const linhas = r.efetivo
+  const total = ef.reduce((s, e) => s + (e.quantidade ?? 0), 0)
+  const comVinculo = ef.some((e) => e.vinculo === 'terceiros')
+  const linhas = ef
     .map(
       (e) =>
-        `<tr><td>${traco(e.funcao)}</td><td class="num">${e.quantidade == null ? '—' : esc(numBR(e.quantidade, 0))}</td></tr>`
+        `<tr><td>${traco(e.funcao)}</td>${comVinculo ? `<td>${esc(rotuloDiarioVinculo(e.vinculo))}</td>` : ''}<td class="num">${e.quantidade == null ? '—' : esc(numBR(e.quantidade, 0))}</td></tr>`
     )
     .join('')
-  return `<div class="bloco"><h2>Efetivo</h2><table><thead><tr><th>Função</th><th class="num">Pessoas</th></tr></thead>
-    <tbody>${linhas}</tbody><tfoot><tr><td>Total</td><td class="num">${r.efetivo.some((e) => e.quantidade != null) ? esc(numBR(total, 0)) : '—'}</td></tr></tfoot></table></div>`
+  return `<div class="bloco"><h2>Efetivo</h2><table><thead><tr><th>Função</th>${comVinculo ? '<th>Vínculo</th>' : ''}<th class="num">Pessoas</th></tr></thead>
+    <tbody>${linhas}</tbody><tfoot><tr><td${comVinculo ? ' colspan="2"' : ''}>Total</td><td class="num">${ef.some((e) => e.quantidade != null) ? esc(numBR(total, 0)) : '—'}</td></tr></tfoot></table></div>`
 }
 
 function blocoEquipamentos(r: RdoPdf): string {

@@ -5,6 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import type { FrenteExecutor, FrenteLayout } from '@/types/conserva'
+import type { DiarioVinculo } from '@/types/diario'
 
 export type CategoriaRecurso = 'mao_de_obra' | 'equipamento' | 'material'
 
@@ -49,6 +50,8 @@ export interface RecursoTipo {
   categoria: CategoriaRecurso
   descricao: string
   quantidade: number
+  /** só mão de obra: própria ou de terceiros (vai assim para o diário de obra) */
+  vinculo: DiarioVinculo
   ordem: number
 }
 
@@ -104,7 +107,7 @@ export function useOrganograma(
           .order('ordem'),
         supabase
           .from('obra_frente_recurso')
-          .select('id, frente_id, categoria, descricao, quantidade, ordem')
+          .select('id, frente_id, categoria, descricao, quantidade, vinculo, ordem')
           .eq('obra_id', obraId!)
           .order('ordem')
       ])
@@ -115,7 +118,8 @@ export function useOrganograma(
         fiscais: (f.data ?? []) as FiscalEquipe[],
         recursos: ((r.data ?? []) as RecursoTipo[]).map((x) => ({
           ...x,
-          quantidade: Number(x.quantidade)
+          quantidade: Number(x.quantidade),
+          vinculo: x.vinculo ?? 'propria'
         }))
       }
     }
@@ -199,7 +203,12 @@ export interface TipoInput {
   ordem?: number
   ativa?: boolean
   servicos?: { item_orcamentario_id: string; rotulo?: string | null }[]
-  recursos?: { categoria: CategoriaRecurso; descricao: string; quantidade: number }[]
+  recursos?: {
+    categoria: CategoriaRecurso
+    descricao: string
+    quantidade: number
+    vinculo?: DiarioVinculo
+  }[]
 }
 
 export function useSalvarTipoEquipe(): ReturnType<

@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Cloud, CloudRain, ImageOff, Sun } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { fmtQtd } from '@/lib/money'
-import { contar } from '@/lib/rotulos'
+import { contar, rotuloDiarioVinculo } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import type { DiarioClimaDoApp, DiarioPreviaApp } from '@/types/diario'
 import { urlsAssinadas } from '../imagens'
@@ -111,12 +111,12 @@ function Periodo({ nome, c }: { nome: string; c: DiarioClimaDoApp }): ReactNode 
   )
 }
 
-const NovoNoCadastro = (): ReactNode => (
+const NovoNoCadastro = ({ categoria }: { categoria?: string | null }): ReactNode => (
   <Badge
     variant="accent"
-    title="Ainda não existe no cadastro do sistema de diário: o envio cria o item lá com este nome."
+    title={`Ainda não existe no cadastro do sistema de diário: o envio cria o item lá com este nome${categoria ? `, na categoria ${categoria}` : ''}.`}
   >
-    Novo no cadastro
+    {categoria ? `Novo no cadastro · ${categoria}` : 'Novo no cadastro'}
   </Badge>
 )
 
@@ -225,10 +225,20 @@ export function RelatorioDoApp({ previa }: { previa: DiarioPreviaApp }): ReactNo
             </thead>
             <tbody>
               {r.maoDeObra.map((l) => (
-                <tr key={l.descricao} className="border-b border-border last:border-b-0">
+                <tr
+                  key={`${l.descricao}|${l.vinculo ?? ''}`}
+                  className="border-b border-border last:border-b-0"
+                >
                   <td className="px-4 py-1.5 text-text">
                     <span className="mr-2">{l.descricao}</span>
-                    {cadastroLido && !l.cadastro ? <NovoNoCadastro /> : null}
+                    {l.vinculo === 'terceiros' ? (
+                      <span className="mr-2 text-xs text-text-muted">
+                        {rotuloDiarioVinculo(l.vinculo)}
+                      </span>
+                    ) : null}
+                    {cadastroLido && !l.cadastro ? (
+                      <NovoNoCadastro categoria={l.categoria?.descricao} />
+                    ) : null}
                   </td>
                   <td className="px-4 py-1.5 text-right tabular text-text">{l.quantidade}</td>
                 </tr>
@@ -293,7 +303,7 @@ export function RelatorioDoApp({ previa }: { previa: DiarioPreviaApp }): ReactNo
                 className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-2"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-text">{a.descricao}</p>
+                  <p className="whitespace-pre-line text-sm text-text">{a.descricao}</p>
                   {a.observacao ? (
                     <p className="mt-0.5 text-xs text-text-muted">{a.observacao}</p>
                   ) : null}

@@ -77,6 +77,7 @@ const CENARIOS = [
   ['/planejamento/trechos', 'Novo serviço'],
   ['/planejamento/trechos', 'Editar o serviço ', { exato: false }],
   ['/planejamento/parametrizacao', 'Novo equipamento', { aba: 'Equipamentos' }],
+  ['/planejamento/parametrizacao', 'Editar', { aba: 'Administração' }],
   ['/acompanhamento/conserva', 'Importar'],
   ['/acompanhamento/conserva', 'Lançar produção'],
   // demandas do cliente: o item e o atender só aparecem com uma demanda pendente (a mais urgente abre sozinha)

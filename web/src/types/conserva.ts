@@ -132,6 +132,8 @@ export interface ServicoConservaInput {
   material_obrigatorio?: boolean
   /** meta por dia de trabalho, por lado ou total, na unidade da forma de medir (0102); null apaga */
   meta_diaria?: Partial<Record<Lado | 'total', number>> | null
+  /** parágrafo padrão do serviço no diário de obra (0109); null ou vazio apaga */
+  texto_diario?: string | null
 }
 
 /** Uma ponta do lançamento pela posição do celular. */

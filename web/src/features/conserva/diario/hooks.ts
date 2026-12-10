@@ -6,7 +6,13 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
-import type { DiarioProposta, DiarioSalvar, ObraDiarioFoto, ObraDiarioResumo } from '@/types/diario'
+import type {
+  DiarioAdministracaoItem,
+  DiarioProposta,
+  DiarioSalvar,
+  ObraDiarioFoto,
+  ObraDiarioResumo
+} from '@/types/diario'
 import { lancamentosPorDia, limitesDoMes, type DiarioDoMes, type LancamentosDoDia } from './regras'
 
 const CHAVE = ['conserva', 'diario'] as const
@@ -181,7 +187,14 @@ export function useFotosDoDiario(
 export async function montarDiario(obraId: string, data: string): Promise<DiarioProposta> {
   const { data: p, error } = await supabase.rpc('diario_montar', { _obra_id: obraId, _data: data })
   if (error) throw new Error(error.message)
-  return p as DiarioProposta
+  const r = p as DiarioProposta
+  // a montagem anterior à 0109 não devolvia a composição
+  return {
+    ...r,
+    administracao: r.administracao ?? [],
+    equipes_da_obra: r.equipes_da_obra ?? [],
+    programacao: r.programacao ?? []
+  }
 }
 
 export function useMontarDiario(
@@ -252,6 +265,49 @@ export function useExcluirDiario(): ReturnType<
       if (!data?.length) throw new Error('O diário não foi excluído: sem permissão ou já excluído.')
     },
     onError: () => undefined,
+    onSuccess: () => invalidarDiario(qc)
+  })
+}
+
+// ── Administração da obra (a estrutura que entra em todo diário; migração 0109) ────────────────────────────────
+
+/** A administração da obra, na ordem gravada. */
+export function useAdministracaoDiario(
+  obraId: string | null | undefined
+): ReturnType<typeof useQuery<DiarioAdministracaoItem[]>> {
+  return useQuery({
+    queryKey: [...CHAVE, 'administracao', obraId],
+    enabled: !!obraId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('obra_diario_administracao')
+        .select('categoria, descricao, quantidade, vinculo')
+        .eq('obra_id', obraId!)
+        .order('ordem')
+        .order('descricao')
+      if (error) throw error
+      return ((data ?? []) as DiarioAdministracaoItem[]).map((a) => ({
+        ...a,
+        quantidade: Number(a.quantidade)
+      }))
+    }
+  })
+}
+
+/** Grava a lista inteira da administração da obra (`diario_administracao_salvar`). */
+export function useSalvarAdministracaoDiario(): ReturnType<
+  typeof useMutation<number, Error, { obraId: string; itens: DiarioAdministracaoItem[] }>
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ obraId, itens }) => {
+      const { data, error } = await supabase.rpc('diario_administracao_salvar', {
+        _obra_id: obraId,
+        _itens: itens
+      })
+      if (error) throw error
+      return Number(data ?? 0)
+    },
     onSuccess: () => invalidarDiario(qc)
   })
 }

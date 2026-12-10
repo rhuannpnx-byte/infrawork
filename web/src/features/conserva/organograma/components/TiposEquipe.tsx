@@ -29,11 +29,13 @@ import { numeroParaCampo } from '@/lib/mascara/numero'
 import {
   ROTULO_FRENTE_EXECUTOR,
   rotuloFrenteExecutor,
+  rotuloDiarioVinculo,
   rotuloFrenteLayout,
   rotuloModoMedicao
 } from '@/lib/rotulos'
 import { LAYOUTS } from '@/lib/xlsx/conserva/layouts'
 import { FRENTE_LAYOUTS, type FrenteExecutor, type FrenteLayout } from '@/types/conserva'
+import { DIARIO_VINCULOS, type DiarioVinculo } from '@/types/diario'
 import { useExcluirFrente, type FrenteComServicos, type ServicoConserva } from '../../hooks'
 import {
   CATEGORIAS_RECURSO,
@@ -244,6 +246,7 @@ interface RecursoForm {
   categoria: CategoriaRecurso
   descricao: string
   quantidade: string
+  vinculo: DiarioVinculo
 }
 
 export function TipoEquipeDialog({
@@ -278,7 +281,8 @@ export function TipoEquipeDialog({
     recursos.map((r) => ({
       categoria: r.categoria,
       descricao: r.descricao,
-      quantidade: numeroParaCampo(r.quantidade, 3)
+      quantidade: numeroParaCampo(r.quantidade, 3),
+      vinculo: r.vinculo
     }))
   )
   const [tentou, setTentou] = useState(false)
@@ -333,7 +337,8 @@ export function TipoEquipeDialog({
           recursos: rec.map((r) => ({
             categoria: r.categoria,
             descricao: r.descricao.trim(),
-            quantidade: parseNumero(r.quantidade) ?? 0
+            quantidade: parseNumero(r.quantidade) ?? 0,
+            vinculo: r.categoria === 'mao_de_obra' ? r.vinculo : 'propria'
           }))
         }
       },
@@ -394,7 +399,7 @@ export function TipoEquipeDialog({
                 {rec.map((r, i) => (
                   <li
                     key={i}
-                    className="grid grid-cols-1 items-start gap-2 px-3 py-2 sm:grid-cols-[9rem_1fr_7rem_auto]"
+                    className="grid grid-cols-1 items-start gap-2 px-3 py-2 sm:grid-cols-[9rem_1fr_8rem_7rem_auto]"
                   >
                     <Campo rotulo="Categoria">
                       <Select
@@ -431,6 +436,28 @@ export function TipoEquipeDialog({
                         }
                       />
                     </Campo>
+                    {r.categoria === 'mao_de_obra' ? (
+                      <Campo rotulo="Vínculo">
+                        <Select
+                          value={r.vinculo}
+                          onChange={(x) =>
+                            setRec((l) =>
+                              l.map((y, j) =>
+                                j === i ? { ...y, vinculo: x.target.value as DiarioVinculo } : y
+                              )
+                            )
+                          }
+                        >
+                          {DIARIO_VINCULOS.map((v) => (
+                            <option key={v} value={v}>
+                              {rotuloDiarioVinculo(v)}
+                            </option>
+                          ))}
+                        </Select>
+                      </Campo>
+                    ) : (
+                      <span aria-hidden className="hidden sm:block" />
+                    )}
                     <Campo rotulo="Quantidade" obrigatorio erro={e(`rq_${i}`)}>
                       <Input
                         mascara="decimal"
@@ -468,7 +495,8 @@ export function TipoEquipeDialog({
                     {
                       categoria: l.at(-1)?.categoria ?? 'mao_de_obra',
                       descricao: '',
-                      quantidade: '1'
+                      quantidade: '1',
+                      vinculo: 'propria'
                     }
                   ])
                 }

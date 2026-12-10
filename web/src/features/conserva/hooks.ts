@@ -96,13 +96,7 @@ export function useContratos(
 export type ContratoInput = Partial<
   Pick<
     ObraContrato,
-    | 'numero'
-    | 'nome'
-    | 'cliente'
-    | 'vigencia_inicio'
-    | 'vigencia_fim'
-    | 'ativo'
-    | 'ordem'
+    'numero' | 'nome' | 'cliente' | 'vigencia_inicio' | 'vigencia_fim' | 'ativo' | 'ordem'
   >
 > & { id?: string; obra_id: string }
 
@@ -265,6 +259,8 @@ export interface ServicoConserva {
   material_unidade: string | null
   /** meta por dia de trabalho, por lado ou total, na unidade da forma de medir (null = sem meta) */
   meta_diaria: MetaDiaria | null
+  /** parágrafo padrão que descreve o serviço no diário de obra (null = sem texto) */
+  texto_diario: string | null
 }
 
 /** Os serviços lançáveis da obra (agrupadores com serviço de custo) com a forma de medir. */
@@ -294,7 +290,7 @@ export function useServicosConserva(
         supabase
           .from('servico_parametro')
           .select(
-            'item_orcamentario_id, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps, exige_local, controla_material, material_recurso_id, material_unidade, meta_diaria'
+            'item_orcamentario_id, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps, exige_local, controla_material, material_recurso_id, material_unidade, meta_diaria, texto_diario'
           )
           .eq('obra_id', obraId!)
       ])
@@ -333,7 +329,8 @@ export function useServicosConserva(
           controla_material: !!p.controla_material,
           material_recurso_id: (p.material_recurso_id as string | null) ?? null,
           material_unidade: (p.material_unidade as string | null) ?? null,
-          meta_diaria: (p.meta_diaria as MetaDiaria | null) ?? null
+          meta_diaria: (p.meta_diaria as MetaDiaria | null) ?? null,
+          texto_diario: (p.texto_diario as string | null) ?? null
         }
       })
     }
