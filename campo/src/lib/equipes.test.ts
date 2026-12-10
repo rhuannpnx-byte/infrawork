@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   apontaEncarregado,
   encarregadoDaEquipe,
+  equipamentosDaEquipe,
   equipesDoEncarregado,
+  obraComOrganograma,
+  resumoDaEquipe,
   temEquipesVinculadas,
+  tipoDaEquipe,
 } from './equipes'
 import type { CatalogoDto } from '@/types/dtos'
 
@@ -61,5 +65,93 @@ describe('obra que não aponta o encarregado', () => {
     expect(encarregadoDaEquipe(catalogo(false), 'd')).toBeNull()
     expect(encarregadoDaEquipe(catalogo(false), null)).toBeNull()
     expect(encarregadoDaEquipe(null, 'a')).toBeNull()
+  })
+})
+
+describe('organograma: a equipe diz o tipo, o contrato e o encarregado', () => {
+  const frente = (id: string, nome: string, executor: 'equipe' | 'equipamento') => ({
+    id,
+    nome,
+    layout: 'area_lado' as const,
+    executor,
+    contrato: null,
+    servicos: [],
+    rotulos: {},
+  })
+  const base = {
+    obra: { id: 'o', codigo: 'C', nome: 'Conserva', empresa_id: 'x', modalidade: 'conserva' },
+    frentes: [
+      frente('rm', 'Roçada mecanizada', 'equipamento'),
+      frente('cq', 'Capina química', 'equipe'),
+    ],
+    encarregados: [{ id: 'diego', nome: 'Diego', apelido: null }],
+    equipamentos: [
+      {
+        id: 't1',
+        apelido: 'TP 01',
+        prefixo: 'MVE.1',
+        tipo: 'trator',
+        modelo: null,
+        equipe_id: 'e1',
+      },
+      {
+        id: 't2',
+        apelido: 'TP 02',
+        prefixo: 'MVE.2',
+        tipo: 'trator',
+        modelo: null,
+        equipe_id: 'e2',
+      },
+    ],
+  }
+  const comEquipes = (equipes: CatalogoDto['equipes'], organograma?: boolean) =>
+    ({ ...base, obra: { ...base.obra, organograma }, equipes }) as unknown as CatalogoDto
+  const equipesOrg = [
+    {
+      id: 'e1',
+      nome: 'ROÇADA MECANIZADA 01',
+      encarregado_id: 'diego',
+      frente_id: 'rm',
+      contrato: { id: 'c', numero: '010', nome: 'Conserva' },
+    },
+    {
+      id: 'e2',
+      nome: 'CAPINA QUIMICA 01',
+      encarregado_id: 'diego',
+      frente_id: 'cq',
+      contrato: null,
+    },
+    { id: 'e3', nome: 'Sem tipo', encarregado_id: null, frente_id: null },
+  ]
+
+  it('a obra é do organograma quando o servidor diz, ou quando uma equipe já tem tipo', () => {
+    expect(obraComOrganograma(comEquipes(equipesOrg))).toBe(true)
+    expect(obraComOrganograma(comEquipes([{ id: 'x', nome: 'X' }], true))).toBe(true)
+    expect(obraComOrganograma(comEquipes([{ id: 'x', nome: 'X' }]))).toBe(false)
+    expect(obraComOrganograma(null)).toBe(false)
+  })
+  it('obra comum (sem frentes) nunca é do organograma', () => {
+    const comum = {
+      ...comEquipes(equipesOrg),
+      obra: { ...base.obra, modalidade: 'obra' },
+      frentes: [],
+    } as unknown as CatalogoDto
+    expect(obraComOrganograma(comum)).toBe(false)
+  })
+  it('o tipo da equipe é a frente dela; a equipe sem tipo não tem', () => {
+    const c = comEquipes(equipesOrg)
+    expect(tipoDaEquipe(c, 'e1')?.nome).toBe('Roçada mecanizada')
+    expect(tipoDaEquipe(c, 'e3')).toBeNull()
+    expect(tipoDaEquipe(c, null)).toBeNull()
+  })
+  it('os equipamentos da equipe são só os dela', () => {
+    expect(equipamentosDaEquipe(comEquipes(equipesOrg), 'e1').map((e) => e.id)).toEqual(['t1'])
+    expect(equipamentosDaEquipe(comEquipes(equipesOrg), 'e3')).toEqual([])
+  })
+  it('o resumo junta o tipo, o contrato e o encarregado', () => {
+    const c = comEquipes(equipesOrg)
+    expect(resumoDaEquipe(c, 'e1')).toBe('Roçada mecanizada · Contrato 010 · Diego')
+    expect(resumoDaEquipe(c, 'e2')).toBe('Capina química · Diego')
+    expect(resumoDaEquipe(c, 'e3')).toBe('')
   })
 })

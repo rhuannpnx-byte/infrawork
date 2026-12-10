@@ -3412,7 +3412,7 @@ const med = { obra: obraMed.id }
     )
     await q('obra_frente', (t) => t.update({ ativa: true }).eq('id', fHerb.id).select('id'))
     await q('equipe', (t) => t.update({ user_id: null }).eq('id', eqId).select('id'))
-    Object.assign(med, { tipo })
+    Object.assign(med, { tipo, sMec })
   }
   Object.assign(med, { trecho: br.id, contrato: c10.id })
 }
@@ -3987,6 +3987,85 @@ const med = { obra: obraMed.id }
     )
     if (engEquipe.data) await q('equipe', (t) => t.delete().eq('id', engEquipe.data).select('id'))
     for (const p of [eng, cli, apt]) await fn('revoke-obra-permissao', { obra_id: OM, user_id: p.id })
+  }
+
+  // 0104: o app distribui o trabalho pelo organograma. O login da equipe vê e lança só pela equipe dele; o do
+  // encarregado, pelas equipes dele; quem não é login de equipe nem de encarregado vê tudo. O login dá a obra ao apontador.
+  {
+    const OM = med.obra
+    const [rm] = await q('equipe', (t) => t.select('id, encarregado_id, frente_id').eq('obra_id', OM).eq('nome', 'ROÇADA MECANIZADA 01'))
+    const [cq] = await q('equipe', (t) => t.select('id, encarregado_id, frente_id').eq('obra_id', OM).eq('nome', 'CAPINA QUIMICA 01'))
+    const [eqRm] = await q('obra_equipamento', (t) => t.select('id').eq('obra_id', OM).eq('equipe_id', rm.id).limit(1))
+    const [dt] = await q('obra_demanda_tipo', (t) => t.insert({ obra_id: OM, nome: `TRO-${STAMP}` }).select('id'))
+    const [dem] = await q('demanda', (t) => t.insert({ obra_id: OM, tipo_id: dt.id, numero: `ORG-${STAMP}` }).select('id'))
+    const [itRm, itCq] = await q('demanda_item', (t) => t.insert([
+      { demanda_id: dem.id, obra_id: OM, ordem: 1, equipe_id: rm.id },
+      { demanda_id: dem.id, obra_id: OM, ordem: 2, equipe_id: cq.id }
+    ]).select('id, ordem').order('ordem'))
+    const seg = new Date(); seg.setDate(seg.getDate() - ((seg.getDay() + 6) % 7))
+    const [sem] = await q('programacao_semana', (t) => t.select('id').eq('obra_id', OM).eq('inicio', iso(seg)))
+    const semId = sem?.id ?? (await q('programacao_semana', (t) => t.insert({ obra_id: OM, inicio: iso(seg) }).select('id')))[0].id
+    const pis = await q('programacao_item', (t) => t.insert([
+      { semana_id: semId, obra_id: OM, frente_id: rm.frente_id, equipamento_id: eqRm.id, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 0, posicao_fim_m: 1000, obs: `org-${STAMP}` },
+      { semana_id: semId, obra_id: OM, frente_id: cq.frente_id, equipe_id: cq.id, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 0, posicao_fim_m: 1000, obs: `org-${STAMP}` }
+    ]).select('id'))
+    const itensDaSemana = (cp) => (cp.data?.semanas ?? []).flatMap((s) => s.itens).filter((i) => i.obs === `org-${STAMP}`)
+
+    // o apontador ficou sem a obra no bloco anterior
+    await q('equipe', (t) => t.update({ user_id: apt.id }).eq('id', rm.id).select('id'))
+    const acesso = await q('obra_permissoes', (t) => t.select('id').eq('obra_id', OM).eq('user_id', apt.id))
+    const catE = (await u.apt.c.rpc('campo_catalogo', { _obra_id: OM })).data
+    const demE = (await u.apt.c.rpc('campo_demandas', { _obra_id: OM })).data
+    const progE = itensDaSemana(await u.apt.c.rpc('campo_programacao', { _obra_id: OM }))
+    const catGod = (await sb.rpc('campo_catalogo', { _obra_id: OM })).data
+    check(
+      'app pelo organograma: o login da equipe ganha a obra e vê só a equipe (com tipo, contrato e fiscais), o equipamento, o tipo, as demandas e a programação dela; quem não é login vê tudo',
+      acesso.length === 1 && catE?.login?.tipo === 'equipe' && catE.obra.organograma === true &&
+        catE.equipes.length === 1 && catE.equipes[0].id === rm.id && catE.equipes[0].frente_id === rm.frente_id && !!catE.equipes[0].contrato?.numero && catE.equipes[0].fiscais.length >= 1 &&
+        catE.equipamentos.length >= 1 && catE.equipamentos.every((e) => e.equipe_id === rm.id) && catE.frentes.length === 1 && catE.frentes[0].id === rm.frente_id &&
+        catE.encarregados.length === 1 && catE.encarregados[0].id === rm.encarregado_id &&
+        demE?.itens?.length === 1 && demE.itens[0].id === itRm.id && progE.length === 1 && progE[0].equipamento_id === eqRm.id &&
+        catGod?.login?.tipo === null && catGod.equipes.length > 1,
+      JSON.stringify({ acesso: acesso.length, login: catE?.login, eq: catE?.equipes?.map((e) => e.id === rm.id), fr: catE?.frentes?.length, dem: demE?.itens?.length, prog: progE.length, god: catGod?.equipes?.length })
+    )
+
+    const regApp = (medida) => ({ app_uuid: crypto.randomUUID(), obra_id: OM, data: iso(ontem), item_orcamentario_id: med.sMec, trecho_id: med.trecho, posicao_inicio_m: 9500, posicao_fim_m: 9700, medida: { lado: 'LD', largura_m: 4, ...medida } })
+    const okReg = regApp({ equipamento_id: eqRm.id })
+    const syncE = (await u.apt.c.rpc('campo_sync_producao', { _registros: [okReg] })).data
+    const syncOutra = (await u.apt.c.rpc('campo_sync_producao', { _registros: [{ ...regApp({ frente_id: rm.frente_id, equipamento_id: eqRm.id }), equipe_id: cq.id }] })).data
+    const [pE] = await q('acompanhamento_producao', (t) => t.select('id, equipe_id').eq('app_uuid', okReg.app_uuid))
+    const atOutra = (await u.apt.c.rpc('campo_sync_demanda', { _registros: [{ app_uuid: crypto.randomUUID(), item_id: itCq.id, situacao: 'em_atendimento' }] })).data
+    const atPropria = (await u.apt.c.rpc('campo_sync_demanda', { _registros: [{ app_uuid: crypto.randomUUID(), item_id: itRm.id, situacao: 'em_atendimento' }] })).data
+    check(
+      'app pelo organograma: o login da equipe lança sem dizer a equipe (vem a dele) e não lança nem atende demanda de outra equipe',
+      syncE?.aceitos?.length >= 1 && pE?.equipe_id === rm.id &&
+        /não é das suas equipes/.test(syncOutra?.rejeitados?.[0]?.motivo ?? '') &&
+        /outra equipe/.test(atOutra?.rejeitados?.[0]?.motivo ?? '') && atPropria?.aceitos?.length === 1,
+      JSON.stringify({ syncE, pE, outra: syncOutra?.rejeitados?.[0]?.motivo ?? syncOutra, atOutra: atOutra?.rejeitados?.[0]?.motivo ?? atOutra, atPropria })
+    )
+    if (pE) await q('acompanhamento_producao', (t) => t.delete().eq('id', pE.id).select('id'))
+
+    // o encarregado: as equipes dele (duas, por um momento)
+    await q('equipe', (t) => t.update({ user_id: null }).eq('id', rm.id).select('id'))
+    await q('equipe', (t) => t.update({ encarregado_id: rm.encarregado_id }).eq('id', cq.id).select('id'))
+    await q('encarregado', (t) => t.update({ user_id: apt.id }).eq('id', rm.encarregado_id).select('id'))
+    const catN = (await u.apt.c.rpc('campo_catalogo', { _obra_id: OM })).data
+    const demN = (await u.apt.c.rpc('campo_demandas', { _obra_id: OM })).data
+    const progN = itensDaSemana(await u.apt.c.rpc('campo_programacao', { _obra_id: OM }))
+    check(
+      'app pelo organograma: o login do encarregado vê as equipes dele, as demandas e a programação delas',
+      catN?.login?.tipo === 'encarregado' && catN.equipes.length === 2 && catN.equipes.every((e) => [rm.id, cq.id].includes(e.id)) &&
+        catN.encarregados.length === 1 && demN?.itens?.length === 2 && progN.length === 2,
+      JSON.stringify({ login: catN?.login, eq: catN?.equipes?.length, dem: demN?.itens?.length, prog: progN.length })
+    )
+    await q('encarregado', (t) => t.update({ user_id: null }).eq('id', rm.encarregado_id).select('id'))
+    await q('equipe', (t) => t.update({ encarregado_id: cq.encarregado_id }).eq('id', cq.id).select('id'))
+    await q('programacao_item', (t) => t.delete().in('id', pis.map((p) => p.id)).select('id'))
+    await q('demanda', (t) => t.delete().eq('id', dem.id).select('id'))
+    await q('obra_demanda_tipo', (t) => t.delete().eq('id', dt.id).select('id'))
+    await fn('revoke-obra-permissao', { obra_id: OM, user_id: apt.id })
+    const internas = await Promise.all(['fn_login_equipes', 'fn_login_garante_acesso'].map((f) => u.eng.c.rpc(f, f === 'fn_login_equipes' ? { _obra_id: OM } : { _obra_id: OM, _user_id: eng.id })))
+    check('app pelo organograma: as funções do login são internas', internas.every((r) => !!r.error), internas.map((r) => r.error?.code ?? 'passou').join(' / '))
   }
 
   // 0069: estoque. O saldo segue a leitura que ajusta; quem é de outra empresa não lê nem lança; o cliente não vê.

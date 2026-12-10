@@ -1,4 +1,4 @@
-import type { CatalogoDto, EquipeDto } from '@/types/dtos'
+import type { CatalogoDto, EquipamentoDto, EquipeDto, FrenteDto } from '@/types/dtos'
 
 /**
  * Equipes que aparecem depois de escolher o encarregado: as dele. Sem encarregado, ou com um encarregado que ainda
@@ -54,4 +54,52 @@ export function encarregadoDaEquipe(
     ? catalogo?.encarregados.find((e) => e.id === equipe.encarregado_id)
     : null
   return enc ? { id: enc.id, nome: enc.nome } : null
+}
+
+/**
+ * A obra é montada pelo organograma (a conserva: encarregado ▸ equipes ▸ fiscais)? Então o lançamento pede só a
+ * equipe: o tipo (a frente), o encarregado e o contrato vêm dela.
+ */
+export function obraComOrganograma(catalogo: CatalogoDto | null | undefined): boolean {
+  if (!catalogo) return false
+  const comFrentes = catalogo.obra?.modalidade === 'conserva' || (catalogo.frentes?.length ?? 0) > 0
+  return (
+    comFrentes &&
+    (catalogo.obra?.organograma === true || (catalogo.equipes ?? []).some((e) => !!e.frente_id))
+  )
+}
+
+/** O tipo da equipe (a frente de serviço), quando ele está ativo no app. */
+export function tipoDaEquipe(
+  catalogo: CatalogoDto | null | undefined,
+  equipeId: string | null,
+): FrenteDto | null {
+  const equipe = equipeId ? catalogo?.equipes.find((e) => e.id === equipeId) : null
+  return equipe?.frente_id
+    ? ((catalogo?.frentes ?? []).find((f) => f.id === equipe.frente_id) ?? null)
+    : null
+}
+
+/** Os equipamentos da equipe (o tipo que lança por equipamento oferece só os dela). */
+export function equipamentosDaEquipe(
+  catalogo: CatalogoDto | null | undefined,
+  equipeId: string | null,
+): EquipamentoDto[] {
+  return equipeId ? (catalogo?.equipamentos ?? []).filter((e) => e.equipe_id === equipeId) : []
+}
+
+/** "Roçada mecanizada · Contrato 10 · Diego" para a equipe no organograma. */
+export function resumoDaEquipe(
+  catalogo: CatalogoDto | null | undefined,
+  equipeId: string | null,
+): string {
+  const equipe = equipeId ? catalogo?.equipes.find((e) => e.id === equipeId) : null
+  if (!equipe) return ''
+  return [
+    tipoDaEquipe(catalogo, equipe.id)?.nome ?? null,
+    equipe.contrato ? `Contrato ${equipe.contrato.numero}` : null,
+    encarregadoDaEquipe(catalogo, equipe.id)?.nome ?? null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }

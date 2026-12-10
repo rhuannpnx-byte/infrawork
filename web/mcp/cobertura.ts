@@ -353,6 +353,10 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'volta ao layout padrão: só pela tela Gerencial › Layout (apaga as imagens no bucket)',
   fn_login_da_obra:
     'interna: confere o login do encarregado ou da equipe (gatilhos do organograma)',
+  fn_login_equipes:
+    'interna: as equipes que o login atende no app (organograma da conserva), usada pelas funções campo_*',
+  fn_login_garante_acesso:
+    'interna: dá a obra ao apontador que vira login de equipe ou encarregado (gatilhos do organograma)',
   conserva_equipe_salvar:
     'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
   conserva_tipo_salvar:

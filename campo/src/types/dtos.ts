@@ -23,6 +23,8 @@ export interface ObraDto {
   parte_diaria_externa?: 'desligada' | 'simulacao' | 'ligada' | null
   /** obra = como sempre; conserva = contrato recorrente, com frentes de serviço (migração 0078). Ausente = obra */
   modalidade?: 'obra' | 'conserva'
+  /** a obra é montada pelo organograma: a equipe tem o tipo, o contrato e o encarregado (0104) */
+  organograma?: boolean
 }
 
 /**
@@ -111,6 +113,23 @@ export interface EncarregadoDto extends NomeDto {
 export interface EquipeDto extends NomeDto {
   /** Encarregado da equipe (ausente em catálogos antigos). */
   encarregado_id?: string | null
+  /** Tipo de equipe (a frente de serviço da conserva), no organograma (0104) */
+  frente_id?: string | null
+  /** Contrato da equipe, no organograma (0104) */
+  contrato?: { id: string; numero: string; nome: string | null } | null
+  /** Base da equipe (rodovia ou trecho), no organograma (0104) */
+  base?: string | null
+  /** Fiscais da equipe e o equipamento que cada um opera (0104) */
+  fiscais?: { nome: string; equipamento_id: string | null }[]
+}
+
+/**
+ * Quem entrou no app, no organograma da obra (0104): o login de uma equipe vê só ela; o de um encarregado, as
+ * equipes dele. Os dois null = o usuário vê a obra inteira.
+ */
+export interface LoginDaObraDto {
+  tipo: 'equipe' | 'encarregado' | null
+  equipes: string[] | null
 }
 
 /** Local da obra: eixo (com estaqueamento) ou área. */
@@ -202,6 +221,8 @@ export interface CatalogoDto {
   frentes?: FrenteDto[]
   /** equipamentos ativos da obra, com o apelido (0079); ausente no catálogo antigo */
   equipamentos?: EquipamentoDto[]
+  /** o que o login atende no organograma (0104); ausente no catálogo antigo */
+  login?: LoginDaObraDto
 }
 
 /** Uma leitura do GPS no lançamento: onde o celular estava e a posição que ela dá no eixo. */

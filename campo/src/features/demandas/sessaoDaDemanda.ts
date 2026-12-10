@@ -2,9 +2,16 @@ import type { CatCatalogo, CatObra } from '@/core/db/entities'
 import type { DemandaDaSessao } from '@/features/producao/producaoStore'
 import { useProducaoStore } from '@/features/producao/producaoStore'
 import type { SugestaoDoLancamento } from '@/features/producao/ServicoFormSheet'
-import { apontaEncarregado, encarregadoDaEquipe, paraProducao } from '@/lib/equipes'
+import {
+  apontaEncarregado,
+  encarregadoDaEquipe,
+  equipamentosDaEquipe,
+  obraComOrganograma,
+  paraProducao,
+  tipoDaEquipe,
+} from '@/lib/equipes'
 import { rotuloLocal, textoDaPosicao } from '@/lib/estaca'
-import { nomeDoLado, obraComFrentes } from '@/lib/frentes'
+import { nomeDoLado, obraComFrentes, rotuloDoEquipamento } from '@/lib/frentes'
 import type { LocalDto } from '@/types/dtos'
 import type { DemandaItemDto } from '@/types/demandas'
 import { oQueFazer, rotuloDoItem } from './regras'
@@ -14,6 +21,9 @@ import { oQueFazer, rotuloDoItem } from './regras'
  * quando o item tem e o catálogo conhece) e marca a sessão como da demanda. O formulário do serviço vem com o local,
  * o km e o lado do item (`sugestaoDaDemanda`), e os lançamentos feitos nela são ligados ao item ao finalizar
  * (`ligarProducoesAoItem`).
+ *
+ * Obra montada pelo organograma: a equipe do item manda. O tipo dela é a frente (quando o item não diz outra), o
+ * encarregado vem dela e, no tipo que lança por equipamento, o equipamento da equipe entra sozinho quando ela tem um.
  */
 export function abrirSessaoDaDemanda(
   obra: Pick<CatObra, 'id' | 'codigo'>,
@@ -34,6 +44,25 @@ export function abrirSessaoDaDemanda(
     lado: item.lado,
     producaoIds: [],
   }
+  if (obraComOrganograma(catalogo) && item.equipe_id) {
+    const equipe = paraProducao(catalogo, catalogo?.equipes ?? []).find(
+      (e) => e.id === item.equipe_id,
+    )
+    if (equipe) {
+      const frente =
+        (item.frente_id ? (catalogo?.frentes ?? []).find((f) => f.id === item.frente_id) : null) ??
+        tipoDaEquipe(catalogo, equipe.id)
+      if (frente) store.setFrente(frente.id, frente.nome)
+      store.setEquipe(equipe.id, equipe.nome)
+      const enc = encarregadoDaEquipe(catalogo, equipe.id)
+      store.setEncarregado(enc?.id ?? null, enc?.nome ?? null)
+      const daEquipe = equipamentosDaEquipe(catalogo, equipe.id)
+      if (frente?.executor === 'equipamento' && daEquipe.length === 1)
+        store.setEquipamento(daEquipe[0]!.id, rotuloDoEquipamento(daEquipe[0]!))
+      store.setDemanda(demanda)
+      return
+    }
+  }
   const frente =
     obraComFrentes(catalogo) && item.frente_id
       ? (catalogo?.frentes ?? []).find((f) => f.id === item.frente_id)
@@ -46,7 +75,8 @@ export function abrirSessaoDaDemanda(
   if (equipe && frente?.executor !== 'equipamento') {
     store.setEquipe(equipe.id, equipe.nome)
     const enc = encarregadoDaEquipe(catalogo, equipe.id)
-    if (enc || !apontaEncarregado(catalogo)) store.setEncarregado(enc?.id ?? null, enc?.nome ?? null)
+    if (enc || !apontaEncarregado(catalogo))
+      store.setEncarregado(enc?.id ?? null, enc?.nome ?? null)
   }
   store.setDemanda(demanda)
 }

@@ -158,6 +158,13 @@ export function HomeRoute() {
   // a Parte Diária só existe na obra ligada ao SIGA; desligada, o cartão aparece apagado, com o motivo
   const modoParteDiaria = catalogo?.obra?.parte_diaria_externa
   const parteDiariaLigada = modoParteDiaria === 'simulacao' || modoParteDiaria === 'ligada'
+  // o que o SIGA desliga na obra nem aparece (o cartão volta enquanto houver envio pendente ou recusado nele)
+  const producaoOculta =
+    pronto && producaoLancadaFora(catalogo) && !outbox?.producao && !outbox?.recusadosProducao
+  const carreteiroOculto =
+    pronto && !carreteiroLigado && !outbox?.carreteiroSiga && !outbox?.recusadosCarreteiroSiga
+  const parteDiariaOculta =
+    pronto && !parteDiariaLigada && !outbox?.parteDiariaSiga && !outbox?.recusadosParteDiariaSiga
   // demandas do cliente: o cartão só aparece na obra que tem tipos de demanda ou itens
   const listaDemandas = demandas.lista
   const temDemandas =
@@ -169,7 +176,9 @@ export function HomeRoute() {
   const qualSemana = semanaPadrao(programacao.semanas)
   const itensDaSemana = programacao.itensDe(programacao.semanas[qualSemana])
   const executorFiltrado = programacao.filtro.executor
-    ? programacao.semanas[qualSemana]?.itens.find((i) => chaveDoExecutor(i) === programacao.filtro.executor)
+    ? programacao.semanas[qualSemana]?.itens.find(
+        (i) => chaveDoExecutor(i) === programacao.filtro.executor,
+      )
     : null
   // o que a obra precisa para trabalhar sem sinal, e o que já está guardado
   const prontidao = prontidaoDaObra({
@@ -284,12 +293,12 @@ export function HomeRoute() {
           eixos !== undefined &&
           listaDemandas !== undefined &&
           programacao.guardada !== undefined && (
-          <SituacaoSemSinal
-            prontidao={prontidao}
-            online={sync.online}
-            onAbrir={() => setShowDados(true)}
-          />
-        )}
+            <SituacaoSemSinal
+              prontidao={prontidao}
+              online={sync.online}
+              onAbrir={() => setShowDados(true)}
+            />
+          )}
 
         <div className="space-y-2">
           {podeVerPainel(session?.role) && (
@@ -304,20 +313,22 @@ export function HomeRoute() {
               testId="card-visao-estrategica"
             />
           )}
-          <ModuleCard
-            icon={<HardHat className="h-5 w-5" strokeWidth={1.8} />}
-            title="Produção"
-            subtitle={
-              pronto && producaoLancadaFora(catalogo)
-                ? 'A produção desta obra é lançada no SIGA'
-                : 'Serviços executados no dia'
-            }
-            badge={outbox?.producao ?? 0}
-            recusados={outbox?.recusadosProducao ?? 0}
-            enabled={pronto && !producaoLancadaFora(catalogo)}
-            motivo={pronto ? 'A produção desta obra é lançada no SIGA' : motivo}
-            onClick={() => navigate('/producao')}
-          />
+          {!producaoOculta && (
+            <ModuleCard
+              icon={<HardHat className="h-5 w-5" strokeWidth={1.8} />}
+              title="Produção"
+              subtitle={
+                pronto && producaoLancadaFora(catalogo)
+                  ? 'A produção desta obra é lançada no SIGA'
+                  : 'Serviços executados no dia'
+              }
+              badge={outbox?.producao ?? 0}
+              recusados={outbox?.recusadosProducao ?? 0}
+              enabled={pronto && !producaoLancadaFora(catalogo)}
+              motivo={pronto ? 'A produção desta obra é lançada no SIGA' : motivo}
+              onClick={() => navigate('/producao')}
+            />
+          )}
           {temObra && temDemandas && (
             <ModuleCard
               icon={<ClipboardCheck className="h-5 w-5" strokeWidth={1.8} />}
@@ -359,19 +370,23 @@ export function HomeRoute() {
             />
           )}
           {obraDoSiga ? (
-            <ModuleCard
-              icon={<Truck className="h-5 w-5" strokeWidth={1.8} />}
-              title="Carreteiro"
-              subtitle={
-                pronto && !carreteiroLigado ? carreteiroDesligado : 'Ficha do caminhão e as viagens'
-              }
-              badge={outbox?.carreteiroSiga ?? 0}
-              recusados={outbox?.recusadosCarreteiroSiga ?? 0}
-              enabled={pronto && carreteiroLigado}
-              motivo={pronto ? carreteiroDesligado : motivo}
-              onClick={() => navigate('/carreteiro-siga')}
-              testId="card-carreteiro-siga"
-            />
+            !carreteiroOculto && (
+              <ModuleCard
+                icon={<Truck className="h-5 w-5" strokeWidth={1.8} />}
+                title="Carreteiro"
+                subtitle={
+                  pronto && !carreteiroLigado
+                    ? carreteiroDesligado
+                    : 'Ficha do caminhão e as viagens'
+                }
+                badge={outbox?.carreteiroSiga ?? 0}
+                recusados={outbox?.recusadosCarreteiroSiga ?? 0}
+                enabled={pronto && carreteiroLigado}
+                motivo={pronto ? carreteiroDesligado : motivo}
+                onClick={() => navigate('/carreteiro-siga')}
+                testId="card-carreteiro-siga"
+              />
+            )
           ) : (
             <ModuleCard
               icon={<Truck className="h-5 w-5" strokeWidth={1.8} />}
@@ -388,7 +403,7 @@ export function HomeRoute() {
               onClick={() => navigate('/carreteiro')}
             />
           )}
-          {obraDoSiga && (
+          {obraDoSiga && !parteDiariaOculta && (
             <ModuleCard
               icon={<ClipboardList className="h-5 w-5" strokeWidth={1.8} />}
               title="Parte Diária"

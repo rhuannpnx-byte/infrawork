@@ -15,8 +15,12 @@ import { loadSessionItensAsDrafts } from '@/features/producao/producaoRepo'
 import {
   apontaEncarregado,
   encarregadoDaEquipe,
+  equipamentosDaEquipe,
   equipesDoEncarregado,
+  obraComOrganograma,
+  resumoDaEquipe,
   temEquipesVinculadas,
+  tipoDaEquipe,
   paraProducao,
 } from '@/lib/equipes'
 import {
@@ -27,7 +31,7 @@ import {
   rotuloDoEquipamento,
   servicosLancaveis,
 } from '@/lib/frentes'
-import type { EncarregadoDto, EquipamentoDto, FrenteDto } from '@/types/dtos'
+import type { EncarregadoDto, EquipamentoDto, EquipeDto, FrenteDto } from '@/types/dtos'
 import { BannerDaDemanda } from '@/features/demandas/BannerDaDemanda'
 import { BannerDaProgramacao } from '@/features/programacao/BannerDaProgramacao'
 
@@ -39,6 +43,10 @@ import { BannerDaProgramacao } from '@/features/programacao/BannerDaProgramacao'
  * Obra com frentes de serviço (a conserva): primeiro a frente. Na frente que lança por equipamento, o apontador
  * escolhe o equipamento pelo prefixo da frota (o apelido, "TP 03", vem embaixo) e a equipe vem dele (o encarregado, da equipe; na obra que aponta o
  * encarregado ele aparece preenchido e pode ser trocado). Na frente que lança por equipe, como na obra comum.
+ *
+ * Obra montada pelo organograma (encarregado ▸ equipes ▸ fiscais): a tela pede só a equipe (o login de uma equipe já
+ * entra com ela). O tipo, o contrato e o encarregado vêm da equipe; no tipo que lança por equipamento, o equipamento é
+ * um dos da equipe (vem sozinho quando ela tem um). A equipe sem tipo escolhe a frente, como antes.
  */
 export function ProducaoSetupRoute() {
   const authed = useIsAuthenticated()
@@ -64,6 +72,22 @@ export function ProducaoSetupRoute() {
   const [picker, setPicker] = useState<'frente' | 'equipamento' | 'encarregado' | 'equipe' | null>(
     null,
   )
+
+  // organograma: o login de uma só equipe entra com ela
+  const organograma = obraComOrganograma(catalogo)
+  const equipesDoLogin = organograma ? paraProducao(catalogo, catalogo?.equipes ?? []) : []
+  useEffect(() => {
+    // (só com a tela montada: a função usa o que é calculado depois das saídas antecipadas)
+    if (
+      authed &&
+      session?.obraAtualId &&
+      organograma &&
+      equipesDoLogin.length === 1 &&
+      !store.equipeId
+    )
+      escolherEquipeOrganograma(equipesDoLogin[0]!)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [organograma, equipesDoLogin.length, store.equipeId])
   const [abrindo, setAbrindo] = useState(false)
   const [tentou, setTentou] = useState(false)
   const corpoRef = useRef<HTMLDivElement>(null)
@@ -88,6 +112,32 @@ export function ProducaoSetupRoute() {
   const equipes = aponta ? equipesDoEncarregado(todasEquipes, store.encarregadoId) : todasEquipes
   const semFrente = comFrentes && !frente
   const semEquipamento = porEquipamento && !equipamento
+  // organograma: a equipe vem primeiro; o tipo e os equipamentos vêm dela
+  const semEquipe = organograma && !store.equipeId
+  const tipoOrg = organograma ? tipoDaEquipe(catalogo, store.equipeId) : null
+  const equipamentosOrg = organograma
+    ? (() => {
+        const daEquipe = equipamentosDaEquipe(catalogo, store.equipeId)
+        return daEquipe.length ? daEquipe : equipamentos
+      })()
+    : equipamentos
+
+  function escolherEquipeOrganograma(e: EquipeDto) {
+    const tipo = tipoDaEquipe(catalogo, e.id)
+    // o tipo da equipe é a frente da sessão (trocar de tipo recomeça o equipamento)
+    if (tipo) store.setFrente(tipo.id, tipo.nome)
+    store.setEquipe(e.id, e.nome)
+    const enc = encarregadoDaEquipe(catalogo, e.id)
+    store.setEncarregado(enc?.id ?? null, enc?.nome ?? null)
+    const frenteDaSessao = tipo ?? frentes.find((f) => f.id === store.frenteId) ?? null
+    if (frenteDaSessao?.executor === 'equipamento') {
+      const daEquipe = equipamentosDaEquipe(catalogo, e.id)
+      if (daEquipe.length === 1)
+        store.setEquipamento(daEquipe[0]!.id, rotuloDoEquipamento(daEquipe[0]!))
+      else if (store.equipamentoId && !daEquipe.some((x) => x.id === store.equipamentoId))
+        store.setEquipamento(null, null)
+    }
+  }
 
   function escolherFrente(f: FrenteDto) {
     store.setFrente(f.id, f.nome)
@@ -157,7 +207,11 @@ export function ProducaoSetupRoute() {
   }
 
   function continuar() {
-    if (semFrente || semEquipamento || semEncarregado) {
+    if (
+      organograma
+        ? semEquipe || semFrente || semEquipamento
+        : semFrente || semEquipamento || semEncarregado
+    ) {
       flushSync(() => setTentou(true))
       return focarPrimeiroInvalido(corpoRef.current)
     }
@@ -223,7 +277,67 @@ export function ProducaoSetupRoute() {
           </div>
         </div>
 
-        {comFrentes && (
+        {organograma && (
+          <>
+            {equipesDoLogin.length === 1 && store.equipeId === equipesDoLogin[0]!.id ? (
+              <InfoRow
+                label="Equipe"
+                value={[store.equipeNome, resumoDaEquipe(catalogo, store.equipeId)]
+                  .filter(Boolean)
+                  .join(' · ')}
+              />
+            ) : (
+              <PickerField
+                label="Equipe"
+                value={store.equipeNome ?? 'Selecionar…'}
+                onClick={() => setPicker('equipe')}
+                hint={
+                  store.equipeId
+                    ? resumoDaEquipe(catalogo, store.equipeId) || undefined
+                    : equipesDoLogin.length === 0
+                      ? 'Nenhuma equipe sua nesta obra'
+                      : 'O tipo, o contrato e o encarregado vêm da equipe'
+                }
+                erro={tentou && semEquipe ? 'Escolha a equipe para continuar.' : null}
+              />
+            )}
+            {store.equipeId && !tipoOrg && (
+              <PickerField
+                label="Frente de serviço"
+                value={frente ? frente.nome : 'Selecionar…'}
+                onClick={() => setPicker('frente')}
+                hint={
+                  frente ? nomeDoExecutor(frente) : 'A equipe não tem tipo no web: escolha a frente'
+                }
+                erro={tentou && semFrente ? 'Escolha a frente para continuar.' : null}
+              />
+            )}
+            {store.equipeId && porEquipamento && (
+              <PickerField
+                label="Equipamento"
+                value={equipamento ? rotuloDoEquipamento(equipamento) : 'Selecionar…'}
+                onClick={() => setPicker('equipamento')}
+                hint={
+                  equipamento
+                    ? [
+                        equipamento.apelido !== rotuloDoEquipamento(equipamento)
+                          ? equipamento.apelido
+                          : null,
+                        equipamento.modelo,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : equipamentosOrg.length === 0
+                      ? 'A obra não tem equipamentos ativos no web'
+                      : undefined
+                }
+                erro={tentou && semEquipamento ? 'Escolha o equipamento para continuar.' : null}
+              />
+            )}
+          </>
+        )}
+
+        {!organograma && comFrentes && (
           <PickerField
             label="Frente de serviço"
             value={frente ? frente.nome : 'Selecionar…'}
@@ -239,7 +353,7 @@ export function ProducaoSetupRoute() {
           />
         )}
 
-        {porEquipamento && (
+        {!organograma && porEquipamento && (
           <PickerField
             label="Equipamento"
             value={equipamento ? rotuloDoEquipamento(equipamento) : 'Selecionar…'}
@@ -262,7 +376,7 @@ export function ProducaoSetupRoute() {
           />
         )}
 
-        {(!porEquipamento || equipamento) && (
+        {!organograma && (!porEquipamento || equipamento) && (
           <>
             {aponta && (
               <PickerField
@@ -276,9 +390,7 @@ export function ProducaoSetupRoute() {
                       ? 'O da equipe do equipamento'
                       : undefined
                 }
-                erro={
-                  tentou && semEncarregado ? 'Escolha o encarregado para continuar.' : null
-                }
+                erro={tentou && semEncarregado ? 'Escolha o encarregado para continuar.' : null}
               />
             )}
             {equipeDoEquipamento ? (
@@ -364,11 +476,7 @@ export function ProducaoSetupRoute() {
           items={frentes}
           label={(f) => f.nome}
           sublabel={(f) =>
-            [
-              nomeDoContrato(f),
-              nomeDoExecutor(f),
-              contar(nServicos(f), 'serviço', 'serviços'),
-            ]
+            [nomeDoContrato(f), nomeDoExecutor(f), contar(nServicos(f), 'serviço', 'serviços')]
               .filter(Boolean)
               .join(' · ')
           }
@@ -385,7 +493,7 @@ export function ProducaoSetupRoute() {
         <PickerSheet
           open
           title="Equipamento"
-          items={equipamentos}
+          items={equipamentosOrg}
           label={(e) => rotuloDoEquipamento(e)}
           sublabel={(e) =>
             [
@@ -399,7 +507,9 @@ export function ProducaoSetupRoute() {
               .join(' · ')
           }
           onPick={(e) => {
-            escolherEquipamento(e)
+            // no organograma a equipe já foi escolhida: o equipamento não a troca
+            if (organograma) store.setEquipamento(e.id, rotuloDoEquipamento(e))
+            else escolherEquipamento(e)
             setPicker(null)
           }}
           onDismiss={() => setPicker(null)}
@@ -426,9 +536,15 @@ export function ProducaoSetupRoute() {
         <PickerSheet
           open
           title="Equipe"
-          items={[{ id: '', nome: 'Sem equipe' }, ...equipes]}
+          items={organograma ? equipesDoLogin : [{ id: '', nome: 'Sem equipe' }, ...equipes]}
           label={(e) => e.nome}
+          sublabel={organograma ? (e) => resumoDaEquipe(catalogo, e.id) : undefined}
           onPick={(e) => {
+            if (organograma) {
+              escolherEquipeOrganograma(e)
+              setPicker(null)
+              return
+            }
             store.setEquipe(e.id || null, e.id ? e.nome : null)
             if (!aponta) {
               const enc = encarregadoDaEquipe(catalogo, e.id || null)
