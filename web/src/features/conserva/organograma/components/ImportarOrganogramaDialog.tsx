@@ -88,7 +88,16 @@ export function ImportarOrganogramaDialog({
   const existentes = useMemo(
     () => ({
       contratos: contratos.map((c) => ({ id: c.id, numero: c.numero, nome: c.nome })),
-      servicos: servicos.map((s) => ({ id: s.id, descricao: s.descricao, unidade: s.unidade })),
+      servicos: servicos.map((s) => ({
+        id: s.id,
+        descricao: s.descricao,
+        unidade: s.unidade,
+        apelidos: tipos.flatMap((f) =>
+          f.servicos
+            .filter((x) => x.item_orcamentario_id === s.id && x.rotulo)
+            .map((x) => x.rotulo!)
+        )
+      })),
       frentes: tipos.map((f) => ({ id: f.id, nome: f.nome, ativa: f.ativa })),
       encarregados: org.encarregados.map((e) => ({ id: e.id, nome: e.nome, ativo: e.ativo })),
       equipes: org.equipes.map((q) => ({ id: q.id, nome: q.nome, ativo: q.ativo })),

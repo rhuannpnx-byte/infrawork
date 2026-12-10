@@ -8,6 +8,7 @@ import {
   sugerirContrato,
   sugerirEncarregado,
   sugerirEquipes,
+  sugerirServico,
   type Existentes
 } from './planilha'
 
@@ -215,6 +216,31 @@ describe('sugestões contra o que a obra tem', () => {
       ex
     )
     expect(r).toEqual(['m1', 'u2', 'p1', null, null])
+  })
+})
+
+describe('sugerirServico', () => {
+  const sv = [
+    {
+      id: 's9',
+      descricao: 'Recomposição superficial',
+      unidade: 't',
+      apelidos: ['Execução de remendo superficial']
+    },
+    { id: 's6', descricao: 'Limpeza de OAC (un)', unidade: 'un', apelidos: [] },
+    { id: 's51', descricao: 'Limpeza de OAC', unidade: 'm' },
+    { id: 'a', descricao: 'Serviço A', unidade: 'un', apelidos: ['REPARO'] },
+    { id: 'b', descricao: 'Serviço B', unidade: 'un', apelidos: ['Reparo'] }
+  ]
+
+  it('casa pelo nome do serviço antes do nome no pacote', () => {
+    expect(sugerirServico('LIMPEZA DE OAC', sv)).toBe('s51')
+    expect(sugerirServico('EXECUÇÃO DE REMENDO SUPERFICIAL', sv)).toBe('s9')
+  })
+
+  it('não escolhe quando o nome no pacote é de mais de um serviço', () => {
+    expect(sugerirServico('REPARO', sv)).toBeNull()
+    expect(sugerirServico('CAIAÇÃO', sv)).toBeNull()
   })
 })
 

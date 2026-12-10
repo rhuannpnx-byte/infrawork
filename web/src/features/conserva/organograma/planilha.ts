@@ -220,7 +220,8 @@ export function lancamentoDoTipo(
 
 export interface Existentes {
   contratos: { id: string; numero: string; nome: string | null }[]
-  servicos: { id: string; descricao: string; unidade: string | null }[]
+  /** apelidos: os nomes com que o serviço aparece nos pacotes dos tipos (o rótulo do pacote) */
+  servicos: { id: string; descricao: string; unidade: string | null; apelidos?: string[] }[]
   frentes: { id: string; nome: string; ativa: boolean }[]
   encarregados: { id: string; nome: string; ativo: boolean }[]
   equipes: { id: string; nome: string; ativo: boolean }[]
@@ -274,6 +275,21 @@ export function sugerirPorNome<T extends { id: string }>(
   nomeDe: (x: T) => string
 ): string | null {
   return itens.find((x) => chave(nomeDe(x)) === chave(nome))?.id ?? null
+}
+
+/**
+ * O serviço da obra para a atividade: pelo nome do serviço e, sem ele, pelo nome com que o serviço aparece no pacote
+ * de um tipo (EXECUÇÃO DE REMENDO SUPERFICIAL → o serviço de recomposição superficial com esse rótulo). O apelido só
+ * vale quando aponta para um serviço só.
+ */
+export function sugerirServico(descricao: string, servicos: Existentes['servicos']): string | null {
+  const exato = sugerirPorNome(descricao, servicos, (s) => s.descricao)
+  if (exato) return exato
+  const k = chave(descricao)
+  const ids = new Set(
+    servicos.filter((s) => (s.apelidos ?? []).some((a) => chave(a) === k)).map((s) => s.id)
+  )
+  return ids.size === 1 ? [...ids][0] : null
 }
 
 const PALAVRAS_VAZIAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'rv'])
@@ -353,7 +369,7 @@ export function montarPrevia(p: PlanilhaOrganograma, ex: Existentes): Previa {
         unidade: m.unidade,
         modo: m.modo,
         fator: m.fator,
-        id: sugerirPorNome(a.descricao, ex.servicos, (s) => s.descricao)
+        id: sugerirServico(a.descricao, ex.servicos)
       })
     }
   const tipos: Previa['tipos'] = p.tipos.map((t) => {
