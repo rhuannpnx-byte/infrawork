@@ -16,19 +16,18 @@ import {
 import { IconButton } from '@/components/ui/IconButton'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
-import { formatNumber } from '@/lib/format/number'
 import { rotuloPapel } from '@/lib/rotulos'
 import type { ObraPermissao } from '@/types/gerencial'
 import type { ObraContrato } from '@/types/conserva'
 import type { EquipamentoObra, FrenteComServicos, ServicoConserva } from '../../hooks'
 import {
-  rotuloCategoria,
   useSalvarEncarregadoConserva,
   useSalvarEquipeConserva,
   type EncarregadoOrg,
   type EquipeOrg,
   type Organograma
 } from '../hooks'
+import { ComposicaoTipo } from './ComposicaoTipo'
 
 // ── Login do app ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -202,7 +201,6 @@ export function EquipeDialog({
 
   const encarregados = org.encarregados.filter((x) => x.ativo || x.id === equipe?.encarregado_id)
   const equipamentosLivres = equipamentos.filter((x) => x.ativo)
-  const servicoDe = (id: string): string => servicos.find((s) => s.id === id)?.descricao ?? '?'
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} size="lg" disableDismiss={salvar.isPending}>
@@ -375,30 +373,7 @@ export function EquipeDialog({
             </div>
           </fieldset>
 
-          {tipo ? (
-            <div className="rounded border border-border bg-bg-elevated px-3 py-2 text-sm">
-              <p className="font-medium text-text">Do tipo {tipo.nome}</p>
-              <p className="mt-1 text-text-muted">
-                <span className="text-text">Serviços:</span>{' '}
-                {tipo.servicos.length
-                  ? tipo.servicos
-                      .map((s) => s.rotulo ?? servicoDe(s.item_orcamentario_id))
-                      .join(', ')
-                  : 'nenhum ainda (cadastre no tipo de equipe).'}
-              </p>
-              <p className="mt-0.5 text-text-muted">
-                <span className="text-text">Recursos:</span>{' '}
-                {recursos.length
-                  ? recursos
-                      .map(
-                        (r) =>
-                          `${formatNumber(r.quantidade)} ${r.descricao} (${rotuloCategoria(r.categoria).toLowerCase()})`
-                      )
-                      .join(', ')
-                  : 'nenhum ainda.'}
-              </p>
-            </div>
-          ) : null}
+          {tipo ? <ComposicaoTipo tipo={tipo} recursos={recursos} servicos={servicos} /> : null}
 
           <label className="flex items-center gap-2 text-sm text-text">
             <input

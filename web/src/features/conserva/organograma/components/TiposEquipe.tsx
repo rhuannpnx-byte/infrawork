@@ -2,7 +2,7 @@
  * Tipos de equipe da conserva (a frente de serviço): o pacote de serviços, os recursos da equipe (a estrutura padrão:
  * mão de obra, equipamentos e materiais) e o desenho do lançamento.
  */
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -43,12 +43,15 @@ import {
   type Organograma,
   type RecursoTipo
 } from '../hooks'
+import {
+  BotaoListaTipo,
+  ListaRecursosTipo,
+  ListaServicosTipo,
+  type ListaDoTipo
+} from './ComposicaoTipo'
 
 const CAB =
   'border-y border-border bg-bg-elevated text-left text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
-
-const resumoRecursos = (rs: RecursoTipo[]): string =>
-  rs.length ? rs.map((r) => `${formatNumber(r.quantidade)} ${r.descricao}`).join(' · ') : ''
 
 export function SecaoTiposEquipe({
   obraId,
@@ -68,7 +71,10 @@ export function SecaoTiposEquipe({
   const [dialogo, setDialogo] = useState<{ item: FrenteComServicos | null } | null>(null)
   const confirm = useConfirm()
   const excluir = useExcluirFrente()
-  const servicoDe = (id: string): string => servicos.find((s) => s.id === id)?.descricao ?? '?'
+  const [aberto, setAberto] = useState<{ id: string; lista: ListaDoTipo } | null>(null)
+  const base = useId()
+  const alternar = (id: string, lista: ListaDoTipo): void =>
+    setAberto((x) => (x?.id === id && x.lista === lista ? null : { id, lista }))
   const motivoRo = ro ? 'Só quem planeja a obra altera a parametrização' : undefined
 
   return (
@@ -90,12 +96,11 @@ export function SecaoTiposEquipe({
         className="px-4 pb-4"
       >
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className={CAB}>
                 <th className="px-4 py-2 font-semibold">Tipo</th>
-                <th className="px-2 py-2 font-semibold">Pacote de serviços</th>
-                <th className="px-2 py-2 font-semibold">Recursos</th>
+                <th className="px-2 py-2 font-semibold">Serviços e recursos</th>
                 <th className="px-2 py-2 font-semibold">Lança por</th>
                 <th className="px-2 py-2 text-right font-semibold">Equipes</th>
                 <th className="w-24 px-2 py-2" aria-label="Ações" />
@@ -107,79 +112,114 @@ export function SecaoTiposEquipe({
                 const nEq = (org?.equipes ?? []).filter(
                   (q) => q.frente_id === t.id && q.ativo
                 ).length
+                const idLista = `${base}-${t.id}`
+                const lista = aberto?.id === t.id ? aberto.lista : null
                 return (
-                  <tr key={t.id} className="border-b border-border align-top last:border-b-0">
-                    <td className="px-4 py-1.5 font-medium text-text">
-                      {t.nome} {!t.ativa ? <Badge variant="warn">Inativo</Badge> : null}
-                      <div
-                        className="text-xs font-normal text-text-muted"
-                        title={`Uso típico: ${LAYOUTS[t.layout].exemplo}`}
-                      >
-                        Planilha: {rotuloFrenteLayout(t.layout)}
-                      </div>
-                    </td>
-                    <td className="px-2 py-1.5 text-text">
-                      {t.servicos.length === 0 ? (
-                        <span className="text-warn">Sem serviço: não aparece no lançamento</span>
-                      ) : (
-                        t.servicos
-                          .map((s) => s.rotulo ?? servicoDe(s.item_orcamentario_id))
-                          .join(', ')
-                      )}
-                    </td>
-                    <td className="px-2 py-1.5 text-text-muted">
-                      {rs.length ? (
-                        resumoRecursos(rs)
-                      ) : (
-                        <span className="text-text-dim">Sem recursos</span>
-                      )}
-                    </td>
-                    <td className="px-2 py-1.5 text-text-muted">
-                      {rotuloFrenteExecutor(t.executor)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right tabular text-text-muted">{nEq}</td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-right">
-                      {!ro ? (
-                        <>
-                          <IconButton
-                            size="sm"
-                            variant="accent"
-                            aria-label={`Editar o tipo ${t.nome}`}
-                            onClick={() => setDialogo({ item: t })}
-                          >
-                            <Pencil size={14} />
-                          </IconButton>
-                          <IconButton
-                            size="sm"
-                            variant="danger"
-                            aria-label={`Excluir o tipo ${t.nome}`}
-                            onClick={() =>
-                              void (async () => {
-                                if (
-                                  !(await confirm({
-                                    title: `Excluir o tipo ${t.nome}?`,
-                                    description:
-                                      'As equipes dele ficam sem tipo e os lançamentos dele ficam fora da planilha. Para parar de usar, desative o tipo.',
-                                    confirmLabel: 'Excluir',
-                                    variant: 'danger'
-                                  }))
-                                )
-                                  return
-                                try {
-                                  await excluir.mutateAsync({ id: t.id })
-                                  toast.success('Tipo de equipe excluído.')
-                                } catch (e) {
-                                  toast.error(`Não foi possível excluir. ${(e as Error).message}`)
-                                }
-                              })()
-                            }
-                          >
-                            <Trash2 size={14} />
-                          </IconButton>
-                        </>
-                      ) : null}
-                    </td>
-                  </tr>
+                  <Fragment key={t.id}>
+                    <tr className="border-b border-border align-top last:border-b-0">
+                      <td className="px-4 py-1.5 font-medium text-text">
+                        {t.nome} {!t.ativa ? <Badge variant="warn">Inativo</Badge> : null}
+                        <div
+                          className="text-xs font-normal text-text-muted"
+                          title={`Uso típico: ${LAYOUTS[t.layout].exemplo}`}
+                        >
+                          Planilha: {rotuloFrenteLayout(t.layout)}
+                        </div>
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <BotaoListaTipo
+                            rotulo="Serviços"
+                            vazio="Nenhum serviço no pacote do tipo"
+                            n={t.servicos.length}
+                            aberta={lista === 'servicos'}
+                            controla={`${idLista}-servicos`}
+                            aoClicar={() => alternar(t.id, 'servicos')}
+                          />
+                          <BotaoListaTipo
+                            rotulo="Recursos"
+                            vazio="Nenhum recurso no tipo"
+                            n={rs.length}
+                            aberta={lista === 'recursos'}
+                            controla={`${idLista}-recursos`}
+                            aoClicar={() => alternar(t.id, 'recursos')}
+                          />
+                          {t.servicos.length === 0 ? (
+                            <span className="text-xs text-warn">
+                              Sem serviço: não aparece no lançamento
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="px-2 py-1.5 text-text-muted">
+                        {rotuloFrenteExecutor(t.executor)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right tabular text-text-muted">{nEq}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-right">
+                        {!ro ? (
+                          <>
+                            <IconButton
+                              size="sm"
+                              variant="accent"
+                              aria-label={`Editar o tipo ${t.nome}`}
+                              onClick={() => setDialogo({ item: t })}
+                            >
+                              <Pencil size={14} />
+                            </IconButton>
+                            <IconButton
+                              size="sm"
+                              variant="danger"
+                              aria-label={`Excluir o tipo ${t.nome}`}
+                              onClick={() =>
+                                void (async () => {
+                                  if (
+                                    !(await confirm({
+                                      title: `Excluir o tipo ${t.nome}?`,
+                                      description:
+                                        'As equipes dele ficam sem tipo e os lançamentos dele ficam fora da planilha. Para parar de usar, desative o tipo.',
+                                      confirmLabel: 'Excluir',
+                                      variant: 'danger'
+                                    }))
+                                  )
+                                    return
+                                  try {
+                                    await excluir.mutateAsync({ id: t.id })
+                                    toast.success('Tipo de equipe excluído.')
+                                  } catch (e) {
+                                    toast.error(`Não foi possível excluir. ${(e as Error).message}`)
+                                  }
+                                })()
+                              }
+                            >
+                              <Trash2 size={14} />
+                            </IconButton>
+                          </>
+                        ) : null}
+                      </td>
+                    </tr>
+                    {lista ? (
+                      <tr className="border-b border-border bg-bg-elevated last:border-b-0">
+                        <td colSpan={5} className="px-4 py-2.5">
+                          {/* largura de leitura: a unidade fica perto do nome */}
+                          <div className="max-w-3xl">
+                            {lista === 'servicos' ? (
+                              <ListaServicosTipo
+                                tipo={t}
+                                servicos={servicos}
+                                id={`${idLista}-servicos`}
+                              />
+                            ) : (
+                              <ListaRecursosTipo
+                                tipo={t}
+                                recursos={rs}
+                                id={`${idLista}-recursos`}
+                              />
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
                 )
               })}
             </tbody>
