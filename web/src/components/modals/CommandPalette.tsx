@@ -69,7 +69,7 @@ export function CommandPalette(): ReactNode {
     close()
     fn()
   }
-  const modulos = MODULES.filter((m) => moduloVisivel(m, role, permissoes))
+  const modulos = MODULES.filter((m) => moduloVisivel(m, role, permissoes, modalidade))
   // sem digitar, só as obras da empresa em uso; digitando, o god acha obra de qualquer empresa
   const obras = busca.trim() && isGod ? todasObras : obrasNaEmpresa
   const mostrarObras = busca.trim() ? obras.length > 0 : obrasNaEmpresa.length > 1 || !obraId

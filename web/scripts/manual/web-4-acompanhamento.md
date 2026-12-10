@@ -371,4 +371,4 @@ O usuário com papel Cliente acompanha a obra sem lançar nada e sem ver valores
 - **Fotos e mapa**;
 - **Previsto e realizado**, sem desvios, situação, projeções e valores em reais.
 
-Na obra de conserva, o cliente vê também os diários de obra aprovados, com o PDF (seção 10.9), e as medições fechadas, com o boletim (seção 10.11). Ele não vê as demandas, a programação semanal nem o mapa da rodovia.
+Na obra de conserva, o cliente vê os diários de obra aprovados, com o PDF (seção 10.9), e as fotos. Ele não vê as demandas, a programação semanal nem o mapa da rodovia.

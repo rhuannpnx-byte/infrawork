@@ -299,29 +299,7 @@ export const ROTULO_DIARIO_OBRA_CODIGO: Record<string, string> = {
 }
 export const rotuloDiarioObraCodigo = (c: string): string => ROTULO_DIARIO_OBRA_CODIGO[c] ?? c
 
-// ── Mapa da rodovia e medição por contrato (0085) ──
-/** Situação da medição (`obra_medicao.situacao`). */
-export const ROTULO_MEDICAO_SITUACAO: Record<string, string> = {
-  aberta: 'Aberta',
-  fechada: 'Fechada'
-}
-export const rotuloMedicaoSituacao = (s: string): string => ROTULO_MEDICAO_SITUACAO[s] ?? s
-
-/** Aviso do serviço na medição (`conserva_medicao`, `itens[].aviso`). */
-export const ROTULO_MEDICAO_AVISO: Record<string, string> = {
-  sem_preco: 'Sem preço no contrato',
-  lancamentos_sem_preco: 'Lançamentos sem preço vigente'
-}
-export const rotuloMedicaoAviso = (a: string): string => ROTULO_MEDICAO_AVISO[a] ?? a
-
-/** O que a leitura do sistema externo mudou depois do fechamento (`obra_medicao.alteracoes[].op`). */
-export const ROTULO_MEDICAO_ALTERACAO: Record<string, string> = {
-  incluido: 'Lançamento incluído',
-  alterado: 'Lançamento alterado',
-  excluido: 'Lançamento excluído'
-}
-export const rotuloMedicaoAlteracao = (op: string): string => ROTULO_MEDICAO_ALTERACAO[op] ?? op
-
+// ── Mapa da rodovia (0085) ──
 /** De onde veio a faixa da memória de quantidades (`obra_trecho_memoria.origem`). */
 export const ROTULO_MEMORIA_ORIGEM: Record<string, string> = {
   importacao: 'Importada da planilha',

@@ -4,7 +4,7 @@
 // de teste do app de campo, src/lib/__fixtures__/eixos-br060-br452.json), os contratos 10 e 11, as frentes de serviço,
 // os serviços com a forma de medir, as equipes EQ.01 a EQ.06, os tratores TP 01 a TP 04, a usuária das capturas do
 // web (adm) e o apontador do app, e os lançamentos de novembro de 2026 como se viessem do campo (com e sem a posição
-// do celular, para o selo "Conferir"). Para os capítulos de demandas, programação, diário, mapa e medição: os tipos
+// do celular, para o selo "Conferir"). Para os capítulos de demandas, programação, diário e mapa: os tipos
 // de demanda e as demandas com as fotos do pedido e da correção, a planilha de demandas para a importação
 // (saida/demandas-exemplo.xlsx), as fotos de alguns lançamentos, a programação da semana passada (enviada) e da
 // atual, os diários de 26 e 27/11 aprovados e o de 30/11 em rascunho, a memória de quantidades e a meta por dia, os
@@ -143,7 +143,7 @@ const apontador = await fn('create-usuario', {
 estado.usuarios.push(apontador.id)
 guardar()
 await fn('grant-obra-permissao', { obra_id: OBRA, user_id: apontador.id })
-// o que o escritório faz (demandas, programação, diário, preços e medição) sai em nome da administradora
+// o que o escritório faz (demandas, programação e diário) sai em nome da administradora
 const admCli = cliente()
 const { error: eAdm } = await admCli.auth.signInWithPassword({ email: 'mariana.costa@conserva.exemplo.local', password: SENHA_DEMO })
 if (eAdm) throw eAdm
@@ -924,27 +924,6 @@ await q('obra_frente', (t) => t.update({ meta_diaria: { LD: 9600, LE: 9600 } }).
 await q('obra_frente', (t) => t.update({ meta_diaria: { LD: 1600, CC: 2000, LE: 1600 } }).eq('id', F['Roçada manual']).select('id'))
 console.log(`memória de quantidades: ${memoria.length + memoria452.length} faixas`)
 
-// ── preços dos contratos (o do remendo muda em 16/11) e as medições de novembro do contrato 10 ─────────────
-await rpcAdm('contrato_precos_salvar', {
-  _contrato_id: C['10'],
-  _itens: [
-    { item_orcamentario_id: S.rocMec, preco_unitario: 1850 },
-    { item_orcamentario_id: S.rocMan, preco_unitario: 4200 },
-    { item_orcamentario_id: S.dren, preco_unitario: 960 },
-    { item_orcamentario_id: S.poda, preco_unitario: 85 },
-    { item_orcamentario_id: S.remendo, preco_unitario: 1450 },
-    { item_orcamentario_id: S.remendo, preco_unitario: 1520, vigencia_inicio: '2026-11-16' },
-    { item_orcamentario_id: S.recomp, preco_unitario: 1380 }
-  ]
-})
-await rpcAdm('contrato_precos_salvar', { _contrato_id: C['11'], _itens: [{ item_orcamentario_id: S.cerca, preco_unitario: 2.1 }] })
-const med1 = await rpcAdm('medicao_salvar', {
-  _obra_id: OBRA,
-  _dados: { contrato_id: C['10'], periodo_inicio: '2026-11-01', periodo_fim: '2026-11-15', obs: 'Primeira quinzena de novembro' }
-})
-await rpcAdm('medicao_fechar', { _medicao_id: med1 })
-await rpcAdm('medicao_salvar', { _obra_id: OBRA, _dados: { contrato_id: C['10'], periodo_fim: '2026-11-30', obs: 'Segunda quinzena de novembro' } })
-console.log('medição: 1ª quinzena fechada, 2ª aberta')
 await fn('acompanhamento-alertas-recalcular', { obra_id: OBRA }).catch((e) => console.log(`  (alertas: ${e.message.slice(0, 80)})`))
 
 console.log(`

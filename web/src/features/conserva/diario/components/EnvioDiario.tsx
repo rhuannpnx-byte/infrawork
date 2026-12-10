@@ -1,56 +1,48 @@
 /**
- * Envio ao sistema de diário de obra (capacidade `diario_obra`): o mês com a situação de cada dia e, do dia escolhido,
- * o relatório como vai ficar lá (RelatorioDoApp). Quem planeja a obra confere e aprova: o InfraWork salva e aprova o
- * diário do dia (se ainda não estiver aprovado) e grava o relatório na obra ligada lá. Reenviar atualiza o mesmo
- * relatório; se o dia já tem relatório lá feito por outro caminho, a tela pergunta se completa esse ou cria outro.
- * Foto do dia que não está no diário não vai: a tela avisa e inclui no diário com um clique. Muitas fotos sobem em
- * rodadas (a função tem tempo limitado): a tela continua sozinha até subir todas.
+ * Envio ao sistema de diário de obra (capacidade `diario_obra`), a aba "Envio ao diário" da tela do Diário: do dia
+ * escolhido no mês, o relatório como vai ficar lá (RelatorioDoApp). Quem planeja a obra confere e aprova: o InfraWork
+ * salva e aprova o diário do dia (se ainda não estiver aprovado) e grava o relatório na obra ligada lá. Reenviar
+ * atualiza o mesmo relatório; se o dia já tem relatório lá feito por outro caminho, a tela pergunta se completa esse ou
+ * cria outro. Foto do dia que não está no diário não vai: a tela avisa e inclui no diário com um clique. Muitas fotos
+ * sobem em rodadas (a função tem tempo limitado): a tela continua sozinha até subir todas.
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { BookCheck, ImageOff, ImagePlus, NotebookPen, Send } from 'lucide-react'
+import { ImageOff, ImagePlus, Send } from 'lucide-react'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
-import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Carregando, EstadoConsulta, ErroConsulta, Vazio } from '@/components/ui/estado'
-import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
+import { Indicador } from '@/components/ui/indicador'
 import { Secao } from '@/components/ui/secao'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import {
   relatorioExistente,
   useAcaoDiarioObra,
   usePreviaDiarioObra,
-  useStatusDiarioObra
+  type useStatusDiarioObra
 } from '@/features/integracoes/diario-obra'
-import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/stores/auth-store'
 import type { DiarioPreviaApp } from '@/types/diario'
-import { useAprovacaoDiario, useDiariosDoMes, useLancamentosDoMes, useSalvarDiario } from '../hooks'
+import { useAprovacaoDiario, useSalvarDiario } from '../hooks'
 import { urlsAssinadas } from '../imagens'
 import {
   dataBR,
-  diasComSituacao,
   frasePorTentativa,
   hojeLocal,
   LIMITE_FOTOS_DIARIO,
   mesDoDia,
-  resumoDoConector,
-  somarMes,
   type Dia
 } from '../regras'
-import { CalendarioMes, LegendaMes, NavegacaoMes } from './CalendarioMes'
-import { ConectorDiarioDialog } from './ConectorDiarioDialog'
 import { RelatorioDoApp } from './RelatorioDoApp'
 
 /**
- * O dia que a tela abre: o último aprovado e ainda não enviado do mês; sem ele, o último com diário em rascunho ou
- * com lançamento sem diário; sem nenhum, hoje (no mês de hoje).
+ * O dia que a aba do envio abre quando nenhum está escolhido: o último aprovado e ainda não enviado do mês; sem ele, o
+ * último com diário em rascunho ou com lançamento sem diário; sem nenhum, hoje (no mês de hoje).
  */
-function diaSugerido(dias: readonly Dia[], hoje: string, mes: string): string | null {
+export function diaSugerido(dias: readonly Dia[], hoje: string, mes: string): string | null {
   const ultimo = (f: (d: Dia) => boolean): string | null =>
     dias.filter((d) => !d.futuro && f(d)).at(-1)?.data ?? null
   return (
@@ -62,189 +54,124 @@ function diaSugerido(dias: readonly Dia[], hoje: string, mes: string): string | 
   )
 }
 
-export function PaginaEnvioDiario(): ReactNode {
-  const { obra } = useCurrentScope()
-  const role = useAuthStore((s) => s.profile?.role ?? null)
-  const hoje = hojeLocal()
-  const [mes, setMes] = useState(() => mesDoDia(hoje))
-  const [escolhido, setEscolhido] = useState<string | null>(null)
-  const [conectorAberto, setConectorAberto] = useState(false)
-
-  const status = useStatusDiarioObra({ obraId: obra?.id })
-  const ligada = !!status.data?.conectada && !!status.data.vinculo?.ativo
-  const diarios = useDiariosDoMes(obra?.id, mes)
-  const lancamentos = useLancamentosDoMes(obra?.id, mes, true)
-  const dias = useMemo(
-    () => diasComSituacao(mes, diarios.data ?? [], lancamentos.data ?? new Map(), hoje),
-    [mes, diarios.data, lancamentos.data, hoje]
-  )
-  const dia = escolhido ?? (diarios.isLoading ? null : diaSugerido(dias, hoje, mes))
-  const previa = usePreviaDiarioObra(obra?.id, dia, ligada)
-
-  if (!obra) return null
-  const conector = resumoDoConector(status.data)
+/** Os números do mês no envio: prontos (aprovados que não foram), enviados e a aprovar. */
+export function IndicadoresEnvio({
+  dias,
+  carregando,
+  carregandoLancamentos
+}: {
+  dias: readonly Dia[]
+  carregando: boolean
+  carregandoLancamentos: boolean
+}): ReactNode {
   const prontos = dias.filter((d) => d.situacao === 'aprovado').length
   const enviados = dias.filter((d) => d.situacao === 'enviado').length
   const semEnvio = dias.filter(
     (d) =>
       !d.futuro && (d.situacao === 'rascunho' || (d.situacao === 'sem_diario' && d.lancamentos > 0))
   ).length
-
-  const escolher = (d: string): void => {
-    setEscolhido(d)
-    if (!window.matchMedia('(min-width: 1280px)').matches)
-      requestAnimationFrame(() =>
-        document
-          .querySelector('[data-envio-dia]')
-          ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-      )
-  }
-  const irMes = (n: number): void => {
-    const novo = somarMes(mes, n)
-    setMes(novo)
-    setEscolhido(null)
-  }
-
   return (
-    <div className="flex h-full flex-col">
-      <PageHeader
-        title="Envio ao diário"
-        subtitle="O relatório de cada dia como vai ao sistema de diário de obra: confira e aprove para gravar lá."
-        actions={
-          <>
-            <Button size="sm" variant="secondary" onClick={() => setConectorAberto(true)}>
-              <BookCheck size={12} /> Sistema de diário
-              <Badge variant={conector.tom} className="ml-1">
-                {conector.texto}
-              </Badge>
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => navigateActiveTab('/acompanhamento/conserva/diario')}
-            >
-              <NotebookPen size={12} /> Diário da obra
-            </Button>
-          </>
-        }
+    <>
+      <Indicador
+        rotulo="Prontos"
+        titulo="Diários aprovados que ainda não foram ao sistema de diário"
+        valor={<span className="tabular">{prontos}</span>}
+        tom={prontos ? 'warn' : 'neutro'}
+        tamanho="sm"
+        carregando={carregando}
       />
-      <div className="flex-1 overflow-auto p-5">
-        <div className="grid gap-5 xl:grid-cols-[minmax(340px,400px)_minmax(0,1fr)]">
-          <div className="min-w-0 space-y-3 xl:sticky xl:top-0 xl:self-start">
-            <NavegacaoMes mes={mes} hoje={hoje} aoIr={irMes} />
-            <FaixaIndicadores rotulo="Envio do mês" className="grid-cols-3">
-              <Indicador
-                rotulo="Prontos"
-                titulo="Diários aprovados que ainda não foram ao sistema de diário"
-                valor={<span className="tabular">{prontos}</span>}
-                tom={prontos ? 'warn' : 'neutro'}
-                tamanho="sm"
-                carregando={diarios.isLoading}
-              />
-              <Indicador
-                rotulo="Enviados"
-                valor={<span className="tabular">{enviados}</span>}
-                tom={enviados ? 'success' : 'neutro'}
-                tamanho="sm"
-                carregando={diarios.isLoading}
-              />
-              <Indicador
-                rotulo="A aprovar"
-                titulo="Dias com lançamento ou diário em rascunho, ainda sem aprovação"
-                valor={<span className="tabular">{semEnvio}</span>}
-                tamanho="sm"
-                carregando={diarios.isLoading || lancamentos.isLoading}
-              />
-            </FaixaIndicadores>
-            <EstadoConsulta
-              consulta={{
-                isLoading: diarios.isLoading || lancamentos.isLoading,
-                error: diarios.error ?? lancamentos.error,
-                refetch: () => {
-                  void diarios.refetch()
-                  void lancamentos.refetch()
-                }
-              }}
-              oQue="os diários do mês"
-            >
-              <CalendarioMes
-                mes={mes}
-                dias={dias}
-                selecionado={dia}
-                comLancamentos
-                aoEscolher={escolher}
-              />
-            </EstadoConsulta>
-            <LegendaMes comLancamentos comEnviados={enviados > 0} />
-          </div>
+      <Indicador
+        rotulo="Enviados"
+        valor={<span className="tabular">{enviados}</span>}
+        tom={enviados ? 'success' : 'neutro'}
+        tamanho="sm"
+        carregando={carregando}
+      />
+      <Indicador
+        rotulo="A aprovar"
+        titulo="Dias com lançamento ou diário em rascunho, ainda sem aprovação"
+        valor={<span className="tabular">{semEnvio}</span>}
+        tamanho="sm"
+        carregando={carregando || carregandoLancamentos}
+      />
+    </>
+  )
+}
 
-          <div className="min-w-0" data-envio-dia>
-            {status.isLoading ? (
-              <Carregando texto="Conferindo o sistema de diário…" />
-            ) : status.error ? (
-              <ErroConsulta
-                erro={status.error}
-                oQue="a situação do sistema de diário"
-                aoTentar={() => void status.refetch()}
-              />
-            ) : !status.data?.conectada ? (
-              <Vazio
-                className="rounded border border-dashed border-border-strong bg-bg-panel px-4"
-                acao={
-                  role === 'god' || role === 'adm' ? (
-                    <Button size="sm" onClick={() => navigateActiveTab('/gerencial/integracoes')}>
-                      Abrir Integrações
-                    </Button>
-                  ) : null
-                }
-              >
-                A empresa ainda não conectou a conta do sistema de diário de obra. Quem administra a
-                empresa conecta em Gerencial › Integrações, com o e-mail e a senha de lá.
-              </Vazio>
-            ) : !status.data.vinculo?.ativo ? (
-              <Vazio
-                className="rounded border border-dashed border-border-strong bg-bg-panel px-4"
-                acao={
-                  <Button size="sm" onClick={() => setConectorAberto(true)}>
-                    Ligar a obra
-                  </Button>
-                }
-              >
-                Esta obra ainda não está ligada a uma obra do sistema de diário. Escolha a empresa e
-                a obra de lá que recebem os relatórios.
-              </Vazio>
-            ) : !dia ? (
-              <Vazio className="rounded border border-dashed border-border-strong bg-bg-panel px-4">
-                Escolha um dia do mês para ver o relatório que vai ao sistema de diário.
-              </Vazio>
-            ) : (
-              <EstadoConsulta consulta={previa} oQue="o relatório do dia">
-                {previa.data ? (
-                  <EnvioDoDia
-                    key={dia}
-                    obraId={obra.id}
-                    previa={previa.data}
-                    aoEnviar={setEscolhido}
-                  />
-                ) : null}
-              </EstadoConsulta>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {conectorAberto ? (
-        <ConectorDiarioDialog
-          obraId={obra.id}
-          status={status.data}
-          carregando={status.isLoading}
-          erro={status.error}
-          podeAbrirIntegracoes={role === 'god' || role === 'adm'}
-          aoTentar={() => void status.refetch()}
-          aoFechar={() => setConectorAberto(false)}
-        />
+/**
+ * O envio do dia: confere se a empresa conectou a conta e se a obra está ligada a uma obra de lá; com tudo pronto,
+ * mostra o relatório do dia e o botão de envio.
+ */
+export function PainelEnvio({
+  obraId,
+  dia,
+  status,
+  podeAbrirIntegracoes,
+  aoLigar,
+  aoFixarDia
+}: {
+  obraId: string
+  dia: string | null
+  status: ReturnType<typeof useStatusDiarioObra>
+  podeAbrirIntegracoes: boolean
+  /** abre a janela do sistema de diário (ligar a obra) */
+  aoLigar: () => void
+  /** fixa o dia na tela (o sugerido muda quando a lista do mês recarrega depois do envio) */
+  aoFixarDia: (dia: string) => void
+}): ReactNode {
+  const ligada = !!status.data?.conectada && !!status.data.vinculo?.ativo
+  const previa = usePreviaDiarioObra(obraId, dia, ligada)
+  if (status.isLoading) return <Carregando texto="Conferindo o sistema de diário…" />
+  if (status.error)
+    return (
+      <ErroConsulta
+        erro={status.error}
+        oQue="a situação do sistema de diário"
+        aoTentar={() => void status.refetch()}
+      />
+    )
+  if (!status.data?.conectada)
+    return (
+      <Vazio
+        className="rounded border border-dashed border-border-strong bg-bg-panel px-4"
+        acao={
+          podeAbrirIntegracoes ? (
+            <Button size="sm" onClick={() => navigateActiveTab('/gerencial/integracoes')}>
+              Abrir Integrações
+            </Button>
+          ) : null
+        }
+      >
+        A empresa ainda não conectou a conta do sistema de diário de obra. Quem administra a empresa
+        conecta em Gerencial › Integrações, com o e-mail e a senha de lá.
+      </Vazio>
+    )
+  if (!status.data.vinculo?.ativo)
+    return (
+      <Vazio
+        className="rounded border border-dashed border-border-strong bg-bg-panel px-4"
+        acao={
+          <Button size="sm" onClick={aoLigar}>
+            Ligar a obra
+          </Button>
+        }
+      >
+        Esta obra ainda não está ligada a uma obra do sistema de diário. Escolha a empresa e a obra
+        de lá que recebem os relatórios.
+      </Vazio>
+    )
+  if (!dia)
+    return (
+      <Vazio className="rounded border border-dashed border-border-strong bg-bg-panel px-4">
+        Escolha um dia do mês para ver o relatório que vai ao sistema de diário.
+      </Vazio>
+    )
+  return (
+    <EstadoConsulta consulta={previa} oQue="o relatório do dia">
+      {previa.data ? (
+        <EnvioDoDia key={dia} obraId={obraId} previa={previa.data} aoEnviar={aoFixarDia} />
       ) : null}
-    </div>
+    </EstadoConsulta>
   )
 }
 
@@ -254,7 +181,7 @@ function motivoSemEnvio(p: DiarioPreviaApp): string | null {
   if (p.data > hojeLocal()) return 'Dia futuro: o diário ainda não pode ser enviado.'
   const r = p.relatorio
   if (!p.diario && !r.atividades.length)
-    return 'O dia não tem lançamento nem diário salvo: faça o diário do dia no Diário da obra antes.'
+    return 'O dia não tem lançamento nem diário salvo: faça o diário do dia na aba Diário do dia antes.'
   const jaCriado =
     p.externo.relatorios_do_dia.some((x) => x.deste_diario) || !!p.diario?.externo?.id
   if (!jaCriado && !p.externo.modelo && !p.externo.relatorios_do_dia.length)
@@ -378,7 +305,11 @@ function EnvioDoDia({
               onClick={() => void enviar()}
             >
               <Send size={12} />{' '}
-              {ocupado ? (faltam ? `Enviando as fotos… faltam ${faltam}` : 'Enviando…') : rotuloEnvio}
+              {ocupado
+                ? faltam
+                  ? `Enviando as fotos… faltam ${faltam}`
+                  : 'Enviando…'
+                : rotuloEnvio}
             </Button>
           )
         }
@@ -573,9 +504,7 @@ function FotosForaDoDiario({
                   alt={f.legenda_sugerida ?? `Foto ${i + 1} fora do diário`}
                   loading="lazy"
                   className="h-full w-full object-cover"
-                  onError={() =>
-                    setSemMiniatura((s) => new Set(s).add(f.storage_key as string))
-                  }
+                  onError={() => setSemMiniatura((s) => new Set(s).add(f.storage_key as string))}
                 />
               ) : (
                 <span className="flex h-full items-center justify-center text-text-dim">

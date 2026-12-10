@@ -315,10 +315,6 @@ O lançamento veio do aplicativo sem a posição do celular, ou o km lançado es
 
 A obra não está na modalidade conserva, ou a conserva não está habilitada para a empresa. O administrador muda a modalidade em Gerencial › Obras › Editar dados (seção 10.2).
 
-### Não consigo alterar um lançamento da conserva: o sistema diz que a medição está fechada.
-
-O lançamento é de um contrato com a medição fechada no período. Quem edita o orçamento reabre a última medição fechada em Conserva › Medição, corrige e fecha de novo (seção 10.11).
-
 ### O apontador não vê a programação nem as demandas no aplicativo.
 
 O aplicativo mostra o cartão **Programação** só quando a semana atual ou a próxima têm itens, e o cartão **Demandas** só quando a obra tem tipos de demanda ou itens. Confira a programação em Conserva › Programação e os tipos em Conserva › Cadastro (seções 10.7 e 10.8), e peça ao apontador para abrir o aplicativo com internet.
@@ -336,7 +332,6 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Aditivo | Alteração formal da planilha de venda do contrato: quantidades, exclusões e itens novos. |
 | Agrupar | Ligar receitas da planilha orçamentária a um serviço. |
 | Área | Local da obra sem estaqueamento, como uma obra de arte ou um pátio. |
-| Boletim de medição | O resultado da medição de um contrato de conserva num período: por serviço, a quantidade, o preço vigente e o valor do período, do anterior e do acumulado. |
 | Composição | Receita de custo de um serviço: recursos, consumos e produção da equipe por dia. |
 | Conserva | Obra de contrato recorrente de manutenção de rodovias, sem cronograma: a produção é lançada por frente de serviço, com o km e o lado. |
 | Controle | Modo do plano travado: mostra o executado e o término previsto a partir da produção lançada. |
@@ -362,7 +357,7 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Linha de base | Plano travado e aprovado, referência do previsto. |
 | Linha de base vigente | A linha de base em uso pelo acompanhamento. |
 | Marco de km | Ponto do traçado de uma rodovia com o km dele. Com os marcos, o aplicativo de campo calcula o km pela posição do celular. |
-| Medição | Apuração do valor executado num período: por item da planilha de venda, na obra com orçamento; por serviço, com o preço vigente do contrato, na obra de conserva. |
+| Medição | Apuração do valor executado num período, por item da planilha de venda. |
 | Memória de quantidades | A área de cada faixa de km em cada lado da rodovia, como a área roçável. É a base do % coberto no mapa da rodovia. |
 | Mês da obra | Contagem dos meses do indireto mês a mês: o Mês 1 é o mês do calendário da data de início do plano, e os seguintes vêm em ordem (Mês 1 · nov/26, Mês 2 · dez/26…). |
 | Parametrização | Configuração de como cada serviço é lançado em campo. |

@@ -10,6 +10,8 @@ import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { moduleKeyForLocation, useActiveLocation, useTabsStore } from '@/stores/tabs-store'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { useResumoAlertas } from '@/features/acompanhamento/hooks/alertas'
+import { useModalidadeDoEscopo } from '@/features/conserva/modalidade'
+import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
 import { moduloVisivel, visibleFor, type ModuleConfig } from '@/types/module'
 import { cn } from '@/lib/utils'
 
@@ -54,10 +56,14 @@ export function BarraModulos(): ReactNode {
   const tabs = useTabsStore((s) => s.tabs)
   const { obraId } = useCurrentScope()
   const alertas = useResumoAlertas(obraId, role !== 'cliente')
+  const capacidades = useCapacidadesDoEscopo()
+  const modalidade = useModalidadeDoEscopo()
 
   const porChave = new Map<string, ModuleConfig>([
     [MODULO_INICIO.key, MODULO_INICIO],
-    ...MODULES.filter((m) => moduloVisivel(m, role, permissoes)).map((m) => [m.key, m] as const)
+    ...MODULES.filter((m) => moduloVisivel(m, role, permissoes, modalidade)).map(
+      (m) => [m.key, m] as const
+    )
   ])
   const grupos = GRUPOS_BARRA.map((g) => ({
     ...g,
@@ -70,7 +76,7 @@ export function BarraModulos(): ReactNode {
     const aba = tabs.find((t) => t.moduleKey === m.key)
     if (aba) return aba.location
     const primeira = visibleFor(m.sections, role).flatMap((s) =>
-      visibleFor(s.items, role, null, null, permissoes)
+      visibleFor(s.items, role, capacidades, modalidade, permissoes)
     )[0]
     return primeira?.route ?? m.routePrefix
   }

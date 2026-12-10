@@ -222,17 +222,9 @@ const AcompanhamentoConservaDiarioPage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/diario'),
   'AcompanhamentoConservaDiarioPage'
 )
-const AcompanhamentoConservaDiarioEnvioPage = lazyRouteComponent(
-  () => import('@/app/routes/acompanhamento/diario'),
-  'AcompanhamentoConservaDiarioEnvioPage'
-)
 const AcompanhamentoConservaMapaPage = lazyRouteComponent(
-  () => import('@/app/routes/acompanhamento/conserva-mapa-medicao'),
+  () => import('@/app/routes/acompanhamento/conserva-mapa'),
   'AcompanhamentoConservaMapaPage'
-)
-const AcompanhamentoConservaMedicaoPage = lazyRouteComponent(
-  () => import('@/app/routes/acompanhamento/conserva-mapa-medicao'),
-  'AcompanhamentoConservaMedicaoPage'
 )
 const AcompanhamentoTransportePage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/transporte'),
@@ -614,9 +606,12 @@ function buildRouteTree() {
       component: AcompanhamentoConservaDiarioPage
     }),
     createRoute({
+      // o envio virou uma aba do Diário: o endereço antigo abre nela
       getParentRoute: () => acompanhamentoLayout,
       path: 'conserva/diario/envio',
-      component: AcompanhamentoConservaDiarioEnvioPage
+      beforeLoad: () => {
+        throw redirect({ to: '/acompanhamento/conserva/diario', search: { aba: 'envio' } as never })
+      }
     }),
     createRoute({
       getParentRoute: () => acompanhamentoLayout,
@@ -624,9 +619,12 @@ function buildRouteTree() {
       component: AcompanhamentoConservaMapaPage
     }),
     createRoute({
+      // a medição da conserva saiu do sistema: o endereço antigo abre nos lançamentos
       getParentRoute: () => acompanhamentoLayout,
       path: 'conserva/medicao',
-      component: AcompanhamentoConservaMedicaoPage
+      beforeLoad: () => {
+        throw redirect({ to: '/acompanhamento/conserva' })
+      }
     })
   ])
 

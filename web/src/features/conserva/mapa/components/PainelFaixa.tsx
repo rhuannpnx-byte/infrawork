@@ -16,7 +16,7 @@ import { dataBR } from '@/lib/format/local-date'
 import { kmDaPosicao, type NumeracaoLocal } from '@/lib/xlsx/conserva/layouts'
 import { contar } from '@/lib/rotulos'
 import type { Lado } from '@/types/conserva'
-import type { ConservaMapa, ConservaMapaFaixa } from '@/types/conserva-medicao'
+import type { ConservaMapa, ConservaMapaFaixa } from '@/types/conserva-mapa'
 import { textoFaixa, textoQuantidades } from '../escala'
 import { useLancamentosDaFaixa, type LancamentoDaFaixa } from '../hooks'
 

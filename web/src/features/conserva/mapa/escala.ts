@@ -11,7 +11,7 @@
 import { formatNumber } from '@/lib/format'
 import { dataBR } from '@/lib/format/local-date'
 import { contar } from '@/lib/rotulos'
-import type { ConservaMapaCelula, ConservaMapaFaixa } from '@/types/conserva-medicao'
+import type { ConservaMapaCelula, ConservaMapaFaixa } from '@/types/conserva-mapa'
 
 export type VerPor = 'ciclo' | 'cobertura' | 'lancamentos' | 'quantidade'
 

@@ -102,13 +102,6 @@ export type ContratoInput = Partial<
     | 'vigencia_fim'
     | 'ativo'
     | 'ordem'
-    | 'forma_medicao'
-    | 'bdi_materiais'
-    | 'peso_sabado'
-    | 'peso_domingo'
-    | 'peso_feriado'
-    | 'medicao_numero_inicial'
-    | 'rateio_municipio'
   >
 > & { id?: string; obra_id: string }
 

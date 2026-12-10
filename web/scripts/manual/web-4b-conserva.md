@@ -10,7 +10,7 @@ Por isso a obra de conserva trabalha de um jeito próprio:
 - no aplicativo de campo, o km vem da posição do celular, calculado pelos **marcos de km** da rodovia, inclusive sem internet;
 - a produção de cada contrato sai numa planilha com uma aba por frente, e a mesma planilha pode ser importada;
 - os pedidos do cliente chegam como **demandas**, com prazo, e são atendidos pelo campo com a foto da correção;
-- a semana de cada frente vai ao cliente na **programação semanal**, o dia vira o **diário de obra** e o mês vira a **medição** do contrato.
+- a semana de cada frente vai ao cliente na **programação semanal**, e o dia vira o **diário de obra**.
 
 :::nota
 A conserva é habilitada por empresa, pelo suporte do InfraWork. Sem ela, a opção de modalidade não aparece na obra e as telas deste capítulo mostram **Conserva não habilitada**.
@@ -26,7 +26,7 @@ A conserva é habilitada por empresa, pelo suporte do InfraWork. Sem ela, a opç
 6. **Demandas.** Cadastre os tipos de demanda, registre ou importe os pedidos do cliente e acompanhe os prazos; o campo atende pelo aplicativo (seção 10.7).
 7. **Semana.** Monte a programação de cada semana, marque como enviada e confira o programado × executado (seção 10.8).
 8. **Diário.** Monte e aprove o diário de obra de cada dia (seção 10.9).
-9. **Mapa e medição.** Acompanhe a cobertura no mapa da rodovia (seção 10.10) e feche a medição de cada contrato com os preços vigentes (seção 10.11).
+9. **Mapa da rodovia.** Acompanhe a cobertura e a repetição do serviço ao longo de cada rodovia (seção 10.10).
 
 A página **Cadastro** tem ao lado o quadro **O que falta para lançar**, com as etapas da obra de conserva: contratos e frentes de serviço, serviços e forma de medir, equipes, locais com eixo e lados, equipamentos, tipos de demanda, apontadores e produção lançada. Cada etapa diz o que falta e leva à tela onde se resolve, pelo botão [[Resolver]].
 
@@ -40,7 +40,7 @@ A modalidade é definida pelo administrador, nos dados da obra:
 
 ![Modalidade da obra nos dados da obra](conserva-modalidade.jpg)
 
-Com a obra em conserva, o menu do Acompanhamento ganha o grupo **Conserva**, com as páginas **Lançamentos**, **Demandas**, **Programação**, **Diário**, **Mapa da rodovia**, **Medição** e **Cadastro**. As demais páginas do sistema continuam disponíveis, como Produção, Fotos e mapa e Equipes e encarregados.
+Com a obra em conserva, o menu mostra só o que ela usa. O Orçamento sai do menu. O Planejamento fica com **Locais** e **Calendário**. O Acompanhamento ganha o grupo **Conserva**, com as páginas **Lançamentos**, **Demandas**, **Programação**, **Diário**, **Mapa da rodovia**, **Fotos e mapa**, **Alertas** e **Cadastro**, e mantém **Equipes e encarregados** em Administração. Ao abrir o Acompanhamento, a obra de conserva abre em **Lançamentos**.
 
 ## Rodovias: lados e marcos de km
 
@@ -72,7 +72,7 @@ Os marcos precisam do traçado do eixo. Sem o mapa vinculado, a janela pede para
 
 ## Cadastro da conserva
 
-Em **Acompanhamento › Conserva › Cadastro** ficam os contratos e os preços de cada um, as frentes de serviço, os serviços, os equipamentos, a memória de quantidades e os tipos de demanda da obra. O administrador e o engenheiro alteram o cadastro; o apoio só consulta. O botão [[Locais (rodovias, lados e marcos)]] leva à página de locais.
+Em **Acompanhamento › Conserva › Cadastro** ficam os contratos, as frentes de serviço, os serviços, os equipamentos, a memória de quantidades e os tipos de demanda da obra. O administrador e o engenheiro alteram o cadastro; o apoio só consulta. O botão [[Locais (rodovias, lados e marcos)]] leva à página de locais.
 
 ![Cadastro da conserva: contratos, frentes de serviço e serviços](conserva-cadastro.jpg)
 
@@ -146,11 +146,10 @@ Os equipamentos são os veículos da frota da empresa (cadastrados em **Gerencia
 
 Na frente que lança por equipamento, o equipamento é obrigatório no lançamento, e a equipe dele, com o encarregado da equipe, entra no lançamento sozinha.
 
-### Preços, memória e tipos de demanda
+### Memória e tipos de demanda
 
 As outras seções do cadastro são explicadas junto com as páginas que as usam:
 
-- **Preços do contrato:** o preço unitário de cada serviço, com a vigência, usado na medição (seção 10.11);
 - **Memória de quantidades** e **Meta por dia das frentes:** a área de cada km e lado da rodovia e a produção esperada por dia, usadas no mapa da rodovia (seção 10.10);
 - **Tipos de demanda:** os tipos de pedido do cliente, com o prazo padrão (seção 10.7).
 
@@ -453,7 +452,7 @@ A empresa que também registra o diário num sistema externo de diário de obra 
 
 1. O administrador conecta a empresa em **Gerencial › Integrações**, com o token gerado no sistema externo (seção 6.6).
 2. Na página do diário, quem planeja a obra usa o botão **Sistema de diário** para ligar a obra do InfraWork à obra correspondente de lá e conferir os relatórios de lá.
-3. No diário aprovado, o botão [[Enviar ao sistema de diário]] manda o diário para lá. O envio só fica disponível quando o sistema externo aceita a gravação para a conexão da empresa, e cada tentativa fica registrada no diário.
+3. A página ganha a aba **Envio ao diário**, ao lado de **Diário do dia**. O mês e o dia escolhido valem para as duas abas. Nela, o dia aparece como vai ficar no sistema externo, com os indicadores do mês (**Prontos**, **Enviados** e **A aprovar**). O botão de envio aprova o diário do dia, se ainda estiver em rascunho, e o grava lá. No diário aprovado, o botão [[Enviar ao sistema de diário]] faz o mesmo. O envio só fica disponível quando o sistema externo aceita a gravação para a conexão da empresa, e cada tentativa fica registrada no diário.
 
 Os diários continuam no InfraWork com ou sem a conexão.
 
@@ -506,65 +505,3 @@ Para carregar a memória, clique em [[Importar memória]] e em [[Escolher planil
 Cada linha vira a faixa do km dela até o km da linha seguinte. O que fica fora do local não entra, e a faixa que passa do fim do local é cortada, com a área reduzida na mesma proporção. Importar de novo troca a memória do local. Clique em [[Gravar memória]].
 
 A **meta por dia** de cada frente, por lado, também pode ser editada no lápis de **Meta por dia das frentes**, na unidade da forma de medir: m² nos serviços por área, metros nos por extensão.
-
-## Preços e medição do contrato
-
-A **medição** apura o valor executado de um contrato num período: a quantidade de cada serviço, vezes o preço vigente na data de cada lançamento. O resultado é o **boletim de medição**.
-
-### Preços do contrato
-
-Os preços ficam em **Conserva › Cadastro › Preços do contrato**, por contrato:
-
-1. Escolha o contrato e clique em [[Novo preço]].
-2. Escolha o **Serviço** e informe o **Preço unitário (R$)**.
-3. Em **Vigência a partir de**, informe a data em que o preço passa a valer. Vazio, o preço vale desde sempre.
-4. Clique em [[Salvar]].
-
-![Preços do contrato, com a vigência](conserva-precos.jpg)
-
-Para um reajuste, inclua o preço novo com a vigência nova: o anterior continua valendo até a véspera. Cada serviço tem um preço por vigência, maior que zero. A seção avisa os serviços que estão **sem preço ativo** no contrato.
-
-### O boletim
-
-A página **Acompanhamento › Conserva › Medição** mostra, por contrato, a lista das medições (número, período, situação, total, quem fechou e quando) e o boletim da medição escolhida.
-
-![Boletim da medição: período, anterior e acumulado por serviço](conserva-medicao.jpg)
-
-- Os lançamentos do contrato são os das frentes dele, dentro da vigência do contrato. O lançamento sem frente entra quando todas as frentes do serviço são do contrato.
-- Cada lançamento usa o preço vigente na data dele. Quando o preço muda no período, o boletim mostra cada faixa de preço usada.
-- Por serviço: a unidade, o preço, a quantidade e o valor do **período**, o **anterior** (tudo antes do período) e o **acumulado**.
-- A quantidade fica na unidade de cada serviço; só os valores em reais somam entre serviços.
-- **Serviços sem preço:** o serviço sem preço, ou com lançamento antes da primeira vigência, aparece com a quantidade e sem o valor.
-
-### Nova medição
-
-1. Clique em [[Nova medição]].
-2. Informe o período em **De** e **Até**. O número é o seguinte do contrato, e o período não pode cruzar o de outra medição do mesmo contrato. A prévia mostra o valor e o número de lançamentos.
-3. Se quiser, escreva a **Observação** e clique em [[Criar medição]].
-
-A medição aberta é recalculada cada vez que é aberta. [[Período]] muda as datas, e [[Excluir]] apaga a medição aberta.
-
-### Fechar e reabrir
-
-[[Fechar]] grava o retrato da medição: os itens, os totais e o contrato. Só fecha a medição com o período já terminado e sem outra medição aberta antes dela no mesmo contrato. Depois de fechada:
-
-- os lançamentos do contrato com data no período não podem ser incluídos, alterados (nem a observação) ou excluídos;
-- os preços que a medição usou não mudam;
-- a frente com lançamento no período não troca de contrato nem é excluída, a vigência do contrato não muda de modo a alterar o que entrou, e o contrato não é excluído.
-
-Para corrigir, clique em [[Reabrir]], que destrava a última medição fechada do contrato. Fechar de novo refaz o retrato.
-
-:::nota
-Na obra que recebe lançamentos de um sistema externo, a leitura automática não é bloqueada pela medição fechada. Se ela mudar um lançamento do período, a medição aparece como **Alterada depois do fechamento**, e [[Ver as alterações]] lista o que mudou. O boletim continua sendo o do fechamento.
-:::
-
-### Exportar o boletim
-
-[[Boletim]] gera:
-
-- **Planilha (.xlsx):** a aba **Boletim** e uma aba de memória por serviço, com os lançamentos do período, o preço da data e o valor. A medição fechada sai do retrato do fechamento.
-- **PDF (imprimir):** o boletim em A4 paisagem, com o cabeçalho da obra e do contrato, a tabela por serviço, o total em reais, os avisos e os campos de assinatura.
-
-### O que o cliente vê
-
-O cliente da obra abre **Conserva › Medição** e vê só as medições fechadas, com o boletim em planilha e em PDF. A planilha dele sai sem as abas de memória.

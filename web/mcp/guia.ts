@@ -13,8 +13,8 @@ de erro do banco explicam a regra violada — repasse-as ao usuário em vez de t
   Acompanhamento) e apontador (lança pelo app) não se configuram.
 - **quem_sou** devolve os níveis (permissoes). Módulo em "nenhum": as ferramentas dele recusam. Em "ver": só
   consulta; a gravação o banco recusa. "lancar": lança produção, viagens, fotos e o diário, e altera só o que lançou;
-  "editar": altera tudo, programa a semana, cadastra demandas, aprova o diário e mede a conserva.
-- Telas do Acompanhamento (programação, demandas, diário, medição e cadastros da conserva, estoque, transporte,
+  "editar": altera tudo, programa a semana, cadastra demandas e aprova e envia o diário.
+- Telas do Acompanhamento (programação, demandas, diário e cadastros da conserva, estoque, transporte,
   vínculo com o SIGA) seguem o nível do Acompanhamento, não o do Planejamento ou do Orçamento. Equipes e
   encarregados aceitam o editor do Planejamento ou do Acompanhamento.
 - "nenhum" não é sigilo: o Acompanhamento em R$ continua lendo valores do orçamento.
@@ -64,10 +64,10 @@ Obra de conserva (contrato recorrente) segue outra ordem: obras.criar → obras.
 rodovias, com lados, traçado e marcos de km) → equipes → frota e conserva.equipamento_salvar → conserva
 (contratos, serviços com a forma de medir, frentes e os serviços de cada uma) → producao → demandas (os tipos de
 demanda do cliente e os pedidos com prazo) → programacao (a semana de cada frente, com o programado × executado) →
-conserva.memoria_salvar (a área de cada km e lado), conserva.mapa, conserva.precos_salvar e as medições do contrato.
-Contrato medido por disponibilidade (equipes à disposição com preço por mês): conserva.contrato_salvar com
-forma_medicao "disponibilidade" → conserva.bm_importar (o boletim do cliente carrega itens, orçamento, presença e a
-medição do mês) ou conserva.itens_medicao_salvar → presença do mês (presenca_preencher e presenca_salvar) → medição.
+conserva.memoria_salvar (a área de cada km e lado) e conserva.mapa → diario (o relatório de cada dia, aprovado e, com
+o conector, enviado ao sistema de diário). A obra de conserva não tem orçamento, plano nem medição no InfraWork: o web
+mostra a ela só o que ela usa (Conserva, Locais e Calendário do Planejamento, Equipes e encarregados e, com o SIGA,
+o vínculo e os lançamentos de lá).
 
 ## Regras do domínio
 - **Cadeia viva**: o custo de cada serviço do orçamento vem ao vivo da composição; mudar preço de recurso ou
@@ -291,52 +291,10 @@ medição do mês) ou conserva.itens_medicao_salvar → presença do mês (prese
   Lançamento sem frente (o que veio do SIGA) conta na frente única do serviço; sem lado, no grupo "sem lado". Para a
   **reincidência dos remendos**, filtre a frente dos remendos e use ordem_faixas "lancamentos": os km com mais
   lançamentos e toneladas. Em local longo, recorte com km_inicial/km_final ou peça faixas "com_lancamento".
-- **Preços e medição do contrato** (conserva.precos*, conserva.medicao*): preço unitário por serviço no contrato com
-  vigência (vazia = desde sempre; único por serviço e vigência; maior que zero). Na medição cada lançamento usa o preço
-  vigente na data dele (o de maior vigência até a data). Os lançamentos do contrato são os das frentes dele (sem frente,
-  os do serviço cujas frentes são todas do contrato), dentro da vigência do contrato; quantidade = a do lançamento na
-  unidade do serviço. conserva.medicao (não grava) dá, por serviço: quantidade, lançamentos e valor do período (com as
-  faixas de preço usadas), o anterior (tudo antes do período), o acumulado (anterior + período) e o aviso: sem_preco
-  (nenhum preço ativo) ou lancamentos_sem_preco (lançamento antes da primeira vigência) — a quantidade aparece, o valor
-  não; só os valores (R$) somam entre serviços. A medição gravada tem número sequencial por contrato, período que não
-  cruza o de outra do mesmo contrato e é aberta ou fechada. medicao_salvar sem periodo_inicio começa no dia seguinte à
-  última. **Fechar** (medicao_fechar, mostre a prévia antes) exige o período terminado e nenhuma medição aberta do
-  contrato antes dela; grava o retrato (itens, totais, contrato) e **trava**: incluir, alterar (até a observação) ou
-  excluir lançamento do contrato com data no período é recusado, assim como mudar o preço que ela usou, excluir ou
-  trocar o contrato de uma frente com lançamento nela, mudar a vigência do contrato de modo que mude o que entrou e
-  excluir o contrato. A leitura automática do SIGA não é recusada: a medição fica "alterada depois do fechamento"
-  (alterada_em e a lista do que mudou). **Reabrir** (só a última fechada do contrato) destrava; fechar de novo refaz o
-  retrato e limpa a marca. Lê preços e medição a equipe interna da obra (não o apontador); o cliente da obra vê só as
-  medições fechadas. Preços, medição e memória são gravados pelo editor do Acompanhamento. O
-  **boletim de medição** em planilha sai por conserva.medicao_xlsx (aba Boletim + uma aba de memória por serviço com os
-  lançamentos do período, o preço da data e o valor; a fechada sai do retrato) — o mesmo arquivo de Conserva › Medição
-  no web, onde também sai o PDF. No web: Conserva › Mapa da rodovia (o mapa, os pontos com mais repetição e os itens
-  de demanda pendentes agrupados pela distância), Conserva › Medição e, no Cadastro, os preços, a memória e a meta.
-- **Medição por disponibilidade** (obra_contrato.forma_medicao = "disponibilidade"; a padrão é "producao", a regra
-  acima). É uma capacidade da empresa (conserva_disponibilidade, ligada pelo suporte; a IA não liga): sem ela o
-  contrato não vira "por disponibilidade" e o painel do contrato, o medido no Início e o menu sem as telas do plano não
-  aparecem. O contrato é uma planilha de grupos (equipes) com itens (pessoa, equipamento, kit) de preço por mês, com até
-  6 casas (o exato do contrato; o orçamento da obra guarda a receita com 2 casas e o contratado segue os aditivos da
-  receita). **Presença** (contrato_presenca): quantos do item estavam à disposição em cada dia; o peso do dia é 1 no dia
-  útil, peso_sabado (1,5), peso_domingo (2) e peso_feriado (2) do contrato (sábado e domingo pelo dia da semana;
-  feriado = dia de semana sem trabalho no calendário da obra); peso próprio do dia na linha vence o do dia ("2 × 1,54").
-  **Quantidade do período** = Σ presença × peso ÷ dias úteis do período (segunda a sexta de trabalho; medicao_salvar
-  com dias_uteis substitui quando o cliente contar outro número); item por quantidade (modo "quantidade", km ou un) soma a
-  presença do período sem peso. Valor = quantidade × preço exato. Anterior = acumulado_inicial (o medido antes do
-  sistema) + medições fechadas. **Extras**: grupos extra (equipes à parte, sem contratado) na mesma regra, e materiais
-  (contrato_material: custo × (1 + bdi_materiais)); entram como EXTRA, fora do valor do contrato. Rateios: por projeto
-  (a apropriação de cada grupo) e por município (obra_contrato_rateio: percentual fixo, ou produção = a parte de cada
-  município é a proporção dos dias com lançamento no intervalo de km do local; o boletim importado pode trazer o rateio
-  informado da medição, que prevalece). Avisos (não bloqueiam): item ou contrato acima do contratado, medição depois do
-  fim da vigência. Numeração: a primeira medição do contrato no sistema recebe medicao_numero_inicial (continua a do
-  cliente). Fechar trava a presença e os materiais do período e, nos itens do contrato, o preço, o modo e o
-  medido antes do sistema (preço novo entra por reajuste ou aditivo no orçamento, ou reabra a medição). conserva.bm_importar lê o
-  boletim do cliente (Planilha, Memoria, Memoria extras, MATERIAIS, RATEIO): mostre a prévia (totais lidos × do
-  arquivo, avisos) antes de confirmar; acumulado_inicial só no primeiro boletim lançado. conserva.painel dá o painel dos
-  contratos (o Dashboard da obra de conserva no web): contratado, medido, saldo, prazo decorrido, média mensal e quantos
-  meses o saldo dura, a série das medições, a prévia do mês com a disponibilidade por grupo (medido nos dias úteis ÷
-  equipe completa), extras, a produção das equipes ligadas aos grupos (equipe_id) e os alertas. Com a capacidade, na
-  obra de conserva o menu esconde cronograma, curva S, valor agregado e previsto e realizado.
+- **Telas da conserva no web**: Conserva › Lançamentos, Demandas, Programação, Diário (com a aba Envio ao diário
+  quando a empresa tem o conector), Mapa da rodovia (o mapa, os pontos com mais repetição e os itens de demanda
+  pendentes agrupados pela distância), Fotos e mapa, Alertas e Cadastro (contratos, frentes, serviços, equipamentos, a
+  memória e a meta). Não há medição nem preço do contrato no sistema.
 - **Estoque** (ferramenta estoque): tanques de material betuminoso ou de combustível e depósitos da obra, cada um
   num ponto do mapa. Combustível (recurso do grupo COMBUSTIVEL) só em tanque; o depósito guarda material.
   O saldo do tanque é em litros; o do depósito, na unidade do material. A leitura que ajusta é o ponto de partida:

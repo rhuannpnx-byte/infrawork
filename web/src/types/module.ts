@@ -27,10 +27,10 @@ export interface ModuleNavItem {
   /** Só aparece quando a obra em uso tem uma destas modalidades (`obras.modalidade`). */
   modalidade?: ObraModalidade[]
   /**
-   * Some quando a empresa tem a capacidade e a obra em uso tem uma destas modalidades (ex.: com a conserva medida por
-   * disponibilidade, as telas do plano saem do menu da obra de conserva). Sem a capacidade, nada muda.
+   * Some quando a obra em uso tem uma destas modalidades: a obra de conserva não mostra o que ela não usa (orçamento,
+   * cronograma, produção por plano). Enquanto a modalidade carrega, o item aparece.
    */
-  ocultoPor?: { requer: Capacidade; modalidade: ObraModalidade[] }
+  ocultoNaModalidade?: ObraModalidade[]
   /**
    * Só aparece com este nível no módulo (Gerencial › Permissões): a tela que só serve a quem lança ou a quem edita.
    * Vale junto com `requiredRoles`.
@@ -59,6 +59,8 @@ export interface ModuleConfig {
   alerta?: 'alertas-da-obra'
   /** Fora do ar para todos: aparece apagado e sem clique. */
   desabilitado?: boolean
+  /** O módulo inteiro some quando a obra em uso tem uma destas modalidades (o Orçamento, na obra de conserva). */
+  ocultoNaModalidade?: ObraModalidade[]
   /**
    * Categoria do módulo no PrimaryRail. `engineering` (default) vai na parte
    * superior do rail; `system` vai na parte inferior (próximo a configurações).
@@ -75,7 +77,7 @@ export function visibleFor<
     requiredRoles?: Role[]
     requer?: Capacidade
     modalidade?: ObraModalidade[]
-    ocultoPor?: { requer: Capacidade; modalidade: ObraModalidade[] }
+    ocultoNaModalidade?: ObraModalidade[]
     nivelMinimo?: { modulo: ModuloPermissao; nivel: 'lancar' | 'editar' }
   }
 >(
@@ -91,12 +93,7 @@ export function visibleFor<
     (it) =>
       (!it.requer || capacidades?.[it.requer] === true) &&
       (!it.modalidade || (!!modalidade && it.modalidade.includes(modalidade))) &&
-      !(
-        it.ocultoPor &&
-        capacidades?.[it.ocultoPor.requer] === true &&
-        !!modalidade &&
-        it.ocultoPor.modalidade.includes(modalidade)
-      )
+      !(modalidade && it.ocultoNaModalidade?.includes(modalidade))
   )
   if (!role) return habilitados
   // sem os níveis da empresa (carregando), vale o padrão do perfil
@@ -119,14 +116,16 @@ export function moduloDaPermissao(chave: string): ModuloPermissao | null {
 /**
  * O módulo aparece para o usuário? O perfil precisa estar em `requiredRoles` (o que é do perfil, como o cliente só
  * no Acompanhamento) e o nível da empresa no módulo não pode ser "sem acesso". Sem papel (carregando), esconde o que
- * pede papel; sem os níveis, vale só o papel.
+ * pede papel; sem os níveis, vale só o papel. Com a modalidade da obra em uso, some o módulo que ela não usa.
  */
 export function moduloVisivel(
-  mod: { key: string; requiredRoles?: Role[] },
+  mod: { key: string; requiredRoles?: Role[]; ocultoNaModalidade?: ObraModalidade[] },
   role: Role | null,
-  permissoes?: Permissoes | null
+  permissoes?: Permissoes | null,
+  modalidade?: ObraModalidade | null
 ): boolean {
   if (mod.key === 'home') return true
+  if (modalidade && mod.ocultoNaModalidade?.includes(modalidade)) return false
   if (mod.requiredRoles && (!role || !mod.requiredRoles.includes(role))) return false
   const m = moduloDaPermissao(mod.key)
   return !m || !permissoes || nivelVe(permissoes[m])

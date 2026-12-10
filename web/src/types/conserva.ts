@@ -25,25 +25,9 @@ export interface ObraContrato {
   vigencia_fim: string | null
   ativo: boolean
   ordem: number
-  /** producao = lançamentos × preço do serviço (0085); disponibilidade = presença diária de cada item (0087) */
-  forma_medicao: FormaMedicao
-  /** a etapa do orçamento com a planilha do contrato */
-  etapa_id: string | null
-  /** BDI dos materiais (0,6523 = 65,23%) */
-  bdi_materiais: number
-  peso_sabado: number
-  peso_domingo: number
-  peso_feriado: number
-  /** o número da primeira medição feita no sistema */
-  medicao_numero_inicial: number
-  /** percentual = os percentuais fixos; producao = pelos lançamentos nas faixas de km de cada município */
-  rateio_municipio: RateioMunicipioModo
   created_at: string
   updated_at: string
 }
-
-export type FormaMedicao = 'producao' | 'disponibilidade'
-export type RateioMunicipioModo = 'percentual' | 'producao'
 
 /** O desenho da aba na planilha de produção (e do formulário do lançamento). */
 export type FrenteLayout =

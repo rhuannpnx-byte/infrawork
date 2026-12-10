@@ -17,10 +17,6 @@ export const LEGIVEIS: string[] = [
   'calendario',
   'calendario_definicao',
   'comentario_item',
-  'contrato_material',
-  'contrato_medicao_grupo',
-  'contrato_medicao_item',
-  'contrato_presenca',
   'demanda',
   'demanda_item',
   'diario_obra_vinculo',
@@ -48,7 +44,6 @@ export const LEGIVEIS: string[] = [
   'item_orcamentario',
   'memoria_calculo_item',
   'obra_contrato',
-  'obra_contrato_item',
   'obra_demanda_tipo',
   'obra_diario',
   'obra_diario_foto',
@@ -56,7 +51,6 @@ export const LEGIVEIS: string[] = [
   'obra_fleet_obra',
   'obra_frente',
   'obra_frente_servico',
-  'obra_medicao',
   'obra_permissoes',
   'obra_produtividade_mes',
   'obra_trecho',
@@ -116,9 +110,6 @@ export const LEGIVEIS: string[] = [
   'vw_programacao_semana_resumo',
   'vw_obra_diario',
   'vw_obra_diario_foto',
-  'vw_obra_medicao',
-  'obra_contrato_rateio',
-  'vw_contrato_resumo',
   'vw_estoque_extrato',
   'vw_estoque_saldo',
   'vw_siga_pendencias',
@@ -302,27 +293,7 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fn_diario_retrato:
     'interna: o retrato do diário na aprovação (obra, contratos, demandas e quem aprovou), gravado pelo gatilho de obra_diario; a IA lê em diario.detalhe',
   fn_data_texto:
-    'interna: lê a data informada em texto (AAAA-MM-DD ou DD/MM/AAAA) nas funções da medição, dos preços e do mapa',
-  fn_producao_contrato:
-    'interna: o contrato de um lançamento (o da frente; sem frente, o das frentes que têm o serviço), usado pela trava da medição fechada',
-  fn_medicao_disponibilidade:
-    'interna: a conta da medição por disponibilidade (presença ponderada ÷ dias úteis × preço, extras, materiais, rateios) sem conferir permissão; a IA usa conserva.medicao (conserva_medicao), que confere',
-  fn_medicao_producao:
-    'interna: a conta da medição por produção (a da 0085), chamada por fn_medicao_calcular conforme a forma de medir do contrato',
-  fn_contrato_dias:
-    'interna: os dias do período com o tipo (útil, sábado, domingo, feriado pelo calendário da obra) e o peso do contrato',
-  fn_contrato_dias_uteis:
-    'interna: os dias úteis do período (segunda a sexta de trabalho no calendário da obra)',
-  fn_disp_periodo:
-    'interna: a presença ponderada de cada item no período, usada pela conta da medição',
-  fn_contrato_item_preco:
-    'interna: o preço exato do item na data (com o fator de reajuste da receita do orçamento)',
-  fn_contrato_medicao_fechada_em:
-    'interna: diz se um dia do contrato está numa medição fechada (as travas da presença, dos materiais e dos itens)',
-  fn_numero_texto:
-    'interna: lê número em texto ou JSON ("1.234,56", 1234.56) nas funções da medição por disponibilidade',
-  fn_medicao_calcular:
-    'interna: a conta da medição do contrato num período, sem conferir permissão; a IA usa conserva.medicao (conserva_medicao), que confere',
+    'interna: lê a data informada em texto (AAAA-MM-DD ou DD/MM/AAAA) no mapa da rodovia',
   registrar_acesso: 'presença no web (contagem de acessos)',
   registrar_presenca: 'presença no web (último visto)',
   diagnostico_cron: 'diagnóstico de administração do banco',

@@ -1,8 +1,10 @@
-import { type ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
 import { RequireObra } from '@/components/layout/RequireObra'
+import { PulseBlock } from '@/components/ui/PulseBlock'
+import { useModalidadeObra } from '@/features/conserva/hooks'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import {
   useEquipes,
@@ -14,6 +16,16 @@ import { fmtDataBR } from '@/features/planejamento/lib/dates'
 import { ProntidaoObra } from '@/features/gerencial/components/ProntidaoObra'
 
 export function PlanejamentoIndex(): ReactNode {
+  // a obra de conserva não tem plano: no Planejamento ela usa só os locais e o calendário
+  const navigate = useNavigate()
+  const { obraId } = useCurrentScope()
+  const modalidade = useModalidadeObra(obraId)
+  const conserva = modalidade.data === 'conserva'
+  useEffect(() => {
+    if (conserva) void navigate({ to: '/planejamento/trechos', replace: true })
+  }, [conserva, navigate])
+  if (conserva) return null
+  if (obraId && modalidade.isLoading) return <PulseBlock h={256} className="m-5" />
   return (
     <RequireObra pageTitle="Planejamento">
       <PlanejamentoIndexInner />

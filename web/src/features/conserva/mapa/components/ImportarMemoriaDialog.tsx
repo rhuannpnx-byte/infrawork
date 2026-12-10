@@ -33,7 +33,7 @@ import {
   type MapeamentoAba
 } from '@/lib/xlsx/memoria/ler'
 import type { Lado } from '@/types/conserva'
-import type { MetaDiaria, ObraTrechoMemoria } from '@/types/conserva-medicao'
+import type { MetaDiaria, ObraTrechoMemoria } from '@/types/conserva-mapa'
 import { useSalvarMemoria } from '../hooks'
 
 interface EscolhaAba extends MapeamentoAba {

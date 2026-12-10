@@ -3076,12 +3076,12 @@ let apiDiario = null
   }
 }
 
-// ── 18. Mapa da rodovia e medição por contrato (migração 0085): memória, mapa por faixa e lado, preços, medição e trava ─
+// ── 18. Mapa da rodovia (migração 0085): memória de quantidades, meta da frente e mapa por faixa e lado ─────────────
 // Obra de conserva própria (a capacidade `conserva` ainda está ligada pela seção 14): BR-X do km 100 ao 110 com os três
 // lados, a BR-Y que começa no km 189,5 e um pátio; contratos 10 e 11, frentes por equipe e lançamentos em datas fixas
 // (outubro e novembro de 2026). A leitura do sistema externo é simulada pelo psql do container do banco (o mesmo
 // desvio que o conector usa); sem docker, essa conferência é pulada. Fica antes da seção 11, que confere o acesso.
-const obraMed = await fn('create-obra', { empresa_id: empresa.id, nome: `Obra medição ${STAMP}`, codigo: `MED-${STAMP}` })
+const obraMed = await fn('create-obra', { empresa_id: empresa.id, nome: `Obra mapa ${STAMP}`, codigo: `MED-${STAMP}` })
 const med = { obra: obraMed.id }
 {
   const OM = obraMed.id
@@ -3263,309 +3263,18 @@ const med = { obra: obraMed.id }
     `${JSON.stringify(mY.faixas.map((x) => [x.km_inicial, x.km_final]))} / ${Object.entries(recMapa).map(([k, r]) => `${k}: ${motivo(r).slice(0, 50)}`).join(' | ')}`
   )
 
-  // preços do contrato 10, com vigência (o da roçada mecanizada muda em 01/11)
-  const precos = (itens, contrato = c10.id) => sb.rpc('contrato_precos_salvar', { _contrato_id: contrato, _itens: itens })
-  const p1 = await rpc('contrato_precos_salvar', { _contrato_id: c10.id, _itens: [
-    { item_orcamentario_id: sMec, preco_unitario: 1000 },
-    { item_orcamentario_id: sMec, preco_unitario: 1200, vigencia_inicio: '01/11/2026' },
-    { item_orcamentario_id: sMan, preco_unitario: '1500,00' },
-    { item_orcamentario_id: sRem, preco_unitario: 800 }
-  ] })
-  const pAtualiza = await rpc('contrato_precos_salvar', { _contrato_id: c10.id, _itens: [{ item_orcamentario_id: sMec, preco_unitario: 1100 }] })
-  await rpc('contrato_precos_salvar', { _contrato_id: c10.id, _itens: [{ item_orcamentario_id: sMec, preco_unitario: 1000 }] })
-  const idNov = p1.find((p) => p.item_orcamentario_id === sMec && p.vigencia_inicio === '2026-11-01')?.id
-  const recP = {
-    zero: await precos([{ item_orcamentario_id: sMec, preco_unitario: 0, vigencia_inicio: '2026-12-15' }]),
-    alheio: await precos([{ item_orcamentario_id: consv.servico, preco_unitario: 10 }]),
-    data: await precos([{ item_orcamentario_id: sMec, preco_unitario: 10, vigencia_inicio: '31/02/2026' }]),
-    repetida: await precos([{ id: idNov, vigencia_inicio: null }]),
-    atomico: await precos([{ item_orcamentario_id: sRem, preco_unitario: 900, vigencia_inicio: '2027-01-01' }, { item_orcamentario_id: sRem, preco_unitario: -1, vigencia_inicio: '2027-02-01' }])
-  }
-  const pLidos = await q('obra_contrato_item', (t) => t.select('*').eq('contrato_id', c10.id))
-  check(
-    'preços do contrato: vigência em DD/MM/AAAA; o mesmo serviço e vigência é alterado, não duplicado; preço zero, serviço de outra obra, data inválida e vigência repetida são recusados; erro num preço desfaz tudo e diz qual',
-    p1.length === 4 && pAtualiza.length === 4 && Number(pAtualiza.find((p) => p.item_orcamentario_id === sMec && p.vigencia_inicio === null).preco_unitario) === 1100 &&
-      Number(p1.find((p) => p.item_orcamentario_id === sMan).preco_unitario) === 1500 && p1.every((p) => p.unidade && p.descricao) &&
-      /^Preço 1: O preço unitário deve ser maior que zero/.test(motivo(recP.zero)) && /não é um serviço desta obra/.test(motivo(recP.alheio)) && /Data inválida/.test(motivo(recP.data)) &&
-      /já tem preço desde sempre/.test(motivo(recP.repetida)) && /^Preço 2:/.test(motivo(recP.atomico)) && pLidos.length === 4 && pLidos.every((p) => p.obra_id === OM),
-    Object.entries(recP).map(([k, r]) => `${k}: ${motivo(r).slice(0, 60)}`).join(' | ')
-  )
-
-  // medição calculada: cada lançamento usa o preço vigente na sua data; unidades diferentes nunca se somam
-  const it = (m, s) => (m.itens ?? []).find((i) => i.item_orcamentario_id === s)
-  const medC = await rpc('conserva_medicao', { _obra_id: OM, _contrato_id: c10.id, _de: '2026-10-01', _ate: '2026-11-30' })
-  check(
-    'conserva_medicao: preço trocando no meio do período (1,4 ha a 1.000 e 1,4 ha a 1.200), valor por serviço e total só em R$; serviço sem preço aparece com aviso; o de outro contrato não entra',
-    Number(it(medC, sMec).quantidade_periodo) === 2.8 && Number(it(medC, sMec).valor_periodo) === 3080 && it(medC, sMec).precos_periodo.length === 2 &&
-      Number(it(medC, sMec).precos_periodo[0].valor) === 1400 && Number(it(medC, sMec).precos_periodo[1].preco_unitario) === 1200 && Number(it(medC, sMec).preco_unitario) === 1200 &&
-      Number(it(medC, sMan).valor_periodo) === 1020 && Number(it(medC, sRem).quantidade_periodo) === 1.512 && Number(it(medC, sRem).valor_periodo) === 1209.6 &&
-      it(medC, sHerb).aviso === 'sem_preco' && Number(it(medC, sHerb).quantidade_periodo) === 5 && Number(it(medC, sHerb).valor_periodo) === 0 && it(medC, sHerb).unidade === 'km' &&
-      !it(medC, sLimpa) && Number(medC.totais.valor_periodo) === 5309.6 && medC.totais.itens === 4 && medC.totais.itens_sem_preco === 1 && medC.avisos.some((a) => /"Herbicida"/.test(a)) &&
-      !('quantidade' in medC.totais),
-    JSON.stringify({ mec: it(medC, sMec), totais: medC.totais, avisos: medC.avisos })
-  )
-
-  // medições do contrato 10: outubro e novembro; o contrato 11 tem a de dezembro (aberta)
-  const salvarMed = (d) => sb.rpc('medicao_salvar', { _obra_id: OM, _dados: d })
-  const lerMed = async (id) => (await q('vw_obra_medicao', (t) => t.select('*').eq('id', id)))[0]
-  const semInicio = await salvarMed({ contrato_id: c11.id, periodo_fim: '2026-12-31' })
-  const m1 = await rpc('medicao_salvar', { _obra_id: OM, _dados: { contrato_id: c10.id, periodo_inicio: '2026-10-01', periodo_fim: '2026-10-31' } })
-  const m2 = await rpc('medicao_salvar', { _obra_id: OM, _dados: { contrato_id: c10.id, periodo_fim: '30/11/2026', obs: ' Novembro ' } })
-  const m3 = await rpc('medicao_salvar', { _obra_id: OM, _dados: { contrato_id: c11.id, periodo_inicio: '2026-12-01', periodo_fim: '2026-12-31' } })
-  const recMed = {
-    semInicio,
-    cruza: await salvarMed({ contrato_id: c10.id, periodo_inicio: '2026-11-15', periodo_fim: '2026-12-01' }),
-    semFim: await salvarMed({ contrato_id: c10.id }),
-    futuro: await sb.rpc('medicao_fechar', { _medicao_id: m3 }),
-    foraDeOrdem: await sb.rpc('medicao_fechar', { _medicao_id: m2 }),
-    diretoFechada: await sb.from('obra_medicao').update({ situacao: 'fechada' }).eq('id', m3).select('id'),
-    diretoInsere: await sb.from('obra_medicao').insert({ obra_id: OM, contrato_id: c11.id, numero: 9, periodo_inicio: '2027-03-01', periodo_fim: '2027-03-31', situacao: 'fechada' }).select('id')
-  }
-  const [vm1, vm2, vm3] = [await lerMed(m1), await lerMed(m2), await lerMed(m3)]
-  check(
-    'medições: número sequencial por contrato; sem início, começa no dia seguinte à última (a primeira, sem vigência no contrato, pede o início); período que cruza e sem fim são recusados',
-    vm1.numero === 1 && vm2.numero === 2 && vm2.periodo_inicio === '2026-11-01' && vm2.obs === 'Novembro' && vm3.numero === 1 && vm3.contrato_numero === '11' && vm1.situacao === 'aberta' &&
-      /cruza o da medição nº 2 do contrato 10 \(01\/11\/2026 a 30\/11\/2026\)/.test(motivo(recMed.cruza)) && /periodo_fim/.test(motivo(recMed.semFim)) &&
-      /primeira medição do contrato 11/.test(motivo(recMed.semInicio)),
-    Object.entries(recMed).map(([k, r]) => `${k}: ${motivo(r).slice(0, 70)}`).join(' | ')
-  )
-  check(
-    'medições: fechar antes do fim do período, fechar a de novembro com outubro aberta e fechar ou criar fechada direto na tabela são recusados',
-    /feche-a a partir desse dia/.test(motivo(recMed.futuro)) && /Feche antes a medição nº 1/.test(motivo(recMed.foraDeOrdem)) &&
-      /medicao_fechar/.test(motivo(recMed.diretoFechada)) && /Crie a medição aberta/.test(motivo(recMed.diretoInsere)),
-    Object.entries(recMed).map(([k, r]) => `${k}: ${motivo(r).slice(0, 70)}`).join(' | ')
-  )
-  const f1 = await rpc('medicao_fechar', { _medicao_id: m1 })
-  const f2 = await rpc('medicao_fechar', { _medicao_id: m2 })
-  check(
-    'fechar: grava o retrato (itens, contrato, totais e quem fechou); a de novembro tem o anterior (outubro) e o acumulado',
-    f1.situacao === 'fechada' && Number(f1.total) === 1400 && Number(it(f1, sMec).quantidade_periodo) === 1.4 && f1.contrato_numero === '10' && !!f1.fechada_em && f1.fechada_por === auth.user.id &&
-      f2.situacao === 'fechada' && Number(f2.total) === 3909.6 && Number(it(f2, sMec).valor_periodo) === 1680 && Number(it(f2, sMec).quantidade_anterior) === 1.4 &&
-      Number(it(f2, sMec).valor_anterior) === 1400 && Number(it(f2, sMec).quantidade_acumulada) === 2.8 && Number(it(f2, sMec).valor_acumulado) === 3080 &&
-      Number(f2.resumo.totais.valor_acumulado) === 5309.6 && it(f2, sHerb).aviso === 'sem_preco' && f2.resumo.contrato.numero === '10' &&
-      f2.pode_reabrir === true && (await lerMed(m1)).pode_reabrir === false && f2.alterada_depois_do_fechamento === false,
-    JSON.stringify({ f1: [f1.total, f1.situacao], f2: [f2.total, it(f2, sMec)], resumo: f2.resumo?.totais })
-  )
-
-  // a trava: lançamento do contrato 10 em novembro não entra, não muda e não sai; o do contrato 11 e o de dezembro, sim
-  const editarL = (id, r) => sb.rpc('producao_salvar', { _registros: [{ ...r, id }], _origem: 'app', _importacao_id: null })
-  const dezembro = await sb.rpc('producao_salvar', { _origem: 'app', _importacao_id: null, _registros: [reg('2026-12-01', sMec, e1, 'LD', 8000, 9000, { largura_m: 4 })] })
-  const idDez = dezembro.data?.ids?.[0]
-  const trava = {
-    incluir: await sb.rpc('producao_salvar', { _origem: 'app', _importacao_id: null, _registros: [reg('2026-11-20', sMec, e1, 'LD', 8000, 9000, { largura_m: 4 })] }),
-    alterar: await editarL(lNov10, reg('2026-11-10', sMec, e1, 'LE', 0, 1000, { largura_m: 5 })),
-    obs: await sb.from('acompanhamento_producao').update({ obs: 'conferido' }).eq('id', lNov10).select('id'),
-    moverPara: await editarL(idDez, reg('2026-11-05', sMec, e1, 'LD', 8000, 9000, { largura_m: 4 })),
-    excluir: await sb.from('acompanhamento_producao').delete().eq('id', lNov12).select('id'),
-    app: await rpc('campo_sync_producao', { _registros: [{ app_uuid: crypto.randomUUID(), obra_id: OM, data: '2026-11-21', item_orcamentario_id: sMec, quantidade: 1, trecho_id: br.id, posicao_inicio_m: 0, posicao_fim_m: 100, equipe_id: e1.id, medida: { lado: 'LD', largura_m: 4 } }] })
-  }
-  const outroContrato = await sb.rpc('producao_salvar', { _origem: 'app', _importacao_id: null, _registros: [reg('2026-11-20', sLimpa, e4, 'LE', 2000, null, { quantidade: 2 })] })
-  const apagaDez = idDez ? await sb.from('acompanhamento_producao').delete().eq('id', idDez).select('id') : { error: { message: 'sem lançamento' } }
-  const [aindaNov12] = await q('acompanhamento_producao', (t) => t.select('id, quantidade').eq('id', lNov12))
-  check(
-    'trava da medição fechada: incluir, alterar (até a observação), mover para o período e excluir lançamento do contrato com data nela são recusados com a medição e o período; o app recebe o motivo',
-    /cai na medição nº 2 do contrato 10 \(01\/11\/2026 a 30\/11\/2026\), que está fechada: reabra a medição para lançar nesse período/.test(motivo(trava.incluir)) &&
-      /O lançamento de 10\/11\/2026 cai na medição nº 2 .* para alterá-lo/.test(motivo(trava.alterar)) && /alterá-lo/.test(motivo(trava.obs)) &&
-      /O lançamento de 05\/11\/2026 cai na medição nº 2/.test(motivo(trava.moverPara)) && /excluí-lo/.test(motivo(trava.excluir)) && !!aindaNov12 &&
-      trava.app.rejeitados.length === 1 && /que está fechada/.test(trava.app.rejeitados[0].motivo),
-    Object.entries(trava).map(([k, r]) => `${k}: ${(r.error?.message ?? JSON.stringify(r.rejeitados ?? r.data ?? '')).slice(0, 70)}`).join(' | ')
-  )
-  check(
-    'trava: o lançamento de outro contrato no mesmo período e o de depois do período passam',
-    !outroContrato.error && !dezembro.error && !apagaDez.error && (apagaDez.data ?? []).length === 1,
-    `${motivo(outroContrato)} / ${motivo(dezembro)} / ${motivo(apagaDez)}`
-  )
-  const travaPreco = {
-    novembro: await precos([{ item_orcamentario_id: sMec, preco_unitario: 1300, vigencia_inicio: '2026-11-01' }]),
-    semPrecoUsado: await precos([{ item_orcamentario_id: sHerb, preco_unitario: 50 }]),
-    dezembro: await precos([{ item_orcamentario_id: sHerb, preco_unitario: 50, vigencia_inicio: '2026-12-01' }]),
-    frenteExcluir: await sb.from('obra_frente').delete().eq('id', fMan.id).select('id'),
-    frenteContrato: await sb.from('obra_frente').update({ contrato_id: c11.id }).eq('id', fMan.id).select('id'),
-    contratoExcluir: await sb.from('obra_contrato').delete().eq('id', c10.id).select('id'),
-    vigenciaMuda: await sb.from('obra_contrato').update({ vigencia_inicio: '2026-11-15' }).eq('id', c10.id).select('id'),
-    vigenciaFora: await sb.from('obra_contrato').update({ vigencia_inicio: '2026-01-01', vigencia_fim: '2027-12-31' }).eq('id', c10.id).select('id'),
-    medicaoDireta: await sb.from('obra_medicao').update({ obs: 'mudou' }).eq('id', m2).select('id'),
-    medicaoExcluir: await sb.from('obra_medicao').delete().eq('id', m2).select('id'),
-    reabrirFora: await sb.rpc('medicao_reabrir', { _medicao_id: m1 })
+  // a medição da conserva saiu do sistema (0101): o contrato fica sem os campos dela e as funções não existem mais
+  const semMedicao = {
+    coluna: await sb.from('obra_contrato').select('forma_medicao').eq('id', c10.id),
+    funcao: await sb.rpc('conserva_medicao', { _obra_id: OM, _contrato_id: c10.id, _de: '2026-11-01', _ate: '2026-11-30' }),
+    tabela: await sb.from('obra_medicao').select('id').limit(1)
   }
   check(
-    'medição fechada também trava: o preço que ela usou (até o do serviço que estava sem preço), excluir a frente ou trocar o contrato dela, excluir o contrato, a vigência que muda o que entrou, a medição direto na tabela e reabrir fora de ordem; preço depois do período e vigência que não muda o que entrou passam',
-    /medição nº 2 do contrato 10 .* usa o preço de "Roçada mecanizada"/.test(motivo(travaPreco.novembro)) && /usa o preço de "Herbicida"/.test(motivo(travaPreco.semPrecoUsado)) &&
-      !travaPreco.dezembro.error && /tem lançamentos na medição nº 2 .* excluir a frente/.test(motivo(travaPreco.frenteExcluir)) && /mudar o contrato da frente/.test(motivo(travaPreco.frenteContrato)) &&
-      /tem a medição nº 1 .* fechada/.test(motivo(travaPreco.contratoExcluir)) && /vigência nova muda o que entra na medição nº 1/.test(motivo(travaPreco.vigenciaMuda)) &&
-      !travaPreco.vigenciaFora.error && (travaPreco.vigenciaFora.data ?? []).length === 1 &&
-      /está fechada: reabra-a para alterar/.test(motivo(travaPreco.medicaoDireta)) && /reabra-a antes de excluir/.test(motivo(travaPreco.medicaoExcluir)) &&
-      /Reabra antes a medição nº 2/.test(motivo(travaPreco.reabrirFora)),
-    Object.entries(travaPreco).map(([k, r]) => `${k}: ${motivo(r).slice(0, 70)}`).join(' | ')
+    'conserva sem medição (0101): o contrato não tem forma_medicao, conserva_medicao e obra_medicao não existem',
+    !!semMedicao.coluna.error && !!semMedicao.funcao.error && !!semMedicao.tabela.error,
+    Object.entries(semMedicao).map(([k, r]) => `${k}: ${motivo(r).slice(0, 60)}`).join(' | ')
   )
-  await q('obra_contrato', (t) => t.update({ vigencia_inicio: null, vigencia_fim: null }).eq('id', c10.id).select('id'))
-
-  // a leitura automática do sistema externo não é recusada e marca a medição (o psql do container faz o que o conector
-  // faz: grava com infrawork.siga_sync = '1')
-  const idSiga = crypto.randomUUID()
-  let leitura = 'pulada'
-  try {
-    const { execSync } = await import('node:child_process')
-    const sql = `begin;
-select set_config('infrawork.siga_sync', '1', true);
-insert into public.acompanhamento_producao (id, obra_id, data, item_orcamentario_id, servico_nome, quantidade, origem, trecho_id, posicao_inicio_m, posicao_fim_m)
-values ('${idSiga}', '${OM}', '2026-11-18', '${sMec}', 'Roçada (lida do SIGA)', 0.5, 'siga', '${br.id}', 6000, 7000);
-update public.acompanhamento_producao set quantidade = 0.55 where id = '${idSiga}';
-commit;`
-    execSync(`docker exec -i ${process.env.E2E_DB_CONTAINER ?? 'supabase_db_infrawork-web'} psql -U postgres -v ON_ERROR_STOP=1 -q`, { input: sql, stdio: ['pipe', 'pipe', 'pipe'] })
-    leitura = 'ok'
-  } catch (e) {
-    leitura = String(e.message ?? e).slice(0, 120)
-  }
-  if (leitura === 'ok') {
-    const vm2b = await lerMed(m2)
-    const mSiga = await mapa({ frentes: [fMec.id], ate: '2026-11-30' })
-    const semLado = mSiga.lados.find((l) => l.lado === null)
-    check(
-      'leitura do sistema externo: entra no período fechado sem recusa e a medição fica marcada como alterada depois do fechamento, com o que mudou',
-      vm2b.situacao === 'fechada' && vm2b.alterada_depois_do_fechamento === true && vm2b.alteracoes_qtd === 2 &&
-        vm2b.alteracoes.map((a) => a.op).join() === 'incluido,alterado' && vm2b.alteracoes[1].lancamento_id === idSiga && Number(vm2b.alteracoes[1].quantidade_depois) === 0.55 &&
-        Number(vm2b.total) === 3909.6,
-      JSON.stringify({ alterada: vm2b.alterada_em, alteracoes: vm2b.alteracoes })
-    )
-    check(
-      'mapa: o lançamento sem frente (lido do SIGA) entra na frente única do serviço, no grupo "sem lado"',
-      semLado?.rotulo === 'Sem lado' && semLado?.lancamentos === 1 && Number(semLado?.extensao_executada_m) === 1000 && cel(mSiga, 106, null)?.lancamentos === 1,
-      JSON.stringify(semLado)
-    )
-  } else console.log(`· leitura do sistema externo pulada (sem docker: ${leitura})`)
-
-  // reabrir destrava; fechar de novo refaz o retrato e limpa a marca
-  const r2 = await rpc('medicao_reabrir', { _medicao_id: m2 })
-  const altera = await editarL(lNov10, reg('2026-11-10', sMec, e1, 'LE', 0, 1000, { largura_m: 5 }))
-  const f2b = await rpc('medicao_fechar', { _medicao_id: m2 })
-  const comSiga = leitura === 'ok' ? 0.55 : 0
-  check(
-    'reabrir destrava os lançamentos do período (o retrato e o último fechamento ficam até fechar de novo); fechar de novo refaz o retrato e limpa a marca',
-    r2.situacao === 'aberta' && !!r2.fechada_em && Number(r2.total) === 3909.6 && !altera.error && f2b.situacao === 'fechada' && f2b.alterada_depois_do_fechamento === false && f2b.alteracoes_qtd === 0 &&
-      Math.abs(Number(it(f2b, sMec).quantidade_periodo) - (1.5 + comSiga)) < 1e-9 && Math.abs(Number(f2b.total) - ((1.5 + comSiga) * 1200 + 1020 + 1209.6)) < 0.005,
-    JSON.stringify({ r2: [r2.situacao, r2.fechada_em], altera: motivo(altera), f2b: [f2b.total, it(f2b, sMec)?.quantidade_periodo] })
-  )
-  Object.assign(med, { trecho: br.id, contrato: c10.id, fechada: m2, aberta: m3 })
-}
-
-// ── 18b. Medição por disponibilidade (migração 0087): presença ponderada ÷ dias úteis, extras, materiais, número inicial ─
-// Na mesma obra de conserva: o contrato 12 mede por disponibilidade. Novembro de 2026 com Finados e Consciência Negra
-// no calendário dá 19 dias úteis (como o boletim do cliente); sábado pesa 1,5, domingo e feriado 2.
-{
-  const OM = obraMed.id
-  const motivo = (r) => r.error?.message ?? 'passou'
-  const [cal] = await q('calendario', (t) => t.select('id').eq('obra_id', OM).eq('padrao', true))
-  await q('calendario_definicao', (t) => t.insert([
-    { calendario_id: cal.id, tipo: 'feriado', nome: 'Finados', data_inicio: '2026-11-02', data_fim: '2026-11-02', todo_ano: false, ordem: 0 },
-    { calendario_id: cal.id, tipo: 'feriado', nome: 'Consciência Negra', data_inicio: '2026-11-20', data_fim: '2026-11-20', todo_ano: false, ordem: 1 }
-  ]).select())
-  // é uma capacidade da empresa: sem ela o contrato não vira "por disponibilidade" e o de produção não recebe grupos
-  const semCapDisp = await sb.from('obra_contrato').insert({ obra_id: OM, numero: '12', nome: 'x', forma_medicao: 'disponibilidade' }).select()
-  const [c10m] = await q('obra_contrato', (t) => t.select('id').eq('obra_id', OM).eq('numero', '10'))
-  const grupoProd = await sb.rpc('contrato_medicao_itens_salvar', { _contrato_id: c10m.id, _dados: { grupos: [{ nome: 'Equipe', itens: [] }] } })
-  const virarDisp = await sb.from('obra_contrato').update({ forma_medicao: 'disponibilidade' }).eq('id', c10m.id).select()
-  check(
-    'disponibilidade: sem a capacidade da empresa o contrato não vira "por disponibilidade" (nem novo nem alterado) e o de produção não recebe grupos',
-    !!semCapDisp.error && /habilitada/.test(semCapDisp.error.message) && !!virarDisp.error && /habilitada/.test(virarDisp.error.message) &&
-      !!grupoProd.error && /disponibilidade/.test(grupoProd.error.message),
-    `${motivo(semCapDisp)} / ${motivo(virarDisp)} / ${motivo(grupoProd)}`
-  )
-  await q('empresa_capacidade', (t) => t.upsert({ empresa_id: empresa.id, chave: 'conserva_disponibilidade', valor: true }).select())
-  const [c12] = await q('obra_contrato', (t) => t.insert({
-    obra_id: OM, numero: '12', nome: 'Conserva por disponibilidade', ordem: 3, forma_medicao: 'disponibilidade', bdi_materiais: 0.6523,
-    medicao_numero_inicial: 7, vigencia_inicio: '2026-05-18', vigencia_fim: '2031-05-17'
-  }).select())
-  const itensR = await rpc('contrato_medicao_itens_salvar', { _contrato_id: c12.id, _dados: { grupos: [
-    { nome: 'Roçada manual', codigo: '1', apropriacao: 'CON.MAN.01', itens: [
-      { codigo: '1.1', descricao: 'Encarregado', unidade: 'vb/mês', mobilizada: 1, preco_unitario: '13768,8257', quantidade_contratada: 60, acumulado_inicial: 5.5 },
-      { codigo: '1.2', descricao: 'Roçador', unidade: 'vb/mês', mobilizada: 6, preco_unitario: 9281.239767, quantidade_contratada: 360 }
-    ] },
-    { nome: 'Acionamento', codigo: '2', apropriacao: 'CON.DIV.01', itens: [
-      { codigo: '2.1', descricao: 'Carreta prancha', unidade: 'km', modo: 'quantidade', preco_unitario: 20.06, quantidade_contratada: 15000 }
-    ] },
-    { nome: 'Limpa rodas', extra: true, itens: [{ descricao: 'Pá carregadeira', unidade: 'vb/mês', mobilizada: 2, preco_unitario: 46902.53 }] }
-  ] } })
-  const itensD = await q('contrato_medicao_item', (t) => t.select('id, codigo, descricao, preco_unitario').eq('contrato_id', c12.id))
-  const iD = (d) => itensD.find((x) => x.descricao === d)
-  const [enc, roc, pra, pa] = ['Encarregado', 'Roçador', 'Carreta prancha', 'Pá carregadeira'].map(iD)
-  const prench = await rpc('contrato_presenca_preencher', { _contrato_id: c12.id, _de: '2026-11-01', _ate: '2026-11-30' })
-  await rpc('contrato_presenca_salvar', { _contrato_id: c12.id, _linhas: [
-    { item_id: enc.id, dia: '2026-11-20', quantidade: 1 },
-    { item_id: roc.id, dia: '2026-11-07', quantidade: 3 },
-    { item_id: roc.id, dia: '2026-11-14', quantidade: 2, peso: 1.54 },
-    { item_id: roc.id, dia: '2026-11-03', quantidade: 0 },
-    { item_id: pra.id, dia: '2026-11-05', quantidade: 410 },
-    { item_id: pra.id, dia: '2026-11-17', quantidade: 410 },
-    { item_id: pa.id, dia: '2026-11-29', quantidade: 0.83525, peso: 1 }
-  ] })
-  await rpc('contrato_material_salvar', { _contrato_id: c12.id, _itens: [
-    { data: '2026-11-10', descricao: 'Tubo redondo 2"', quantidade: 4, custo_unitario: 126.35, documento: '16246', fornecedor: 'Gofer' },
-    { data: '2026-11-16', descricao: 'Pulverizador', unidade: 'un', quantidade: 1, custo_unitario: 8500, documento: '4652' }
-  ] })
-  await rpc('contrato_rateio_salvar', { _contrato_id: c12.id, _dados: { modo: 'percentual', linhas: [
-    { municipio: 'Goiânia', rodovia: 'BR-060', centro_custo: '0602003000102', percentual: 0.6 },
-    { municipio: 'Itumbiara', rodovia: 'BR-452', centro_custo: '0702003000102', percentual: 0.4 }
-  ] } })
-  const calc = await rpc('conserva_medicao', { _obra_id: OM, _contrato_id: c12.id, _de: '2026-11-01', _ate: '2026-11-30' })
-  const itc = (id) => calc.itens.find((x) => x.item_id === id)
-  const dia = (d) => calc.dias.find((x) => x.dia === d)
-  const vEnc = (21 / 19) * 13768.8257
-  const vRoc = ((6 * 19 - 6 + 3 * 1.5 + 2 * 1.54) / 19) * 9281.239767
-  const vPra = 820 * 20.06
-  const vPa = ((2 * 19 + 0.83525) / 19) * 46902.53
-  const vMat = (4 * 126.35 + 8500) * 1.6523
-  const perto = (a, b, tol = 0.011) => Math.abs(Number(a) - b) <= tol
-  check(
-    'disponibilidade: 19 dias úteis em novembro (feriados do calendário); sábado 1,5, feriado 2, peso próprio 1,54 e fração de dia; item por km soma; preço exato de 6 casas',
-    itensR.grupos === 3 && itensR.itens === 4 && Number(enc.preco_unitario) === 13768.8257 && prench.gravados === 57 &&
-      Number(calc.dias_uteis) === 19 && dia('2026-11-02')?.tipo === 'feriado' && dia('2026-11-07')?.tipo === 'sabado' && Number(dia('2026-11-07')?.peso) === 1.5 &&
-      dia('2026-11-29')?.tipo === 'domingo' && perto(itc(enc.id)?.valor_periodo, vEnc) && perto(itc(roc.id)?.valor_periodo, vRoc) &&
-      Number(itc(pra.id)?.quantidade_periodo) === 820 && perto(itc(pra.id)?.valor_periodo, vPra) && perto(itc(pa.id)?.valor_periodo, vPa) &&
-      perto(itc(enc.id)?.valor_anterior, 5.5 * 13768.8257) && perto(calc.totais.valor_periodo, vEnc + vRoc + vPra, 0.03),
-    JSON.stringify({ du: calc.dias_uteis, gravados: prench.gravados, enc: itc(enc.id)?.valor_periodo, roc: itc(roc.id)?.valor_periodo, pa: itc(pa.id)?.valor_periodo, totais: calc.totais })
-  )
-  const rp = (a) => calc.rateio_projetos.find((x) => x.apropriacao === a)
-  const rm = (m) => calc.rateio_municipios.find((x) => x.municipio === m)
-  check(
-    'disponibilidade: extras (equipe à parte) e materiais com o BDI fora do contrato; rateio por projeto pela apropriação do grupo e por município pelo percentual',
-    perto(calc.totais.extras_periodo, vPa) && perto(calc.totais.materiais_custo, 9005.4) && perto(calc.totais.materiais_periodo, vMat) &&
-      perto(calc.totais.extra_periodo, vPa + vMat, 0.02) && perto(calc.totais.total_periodo, vEnc + vRoc + vPra + vPa + vMat, 0.05) &&
-      perto(rp('CON.MAN.01')?.valor, vEnc + vRoc, 0.02) && perto(rp('CON.DIV.01')?.valor, vPra) &&
-      perto(rm('Goiânia')?.valor, 0.6 * Number(calc.totais.valor_periodo), 0.02) && Number(rm('Itumbiara')?.percentual) === 0.4,
-    JSON.stringify({ totais: calc.totais, projetos: calc.rateio_projetos, municipios: calc.rateio_municipios })
-  )
-  // dias úteis informados na medição (o cliente contou outro número) substituem os do calendário
-  const mD = await rpc('medicao_salvar', { _obra_id: OM, _dados: { contrato_id: c12.id, periodo_inicio: '2026-11-01', periodo_fim: '2026-11-30', dias_uteis: 20 } })
-  const calc20 = await rpc('conserva_medicao', { _obra_id: OM, _contrato_id: c12.id, _de: '2026-11-01', _ate: '2026-11-30' })
-  await rpc('medicao_salvar', { _obra_id: OM, _dados: { id: mD, dias_uteis: null } })
-  const fD = await rpc('medicao_fechar', { _medicao_id: mD })
-  const travas = {
-    presenca: await sb.rpc('contrato_presenca_salvar', { _contrato_id: c12.id, _linhas: [{ item_id: enc.id, dia: '2026-11-04', quantidade: 0 }] }),
-    material: await sb.rpc('contrato_material_salvar', { _contrato_id: c12.id, _itens: [{ data: '2026-11-25', descricao: 'Depois', quantidade: 1, custo_unitario: 1 }] }),
-    preco: await sb.rpc('contrato_medicao_itens_salvar', { _contrato_id: c12.id, _dados: { grupos: [{ nome: 'Roçada manual', itens: [{ id: enc.id, preco_unitario: 1 }] }] } }),
-    dezembro: await sb.rpc('contrato_presenca_salvar', { _contrato_id: c12.id, _linhas: [{ item_id: enc.id, dia: '2026-12-01', quantidade: 1 }] })
-  }
-  const [resumo] = await q('vw_contrato_resumo', (t) => t.select('*').eq('contrato_id', c12.id))
-  const painel = await rpc('conserva_painel', { _obra_id: OM, _ate: '2026-12-03' })
-  const p12 = painel.contratos.find((c) => c.contrato.id === c12.id)
-  check(
-    'disponibilidade: dias úteis informados substituem os do calendário; a primeira medição recebe o número inicial (7); fechada trava presença, materiais e o preço do item no período (dezembro segue livre)',
-    perto(calc20.itens.find((x) => x.item_id === enc.id)?.quantidade_periodo, 21 / 20, 1e-6) && Number(calc20.dias_uteis) === 20 &&
-      fD.numero === 7 && fD.situacao === 'fechada' && perto(fD.total, Number(calc.totais.valor_periodo), 0.005) &&
-      !!travas.presenca.error && !!travas.material.error && !!travas.preco.error && !travas.dezembro.error,
-    JSON.stringify({ q20: calc20.itens.find((x) => x.item_id === enc.id)?.quantidade_periodo, fechada: [fD.numero, fD.situacao, fD.total], travas: Object.fromEntries(Object.entries(travas).map(([k, v]) => [k, motivo(v)])) })
-  )
-  check(
-    'disponibilidade: o resumo do contrato (Início) e o painel somam o medido antes do sistema e a fechada; o painel tem a série e a prévia de dezembro',
-    perto(resumo?.valor_medido, 5.5 * 13768.8257 + Number(fD.total), 0.02) && resumo?.medicoes_fechadas === 1 && resumo?.ultima_fechada_fim === '2026-11-30' &&
-      painel.contratos.length === 1 && perto(p12?.valor_medido, Number(resumo?.valor_medido), 0.005) &&
-      p12?.serie.map((x) => x.situacao).join() === 'inicial,fechada,previa' && p12?.previa.de === '2026-12-01' && Number(p12?.previa.totais.valor_periodo) > 0,
-    JSON.stringify({ resumo, serie: p12?.serie, previa: p12?.previa?.de })
-  )
-  Object.assign(med, { disp: { contrato: c12.id, item: enc.id, fechada: mD } })
-  // a capacidade sai (os testes de capacidade da seção 11 contam as linhas da empresa); o contrato continua como está
-  await sb.from('empresa_capacidade').delete().eq('empresa_id', empresa.id).eq('chave', 'conserva_disponibilidade')
+  Object.assign(med, { trecho: br.id, contrato: c10.id })
 }
 
 // ── 11. Segurança e papéis (migração 0035): duas empresas, um usuário de cada papel ───────────────────────────
@@ -4058,40 +3767,23 @@ commit;`
     for (const p of [eng, cli, apt]) await fn('revoke-obra-permissao', { obra_id: OD, user_id: p.id })
   }
 
-  // 0085: mapa da rodovia e medição. Memória e mapa: quem lança na obra (o apontador também). Preços e medição
-  // calculada: a equipe interna (o apontador não). Medições gravadas: a equipe interna lê todas e o cliente da obra só
-  // as fechadas. A outra empresa e quem não entrou, nada. Gravação: memória por quem planeja; preços e medição por
-  // quem edita o orçamento.
+  // 0085: mapa da rodovia. Memória e mapa: quem lança na obra (o apontador também). A outra empresa e quem não
+  // entrou, nada. Gravação da memória por quem planeja.
   {
     const OM = med.obra
     for (const p of [eng, cli, apt]) await fn('grant-obra-permissao', { obra_id: OM, user_id: p.id })
-    const tabelasM = ['obra_trecho_memoria', 'obra_contrato_item', 'obra_medicao', 'vw_obra_medicao']
-    const leituraM = {}
-    for (const t of tabelasM) {
-      const le = async (c) => {
-        const r = await c.from(t).select('obra_id').eq('obra_id', OM)
-        return r.error ? `erro ${r.error.code}` : r.data.length
-      }
-      leituraM[t] = { eng: await le(u.eng.c), admA: await le(u.admA.c), apt: await le(u.apt.c), cli: await le(u.cli.c), admB: await le(u.admB.c), anon: await le(novoCliente()) }
+    const le = async (c) => {
+      const r = await c.from('obra_trecho_memoria').select('obra_id').eq('obra_id', OM)
+      return r.error ? `erro ${r.error.code}` : r.data.length
     }
-    const cliMed = await u.cli.c.from('vw_obra_medicao').select('situacao, contrato_numero, total, itens').eq('obra_id', OM)
+    const leituraM = { eng: await le(u.eng.c), admA: await le(u.admA.c), apt: await le(u.apt.c), cli: await le(u.cli.c), admB: await le(u.admB.c), anon: await le(novoCliente()) }
     check(
-      'mapa e medição: a memória é lida por quem lança (o apontador também); os preços pela equipe interna (o apontador e o cliente não); o cliente lê só as medições fechadas, com o contrato do retrato; a outra empresa e quem não entrou não leem',
-      tabelasM.every((t) => leituraM[t].admB === 0 && String(leituraM[t].anon).startsWith('erro') && leituraM[t].eng > 0 && leituraM[t].admA > 0) &&
-        leituraM.obra_trecho_memoria.apt > 0 && leituraM.obra_trecho_memoria.cli === 0 &&
-        leituraM.obra_contrato_item.apt === 0 && leituraM.obra_contrato_item.cli === 0 &&
-        // 3 do contrato 10 (2 fechadas) e a fechada do contrato 12, por disponibilidade (seção 18b)
-        leituraM.obra_medicao.apt === 0 && leituraM.obra_medicao.eng === 4 && leituraM.obra_medicao.cli === 3 && leituraM.vw_obra_medicao.cli === 3 &&
-        (cliMed.data ?? []).every((m) => m.situacao === 'fechada' && ['10', '12'].includes(m.contrato_numero) && Array.isArray(m.itens) && Number(m.total) > 0),
-      JSON.stringify({ leituraM, cli: cliMed.data?.map((m) => [m.situacao, m.contrato_numero, m.total]) })
+      'mapa da rodovia: a memória é lida por quem lança (o apontador também), não pelo cliente; a outra empresa e quem não entrou não leem',
+      leituraM.admB === 0 && String(leituraM.anon).startsWith('erro') && leituraM.eng > 0 && leituraM.admA > 0 && leituraM.apt > 0 && leituraM.cli === 0,
+      JSON.stringify(leituraM)
     )
     const fnsM = [
       ['trecho_memoria_salvar', { _trecho_id: med.trecho, _linhas: [], _substituir: false }],
-      ['contrato_precos_salvar', { _contrato_id: med.contrato, _itens: [] }],
-      ['conserva_medicao', { _obra_id: OM, _contrato_id: med.contrato, _de: '2026-11-01', _ate: '2026-11-30' }],
-      ['medicao_salvar', { _obra_id: OM, _dados: { id: med.aberta, obs: 'Invasor' } }],
-      ['medicao_fechar', { _medicao_id: med.aberta }],
-      ['medicao_reabrir', { _medicao_id: med.fechada }],
       ['conserva_mapa', { _obra_id: OM, _trecho_id: med.trecho, _filtro: {} }]
     ]
     for (const [f, a] of fnsM) {
@@ -4100,75 +3792,20 @@ commit;`
       const cl = await u.cli.c.rpc(f, a)
       check(`${f}: recusa quem não entrou, o adm de outra empresa e o cliente da obra`, !!an.error && !!ou.error && !!cl.error, `${an.error?.code ?? 'passou'} / ${ou.error?.code ?? 'passou'} / ${cl.error?.code ?? 'passou'}`)
     }
-    const aptM = {}
-    for (const [f, a] of fnsM.slice(0, 6)) aptM[f] = (await u.apt.c.rpc(f, a)).error?.code ?? 'passou'
+    const aptMem = (await u.apt.c.rpc('trecho_memoria_salvar', fnsM[0][1])).error?.code ?? 'passou'
     const aptMapa = await u.apt.c.rpc('conserva_mapa', { _obra_id: OM, _trecho_id: med.trecho, _filtro: { ate: '2026-11-30' } })
-    const aptPrecoDireto = await u.apt.c.from('obra_contrato_item').insert({ obra_id: OM, contrato_id: med.contrato, item_orcamentario_id: med.contrato, preco_unitario: 1 })
     check(
-      'mapa e medição: o apontador vê o mapa (com as faixas e os lançamentos), mas não grava a memória, não lê nem grava preço e não calcula, grava, fecha ou reabre medição',
-      Object.values(aptM).every((c) => c === '42501') && aptMapa.data?.faixas?.length === 10 && aptMapa.data?.totais?.lancamentos > 0 && !!aptPrecoDireto.error,
-      JSON.stringify({ aptM, mapa: aptMapa.error?.message ?? aptMapa.data?.faixas?.length, direto: aptPrecoDireto.error?.code ?? 'gravou' })
+      'mapa da rodovia: o apontador vê o mapa (com as faixas e os lançamentos), mas não grava a memória',
+      aptMem === '42501' && aptMapa.data?.faixas?.length === 10 && aptMapa.data?.totais?.lancamentos > 0,
+      JSON.stringify({ aptMem, mapa: aptMapa.error?.message ?? aptMapa.data?.faixas?.length })
     )
-    const engCalc = await u.eng.c.rpc('conserva_medicao', { _obra_id: OM, _contrato_id: med.contrato, _de: '2026-11-01', _ate: '2026-11-30' })
-    const engSalva = await u.eng.c.rpc('medicao_salvar', { _obra_id: OM, _dados: { id: med.aberta, obs: 'Conferida pelo engenheiro' } })
-    const engPrecos = await u.eng.c.rpc('contrato_precos_salvar', { _contrato_id: med.contrato, _itens: [] })
     const engMem = await u.eng.c.rpc('trecho_memoria_salvar', { _trecho_id: med.trecho, _linhas: [], _substituir: false })
-    const internasM = []
-    for (const [f, a] of [
-      ['fn_data_texto', { _txt: '2026-11-01', _campo: 'x' }],
-      ['fn_producao_contrato', { _frente_id: null, _item_id: med.contrato }],
-      ['fn_medicao_calcular', { _contrato_id: med.contrato, _de: '2026-11-01', _ate: '2026-11-30' }]
-    ]) internasM.push((await u.eng.c.rpc(f, a)).error?.code ?? 'passou')
-    const cliGrava = await u.cli.c.from('obra_medicao').insert({ obra_id: OM, contrato_id: med.contrato, numero: 9, periodo_inicio: '2027-05-01', periodo_fim: '2027-05-31' })
+    const internaData = (await u.eng.c.rpc('fn_data_texto', { _txt: '2026-11-01', _campo: 'x' })).error?.code ?? 'passou'
     const bApaga = await u.admB.c.from('obra_trecho_memoria').delete().eq('obra_id', OM).select('id')
     check(
-      'mapa e medição: o engenheiro da obra calcula, grava a medição aberta, os preços e a memória; as funções internas são recusadas até para ele; o cliente não grava e a outra empresa não apaga',
-      Number(engCalc.data?.totais?.valor_periodo) > 0 && engSalva.data === med.aberta && Array.isArray(engPrecos.data) && engPrecos.data.length > 0 && engMem.data === 0 &&
-        internasM.every((c) => c !== 'passou') && !!cliGrava.error && (bApaga.data ?? []).length === 0,
-      `${engCalc.error?.message ?? engCalc.data?.totais?.valor_periodo} / ${engSalva.error?.message ?? 'salvou'} / ${engPrecos.error?.message ?? engPrecos.data?.length} / ${engMem.error?.message ?? engMem.data} / ${internasM.join(',')} / ${cliGrava.error?.code ?? 'gravou'} / ${bApaga.data?.length}`
-    )
-    // medição por disponibilidade (0087): quem não entrou, a outra empresa e o cliente não chamam; o apontador não grava
-    const dsp = med.disp
-    const fnsD = [
-      ['contrato_medicao_itens_salvar', { _contrato_id: dsp.contrato, _dados: { grupos: [] } }],
-      ['contrato_presenca_salvar', { _contrato_id: dsp.contrato, _linhas: [] }],
-      ['contrato_presenca_preencher', { _contrato_id: dsp.contrato, _de: '2026-12-01', _ate: '2026-12-02' }],
-      ['contrato_material_salvar', { _contrato_id: dsp.contrato, _itens: [] }],
-      ['contrato_rateio_salvar', { _contrato_id: dsp.contrato, _dados: {} }],
-      ['contrato_bm_importar', { _contrato_id: dsp.contrato, _dados: { grupos: [] } }],
-      ['conserva_painel', { _obra_id: OM }]
-    ]
-    const recD = {}
-    for (const [f, a] of fnsD) {
-      recD[f] = [
-        (await novoCliente().rpc(f, a)).error?.code ?? 'passou',
-        (await u.admB.c.rpc(f, a)).error?.code ?? 'passou',
-        (await u.cli.c.rpc(f, a)).error?.code ?? 'passou',
-        f === 'conserva_painel' ? '-' : ((await u.apt.c.rpc(f, a)).error?.code ?? 'passou')
-      ]
-    }
-    const leD = {}
-    for (const t of ['contrato_medicao_grupo', 'contrato_medicao_item', 'contrato_presenca', 'contrato_material', 'obra_contrato_rateio', 'vw_contrato_resumo']) {
-      const le = async (c) => {
-        const r = await c.from(t).select('obra_id').eq('obra_id', OM)
-        return r.error ? `erro ${r.error.code}` : r.data.length
-      }
-      leD[t] = { eng: await le(u.eng.c), cli: await le(u.cli.c), admB: await le(u.admB.c), anon: await le(novoCliente()) }
-    }
-    const engPainel = await u.eng.c.rpc('conserva_painel', { _obra_id: OM, _ate: '2026-12-03' })
-    const engPres = await u.eng.c.rpc('contrato_presenca_salvar', { _contrato_id: dsp.contrato, _linhas: [{ item_id: dsp.item, dia: '2026-12-02', quantidade: 1 }] })
-    const internasD = []
-    for (const [f, a] of [
-      ['fn_medicao_disponibilidade', { _contrato_id: dsp.contrato, _de: '2026-11-01', _ate: '2026-11-30' }],
-      ['fn_contrato_dias', { _contrato_id: dsp.contrato, _de: '2026-11-01', _ate: '2026-11-30' }],
-      ['fn_numero_texto', { _v: '1' }]
-    ]) internasD.push((await u.eng.c.rpc(f, a)).error?.code ?? 'passou')
-    check(
-      'medição por disponibilidade: as funções recusam quem não entrou, a outra empresa e o cliente; o apontador não grava; a outra empresa e quem não entrou não leem; o engenheiro vê o painel e grava a presença; as internas são recusadas',
-      Object.values(recD).every((r) => r.slice(0, 3).every((c) => c !== 'passou') && (r[3] === '-' || r[3] === '42501')) &&
-        Object.values(leD).every((l) => l.admB === 0 && String(l.anon).startsWith('erro') && l.eng > 0) &&
-        Number(engPainel.data?.contratos?.length) === 1 && !engPres.error && internasD.every((c) => c !== 'passou'),
-      JSON.stringify({ recD, leD, painel: engPainel.error?.message ?? engPainel.data?.contratos?.length, pres: engPres.error?.message ?? 'passou', internasD })
+      'mapa da rodovia: o engenheiro da obra grava a memória; a função interna é recusada até para ele; a outra empresa não apaga',
+      engMem.data === 0 && internaData !== 'passou' && (bApaga.data ?? []).length === 0,
+      `${engMem.error?.message ?? engMem.data} / ${internaData} / ${bApaga.data?.length}`
     )
     for (const p of [eng, cli, apt]) await fn('revoke-obra-permissao', { obra_id: OM, user_id: p.id })
   }

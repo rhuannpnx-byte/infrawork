@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Lado } from '@/types/conserva'
-import type { ConservaMapa, ConservaMapaCelula, ConservaMapaFaixa } from '@/types/conserva-medicao'
+import type { ConservaMapa, ConservaMapaCelula, ConservaMapaFaixa } from '@/types/conserva-mapa'
 import {
   ESTILO_HACHURADO,
   classeDaCelula,

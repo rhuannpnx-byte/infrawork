@@ -6,7 +6,7 @@
  *    a distância até o anterior não passa do limite (ex.: 2 km), para atender vários numa ida só.
  */
 import type { Lado } from '@/types/conserva'
-import type { ConservaMapa, ConservaMapaCelula, ConservaMapaFaixa } from '@/types/conserva-medicao'
+import type { ConservaMapa, ConservaMapaCelula, ConservaMapaFaixa } from '@/types/conserva-mapa'
 import { quantidadeNaUnidade } from './escala'
 
 export interface PontoRepetido {

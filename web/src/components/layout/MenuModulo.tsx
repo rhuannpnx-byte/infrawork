@@ -34,7 +34,7 @@ export function MenuModulo(): ReactNode {
   const chave = moduleKeyForLocation(pathname)
   const atual = chave ? getModuleByKey(chave) : undefined
   const secoes =
-    atual && moduloVisivel(atual, role, permissoes)
+    atual && moduloVisivel(atual, role, permissoes, modalidade)
       ? visibleFor(atual.sections, role)
           .map((s) => ({
             ...s,

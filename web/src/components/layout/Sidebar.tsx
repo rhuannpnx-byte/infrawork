@@ -60,7 +60,7 @@ export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }): ReactNode {
     }
   }
 
-  const visiveis = MODULES.filter((m) => moduloVisivel(m, role, permissoes))
+  const visiveis = MODULES.filter((m) => moduloVisivel(m, role, permissoes, modalidade))
   const modulos = [
     ...visiveis.filter((m) => (m.category ?? 'engineering') === 'engineering'),
     ...visiveis.filter((m) => m.category === 'system')

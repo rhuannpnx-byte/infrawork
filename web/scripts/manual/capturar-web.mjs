@@ -747,23 +747,6 @@ const CONSERVA = {
     await secao.scrollIntoViewIfNeeded()
     await p.waitForTimeout(600)
     await foto(p, 'conserva-memoria', secao)
-  },
-
-  // ── preços e medição ──
-  'conserva-precos': async (p) => {
-    await ir(p, '/acompanhamento/conserva/cadastro')
-    const secao = p.getByRole('region', { name: 'Preços do contrato', exact: true })
-    await secao.scrollIntoViewIfNeeded()
-    await p.waitForTimeout(600)
-    await foto(p, 'conserva-precos', secao)
-  },
-  // a tela um pouco mais larga mostra as colunas do acumulado
-  'conserva-medicao': async (p) => {
-    await p.setViewportSize({ width: 1600, height: 1150 })
-    await ir(p, '/acompanhamento/conserva/medicao')
-    await assentar(p, 1500)
-    await foto(p, 'conserva-medicao')
-    await p.setViewportSize({ width: 1440, height: 900 })
   }
 }
 

@@ -93,25 +93,12 @@ const CENARIOS = [
   // diário de obra: o PDF do período e, com a capacidade diario_obra, o sistema de diário (vínculo e relatórios)
   ['/acompanhamento/conserva/diario', 'PDF do período'],
   ['/acompanhamento/conserva/diario', 'Sistema de diário', { exato: false }],
-  // mapa da rodovia e medição: a importação da memória, o painel de uma faixa (célula do diagrama), os preços, a
-  // memória por km, a meta da frente, a medição nova e as alterações depois do fechamento (só com medição alterada)
+  // mapa da rodovia: a importação da memória, o painel de uma faixa (célula do diagrama), a memória por km e a meta
+  // da frente
   ['/acompanhamento/conserva/mapa', 'Importar memória'],
   ['/acompanhamento/conserva/mapa', 'última execução em', { exato: false }],
-  ['/acompanhamento/conserva/cadastro', 'Novo preço'],
-  ['/acompanhamento/conserva/cadastro', 'Novo preço de ', { exato: false }],
   ['/acompanhamento/conserva/cadastro', 'Ver a memória de ', { exato: false }],
   ['/acompanhamento/conserva/cadastro', 'Editar a meta por dia de ', { exato: false }],
-  ['/acompanhamento/conserva/medicao', 'Nova medição'],
-  ['/acompanhamento/conserva/medicao', 'Ver as alterações'],
-  // medição por disponibilidade (contrato com forma_medicao = disponibilidade)
-  ['/acompanhamento/conserva/medicao', 'Importar boletim'],
-  // só com a medição aberta selecionada
-  ['/acompanhamento/conserva/medicao', 'Novo material'],
-  ['/acompanhamento/conserva/cadastro', 'Grupo'],
-  ['/acompanhamento/conserva/cadastro', 'Equipe extra'],
-  ['/acompanhamento/conserva/cadastro', 'Novo item em ', { exato: false }],
-  ['/acompanhamento/conserva/cadastro', 'Editar o item ', { exato: false }],
-  ['/acompanhamento/conserva/cadastro', 'Editar rateio'],
   // lados e marcos de km de um eixo
   ['/planejamento/trechos', 'Lados e marcos de km de', { exato: false }],
   // só aparece em empresa com a integração do SIGA habilitada

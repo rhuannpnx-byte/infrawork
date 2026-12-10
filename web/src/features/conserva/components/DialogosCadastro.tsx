@@ -1,7 +1,6 @@
 /** Os diálogos do cadastro da conserva: contrato, frente de serviço, serviço e equipamento. */
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
 import { Button } from '@/components/ui/button'
 import { Campo } from '@/components/ui/campo'
 import {
@@ -31,10 +30,8 @@ import { TIPO_VEICULO_LABEL, type TipoVeiculo } from '@/features/acompanhamento/
 import {
   FRENTE_LAYOUTS,
   type FrenteExecutor,
-  type FormaMedicao,
   type FrenteLayout,
-  type ObraContrato,
-  type RateioMunicipioModo
+  type ObraContrato
 } from '@/types/conserva'
 import {
   useSalvarContrato,
@@ -68,44 +65,20 @@ export function ContratoDialog({
   onClose: () => void
 }): ReactNode {
   const salvar = useSalvarContrato()
-  // a forma de medir (e o que vem com ela) é da capacidade conserva_disponibilidade da empresa
-  const comDisp = useCapacidadesDoEscopo()?.conserva_disponibilidade === true
   const [f, setF] = useState({
     numero: contrato?.numero ?? '',
     nome: contrato?.nome ?? '',
     cliente: contrato?.cliente ?? '',
     vigencia_inicio: contrato?.vigencia_inicio ?? '',
     vigencia_fim: contrato?.vigencia_fim ?? '',
-    ativo: contrato?.ativo ?? true,
-    forma_medicao: (contrato?.forma_medicao ?? 'producao') as FormaMedicao,
-    // o BDI entra em %, como no boletim (65,23)
-    bdi: numeroParaCampo(contrato ? Number(contrato.bdi_materiais) * 100 : 0, 4),
-    peso_sabado: numeroParaCampo(contrato?.peso_sabado ?? 1.5, 4),
-    peso_domingo: numeroParaCampo(contrato?.peso_domingo ?? 2, 4),
-    peso_feriado: numeroParaCampo(contrato?.peso_feriado ?? 2, 4),
-    numero_inicial: String(contrato?.medicao_numero_inicial ?? 1),
-    rateio_municipio: (contrato?.rateio_municipio ?? 'percentual') as RateioMunicipioModo
+    ativo: contrato?.ativo ?? true
   })
-  const disp = f.forma_medicao === 'disponibilidade'
-  const bdiNum = parseNumero(f.bdi)
-  const pesos = {
-    peso_sabado: parseNumero(f.peso_sabado),
-    peso_domingo: parseNumero(f.peso_domingo),
-    peso_feriado: parseNumero(f.peso_feriado)
-  }
-  const numIni = Number.parseInt(f.numero_inicial, 10)
   const [tentou, setTentou] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const erros: Partial<Record<keyof typeof f, string>> = {}
   if (!f.numero.trim()) erros.numero = 'Informe o número do contrato.'
   if (f.vigencia_inicio && f.vigencia_fim && f.vigencia_fim < f.vigencia_inicio)
     erros.vigencia_fim = 'O fim não pode ser antes do início.'
-  if (disp) {
-    if (bdiNum == null || bdiNum < 0 || bdiNum >= 1000) erros.bdi = 'Informe o BDI em % (0 a 999).'
-    for (const k of ['peso_sabado', 'peso_domingo', 'peso_feriado'] as const)
-      if (pesos[k] == null || pesos[k] <= 0) erros[k] = 'O peso precisa ser maior que zero.'
-  }
-  if (comDisp && (!Number.isFinite(numIni) || numIni < 1)) erros.numero_inicial = 'A partir de 1.'
   const enviar = (e: FormEvent): void => {
     e.preventDefault()
     setTentou(true)
@@ -120,17 +93,7 @@ export function ContratoDialog({
         cliente: f.cliente.trim() || null,
         vigencia_inicio: f.vigencia_inicio || null,
         vigencia_fim: f.vigencia_fim || null,
-        ativo: f.ativo,
-        ...(comDisp ? { forma_medicao: f.forma_medicao, medicao_numero_inicial: numIni } : {}),
-        ...(disp
-          ? {
-              bdi_materiais: (bdiNum ?? 0) / 100,
-              peso_sabado: pesos.peso_sabado ?? 1.5,
-              peso_domingo: pesos.peso_domingo ?? 2,
-              peso_feriado: pesos.peso_feriado ?? 2,
-              rateio_municipio: f.rateio_municipio
-            }
-          : {})
+        ativo: f.ativo
       },
       {
         onSuccess: () => {
@@ -146,14 +109,14 @@ export function ContratoDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      size={comDisp ? 'lg' : 'md'}
+      size="md"
       disableDismiss={salvar.isPending}
     >
       <form onSubmit={enviar} noValidate>
         <DialogHeader>
           <DialogTitle>{contrato ? `Contrato ${contrato.numero}` : 'Novo contrato'}</DialogTitle>
           <DialogDescription>
-            Cada frente de serviço aponta o contrato dela; a planilha e a medição saem por contrato.
+            Cada frente de serviço aponta o contrato dela; a planilha de produção sai por contrato.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
@@ -207,103 +170,6 @@ export function ContratoDialog({
               Contrato ativo
             </label>
           </div>
-          {comDisp ? (
-            <div className="space-y-1">
-              <Segmentado
-                rotulo="Forma de medir"
-                valor={f.forma_medicao}
-                aoMudar={(v) => setF({ ...f, forma_medicao: v })}
-                tamanho="sm"
-                opcoes={[
-                  { valor: 'producao', rotulo: 'Por produção' },
-                  { valor: 'disponibilidade', rotulo: 'Por disponibilidade' }
-                ]}
-              />
-              <p className="text-xs text-text-muted">
-                {disp
-                  ? 'Cada item é uma pessoa ou um equipamento com preço por mês: a presença dia a dia, ponderada, dividida pelos dias úteis do mês, vezes o preço. Extras e materiais à parte.'
-                  : 'Quantidade lançada no período vezes o preço do serviço no contrato.'}
-              </p>
-            </div>
-          ) : null}
-          {disp ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Campo rotulo="Peso do sábado" obrigatorio erro={e('peso_sabado')}>
-                <Input
-                  mascara="decimal"
-                  casas={4}
-                  value={f.peso_sabado}
-                  onChange={(x) => setF({ ...f, peso_sabado: x.target.value })}
-                  className="text-right tabular"
-                />
-              </Campo>
-              <Campo rotulo="Peso do domingo" obrigatorio erro={e('peso_domingo')}>
-                <Input
-                  mascara="decimal"
-                  casas={4}
-                  value={f.peso_domingo}
-                  onChange={(x) => setF({ ...f, peso_domingo: x.target.value })}
-                  className="text-right tabular"
-                />
-              </Campo>
-              <Campo rotulo="Peso do feriado" obrigatorio erro={e('peso_feriado')}>
-                <Input
-                  mascara="decimal"
-                  casas={4}
-                  value={f.peso_feriado}
-                  onChange={(x) => setF({ ...f, peso_feriado: x.target.value })}
-                  className="text-right tabular"
-                />
-              </Campo>
-              <Campo rotulo="BDI dos materiais (%)" obrigatorio erro={e('bdi')}>
-                <Input
-                  mascara="decimal"
-                  casas={4}
-                  value={f.bdi}
-                  onChange={(x) => setF({ ...f, bdi: x.target.value })}
-                  className="text-right tabular"
-                />
-              </Campo>
-              <Campo rotulo="Rateio por município" className="col-span-2">
-                <Select
-                  value={f.rateio_municipio}
-                  onChange={(x) =>
-                    setF({ ...f, rateio_municipio: x.target.value as RateioMunicipioModo })
-                  }
-                >
-                  <option value="percentual">Percentual fixo por município</option>
-                  <option value="producao">Pela produção no trecho de cada município</option>
-                </Select>
-              </Campo>
-              <Campo
-                rotulo="Primeiro número de medição"
-                erro={e('numero_inicial')}
-                dica="Para continuar a numeração dos boletins anteriores ao sistema."
-                className="col-span-2"
-              >
-                <Input
-                  mascara="inteiro"
-                  value={f.numero_inicial}
-                  onChange={(x) => setF({ ...f, numero_inicial: x.target.value })}
-                  className="text-right tabular"
-                />
-              </Campo>
-            </div>
-          ) : comDisp ? (
-            <Campo
-              rotulo="Primeiro número de medição"
-              erro={e('numero_inicial')}
-              dica="Para continuar a numeração dos boletins anteriores ao sistema."
-              className="sm:w-1/2"
-            >
-              <Input
-                mascara="inteiro"
-                value={f.numero_inicial}
-                onChange={(x) => setF({ ...f, numero_inicial: x.target.value })}
-                className="text-right tabular"
-              />
-            </Campo>
-          ) : null}
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={onClose} disabled={salvar.isPending}>

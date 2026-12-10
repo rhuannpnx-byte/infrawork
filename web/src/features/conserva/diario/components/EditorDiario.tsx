@@ -349,7 +349,7 @@ export function EditorDiario({
       if (relatorioExistente(e)) {
         const ok = await confirm({
           title: 'O dia já tem relatório no sistema de diário',
-          description: `${e.message} Completar grava nele as atividades, as ocorrências, os comentários e as fotos deste diário e troca o horário, o clima, a mão de obra e os equipamentos pelos daqui. Para criar outro relatório no dia, use Acompanhamento › Envio ao diário.`,
+          description: `${e.message} Completar grava nele as atividades, as ocorrências, os comentários e as fotos deste diário e troca o horário, o clima, a mão de obra e os equipamentos pelos daqui. Para criar outro relatório no dia, use a aba Envio ao diário.`,
           confirmLabel: 'Completar o relatório de lá'
         })
         if (ok) await enviar('usar')

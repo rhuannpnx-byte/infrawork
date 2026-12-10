@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ConservaMapaCelula, ConservaMapaFaixa } from '@/types/conserva-medicao'
+import type { ConservaMapaCelula, ConservaMapaFaixa } from '@/types/conserva-mapa'
 import { agruparDemandas, faixaDaPosicao, pontosMaisRepetidos, type PontoDemanda } from './agrupar'
 import {
   SEM_EXECUCAO,

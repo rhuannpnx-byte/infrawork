@@ -77,6 +77,8 @@ export const MODULES: ModuleConfig[] = [
     shortcut: 'g o',
     routePrefix: '/orcamento',
     category: 'engineering',
+    // a obra de conserva não usa o orçamento: o preço fica no contrato
+    ocultoNaModalidade: ['conserva'],
     requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
     sections: [
       {
@@ -180,13 +182,14 @@ export const MODULES: ModuleConfig[] = [
             icon: 'layout-dashboard',
             label: 'Visão geral',
             route: '/planejamento',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
             icon: 'chart-gantt',
             label: 'Cronograma',
             route: '/planejamento/cronograma',
-            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           }
         ]
@@ -198,6 +201,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'sliders-horizontal',
             label: 'Parametrização',
             route: '/planejamento/parametrizacao',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
@@ -210,6 +214,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'users',
             label: 'Equipes',
             route: '/planejamento/equipes',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
@@ -227,28 +232,28 @@ export const MODULES: ModuleConfig[] = [
             icon: 'chart-spline',
             label: 'Tempo-caminho',
             route: '/planejamento/tempo-caminho',
-            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
             icon: 'trending-up',
             label: 'Curva S',
             route: '/planejamento/curva-s',
-            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
             icon: 'bar-chart-3',
             label: 'Histograma de recursos',
             route: '/planejamento/recursos',
-            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
             icon: 'git-compare',
             label: 'Comparar planos',
             route: '/planejamento/comparar',
-            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           }
         ]
@@ -275,6 +280,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'gauge',
             label: 'Dashboard',
             route: '/acompanhamento',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
           },
@@ -282,13 +288,14 @@ export const MODULES: ModuleConfig[] = [
             icon: 'calendar-days',
             label: 'Calendário',
             route: '/acompanhamento/calendario',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
             icon: 'trending-up',
             label: 'Valor agregado',
             route: '/acompanhamento/valor-agregado',
-            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
           },
@@ -296,19 +303,21 @@ export const MODULES: ModuleConfig[] = [
             icon: 'map-pin',
             label: 'Fotos e mapa',
             route: '/acompanhamento/fotos',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
             icon: 'scale',
             label: 'Previsto e realizado',
             route: '/acompanhamento/comparativo',
-            ocultoPor: { requer: 'conserva_disponibilidade', modalidade: ['conserva'] },
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
             icon: 'bar-chart-3',
             label: 'Performance',
             route: '/acompanhamento/performance',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
           }
@@ -322,12 +331,14 @@ export const MODULES: ModuleConfig[] = [
             icon: 'list-checks',
             label: 'Produção',
             route: '/acompanhamento/producao',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
             icon: 'truck',
             label: 'Viagens',
             route: '/acompanhamento/viagens',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
           },
@@ -335,6 +346,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'package',
             label: 'Estoque',
             route: '/acompanhamento/estoque',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
           },
@@ -343,6 +355,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'clipboard-pen',
             label: 'Lançamentos no SIGA',
             route: '/acompanhamento/siga-lancamentos',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
             requer: 'integracao_siga'
@@ -351,7 +364,7 @@ export const MODULES: ModuleConfig[] = [
       },
       {
         // obra de conserva (contrato recorrente): só com a capacidade da empresa e a obra nessa modalidade. O cliente
-        // da obra entra na seção só pelo Diário e pela Medição (as outras entradas têm os papéis delas)
+        // da obra entra na seção só pelo Diário e pelas Fotos e mapa (as outras entradas têm os papéis delas)
         title: 'CONSERVA',
         requiredRoles: ['god', 'adm', 'engenheiro', 'apoio', 'cliente'],
         items: [
@@ -384,24 +397,14 @@ export const MODULES: ModuleConfig[] = [
           },
           {
             // o diário vale para qualquer obra; a entrada fica na conserva por enquanto (a rota abre também na obra
-            // que já tem diário). O cliente da obra lê os aprovados e baixa o PDF.
+            // que já tem diário). O cliente da obra lê os aprovados e baixa o PDF. Com o conector do sistema de diário,
+            // quem edita o Acompanhamento vê também a aba do envio.
             icon: 'notebook-pen',
             label: 'Diário',
             route: '/acompanhamento/conserva/diario',
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio', 'cliente'],
             requer: 'conserva',
-            modalidade: ['conserva']
-          },
-          {
-            // o relatório do dia como vai ao sistema de diário de obra (conector), para conferir, aprovar e gravar lá
-            icon: 'book-up',
-            label: 'Envio ao diário',
-            route: '/acompanhamento/conserva/diario/envio',
-            requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
-            nivelMinimo: { modulo: 'acompanhamento', nivel: 'editar' },
-            requer: 'diario_obra',
             modalidade: ['conserva']
           },
           {
@@ -415,13 +418,19 @@ export const MODULES: ModuleConfig[] = [
             modalidade: ['conserva']
           },
           {
-            // boletim por contrato e período; o cliente da obra lê as medições fechadas
-            icon: 'receipt-text',
-            label: 'Medição',
-            route: '/acompanhamento/conserva/medicao',
+            // na obra de conserva, as fotos e os alertas ficam junto do dia a dia (nas outras, em Obra e Administração)
+            icon: 'map-pin',
+            label: 'Fotos e mapa',
+            route: '/acompanhamento/fotos',
             requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio', 'cliente'],
-            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
+            icon: 'alert-triangle',
+            label: 'Alertas',
+            route: '/acompanhamento/alertas',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
             modalidade: ['conserva']
           },
           {
@@ -450,6 +459,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'map-pinned',
             label: 'Origens e destinos',
             route: '/acompanhamento/transporte',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
           },
@@ -457,6 +467,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'alert-triangle',
             label: 'Alertas',
             route: '/acompanhamento/alertas',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
           },
@@ -469,6 +480,15 @@ export const MODULES: ModuleConfig[] = [
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
             nivelMinimo: { modulo: 'acompanhamento', nivel: 'editar' },
             requer: 'integracao_siga'
+          },
+          {
+            icon: 'clipboard-pen',
+            label: 'Lançamentos no SIGA',
+            route: '/acompanhamento/siga-lancamentos',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'integracao_siga',
+            modalidade: ['conserva']
           }
         ]
       }

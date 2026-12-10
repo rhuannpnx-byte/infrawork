@@ -16,7 +16,7 @@ import { abrirPlanilhaConserva } from '@/lib/xlsx/conserva/abrir'
 import { rawValue } from '@/lib/xlsx/parse-sheet'
 import { kmDaPosicao, type NumeracaoLocal } from '@/lib/xlsx/conserva/layouts'
 import type { Lado, LadoRotulos } from '@/types/conserva'
-import type { LinhaMemoriaInput, MetaDiaria } from '@/types/conserva-medicao'
+import type { LinhaMemoriaInput, MetaDiaria } from '@/types/conserva-mapa'
 
 /** Uma coluna de área da aba. */
 export interface ColunaMemoria {

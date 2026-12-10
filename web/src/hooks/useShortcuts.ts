@@ -5,6 +5,7 @@ import { useTabsStore } from '@/stores/tabs-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { MODULES } from '@/config/modules'
 import { moduloVisivel } from '@/types/module'
+import { useModalidadeDoEscopo } from '@/features/conserva/modalidade'
 
 // Sequência "g + letra" → chave do módulo (não a rota), tirada do atalho declarado em config/modules.ts. Abre via
 // openModule, conferindo o papel, para ninguém pular para um módulo oculto (ex.: cliente). "g h" é o Início.
@@ -20,6 +21,8 @@ export function useShortcuts(): void {
   const toggleSidebar = useUIStore((s) => s.toggleSidebar)
 
   const waitingForG = useRef(false)
+  // a modalidade da obra em uso (o "g o" não abre o Orçamento na obra de conserva)
+  const modalidade = useModalidadeDoEscopo()
   const gTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Cmd/Ctrl + K — command palette
@@ -54,7 +57,8 @@ export function useShortcuts(): void {
           const { profile, permissoes } = useAuthStore.getState()
           const mod = MODULES.find((m) => m.key === modKey)
           const visivel =
-            modKey === 'home' || (!!mod && moduloVisivel(mod, profile?.role ?? null, permissoes))
+            modKey === 'home' ||
+            (!!mod && moduloVisivel(mod, profile?.role ?? null, permissoes, modalidade))
           if (visivel) {
             e.preventDefault()
             useUIStore.getState().setSidebarOpen(true)
@@ -88,5 +92,5 @@ export function useShortcuts(): void {
       document.removeEventListener('keydown', onKey)
       if (gTimer.current) clearTimeout(gTimer.current)
     }
-  }, [])
+  }, [modalidade])
 }

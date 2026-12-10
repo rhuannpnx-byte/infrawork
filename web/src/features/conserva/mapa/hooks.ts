@@ -14,7 +14,7 @@ import type {
   LinhaMemoriaInput,
   MetaDiaria,
   ObraTrechoMemoria
-} from '@/types/conserva-medicao'
+} from '@/types/conserva-mapa'
 import type { DemandaItemVista } from '@/types/demandas'
 import type { LancamentoConserva } from '../hooks'
 

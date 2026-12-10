@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils'
 import { kmDaPosicao, posicaoDoKm } from '@/lib/xlsx/conserva/layouts'
 import type { LocalMemoria } from '@/lib/xlsx/memoria/ler'
 import { usePermissao } from '@/hooks/usePermissao'
-import type { ConservaMapaFiltro, PassoMapa } from '@/types/conserva-medicao'
+import type { ConservaMapaFiltro, PassoMapa } from '@/types/conserva-mapa'
 import { useFrentes, useServicosConserva } from '../../hooks'
 import { agruparDemandas, faixaDaPosicao, pontosMaisRepetidos } from '../agrupar'
 import {
