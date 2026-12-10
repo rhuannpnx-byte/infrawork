@@ -81,7 +81,8 @@ export function ImportarConservaDialog({
   const input = useRef<HTMLInputElement>(null)
 
   const frentesDoContrato = useMemo(
-    () => (frentes.data ?? []).filter((f) => f.contrato_id === contrato.id),
+    // as frentes do contrato e os tipos de equipe (sem contrato: o contrato vem da equipe)
+    () => (frentes.data ?? []).filter((f) => f.contrato_id === contrato.id || f.contrato_id == null),
     [frentes.data, contrato.id]
   )
   const cadastro = useMemo(

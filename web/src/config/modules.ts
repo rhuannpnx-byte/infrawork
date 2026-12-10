@@ -460,6 +460,8 @@ export const MODULES: ModuleConfig[] = [
             icon: 'users',
             label: 'Equipes e encarregados',
             route: '/acompanhamento/equipes',
+            // na conserva as equipes e os encarregados são montados no organograma (Planejamento › Parametrização)
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio']
           },

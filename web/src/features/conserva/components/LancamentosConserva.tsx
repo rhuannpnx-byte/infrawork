@@ -45,6 +45,7 @@ import {
   type ColunaLayout,
   type Lado
 } from '@/lib/xlsx/conserva/layouts'
+import { useOrganograma } from '../organograma/hooks'
 import { contar, rotuloLado } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { usePermissao } from '@/hooks/usePermissao'
@@ -114,6 +115,7 @@ export function LancamentosConserva(): ReactNode {
   const ro = !usePermissao('acompanhamento').edita
   const contratos = useContratos(obraId)
   const frentes = useFrentes(obraId)
+  const org = useOrganograma(obraId)
   const servicos = useServicosConserva(obraId)
   const { data: trechos = [] } = useObraTrechos(obraId)
   const [contratoEscolhido, setContrato] = useState<string | null>(null)
@@ -182,9 +184,34 @@ export function LancamentosConserva(): ReactNode {
     contratos.data?.[0]?.id ??
     null
   const contrato = contratos.data?.find((c) => c.id === contratoId) ?? null
+  // o contrato do lançamento vem da equipe (sem ela, do tipo); o tipo de equipe novo não tem contrato e aparece no
+  // contrato das equipes dele
+  const doContratoTodo = useMemo(
+    () =>
+      (lancs.data ?? []).filter(
+        (l) => !contratoId || l.contrato_id === contratoId || l.contrato_id == null
+      ),
+    [lancs.data, contratoId]
+  )
+  const tiposDoContrato = useMemo(
+    () =>
+      new Set(
+        (org.data?.equipes ?? [])
+          .filter((q) => q.ativo && q.contrato_id === contratoId)
+          .map((q) => q.frente_id)
+      ),
+    [org.data, contratoId]
+  )
   const frentesDoContrato = useMemo(
-    () => (frentes.data ?? []).filter((f) => (contratoId ? f.contrato_id === contratoId : true)),
-    [frentes.data, contratoId]
+    () =>
+      (frentes.data ?? []).filter(
+        (f) =>
+          !contratoId ||
+          f.contrato_id === contratoId ||
+          (f.contrato_id == null && (tiposDoContrato.has(f.id) || !org.data?.equipes.some((q) => q.frente_id === f.id))) ||
+          doContratoTodo.some((l) => l.frente_id === f.id)
+      ),
+    [frentes.data, contratoId, tiposDoContrato, org.data, doContratoTodo]
   )
   const frente =
     frentesDoContrato.find((f) => f.id === frenteEscolhida) ?? frentesDoContrato[0] ?? null
@@ -201,8 +228,8 @@ export function LancamentosConserva(): ReactNode {
     [servicos.data]
   )
   const doContrato = useMemo(
-    () => (lancs.data ?? []).filter((l) => frentesDoContrato.some((f) => f.id === l.frente_id)),
-    [lancs.data, frentesDoContrato]
+    () => doContratoTodo.filter((l) => frentesDoContrato.some((f) => f.id === l.frente_id)),
+    [doContratoTodo, frentesDoContrato]
   )
   const porId = useMemo(() => new Map(doContrato.map((l) => [l.id, l])), [doContrato])
 

@@ -29,6 +29,7 @@ export const LEGIVEIS: string[] = [
   'empresa_marca',
   'encarregado',
   'equipe',
+  'equipe_fiscal',
   'fleet_obra',
   'fleet_sync_execucao',
   'frota_veiculo',
@@ -50,6 +51,7 @@ export const LEGIVEIS: string[] = [
   'obra_equipamento',
   'obra_fleet_obra',
   'obra_frente',
+  'obra_frente_recurso',
   'obra_frente_servico',
   'obra_permissoes',
   'obra_produtividade_mes',
@@ -155,7 +157,11 @@ export const TABELAS_IGNORADAS: Record<string, string> = {
     'layout da empresa (cor, logo, ícone, nome): só o administrador, pela tela Gerencial › Layout, que prepara as imagens no navegador (a IA lê por consultar)',
   orcamento_recalculo_pendente: 'fila interna do banco (processada por recalcular_orcamento)',
   mcp_oauth_cliente: 'registro dinâmico de clientes OAuth (servidor do MCP, /oauth/registrar)',
-  mcp_oauth_codigo: 'códigos OAuth (tela de consentimento do web e /oauth/token)'
+  mcp_oauth_codigo: 'códigos OAuth (tela de consentimento do web e /oauth/token)',
+  equipe_fiscal:
+    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
+  obra_frente_recurso:
+    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva'
 }
 
 /** RPCs que as ferramentas acionam por outro caminho (Edge Function ou módulo do web), com o caminho. */
@@ -343,7 +349,18 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'layout da empresa de quem está logado: o web e o app de campo leem ao abrir para guardar no aparelho',
   marca_salvar:
     'grava o layout da empresa depois de a tela Gerencial › Layout enviar as imagens ao bucket: não passa pela IA',
-  marca_remover: 'volta ao layout padrão: só pela tela Gerencial › Layout (apaga as imagens no bucket)'
+  marca_remover:
+    'volta ao layout padrão: só pela tela Gerencial › Layout (apaga as imagens no bucket)',
+  fn_login_da_obra:
+    'interna: confere o login do encarregado ou da equipe (gatilhos do organograma)',
+  conserva_equipe_salvar:
+    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
+  conserva_tipo_salvar:
+    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
+  conserva_frente_recursos_salvar:
+    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
+  conserva_organograma_importar:
+    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */

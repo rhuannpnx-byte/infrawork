@@ -2,6 +2,7 @@
 // (o foco entra no diálogo, o Esc fecha e o foco volta ao botão). Não grava nada.
 //   E2E_EMAIL=… E2E_PASSWORD=… E2E_EMPRESA_ID=… E2E_OBRA_ID=… [E2E_URL=…] [E2E_TEMA=light|dark]
 //   [E2E_SAIDA=pasta-das-capturas] [E2E_INDIRETO_ID=indireto analítico da obra] [E2E_TAREFA_DIVIDIR=nome da tarefa]
+//   [E2E_ROTAS=/planejamento/parametrizacao,/planejamento/trechos] (só os diálogos dessas rotas)
 //   node scripts/acessibilidade-dialogos.mjs
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -9,7 +10,8 @@ import { AxeBuilder } from '@axe-core/playwright'
 import { ESTADOS, URL_BASE, abrirSessao } from './sessao-telas.mjs'
 
 // rota e nome acessível do botão que abre o diálogo (texto ou aria-label); `menu` = abre antes esse menu e o
-// gatilho é um item dele; `estado` = o diálogo é aberto e levado ao ponto a conferir por ESTADOS (sessao-telas.mjs)
+// gatilho é um item dele; `aba` = clica antes nessa aba da tela; `estado` = o diálogo é aberto e levado ao ponto a
+// conferir por ESTADOS (sessao-telas.mjs)
 const CENARIOS = [
   ['/', 'Buscar páginas, obras e ações', { exato: false }],
   ['/', 'App de campo (celular)…', { menu: 'Menu do usuário' }],
@@ -64,15 +66,22 @@ const CENARIOS = [
   ['/acompanhamento/producao', 'Importar planilha'],
   ['/acompanhamento/producao', 'Lançar produção'],
   // conserva: só em obra de conserva (empresa com a capacidade `conserva`)
-  ['/planejamento/parametrizacao', 'Novo contrato'],
-  ['/planejamento/parametrizacao', 'Nova frente'],
+  // Parametrização da conserva: organograma (importar a planilha, encarregado e equipe) e as abas dos cadastros
+  ['/planejamento/parametrizacao', 'Importar planilha', { aba: 'Organograma' }],
+  ['/planejamento/parametrizacao', 'Encarregado', { aba: 'Organograma' }],
+  ['/planejamento/parametrizacao', 'Editar o encarregado ', { aba: 'Organograma', exato: false }],
+  ['/planejamento/parametrizacao', 'Nova equipe', { aba: 'Organograma', exato: false }],
+  ['/planejamento/parametrizacao', 'Editar a equipe ', { aba: 'Organograma', exato: false }],
+  ['/planejamento/parametrizacao', 'Novo tipo', { aba: 'Tipos de equipe' }],
+  ['/planejamento/parametrizacao', 'Editar o tipo ', { aba: 'Tipos de equipe', exato: false }],
+  ['/planejamento/parametrizacao', 'Novo contrato', { aba: 'Contratos' }],
   ['/planejamento/trechos', 'Novo serviço'],
   ['/planejamento/trechos', 'Editar o serviço ', { exato: false }],
-  ['/planejamento/parametrizacao', 'Novo equipamento'],
+  ['/planejamento/parametrizacao', 'Novo equipamento', { aba: 'Equipamentos' }],
   ['/acompanhamento/conserva', 'Importar'],
   ['/acompanhamento/conserva', 'Lançar produção'],
   // demandas do cliente: o item e o atender só aparecem com uma demanda pendente (a mais urgente abre sozinha)
-  ['/planejamento/parametrizacao', 'Novo tipo de demanda'],
+  ['/planejamento/parametrizacao', 'Novo tipo de demanda', { aba: 'Tipos de demanda' }],
   ['/acompanhamento/conserva/demandas', 'Nova demanda'],
   ['/acompanhamento/conserva/demandas', 'Importar planilha'],
   ['/acompanhamento/conserva/demandas', 'Abrir o item', { exato: false }],
@@ -118,7 +127,9 @@ const { browser, page } = await abrirSessao({ tema: TEMA })
 
 let falhas = 0
 let rotaAberta = null
+const SO_ROTAS = process.env.E2E_ROTAS ? process.env.E2E_ROTAS.split(',') : null
 for (const [rota, botao, opcoes] of CENARIOS) {
+  if (SO_ROTAS && !SO_ROTAS.includes(rota)) continue
   if (rota !== rotaAberta) {
     await page.goto(`${URL_BASE}${rota}`)
     await page.waitForTimeout(2200)
@@ -132,6 +143,15 @@ for (const [rota, botao, opcoes] of CENARIOS) {
       continue
     }
   } else {
+    if (opcoes?.aba) {
+      const aba = page.getByRole('tab', { name: opcoes.aba, exact: true }).first()
+      if (!(await aba.count())) {
+        console.log(`? ${rota} › ${botao} — aba "${opcoes.aba}" ausente`)
+        continue
+      }
+      await aba.click()
+      await page.waitForTimeout(400)
+    }
     if (opcoes?.menu) {
       const menu = page.getByRole('button', { name: opcoes.menu, exact: true }).first()
       if (!(await menu.count()) || !(await menu.isEnabled().catch(() => false))) {

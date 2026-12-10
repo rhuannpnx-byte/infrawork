@@ -36,7 +36,7 @@ describe('menu por modalidade da obra', () => {
         'Fotos e mapa',
         'Alertas'
       ],
-      ADMINISTRAÇÃO: ['Equipes e encarregados', 'Vínculo com o SIGA', 'Lançamentos no SIGA']
+      ADMINISTRAÇÃO: ['Vínculo com o SIGA', 'Lançamentos no SIGA']
     })
   })
 
