@@ -1,6 +1,6 @@
 /**
  * Novo item da programação ou edição de um item: frente, executor coerente com a frente (equipamento ou equipe; vazio
- * = a frente toda), o item de demanda que ele atende (preenche local, km e lado), local, lados com os nomes do local,
+ * = a frente toda; no organograma, a equipe, de onde sai o tipo, e o equipamento dela, opcional), o item de demanda que ele atende (preenche local, km e lado), local, lados com os nomes do local,
  * km de/até na numeração do local e na ordem do trabalho, dias, área, interdição e observação. Grava por
  * `programacao_salvar` (a semana é criada no primeiro item).
  */
@@ -32,10 +32,13 @@ import {
   errosDoItem,
   faixaDoLocal,
   formComDemanda,
+  formComEquipe,
   formDoItem,
   formVazio,
   ladosDoLocal,
   rotuloDemanda,
+  rotuloEquipe,
+  temOrganograma,
   type Cadastro,
   type ItemForm
 } from '../itens'
@@ -84,6 +87,14 @@ export function ItemProgramacaoDialog({
 
   // as opções aceitam o que o item já tem, mesmo inativo
   const frentes = cad.frentes.filter((x) => x.ativa || x.id === original?.frente_id)
+  const org = temOrganograma(cad)
+  const equipeOrg = org ? (cad.equipes.find((x) => x.id === f.equipe_id) ?? null) : null
+  const equipesOrg = cad.equipes
+    .filter((x) => x.ativo !== false || x.id === original?.equipe_id)
+    .map((x) => ({ id: x.id, nome: rotuloEquipe(x, cad) }))
+  const equipamentosDaEquipe = cad.equipamentos.filter(
+    (x) => x.equipe_id === f.equipe_id && (x.ativo || x.id === original?.executor_id)
+  )
   const executores =
     frente?.executor === 'equipamento'
       ? cad.equipamentos
@@ -159,56 +170,137 @@ export function ItemProgramacaoDialog({
         </DialogHeader>
         <DialogBody className="min-h-0 flex-1 space-y-4 overflow-y-auto">
           <DialogErrorBanner message={erro} />
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Campo rotulo="Frente de serviço" obrigatorio erro={erros.frente_id}>
-              <Select
-                value={f.frente_id}
-                data-foco-inicial=""
-                onChange={(e) => {
-                  const nova = cad.frentes.find((x) => x.id === e.target.value)
-                  mudar({
-                    frente_id: e.target.value,
-                    executor_id: nova?.executor === frente?.executor ? f.executor_id : ''
-                  })
-                }}
+          {org ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Campo
+                rotulo="Equipe"
+                obrigatorio
+                erro={erros.equipe_id}
+                dica={
+                  equipeOrg?.frente_id
+                    ? `Tipo: ${frente?.nome ?? '—'}.`
+                    : 'O tipo do serviço sai da equipe.'
+                }
               >
-                <option value="">Escolha a frente</option>
-                {frentes.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.nome}
-                    {x.ativa ? '' : ' (inativa)'}
-                  </option>
-                ))}
-              </Select>
-            </Campo>
-            <Campo
-              rotulo={
-                frente?.executor === 'equipamento' ? 'Equipamento' : frente ? 'Equipe' : 'Executor'
-              }
-              erro={erros.executor_id}
-              dica={
-                frente?.executor === 'equipamento'
-                  ? 'A equipe vem do equipamento.'
-                  : frente
-                    ? undefined
-                    : 'Escolha a frente antes.'
-              }
-            >
-              <Select
-                value={f.executor_id}
-                disabled={!frente}
-                title={frente ? undefined : 'Escolha a frente antes'}
-                onChange={(e) => mudar({ executor_id: e.target.value })}
+                <Select
+                  value={f.equipe_id}
+                  data-foco-inicial=""
+                  onChange={(e) => setF((x) => formComEquipe(x, e.target.value, cad))}
+                >
+                  <option value="">Escolha a equipe</option>
+                  {equipesOrg.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nome}
+                    </option>
+                  ))}
+                </Select>
+              </Campo>
+              {equipeOrg && !equipeOrg.frente_id ? (
+                <Campo rotulo="Tipo de serviço" obrigatorio erro={erros.frente_id}>
+                  <Select
+                    value={f.frente_id}
+                    onChange={(e) => {
+                      const nova = cad.frentes.find((x) => x.id === e.target.value)
+                      mudar({
+                        frente_id: e.target.value,
+                        executor_id: nova?.executor === 'equipe' ? f.equipe_id : ''
+                      })
+                    }}
+                  >
+                    <option value="">Escolha o tipo</option>
+                    {frentes.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.nome}
+                        {x.ativa ? '' : ' (inativo)'}
+                      </option>
+                    ))}
+                  </Select>
+                </Campo>
+              ) : frente?.executor === 'equipamento' ? (
+                <Campo
+                  rotulo="Equipamento"
+                  erro={erros.executor_id}
+                  dica={
+                    equipamentosDaEquipe.length
+                      ? 'Vazio: a equipe toda.'
+                      : 'A equipe não tem equipamento: vai a equipe toda.'
+                  }
+                >
+                  <Select
+                    value={f.executor_id}
+                    disabled={equipamentosDaEquipe.length === 0}
+                    title={
+                      equipamentosDaEquipe.length === 0 ? 'A equipe não tem equipamento' : undefined
+                    }
+                    onChange={(e) => mudar({ executor_id: e.target.value })}
+                  >
+                    <option value="">A equipe toda</option>
+                    {equipamentosDaEquipe.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.apelido}
+                        {x.ativo ? '' : ' (inativo)'}
+                      </option>
+                    ))}
+                  </Select>
+                </Campo>
+              ) : null}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Campo rotulo="Frente de serviço" obrigatorio erro={erros.frente_id}>
+                <Select
+                  value={f.frente_id}
+                  data-foco-inicial=""
+                  onChange={(e) => {
+                    const nova = cad.frentes.find((x) => x.id === e.target.value)
+                    mudar({
+                      frente_id: e.target.value,
+                      executor_id: nova?.executor === frente?.executor ? f.executor_id : ''
+                    })
+                  }}
+                >
+                  <option value="">Escolha a frente</option>
+                  {frentes.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nome}
+                      {x.ativa ? '' : ' (inativa)'}
+                    </option>
+                  ))}
+                </Select>
+              </Campo>
+              <Campo
+                rotulo={
+                  frente?.executor === 'equipamento'
+                    ? 'Equipamento'
+                    : frente
+                      ? 'Equipe'
+                      : 'Executor'
+                }
+                erro={erros.executor_id}
+                dica={
+                  frente?.executor === 'equipamento'
+                    ? 'A equipe vem do equipamento.'
+                    : frente
+                      ? undefined
+                      : 'Escolha a frente antes.'
+                }
               >
-                <option value="">A frente toda</option>
-                {executores.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.nome}
-                  </option>
-                ))}
-              </Select>
-            </Campo>
-          </div>
+                <Select
+                  value={f.executor_id}
+                  disabled={!frente}
+                  title={frente ? undefined : 'Escolha a frente antes'}
+                  onChange={(e) => mudar({ executor_id: e.target.value })}
+                >
+                  <option value="">A frente toda</option>
+                  {executores.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nome}
+                    </option>
+                  ))}
+                </Select>
+              </Campo>
+            </div>
+          )}
 
           <Campo
             rotulo="Demanda que o item atende"

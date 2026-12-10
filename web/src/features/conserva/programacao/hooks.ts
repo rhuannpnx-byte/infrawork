@@ -214,3 +214,46 @@ export function useCopiarProgramacao(): ReturnType<
     onSuccess: () => invalidar(qc)
   })
 }
+
+/**
+ * Quantos itens a semana anterior deixou para esta (trecho sem lançamento, por lado, e contagem sem lançamento) e
+ * que ainda não foram trazidos. Só conta: `programacao_absorver` com `_simular`.
+ */
+export function useFaltouDaAnterior(
+  obraId: string | null | undefined,
+  inicio: string,
+  ativo: boolean
+): ReturnType<typeof useQuery<number>> {
+  return useQuery({
+    queryKey: [...CHAVE, 'faltou', obraId, inicio],
+    enabled: !!obraId && !!inicio && ativo,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('programacao_absorver', {
+        _obra_id: obraId!,
+        _inicio: inicio,
+        _simular: true
+      })
+      if (error) throw new Error(error.message)
+      return Number(data ?? 0)
+    }
+  })
+}
+
+/** Traz para a semana o que a anterior não executou (não repete o que já veio). Devolve quantos itens entraram. */
+export function useTrazerFaltou(): ReturnType<
+  typeof useMutation<number, Error, { obra_id: string; inicio: string }>
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ obra_id, inicio }) => {
+      const { data, error } = await supabase.rpc('programacao_absorver', {
+        _obra_id: obra_id,
+        _inicio: inicio
+      })
+      if (error) throw new Error(error.message)
+      return Number(data ?? 0)
+    },
+    onError: () => undefined,
+    onSuccess: () => invalidar(qc)
+  })
+}

@@ -57,6 +57,11 @@ export interface Equipe {
   is_sistema?: boolean
   /** Encarregado responsável (um encarregado tem N equipes). */
   encarregado_id: string | null
+  /** Obra de conserva montada pelo organograma (0103): o tipo de equipe (a frente), o contrato, a base e o login */
+  frente_id?: string | null
+  contrato_id?: string | null
+  base?: string | null
+  user_id?: string | null
   created_at: string
   created_by: string | null
 }

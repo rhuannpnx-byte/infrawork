@@ -149,6 +149,15 @@ export function GradeProgramacao({
                         {i.equipamento_apelido && i.equipe_nome ? (
                           <span className="block text-xs text-text-muted">{i.equipe_nome}</span>
                         ) : null}
+                        {i.absorvido_de ? (
+                          <Badge
+                            variant="warn"
+                            className="mt-0.5 flex w-fit"
+                            title="A semana anterior não executou este trecho: ele veio para esta"
+                          >
+                            Da semana anterior
+                          </Badge>
+                        ) : null}
                       </td>
                       <td className="whitespace-nowrap px-2 py-1.5">{i.trecho_nome}</td>
                       <td className="whitespace-nowrap px-2 py-1.5 tabular">{faixaDoItem(i)}</td>

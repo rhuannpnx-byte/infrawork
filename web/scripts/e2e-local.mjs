@@ -4060,7 +4060,54 @@ const med = { obra: obraMed.id }
     )
     await q('encarregado', (t) => t.update({ user_id: null }).eq('id', rm.encarregado_id).select('id'))
     await q('equipe', (t) => t.update({ encarregado_id: cq.encarregado_id }).eq('id', cq.id).select('id'))
-    await q('programacao_item', (t) => t.delete().in('id', pis.map((p) => p.id)).select('id'))
+
+    // 0105: rotinas pela equipe. O tipo da equipe vira a frente da demanda e da programação; no organograma a equipe
+    // basta (mesmo no tipo que lança por equipamento); "Trazer o que faltou" absorve o trecho sem lançamento da semana
+    // anterior, por lado, sem repetir
+    const [itTipo] = await q('demanda_item', (t) => t.insert({ demanda_id: dem.id, obra_id: OM, ordem: 3, equipe_id: cq.id }).select('frente_id'))
+    const salvaEq = await sb.rpc('programacao_salvar', { _obra_id: OM, _dados: { inicio: iso(seg).split('-').reverse().join('/'), itens: [{ equipe_id: rm.id, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 2000, posicao_fim_m: 2500, obs: `org-${STAMP}` }] } })
+    const [piEq] = await q('programacao_item', (t) => t.select('id, frente_id, equipe_id, equipamento_id').eq('semana_id', semId).eq('posicao_inicio_m', 2000))
+    const segAnt = new Date(seg); segAnt.setDate(segAnt.getDate() - 7)
+    const [semAnt] = await q('programacao_semana', (t) => t.insert({ obra_id: OM, inicio: iso(segAnt) }).select('id'))
+    const [piAnt] = await q('programacao_item', (t) => t.insert({ semana_id: semAnt.id, obra_id: OM, equipe_id: cq.id, trecho_id: med.trecho, lados: ['LD', 'LE'], posicao_inicio_m: 0, posicao_fim_m: 1000, obs: `ant-${STAMP}` }).select('id, frente_id'))
+    const [svCq] = await q('obra_frente_servico', (t) => t.select('item_orcamentario_id').eq('frente_id', cq.frente_id).limit(1))
+    const diaAnt = new Date(segAnt); diaAnt.setDate(diaAnt.getDate() + 1)
+    const [pAnt] = await q('acompanhamento_producao', (t) => t.insert({ obra_id: OM, data: iso(diaAnt), item_orcamentario_id: svCq.item_orcamentario_id, quantidade: 1, equipe_id: cq.id, trecho_id: med.trecho, lado: 'LD', posicao_inicio_m: 200, posicao_fim_m: 500 }).select('id'))
+    const previa = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg), _simular: true })
+    const absorveu = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg) })
+    const previaDepois = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg), _simular: true })
+    const trazidos = await q('programacao_item', (t) => t.select('lados, posicao_inicio_m, posicao_fim_m, equipe_id, frente_id').eq('absorvido_de', piAnt.id).order('posicao_inicio_m').order('lados'))
+    const deNovo = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg) })
+    const absorverB = await u.admB.c.rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg) })
+    const lacunas = trazidos.map((x) => `${x.lados.join('+')}:${Number(x.posicao_inicio_m)}-${Number(x.posicao_fim_m)}`).join(' ')
+    // a anterior avançou depois de trazer: o LE foi feito e sai; depois de editar o que veio, ele fica como está
+    const [pAnt2] = await q('acompanhamento_producao', (t) => t.insert({ obra_id: OM, data: iso(diaAnt), item_orcamentario_id: svCq.item_orcamentario_id, quantidade: 1, equipe_id: cq.id, trecho_id: med.trecho, lado: 'LE', posicao_inicio_m: 0, posicao_fim_m: 1000 }).select('id'))
+    const refez = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg) })
+    const faixas = async () => (await q('programacao_item', (t) => t.select('lados, posicao_inicio_m, posicao_fim_m').eq('absorvido_de', piAnt.id).order('posicao_inicio_m'))).map((x) => `${x.lados.join('+')}:${Number(x.posicao_inicio_m)}-${Number(x.posicao_fim_m)}`).join(' ')
+    const lacunasDepois = await faixas()
+    await q('programacao_item', (t) => t.update({ obs: `editado-${STAMP}` }).eq('absorvido_de', piAnt.id).eq('posicao_inicio_m', 0).select('id'))
+    const [pAnt3] = await q('acompanhamento_producao', (t) => t.insert({ obra_id: OM, data: iso(diaAnt), item_orcamentario_id: svCq.item_orcamentario_id, quantidade: 1, equipe_id: cq.id, trecho_id: med.trecho, lado: 'LD', posicao_inicio_m: 500, posicao_fim_m: 1000 }).select('id'))
+    const refezEditado = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg) })
+    const lacunasEditado = await faixas()
+    check(
+      'rotinas pela equipe: trazer de novo refaz o que veio com o executado de agora (o feito depois sai) e não mexe no que foi editado',
+      refez === -1 && lacunasDepois === 'LD:0-200 LD:500-1000' && refezEditado === 0 && lacunasEditado === lacunasDepois,
+      JSON.stringify({ refez, lacunasDepois, refezEditado, lacunasEditado })
+    )
+    await q('acompanhamento_producao', (t) => t.delete().eq('id', pAnt3.id).select('id'))
+    await q('acompanhamento_producao', (t) => t.delete().eq('id', pAnt2.id).select('id'))
+    check(
+      'rotinas pela equipe: o tipo da equipe vira a frente da demanda e da programação; a programação aceita só a equipe; trazer o que faltou absorve o trecho sem lançamento por lado, sem repetir, a prévia conta o mesmo e a outra empresa não traz',
+      itTipo?.frente_id === cq.frente_id && !salvaEq.error && piEq?.frente_id === rm.frente_id && piEq?.equipe_id === rm.id && piEq?.equipamento_id === null &&
+        piAnt?.frente_id === cq.frente_id && absorveu === 3 && lacunas === 'LD:0-200 LE:0-1000 LD:500-1000' &&
+        trazidos.every((x) => x.equipe_id === cq.id && x.frente_id === cq.frente_id) && deNovo === 0 && !!absorverB.error &&
+        previa === 3 && previaDepois === 0,
+      JSON.stringify({ itTipo, salva: salvaEq.error?.message, piEq, previa, absorveu, previaDepois, lacunas, deNovo, b: absorverB.error?.code })
+    )
+    await q('acompanhamento_producao', (t) => t.delete().eq('id', pAnt.id).select('id'))
+    await q('programacao_item', (t) => t.delete().eq('semana_id', semAnt.id).select('id'))
+    await q('programacao_semana', (t) => t.delete().eq('id', semAnt.id).select('id'))
+    await q('programacao_item', (t) => t.delete().eq('semana_id', semId).eq('obra_id', OM).select('id'))
     await q('demanda', (t) => t.delete().eq('id', dem.id).select('id'))
     await q('obra_demanda_tipo', (t) => t.delete().eq('id', dt.id).select('id'))
     await fn('revoke-obra-permissao', { obra_id: OM, user_id: apt.id })

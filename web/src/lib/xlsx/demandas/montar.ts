@@ -30,10 +30,18 @@ export interface LocalDemanda extends NumeracaoLocal {
   lado_rotulos?: LadoRotulos | null
 }
 
+/** Equipe da obra; no organograma, com o tipo (a frente) e a base (a rodovia onde ela fica). */
+export interface EquipeDemanda {
+  id: string
+  nome: string
+  frente_id?: string | null
+  base?: string | null
+}
+
 export interface CadastroDemandas {
   tipos: { id: string; nome: string; ativo: boolean }[]
   locais: LocalDemanda[]
-  equipes: { id: string; nome: string }[]
+  equipes: EquipeDemanda[]
   frentes: { id: string; nome: string }[]
   /** demandas da obra (tipo e número) */
   existentes: { id: string; tipo_id: string; numero: string }[]
@@ -78,6 +86,8 @@ export interface ItemPrevia {
   prazo_em: string | null
   equipe_id: string | null
   frente_id: string | null
+  /** organograma: a equipe foi escolhida pela base dela na rodovia do item */
+  equipePelaBase: boolean
   evidencias: FotoNaPlanilha[]
   correcoes: FotoNaPlanilha[]
   /** a linha não entra (sem número, aba fora…) */
@@ -274,10 +284,36 @@ function itemDaLinha(
     prazo_em: pz.valor,
     equipe_id: grupoMapa?.equipe_id ?? null,
     frente_id: grupoMapa?.frente_id ?? null,
+    equipePelaBase: false,
     evidencias: l.evidencias,
     correcoes: l.correcoes,
     erros,
     avisos
+  }
+}
+
+/**
+ * Organograma: o item da aba atribuída a um tipo de equipe (sem equipe) vai para uma equipe desse tipo. Serve a que tem
+ * a base na rodovia do item; entre as que servem (ou todas do tipo, quando nenhuma tem a base ali), a que recebeu menos
+ * itens até agora, na ordem da planilha.
+ */
+export function distribuirPelaBase(itens: ItemPrevia[], c: Pick<CadastroDemandas, 'equipes' | 'locais'>): void {
+  const localDaBase = new Map(
+    c.equipes.map((e) => [e.id, e.base ? sugerirLocal(e.base, c.locais) : null])
+  )
+  const carga = new Map<string, number>()
+  for (const it of itens) {
+    if (it.equipe_id || !it.frente_id) continue
+    const doTipo = c.equipes.filter((e) => e.frente_id === it.frente_id)
+    if (!doTipo.length) continue
+    const naBase = it.trecho_id ? doTipo.filter((e) => localDaBase.get(e.id) === it.trecho_id) : []
+    const candidatas = naBase.length ? naBase : doTipo
+    const escolhida = candidatas.reduce((a, b) =>
+      (carga.get(b.id) ?? 0) < (carga.get(a.id) ?? 0) ? b : a
+    )
+    it.equipe_id = escolhida.id
+    it.equipePelaBase = naBase.length > 0
+    carga.set(escolhida.id, (carga.get(escolhida.id) ?? 0) + 1)
   }
 }
 
@@ -324,6 +360,10 @@ export function montarPrevia(
       if (it.prazo_em && (!d.prazo || it.prazo_em < d.prazo)) d.prazo = it.prazo_em
     }
   }
+  distribuirPelaBase(
+    [...porChave.values()].flatMap((d) => d.itens),
+    c
+  )
   const avisosGerais: string[] = []
   const abasIgnoradas = planilha.abas.filter((a) => a.cabecalho == null).map((a) => a.nome)
   for (const a of planilha.abas)

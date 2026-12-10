@@ -33,6 +33,7 @@ import {
   montarPrevia,
   sugerirMapa,
   type CadastroDemandas,
+  type EquipeDemanda,
   type ItemPrevia,
   type LocalDemanda,
   type MapaDemandas
@@ -113,11 +114,13 @@ export function ImportarDemandasDialog({
   obra: { id: string; empresa_id: string }
   tipos: TipoDemandaComUso[]
   locais: LocalDemanda[]
-  equipes: { id: string; nome: string }[]
+  equipes: EquipeDemanda[]
   frentes: { id: string; nome: string }[]
   open: boolean
   onOpenChange: (o: boolean) => void
 }): ReactNode {
+  // organograma: a aba vai para uma equipe ou para um tipo (a equipe sai da base dela na rodovia de cada item)
+  const organograma = equipes.some((e) => !!e.frente_id)
   const importar = useImportarDemandas()
   const desfazer = useDesfazerImportacaoDemandas()
   const existentes = useQuery({
@@ -154,6 +157,17 @@ export function ImportarDemandasDialog({
     [planilha, mapa, cadastro]
   )
   const novas = previa?.demandas.filter((d) => !d.existente) ?? []
+  /** "Manual 01 (5) · Manual 02 (7)": como os itens novos da aba foram distribuídos às equipes */
+  const distribuicao = (aba: string): string | null => {
+    if (!organograma) return null
+    const n = new Map<string, number>()
+    for (const it of novas.flatMap((d) => d.itens))
+      if (it.aba === aba && it.equipe_id) n.set(it.equipe_id, (n.get(it.equipe_id) ?? 0) + 1)
+    if (n.size < 1 || mapa?.grupos[aba]?.equipe_id) return null
+    return [...n.entries()]
+      .map(([id, k]) => `${equipes.find((e) => e.id === id)?.nome ?? '?'} (${k})`)
+      .join(' · ')
+  }
   const jaExistem = previa?.demandas.filter((d) => d.existente) ?? []
   const itensNovos = novas.flatMap((d) => d.itens)
   const envio = previa ? fotosParaEnviar(previa) : []
@@ -456,8 +470,10 @@ export function ImportarDemandasDialog({
                         <th className="px-3 py-1.5 text-left">Aba</th>
                         <th className="px-2 py-1.5 text-right">Linhas</th>
                         <th className="px-2 py-1.5 text-right">Fotos</th>
-                        <th className="px-2 py-1.5 text-left">Equipe</th>
-                        <th className="px-2 py-1.5 text-left">Frente</th>
+                        <th className="px-2 py-1.5 text-left">
+                          {organograma ? 'Distribuir para' : 'Equipe'}
+                        </th>
+                        {!organograma && <th className="px-2 py-1.5 text-left">Frente</th>}
                         <th className="px-2 py-1.5 text-left">Importar</th>
                       </tr>
                     </thead>
@@ -478,44 +494,92 @@ export function ImportarDemandasDialog({
                                   0
                                 )}
                               </td>
-                              <td className="px-2 py-1.5">
-                                <div className="w-48">
-                                  <Select
-                                    value={g.equipe_id ?? ''}
-                                    aria-label={`Equipe da aba ${a.nome}`}
-                                    onChange={(e) =>
-                                      setGrupo(a.nome, { equipe_id: e.target.value || null })
-                                    }
-                                    className="h-7"
-                                  >
-                                    <option value="">Sem equipe</option>
-                                    {equipes.map((q) => (
-                                      <option key={q.id} value={q.id}>
-                                        {q.nome}
-                                      </option>
-                                    ))}
-                                  </Select>
-                                </div>
-                              </td>
-                              <td className="px-2 py-1.5">
-                                <div className="w-48">
-                                  <Select
-                                    value={g.frente_id ?? ''}
-                                    aria-label={`Frente da aba ${a.nome}`}
-                                    onChange={(e) =>
-                                      setGrupo(a.nome, { frente_id: e.target.value || null })
-                                    }
-                                    className="h-7"
-                                  >
-                                    <option value="">Sem frente</option>
-                                    {frentes.map((f) => (
-                                      <option key={f.id} value={f.id}>
-                                        {f.nome}
-                                      </option>
-                                    ))}
-                                  </Select>
-                                </div>
-                              </td>
+                              {organograma ? (
+                                <td className="px-2 py-1.5">
+                                  <div className="w-56">
+                                    <Select
+                                      value={
+                                        g.equipe_id
+                                          ? `equipe:${g.equipe_id}`
+                                          : g.frente_id
+                                            ? `tipo:${g.frente_id}`
+                                            : ''
+                                      }
+                                      aria-label={`Para quem vão os itens da aba ${a.nome}`}
+                                      onChange={(e) => {
+                                        const [qual, id] = e.target.value.split(':')
+                                        setGrupo(a.nome, {
+                                          equipe_id: qual === 'equipe' ? (id ?? null) : null,
+                                          frente_id: qual === 'tipo' ? (id ?? null) : null
+                                        })
+                                      }}
+                                      className="h-7"
+                                    >
+                                      <option value="">Sem equipe</option>
+                                      <optgroup label="Tipo de equipe (pela base na rodovia)">
+                                        {frentes.map((f) => (
+                                          <option key={f.id} value={`tipo:${f.id}`}>
+                                            {f.nome}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                      <optgroup label="Equipe">
+                                        {equipes.map((q) => (
+                                          <option key={q.id} value={`equipe:${q.id}`}>
+                                            {q.nome}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    </Select>
+                                  </div>
+                                  {distribuicao(a.nome) && (
+                                    <p className="mt-1 text-xs text-text-muted">
+                                      {distribuicao(a.nome)}
+                                    </p>
+                                  )}
+                                </td>
+                              ) : (
+                                <>
+                                <td className="px-2 py-1.5">
+                                  <div className="w-48">
+                                    <Select
+                                      value={g.equipe_id ?? ''}
+                                      aria-label={`Equipe da aba ${a.nome}`}
+                                      onChange={(e) =>
+                                        setGrupo(a.nome, { equipe_id: e.target.value || null })
+                                      }
+                                      className="h-7"
+                                    >
+                                      <option value="">Sem equipe</option>
+                                      {equipes.map((q) => (
+                                        <option key={q.id} value={q.id}>
+                                          {q.nome}
+                                        </option>
+                                      ))}
+                                    </Select>
+                                  </div>
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <div className="w-48">
+                                    <Select
+                                      value={g.frente_id ?? ''}
+                                      aria-label={`Frente da aba ${a.nome}`}
+                                      onChange={(e) =>
+                                        setGrupo(a.nome, { frente_id: e.target.value || null })
+                                      }
+                                      className="h-7"
+                                    >
+                                      <option value="">Sem frente</option>
+                                      {frentes.map((f) => (
+                                        <option key={f.id} value={f.id}>
+                                          {f.nome}
+                                        </option>
+                                      ))}
+                                    </Select>
+                                  </div>
+                                </td>
+                                </>
+                              )}
                               <td className="px-2 py-1.5">
                                 <label className="flex items-center gap-1.5 text-sm text-text">
                                   <input

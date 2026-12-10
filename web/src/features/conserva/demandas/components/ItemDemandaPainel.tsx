@@ -3,7 +3,7 @@
  * atribuído, as fotos de evidência e de correção, os lançamentos que atenderam e as ações (iniciar, atender,
  * cancelar, reabrir, editar, copiar a resposta, excluir).
  */
-import { useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Copy, Link2Off, MoreHorizontal, Pencil, Play, Upload } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -18,6 +18,7 @@ import { formatNumber } from '@/lib/format'
 import { contar, rotuloDemandaPrazoOrigem } from '@/lib/rotulos'
 import type { ObraTrecho } from '@/types/gerencial'
 import type { DemandaItemVista } from '@/types/demandas'
+import { obraTemOrganograma, opcoesDeEquipe, type EquipeDaObra } from '../equipes-da-obra'
 import { paraJpeg, subirFotoDemanda } from '../fotos'
 import {
   useApagarFotoItem,
@@ -73,7 +74,7 @@ export function ItemDemandaPainel({
   obra: { id: string; empresa_id: string }
   trechos: ObraTrecho[]
   locais: NumeracaoDoLocal[]
-  equipes: { id: string; nome: string }[]
+  equipes: EquipeDaObra[]
   frentes: { id: string; nome: string }[]
   podePlanejar: boolean
   agora: number
@@ -91,6 +92,8 @@ export function ItemDemandaPainel({
   const [dialogo, setDialogo] = useState<'atender' | 'cancelar' | null>(null)
   const [equipeId, setEquipeId] = useState(item.equipe_id ?? '')
   const [frenteId, setFrenteId] = useState(item.frente_id ?? '')
+  const organograma = obraTemOrganograma(equipes)
+  const opcoesEquipe = useMemo(() => opcoesDeEquipe(equipes, frentes), [equipes, frentes])
   const [subindo, setSubindo] = useState(false)
   const inputEvidencia = useRef<HTMLInputElement>(null)
 
@@ -300,29 +303,31 @@ export function ItemDemandaPainel({
                   title={motivoPlanejar}
                 >
                   <option value="">Sem equipe</option>
-                  {equipes.map((q) => (
+                  {opcoesEquipe.map((q) => (
                     <option key={q.id} value={q.id}>
-                      {q.nome}
+                      {q.rotulo}
                     </option>
                   ))}
                 </Select>
               </label>
-              <label className="flex flex-col gap-1 text-sm font-medium text-text">
-                Frente
-                <Select
-                  value={frenteId}
-                  onChange={(e) => setFrenteId(e.target.value)}
-                  disabled={!podePlanejar || ocupado}
-                  title={motivoPlanejar}
-                >
-                  <option value="">Sem frente</option>
-                  {frentes.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.nome}
-                    </option>
-                  ))}
-                </Select>
-              </label>
+              {organograma ? null : (
+                <label className="flex flex-col gap-1 text-sm font-medium text-text">
+                  Frente
+                  <Select
+                    value={frenteId}
+                    onChange={(e) => setFrenteId(e.target.value)}
+                    disabled={!podePlanejar || ocupado}
+                    title={motivoPlanejar}
+                  >
+                    <option value="">Sem frente</option>
+                    {frentes.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.nome}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              )}
             </div>
             {podePlanejar && atribuicaoMudou ? (
               <Button

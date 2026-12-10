@@ -9,7 +9,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { ChevronDown, Download, Lock, Plus, Send, Unlock, Wand2 } from 'lucide-react'
+import { ChevronDown, Download, History, Lock, Plus, Send, Unlock, Wand2 } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -33,9 +33,11 @@ import {
   useCopiarProgramacao,
   useDemandasPendentes,
   useEnviarProgramacao,
+  useFaltouDaAnterior,
   useItensSemana,
   useSalvarProgramacao,
-  useSemanaProgramacao
+  useSemanaProgramacao,
+  useTrazerFaltou
 } from '../hooks'
 import { opcoesInterdicao, reordenar, type Cadastro, type LocalCad } from '../itens'
 import { momentoDaSemana, rotuloSemana, semanaPadrao, somarDias } from '../semana'
@@ -112,7 +114,12 @@ export function ProgramacaoSemanal(): ReactNode {
         equipe_id: e.equipe_id,
         ativo: e.ativo
       })),
-      equipes: (equipesQ.data ?? []).map((q) => ({ id: q.id, nome: q.nome, ativo: q.ativo })),
+      equipes: (equipesQ.data ?? []).map((q) => ({
+        id: q.id,
+        nome: q.nome,
+        ativo: q.ativo,
+        frente_id: q.frente_id ?? null
+      })),
       locais
     }),
     [frentesQ.data, equipamentosQ.data, equipesQ.data, locais]
@@ -138,6 +145,11 @@ export function ProgramacaoSemanal(): ReactNode {
     motivoTravado ??
     (semFrentes ? 'Cadastre as frentes em Planejamento › Parametrização' : undefined)
   const itensAnterior = anterior.data?.itens ?? 0
+  // o que a semana anterior não executou entra nesta (cada semana é medida sozinha)
+  const podeTrazer = editavel && momento !== 'passada' && itensAnterior > 0
+  const faltouQ = useFaltouDaAnterior(obraId, inicio, podeTrazer)
+  const faltou = podeTrazer ? (faltouQ.data ?? 0) : 0
+  const trazer = useTrazerFaltou()
 
   // ── ações ──
   const excluirItem = async (i: ProgramacaoItemExecucao): Promise<void> => {
@@ -203,6 +215,22 @@ export function ProgramacaoSemanal(): ReactNode {
     }
   }
 
+  const textoTrazido = (n: number): string =>
+    n > 0
+      ? `${contar(n, 'item veio', 'itens vieram')} da semana de ${rotuloSemana(somarDias(inicio, -7))}.`
+      : n < 0
+        ? `${contar(-n, 'item saiu', 'itens saíram')}: a semana anterior executou depois.`
+        : 'O que faltou da semana anterior já está nesta.'
+
+  const trazerFaltou = async (): Promise<void> => {
+    try {
+      const n = await trazer.mutateAsync({ obra_id: obraId!, inicio })
+      toast.success(textoTrazido(n))
+    } catch (e) {
+      toast.error(`Não foi possível trazer o que faltou. ${(e as Error).message}`)
+    }
+  }
+
   const alternarEnvio = async (): Promise<void> => {
     if (!s) return
     const reabrir = enviada
@@ -218,8 +246,11 @@ export function ProgramacaoSemanal(): ReactNode {
             }
           : {
               title: `Marcar a semana de ${rotuloSemana(inicio)} como enviada?`,
-              description:
-                'A semana fica travada: os itens só mudam depois de reabrir. O sistema registra quem marcou e quando. Exporte a planilha e mande ao centro de operação pelo canal de sempre.',
+              description: `${
+                podeTrazer
+                  ? 'Antes, o que a semana anterior não executou (até agora) entra nesta. '
+                  : ''
+              }A semana fica travada: os itens só mudam depois de reabrir. O sistema registra quem marcou e quando. Exporte a planilha e mande ao centro de operação pelo canal de sempre.`,
               confirmLabel: 'Marcar como enviada',
               variant: 'info'
             }
@@ -227,8 +258,15 @@ export function ProgramacaoSemanal(): ReactNode {
     )
       return
     try {
+      // a semana leva o que a anterior não fez: refaz o que veio com o executado de agora antes de travar
+      const trazido =
+        !reabrir && podeTrazer ? await trazer.mutateAsync({ obra_id: obraId!, inicio }) : 0
       await enviar.mutateAsync({ semana_id: s.id, reabrir })
-      toast.success(reabrir ? 'Semana reaberta.' : 'Semana marcada como enviada.')
+      toast.success(
+        reabrir
+          ? 'Semana reaberta.'
+          : `Semana marcada como enviada.${trazido ? ` ${textoTrazido(trazido)}` : ''}`
+      )
     } catch (e) {
       toast.error(
         `Não foi possível ${reabrir ? 'reabrir' : 'marcar como enviada'}. ${(e as Error).message}`
@@ -290,6 +328,20 @@ export function ProgramacaoSemanal(): ReactNode {
                 </DropdownItem>
                 <DropdownItem onClick={() => setDialogo({ tipo: 'demandas' })}>
                   Programar as demandas pendentes
+                </DropdownItem>
+                <DropdownItem
+                  disabled={!podeTrazer || trazer.isPending}
+                  title={
+                    !podeTrazer
+                      ? momento === 'passada'
+                        ? 'A semana já passou'
+                        : 'A semana anterior não tem programação'
+                      : undefined
+                  }
+                  onClick={() => void trazerFaltou()}
+                >
+                  Trazer o que faltou da semana anterior
+                  {faltou ? ` (${contar(faltou, 'item', 'itens')})` : ''}
                 </DropdownItem>
               </Dropdown>
               <Button
@@ -355,6 +407,30 @@ export function ProgramacaoSemanal(): ReactNode {
             />
             <Situacao semana={s} carregando={semana.isLoading} />
           </div>
+
+          {faltou > 0 ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-text"
+            >
+              <span className="flex items-center gap-2">
+                <History size={14} className="shrink-0 text-warn" aria-hidden />
+                <span>
+                  A semana de {rotuloSemana(somarDias(inicio, -7))} deixou{' '}
+                  <strong className="tabular">{contar(faltou, 'trecho', 'trechos')}</strong> sem
+                  execução. Eles entram nesta semana (e entram sozinhos ao marcar como enviada).
+                </span>
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={trazer.isPending}
+                onClick={() => void trazerFaltou()}
+              >
+                {trazer.isPending ? 'Trazendo…' : 'Trazer agora'}
+              </Button>
+            </div>
+          ) : null}
 
           <FaixaIndicadores rotulo="Resumo da semana">
             <Indicador

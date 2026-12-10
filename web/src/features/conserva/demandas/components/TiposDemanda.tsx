@@ -66,7 +66,7 @@ export function SecaoTiposDemanda({ obraId, ro }: { obraId: string; ro: boolean 
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => navigateActiveTab('/acompanhamento/conserva/demandas')}
+            onClick={() => navigateActiveTab('/planejamento/rotinas/demandas')}
           >
             Demandas <ArrowRight size={12} />
           </Button>

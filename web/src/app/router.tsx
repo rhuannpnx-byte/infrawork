@@ -424,6 +424,17 @@ function buildRouteTree() {
       component: PlanejamentoParametrizacaoPage
     }),
     createRoute({
+      // rotinas da obra de conserva: as demandas do cliente e a programação semanal
+      getParentRoute: () => planejamentoLayout,
+      path: 'rotinas/demandas',
+      component: AcompanhamentoConservaDemandasPage
+    }),
+    createRoute({
+      getParentRoute: () => planejamentoLayout,
+      path: 'rotinas/programacao',
+      component: AcompanhamentoConservaProgramacaoPage
+    }),
+    createRoute({
       getParentRoute: () => planejamentoLayout,
       path: 'marcha-tempo',
       beforeLoad: () => {
@@ -590,14 +601,19 @@ function buildRouteTree() {
       }
     }),
     createRoute({
+      // demandas e programação viraram as Rotinas do Planejamento: o endereço antigo abre nelas
       getParentRoute: () => acompanhamentoLayout,
       path: 'conserva/demandas',
-      component: AcompanhamentoConservaDemandasPage
+      beforeLoad: ({ search }) => {
+        throw redirect({ to: '/planejamento/rotinas/demandas', search: search as never })
+      }
     }),
     createRoute({
       getParentRoute: () => acompanhamentoLayout,
       path: 'conserva/programacao',
-      component: AcompanhamentoConservaProgramacaoPage
+      beforeLoad: ({ search }) => {
+        throw redirect({ to: '/planejamento/rotinas/programacao', search: search as never })
+      }
     }),
     createRoute({
       getParentRoute: () => acompanhamentoLayout,

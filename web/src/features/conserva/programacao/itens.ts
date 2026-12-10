@@ -4,7 +4,8 @@
  * pendentes da semana e a reordenação dentro da frente.
  *
  * O executor segue a frente: na frente por equipamento vai o equipamento (a equipe vem dele, pelo banco); na frente
- * por equipe vai a equipe; vazio = a frente toda. O km é digitado na numeração do local, na ordem do trabalho (km
+ * por equipe vai a equipe; vazio = a frente toda. Na obra com organograma (equipe com tipo), o item pede a equipe: o
+ * tipo (frente) sai dela e o equipamento, opcional, é um dos da equipe; vazio = a equipe toda. O km é digitado na numeração do local, na ordem do trabalho (km
  * 393,6 → 385 é o sentido decrescente); o banco converte para a posição.
  */
 import { parseNumero } from '@/lib/format'
@@ -41,6 +42,8 @@ export interface EquipeCad {
   id: string
   nome: string
   ativo?: boolean
+  /** o tipo da equipe (organograma) */
+  frente_id?: string | null
 }
 export interface LocalCad extends NumeracaoLocal {
   id: string
@@ -53,6 +56,35 @@ export interface Cadastro {
   equipamentos: readonly EquipamentoCad[]
   equipes: readonly EquipeCad[]
   locais: readonly LocalCad[]
+}
+
+/** A obra tem organograma: alguma equipe tem tipo (o item pede a equipe, não a frente). */
+export const temOrganograma = (cad: Pick<Cadastro, 'equipes'>): boolean =>
+  cad.equipes.some((e) => !!e.frente_id)
+
+/** "Roçada manual 02" ou "Equipe 3 · Roçada manual" (o tipo só quando o nome não diz). */
+export function rotuloEquipe(e: EquipeCad, cad: Pick<Cadastro, 'frentes'>): string {
+  const tipo = e.frente_id ? cad.frentes.find((f) => f.id === e.frente_id)?.nome : null
+  const jaDiz =
+    tipo && e.nome.toLocaleLowerCase('pt-BR').startsWith(tipo.toLocaleLowerCase('pt-BR'))
+  return tipo && !jaDiz ? `${e.nome} · ${tipo}` : e.nome
+}
+
+/** Escolher a equipe no organograma: o tipo vem dela; o equipamento só fica se for da equipe. */
+export function formComEquipe(f: ItemForm, equipeId: string, cad: Cadastro): ItemForm {
+  const eq = cad.equipes.find((x) => x.id === equipeId)
+  const frenteId = eq?.frente_id ?? (eq ? f.frente_id : '')
+  const frente = cad.frentes.find((x) => x.id === frenteId)
+  const equipamentoFica =
+    frente?.executor === 'equipamento' &&
+    cad.equipamentos.some((x) => x.id === f.executor_id && x.equipe_id === equipeId)
+  return {
+    ...f,
+    equipe_id: equipeId,
+    frente_id: frenteId,
+    executor_id:
+      frente?.executor === 'equipamento' ? (equipamentoFica ? f.executor_id : '') : equipeId
+  }
 }
 
 /** Os lados do local, na ordem LD, CC, LE. */
@@ -75,6 +107,8 @@ export interface ItemForm {
   frente_id: string
   /** o equipamento (frente por equipamento) ou a equipe (frente por equipe); '' = a frente toda */
   executor_id: string
+  /** a equipe do item no organograma ('' fora dele) */
+  equipe_id: string
   trecho_id: string
   lados: Lado[]
   /** na numeração do local, como digitado ("393,6") */
@@ -90,6 +124,7 @@ export interface ItemForm {
 export const formVazio = (base?: Partial<ItemForm>): ItemForm => ({
   frente_id: '',
   executor_id: '',
+  equipe_id: '',
   trecho_id: '',
   lados: [],
   km_ini: '',
@@ -126,6 +161,7 @@ export function formDoItem(
     id: i.id,
     frente_id: i.frente_id,
     executor_id: (i.frente_executor === 'equipamento' ? i.equipamento_id : i.equipe_id) ?? '',
+    equipe_id: i.equipe_id ?? '',
     trecho_id: i.trecho_id,
     lados: [...i.lados],
     km_ini: numeroParaCampo(i.km_inicial, 3),
@@ -140,6 +176,7 @@ export function formDoItem(
 
 export type CampoItem =
   | 'frente_id'
+  | 'equipe_id'
   | 'executor_id'
   | 'trecho_id'
   | 'lados'
@@ -153,7 +190,12 @@ export type CampoItem =
 export function errosDoItem(f: ItemForm, cad: Cadastro): Partial<Record<CampoItem, string>> {
   const e: Partial<Record<CampoItem, string>> = {}
   const frente = cad.frentes.find((x) => x.id === f.frente_id)
-  if (!f.frente_id || !frente) e.frente_id = 'Escolha a frente de serviço.'
+  const org = temOrganograma(cad)
+  if (org && !f.equipe_id) e.equipe_id = 'Escolha a equipe.'
+  else if (!f.frente_id || !frente)
+    e.frente_id = org
+      ? 'A equipe não tem tipo: escolha o tipo de serviço.'
+      : 'Escolha a frente de serviço.'
   if (frente && f.executor_id) {
     const ok =
       frente.executor === 'equipamento'
@@ -215,15 +257,18 @@ export function entradaDoItem(
 
   // executor
   const execMudou =
-    !original || original.executor_id !== f.executor_id || original.frente_id !== f.frente_id
+    !original ||
+    original.executor_id !== f.executor_id ||
+    original.frente_id !== f.frente_id ||
+    original.equipe_id !== f.equipe_id
   if (execMudou) {
     if (frente?.executor === 'equipamento') {
       out.equipamento_id = f.executor_id || null
-      // sem equipe, o banco põe a do equipamento; sem executor, a frente toda
-      if (!f.executor_id) out.equipe_id = null
+      // com equipamento, o banco põe a equipe dele; sem, a equipe do organograma ou a frente toda
+      if (!f.executor_id) out.equipe_id = f.equipe_id || null
     } else {
       out.equipamento_id = null
-      out.equipe_id = f.executor_id || null
+      out.equipe_id = f.executor_id || f.equipe_id || null
     }
   }
 
@@ -302,6 +347,12 @@ export function formComDemanda(f: ItemForm, d: DemandaItemVista, cad: Cadastro):
         ? f.lados.filter((l) => ladosDoLocal(local).includes(l))
         : []
   }
+  if (temOrganograma(cad)) {
+    // no organograma a demanda já diz a equipe (e o tipo sai dela)
+    return d.equipe_id && !f.equipe_id && cad.equipes.some((x) => x.id === d.equipe_id)
+      ? formComEquipe(out, d.equipe_id, cad)
+      : out
+  }
   if (d.frente_id && !f.frente_id && cad.frentes.some((x) => x.id === d.frente_id && x.ativa))
     out.frente_id = d.frente_id
   const frente = cad.frentes.find((x) => x.id === out.frente_id)
@@ -360,9 +411,12 @@ export function demandasDaSemana(
 export function entradaDaDemanda(
   d: DemandaItemVista,
   frenteId: string,
-  locais: readonly LocalCad[]
+  locais: readonly LocalCad[],
+  /** a equipe escolhida no organograma (o tipo já veio dela em frenteId) */
+  equipeId?: string
 ): ProgramacaoItemEntrada {
   const out: ProgramacaoItemEntrada = { demanda_item_id: d.id, frente_id: frenteId }
+  if (equipeId) out.equipe_id = equipeId
   const local = d.trecho_id ? locais.find((x) => x.id === d.trecho_id) : null
   if (!d.lado && ladosDoLocal(local).length) out.lados = ladosDoLocal(local)
   return out

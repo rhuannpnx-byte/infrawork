@@ -23,7 +23,14 @@ import { prazoBR } from '@/features/conserva/demandas/prazo'
 import { contar } from '@/lib/rotulos'
 import type { DemandaItemVista } from '@/types/demandas'
 import { useSalvarProgramacao } from '../hooks'
-import { demandasDaSemana, entradaDaDemanda, rotuloDemanda, type Cadastro } from '../itens'
+import {
+  demandasDaSemana,
+  entradaDaDemanda,
+  rotuloDemanda,
+  rotuloEquipe,
+  temOrganograma,
+  type Cadastro
+} from '../itens'
 import { rotuloSemana, somarDias } from '../semana'
 
 const CAB = 'px-2 py-1.5 text-left font-semibold'
@@ -53,12 +60,20 @@ export function DemandasSemanaDialog({
     [demandas, semana.inicio, jaLigados, cad.locais, agora]
   )
   const frentesAtivas = cad.frentes.filter((f) => f.ativa)
+  // no organograma escolhe-se a equipe (o tipo sai dela); fora dele, a frente
+  const org = temOrganograma(cad)
+  const equipesOrg = cad.equipes.filter((q) => q.ativo !== false && !!q.frente_id)
   const [frente, setFrente] = useState<Record<string, string>>({})
+  const [equipe, setEquipe] = useState<Record<string, string>>({})
+  const equipeDe = (d: DemandaItemVista): string =>
+    equipe[d.id] ?? (d.equipe_id && equipesOrg.some((q) => q.id === d.equipe_id) ? d.equipe_id : '')
   const [marcadas, setMarcadas] = useState<Set<string> | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const frenteDe = (d: DemandaItemVista): string =>
-    frente[d.id] ??
-    (d.frente_id && frentesAtivas.some((f) => f.id === d.frente_id) ? d.frente_id : '')
+    org
+      ? (equipesOrg.find((q) => q.id === equipeDe(d))?.frente_id ?? '')
+      : (frente[d.id] ??
+        (d.frente_id && frentesAtivas.some((f) => f.id === d.frente_id) ? d.frente_id : ''))
   const podem = lista.filter((x) => !x.bloqueio)
   const sel = marcadas ?? new Set(podem.filter((x) => frenteDe(x.item)).map((x) => x.item.id))
   const marcar = (id: string): void =>
@@ -73,12 +88,16 @@ export function DemandasSemanaDialog({
   const programar = async (): Promise<void> => {
     setErro(null)
     if (semFrente.length) {
-      setErro(`Escolha a frente de ${semFrente.map((x) => rotuloDemanda(x.item)).join(', ')}.`)
+      setErro(
+        `Escolha a ${org ? 'equipe' : 'frente'} de ${semFrente.map((x) => rotuloDemanda(x.item)).join(', ')}.`
+      )
       return
     }
     const itens = podem
       .filter((x) => sel.has(x.item.id))
-      .map((x) => entradaDaDemanda(x.item, frenteDe(x.item), cad.locais))
+      .map((x) =>
+        entradaDaDemanda(x.item, frenteDe(x.item), cad.locais, org ? equipeDe(x.item) : undefined)
+      )
     if (!itens.length) return
     try {
       await salvar.mutateAsync({
@@ -125,7 +144,7 @@ export function DemandasSemanaDialog({
                     <th className={CAB}>Onde</th>
                     <th className={CAB}>O quê</th>
                     <th className={CAB}>Prazo</th>
-                    <th className={CAB}>Frente</th>
+                    <th className={CAB}>{org ? 'Equipe' : 'Frente'}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -169,22 +188,41 @@ export function DemandasSemanaDialog({
                           ) : null}
                         </td>
                         <td className="px-2 py-1.5">
-                          <Select
-                            aria-label={`Frente de ${rot}`}
-                            value={frenteDe(d)}
-                            disabled={!!bloqueio}
-                            title={bloqueio ?? undefined}
-                            aria-invalid={sel.has(d.id) && !frenteDe(d) ? true : undefined}
-                            onChange={(e) => setFrente((m) => ({ ...m, [d.id]: e.target.value }))}
-                            className="h-7 min-w-[10rem]"
-                          >
-                            <option value="">Escolha a frente</option>
-                            {frentesAtivas.map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {f.nome}
-                              </option>
-                            ))}
-                          </Select>
+                          {org ? (
+                            <Select
+                              aria-label={`Equipe de ${rot}`}
+                              value={equipeDe(d)}
+                              disabled={!!bloqueio}
+                              title={bloqueio ?? undefined}
+                              aria-invalid={sel.has(d.id) && !frenteDe(d) ? true : undefined}
+                              onChange={(e) => setEquipe((m) => ({ ...m, [d.id]: e.target.value }))}
+                              className="h-7 min-w-[15rem]"
+                            >
+                              <option value="">Escolha a equipe</option>
+                              {equipesOrg.map((q) => (
+                                <option key={q.id} value={q.id}>
+                                  {rotuloEquipe(q, cad)}
+                                </option>
+                              ))}
+                            </Select>
+                          ) : (
+                            <Select
+                              aria-label={`Frente de ${rot}`}
+                              value={frenteDe(d)}
+                              disabled={!!bloqueio}
+                              title={bloqueio ?? undefined}
+                              aria-invalid={sel.has(d.id) && !frenteDe(d) ? true : undefined}
+                              onChange={(e) => setFrente((m) => ({ ...m, [d.id]: e.target.value }))}
+                              className="h-7 min-w-[10rem]"
+                            >
+                              <option value="">Escolha a frente</option>
+                              {frentesAtivas.map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.nome}
+                                </option>
+                              ))}
+                            </Select>
+                          )}
                         </td>
                       </tr>
                     )

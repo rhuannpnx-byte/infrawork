@@ -25,6 +25,7 @@ import {
 import { lerPlanilhaDemandas, tamanhoDaImagem, type PlanilhaDemandas } from './ler'
 import {
   OBS_ATENDIDO_ANTES,
+  distribuirPelaBase,
   fotosParaEnviar,
   loteDaPrevia,
   montarPrevia,
@@ -759,5 +760,40 @@ describe.skipIf(!REAL || !existsSync(REAL))('planilha real do fiscal (DEMANDAS_X
     ])
     expect(pr.demandas.reduce((s, d) => s + d.itens.length, 0)).toBe(64)
     expect(pr.recusados).toEqual([])
+  })
+})
+
+describe('organograma: a TRO distribuída pelo tipo de equipe', () => {
+  const equipes = [
+    { id: 'm1', nome: 'Roçada manual 01', frente_id: 'f-man', base: 'BR-060' },
+    { id: 'm2', nome: 'Roçada manual 02', frente_id: 'f-man', base: 'BR-452' },
+    { id: 'm3', nome: 'Roçada manual 03', frente_id: 'f-man', base: 'BR-452' },
+    { id: 'c1', nome: 'Civil 01', frente_id: 'f-civ', base: null }
+  ]
+  type Item = Parameters<typeof distribuirPelaBase>[0][number]
+  const item = (
+    trecho_id: string | null,
+    frente_id: string | null,
+    equipe_id: string | null = null
+  ): Item => ({ trecho_id, frente_id, equipe_id, equipePelaBase: false }) as Item
+
+  it('vai para a equipe do tipo com base na rodovia do item, a menos carregada; sem base ali, para qualquer uma do tipo', () => {
+    const itens = [
+      item('l-452', 'f-man'),
+      item('l-452', 'f-man'),
+      item('l-452', 'f-man'),
+      item('l-060', 'f-man'),
+      item('l-060', 'f-civ'),
+      item(null, 'f-man')
+    ]
+    distribuirPelaBase(itens, { equipes, locais: CADASTRO.locais })
+    expect(itens.map((i) => i.equipe_id)).toEqual(['m2', 'm3', 'm2', 'm1', 'c1', 'm1'])
+    expect(itens.map((i) => i.equipePelaBase)).toEqual([true, true, true, true, false, false])
+  })
+
+  it('não mexe no item que já tem equipe nem no que não tem tipo', () => {
+    const itens = [item('l-452', 'f-man', 'm1'), item('l-452', null)]
+    distribuirPelaBase(itens, { equipes, locais: CADASTRO.locais })
+    expect(itens.map((i) => i.equipe_id)).toEqual(['m1', null])
   })
 })

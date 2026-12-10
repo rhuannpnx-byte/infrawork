@@ -74,6 +74,8 @@ export interface ProgramacaoItem {
   ordem: number
   /** o item de demanda do cliente que este item vai atender */
   demanda_item_id: string | null
+  /** o item da semana anterior que não foi executado e veio para esta ("Trazer o que faltou") */
+  absorvido_de?: string | null
   created_at: string
   updated_at: string
 }

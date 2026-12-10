@@ -364,7 +364,13 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   conserva_frente_recursos_salvar:
     'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
   conserva_organograma_importar:
-    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva'
+    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
+  fn_tipo_da_equipe:
+    'interna: o tipo da equipe (ou do equipamento) que vira a frente da demanda e da programação (gatilhos)',
+  fn_programacao_item_lacunas:
+    'interna: os trechos que o item da programação não executou, por lado (usada por programacao_absorver)',
+  programacao_absorver:
+    'PENDENTE da atualização do MCP desta rodada (rotinas por equipe): vai para a ferramenta da programação'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */

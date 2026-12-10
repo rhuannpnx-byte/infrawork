@@ -195,6 +195,31 @@ export const MODULES: ModuleConfig[] = [
         ]
       },
       {
+        // obra de conserva: o que se repete toda semana (as demandas do cliente distribuídas às equipes e a
+        // programação semanal de cada equipe)
+        title: 'ROTINAS',
+        items: [
+          {
+            icon: 'clipboard-check',
+            label: 'Demandas',
+            route: '/planejamento/rotinas/demandas',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          },
+          {
+            icon: 'calendar-range',
+            label: 'Programação',
+            route: '/planejamento/rotinas/programacao',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
+          }
+        ]
+      },
+      {
         title: 'CONFIGURAÇÃO',
         items: [
           {
@@ -389,24 +414,6 @@ export const MODULES: ModuleConfig[] = [
             icon: 'tractor',
             label: 'Lançamentos',
             route: '/acompanhamento/conserva',
-            requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
-            requer: 'conserva',
-            modalidade: ['conserva']
-          },
-          {
-            icon: 'clipboard-check',
-            label: 'Demandas',
-            route: '/acompanhamento/conserva/demandas',
-            requiresObra: true,
-            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
-            requer: 'conserva',
-            modalidade: ['conserva']
-          },
-          {
-            icon: 'calendar-range',
-            label: 'Programação',
-            route: '/acompanhamento/conserva/programacao',
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
             requer: 'conserva',

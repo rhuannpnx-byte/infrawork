@@ -35,6 +35,7 @@ import type {
   DemandaItemSituacao,
   DemandaResumo
 } from '@/types/demandas'
+import { obraTemOrganograma, opcoesDeEquipe, type EquipeDaObra } from '../equipes-da-obra'
 import { descartarArquivos, subirArquivos } from '../fotos'
 import { carregarItens, useSalvarDemanda, type TipoDemandaComUso } from '../hooks'
 import { agoraCampoDataHora, paraCampoDataHora } from '../prazo'
@@ -114,7 +115,7 @@ export function DemandaDialog({
   demanda: DemandaResumo | null
   tipos: TipoDemandaComUso[]
   locais: LocalDoForm[]
-  equipes: { id: string; nome: string }[]
+  equipes: EquipeDaObra[]
   frentes: { id: string; nome: string }[]
   onClose: () => void
 }): ReactNode {
@@ -491,13 +492,15 @@ function ItemCampos({
   item: ItemForm
   erros: Record<string, string>
   locais: LocalDoForm[]
-  equipes: { id: string; nome: string }[]
+  equipes: EquipeDaObra[]
   frentes: { id: string; nome: string }[]
   ocupado: boolean
   aoMudar: (p: Partial<ItemForm>) => void
   aoTirar: () => void
 }): ReactNode {
   const input = useRef<HTMLInputElement>(null)
+  const organograma = obraTemOrganograma(equipes)
+  const opcoesEquipe = useMemo(() => opcoesDeEquipe(equipes, frentes), [equipes, frentes])
   const local = locais.find((l) => l.id === i.trecho_id)
   const lados = local?.lado_rotulos ? LADOS.filter((l) => l in local.lado_rotulos!) : []
   const travado = !!i.id && (i.situacao !== 'aberto' || (i.producoes ?? 0) > 0)
@@ -542,26 +545,28 @@ function ItemCampos({
             onChange={(e) => aoMudar({ grupo: e.target.value })}
           />
         </Campo>
-        <Campo rotulo="Equipe">
+        <Campo rotulo="Equipe" dica={organograma ? 'O tipo do serviço sai da equipe.' : undefined}>
           <Select value={i.equipe_id} onChange={(e) => aoMudar({ equipe_id: e.target.value })}>
             <option value="">Sem equipe</option>
-            {equipes.map((q) => (
+            {opcoesEquipe.map((q) => (
               <option key={q.id} value={q.id}>
-                {q.nome}
+                {q.rotulo}
               </option>
             ))}
           </Select>
         </Campo>
-        <Campo rotulo="Frente">
-          <Select value={i.frente_id} onChange={(e) => aoMudar({ frente_id: e.target.value })}>
-            <option value="">Sem frente</option>
-            {frentes.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.nome}
-              </option>
-            ))}
-          </Select>
-        </Campo>
+        {organograma ? null : (
+          <Campo rotulo="Frente">
+            <Select value={i.frente_id} onChange={(e) => aoMudar({ frente_id: e.target.value })}>
+              <option value="">Sem frente</option>
+              {frentes.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.nome}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Campo rotulo="Local" className="col-span-2 sm:col-span-1">

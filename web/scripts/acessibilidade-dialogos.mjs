@@ -82,24 +82,24 @@ const CENARIOS = [
   ['/acompanhamento/conserva', 'Lançar produção'],
   // demandas do cliente: o item e o atender só aparecem com uma demanda pendente (a mais urgente abre sozinha)
   ['/planejamento/parametrizacao', 'Novo tipo de demanda', { aba: 'Tipos de demanda' }],
-  ['/acompanhamento/conserva/demandas', 'Nova demanda'],
-  ['/acompanhamento/conserva/demandas', 'Importar planilha'],
-  ['/acompanhamento/conserva/demandas', 'Abrir o item', { exato: false }],
-  ['/acompanhamento/conserva/demandas', 'Atender o item', { exato: false }],
+  ['/planejamento/rotinas/demandas', 'Nova demanda'],
+  ['/planejamento/rotinas/demandas', 'Importar planilha'],
+  ['/planejamento/rotinas/demandas', 'Abrir o item', { exato: false }],
+  ['/planejamento/rotinas/demandas', 'Atender o item', { exato: false }],
   // programação semanal: editar e ver os lançamentos só aparecem com itens na semana que a tela abre
-  ['/acompanhamento/conserva/programacao', 'Novo item'],
+  ['/planejamento/rotinas/programacao', 'Novo item'],
   [
-    '/acompanhamento/conserva/programacao',
+    '/planejamento/rotinas/programacao',
     'Sugerir a partir de onde cada um parou',
     { menu: 'Montar a semana' }
   ],
   [
-    '/acompanhamento/conserva/programacao',
+    '/planejamento/rotinas/programacao',
     'Programar as demandas pendentes',
     { menu: 'Montar a semana' }
   ],
-  ['/acompanhamento/conserva/programacao', 'Editar ', { exato: false }],
-  ['/acompanhamento/conserva/programacao', 'Ver os lançamentos de ', { exato: false }],
+  ['/planejamento/rotinas/programacao', 'Editar ', { exato: false }],
+  ['/planejamento/rotinas/programacao', 'Ver os lançamentos de ', { exato: false }],
   // diário de obra: o PDF do período e, com a capacidade diario_obra, o sistema de diário (vínculo e relatórios)
   ['/acompanhamento/conserva/diario', 'PDF do período'],
   ['/acompanhamento/conserva/diario', 'Sistema de diário', { exato: false }],

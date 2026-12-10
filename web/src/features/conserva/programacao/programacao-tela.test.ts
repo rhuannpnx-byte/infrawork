@@ -21,6 +21,7 @@ import {
   errosDoItem,
   explicarMotivo,
   formComDemanda,
+  formComEquipe,
   formVazio,
   marcadasDeInicio,
   opcoesInterdicao,
@@ -455,5 +456,54 @@ describe('sugestões, ordem e interdição', () => {
       'Pista',
       'Faixa da direita'
     ])
+  })
+})
+
+describe('organograma: o item pela equipe', () => {
+  const ORG: Cadastro = {
+    ...CAD,
+    equipamentos: [
+      { id: 'tp1', apelido: 'TP 01', equipe_id: 'mec1', ativo: true },
+      { id: 'tp2', apelido: 'TP 02', equipe_id: 'mec2', ativo: true }
+    ],
+    equipes: [
+      { id: 'mec1', nome: 'Roçada mecanizada 01', frente_id: 'fm' },
+      { id: 'mec2', nome: 'Roçada mecanizada 02', frente_id: 'fm' },
+      { id: 'man1', nome: 'Manual 01', frente_id: 'fq' }
+    ]
+  }
+  const base = formVazio({ trecho_id: 'br060', lados: ['LD'], km_ini: '170', km_fim: '171' })
+
+  it('a equipe traz o tipo; no tipo por equipamento, vazio é a equipe toda e vai a equipe', () => {
+    const f = formComEquipe(base, 'mec1', ORG)
+    expect(f).toMatchObject({ equipe_id: 'mec1', frente_id: 'fm', executor_id: '' })
+    expect(errosDoItem(f, ORG)).toEqual({})
+    expect(entradaDoItem(f, ORG)).toMatchObject({
+      frente_id: 'fm',
+      equipamento_id: null,
+      equipe_id: 'mec1'
+    })
+  })
+
+  it('o equipamento escolhido vai e fica só se for da equipe nova', () => {
+    const f = { ...formComEquipe(base, 'mec1', ORG), executor_id: 'tp1' }
+    expect(entradaDoItem(f, ORG)).toMatchObject({ equipamento_id: 'tp1' })
+    expect(formComEquipe(f, 'mec2', ORG).executor_id).toBe('')
+  })
+
+  it('no tipo por equipe a equipe é o executor; sem equipe, o erro é pedir a equipe', () => {
+    const f = formComEquipe(base, 'man1', ORG)
+    expect(f).toMatchObject({ frente_id: 'fq', executor_id: 'man1' })
+    expect(entradaDoItem(f, ORG)).toMatchObject({ equipe_id: 'man1', equipamento_id: null })
+    expect(errosDoItem(base, ORG)).toMatchObject({ equipe_id: 'Escolha a equipe.' })
+  })
+
+  it('a demanda com equipe preenche a equipe e o tipo', () => {
+    const d = dem({ equipe_id: 'man1', frente_id: 'fq' })
+    expect(formComDemanda(formVazio(), d, ORG)).toMatchObject({
+      equipe_id: 'man1',
+      frente_id: 'fq',
+      executor_id: 'man1'
+    })
   })
 })
