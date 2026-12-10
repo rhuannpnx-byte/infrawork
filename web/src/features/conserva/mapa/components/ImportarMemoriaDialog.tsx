@@ -1,8 +1,8 @@
 /**
  * Importar a memória de quantidades da planilha do cliente: as abas com uma linha por km (a área de cada coluna) vão
  * cada uma para um local; cada coluna para um lado (pelo nome do lado no local, com a escolha na prévia); o serviço
- * é opcional (sem ele, é a memória geral do local, a que o mapa usa); a linha Meta/Dia vai para a meta diária da
- * frente escolhida. A prévia mostra o que entra, o que fica fora do local e os totais, e avisa quando a memória do
+ * é opcional (sem ele, é a memória geral do local, a que o mapa usa); a linha Meta/Dia vai para a meta por dia do
+ * serviço escolhido. A prévia mostra o que entra, o que fica fora do local e os totais, e avisa quando a memória do
  * local vai ser trocada.
  */
 import { useMemo, useRef, useState, type ReactNode } from 'react'
@@ -33,27 +33,27 @@ import {
   type MapeamentoAba
 } from '@/lib/xlsx/memoria/ler'
 import type { Lado } from '@/types/conserva'
-import type { MetaDiaria, ObraTrechoMemoria } from '@/types/conserva-mapa'
+import type { ObraTrechoMemoria } from '@/types/conserva-mapa'
 import { useSalvarMemoria } from '../hooks'
 
 interface EscolhaAba extends MapeamentoAba {
   importar: boolean
-  /** a frente que recebe a meta (vazio = nenhuma) */
-  frente_meta: string
+  /** o serviço que recebe a meta (vazio = nenhum) */
+  servico_meta: string
 }
 
 const ORDEM: Lado[] = ['LD', 'CC', 'LE']
 
 export function ImportarMemoriaDialog({
+  obraId,
   locais,
   servicos,
-  frentes,
   memoria,
   onClose
 }: {
+  obraId: string
   locais: LocalMemoria[]
-  servicos: { id: string; descricao: string; unidade: string | null }[]
-  frentes: { id: string; nome: string; layout: string; meta_diaria?: MetaDiaria | null }[]
+  servicos: { id: string; descricao: string; unidade: string | null; modo_medicao?: string }[]
   memoria: ObraTrechoMemoria[]
   onClose: () => void
 }): ReactNode {
@@ -68,9 +68,8 @@ export function ImportarMemoriaDialog({
   const [tentou, setTentou] = useState(false)
   const [gravando, setGravando] = useState(false)
   const eixos = locais.filter((l) => l.tipo === 'eixo')
-  const frentesArea = frentes.filter(
-    (f) => f.layout === 'area_lado' || f.layout === 'area_tres_lados'
-  )
+  // a meta da planilha é em m² por dia: vai para um serviço medido em área
+  const servicosArea = servicos.filter((s) => s.modo_medicao === 'extensao_largura')
 
   const ler = async (f: File): Promise<void> => {
     setErro(null)
@@ -96,7 +95,7 @@ export function ImportarMemoriaDialog({
             trecho_id: trecho,
             lados: a.colunas.map((c) => ladoDaColuna(c.rotulo, local?.lado_rotulos ?? null)),
             item_orcamentario_id: null,
-            frente_meta: ''
+            servico_meta: ''
           }
         })
       )
@@ -136,13 +135,13 @@ export function ImportarMemoriaDialog({
     if (dup >= 0) return `A aba ${abas[dup]!.nome} vai para o mesmo local e serviço.`
     return null
   })
-  const metasPorFrente = new Map<string, string>()
+  const metasPorServico = new Map<string, string>()
   esc.forEach((e, i) => {
-    if (!e.importar || !e.frente_meta || !resultados[i]?.meta) return
+    if (!e.importar || !e.servico_meta || !resultados[i]?.meta) return
     const t = JSON.stringify(resultados[i]!.meta)
-    const ja = metasPorFrente.get(e.frente_meta)
-    if (ja && ja !== t) errosAba[i] ??= 'Outra aba manda uma meta diferente para a mesma frente.'
-    metasPorFrente.set(e.frente_meta, t)
+    const ja = metasPorServico.get(e.servico_meta)
+    if (ja && ja !== t) errosAba[i] ??= 'Outra aba manda uma meta diferente para o mesmo serviço.'
+    metasPorServico.set(e.servico_meta, t)
   })
   const algum = esc.some((e) => e.importar)
   const valido = algum && errosAba.every((x) => !x)
@@ -165,7 +164,10 @@ export function ImportarMemoriaDialog({
           trecho_id: e.trecho_id,
           linhas: r.linhas,
           substituir: true,
-          meta: e.frente_meta && r.meta ? { frente_id: e.frente_meta, meta_diaria: r.meta } : null
+          meta:
+            e.servico_meta && r.meta
+              ? { obra_id: obraId, servico_id: e.servico_meta, meta_diaria: r.meta }
+              : null
         })
       }
       toast.success(`Memória de quantidades gravada: ${contar(faixas, 'faixa', 'faixas')}.`)
@@ -300,7 +302,7 @@ export function ImportarMemoriaDialog({
                       </Select>
                     </Campo>
                     <Campo
-                      rotulo="Meta por dia vai para a frente"
+                      rotulo="Meta por dia vai para o serviço"
                       dica={
                         r?.meta
                           ? `Meta da aba: ${ORDEM.filter((l) => r.meta?.[l])
@@ -313,14 +315,14 @@ export function ImportarMemoriaDialog({
                       }
                     >
                       <Select
-                        value={e.frente_meta}
+                        value={e.servico_meta}
                         disabled={!r?.meta}
-                        onChange={(x) => mudar(i, { frente_meta: x.target.value })}
+                        onChange={(x) => mudar(i, { servico_meta: x.target.value })}
                       >
                         <option value="">Não gravar a meta</option>
-                        {frentesArea.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.nome}
+                        {servicosArea.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.descricao}
                           </option>
                         ))}
                       </Select>

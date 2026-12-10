@@ -60,8 +60,6 @@ export interface ObraFrente {
   executor: FrenteExecutor
   ordem: number
   ativa: boolean
-  /** meta por dia de trabalho, por lado, na unidade da forma de medir (0085): { LD: 960, CC: 5694, LE: 1248 } */
-  meta_diaria?: Partial<Record<Lado | 'total', number>> | null
   created_at: string
   updated_at: string
 }
@@ -132,6 +130,8 @@ export interface ServicoConservaInput {
   material_recurso_id?: string | null
   material_unidade?: string | null
   material_obrigatorio?: boolean
+  /** meta por dia de trabalho, por lado ou total, na unidade da forma de medir (0102); null apaga */
+  meta_diaria?: Partial<Record<Lado | 'total', number>> | null
 }
 
 /** Uma ponta do lançamento pela posição do celular. */

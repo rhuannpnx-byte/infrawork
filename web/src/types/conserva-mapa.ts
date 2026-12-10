@@ -1,13 +1,13 @@
 /**
- * Tipos do diagrama da rodovia (migração 0085): a memória de quantidades por local, a meta diária da frente e o mapa por
- * faixa e lado (conserva_mapa).
+ * Tipos do diagrama da rodovia (migração 0085): a memória de quantidades por local, a meta por dia do serviço (0102) e o
+ * mapa por faixa e lado (conserva_mapa).
  */
 import type { Lado } from '@/types/conserva'
 
 // ── Memória de quantidades e meta ──
 
-/** `obra_frente.meta_diaria`: por lado, na unidade da forma de medir (m² nas frentes de área, m nas de extensão, m³
- * nas de dimensões, a contagem nas de contagem e ponto); `total` em local sem lados. */
+/** `servico_parametro.meta_diaria` (0102): por lado, na unidade da forma de medir (m² na área, m na extensão, m³ nas
+ * dimensões, a contagem nas demais); `total` em serviço sem lado ou local sem lados. */
 export type MetaDiaria = Partial<Record<Lado | 'total', number>>
 
 export type MemoriaOrigem = 'manual' | 'importacao'
@@ -184,7 +184,7 @@ export interface ConservaMapa {
     lancamentos: number
     quantidade: number
   }[]
-  frentes: { id: string; nome: string; layout: string; meta_diaria: MetaDiaria | null }[]
+  frentes: { id: string; nome: string; layout: string }[]
   /** lançamentos do filtro no local sem posição (fora do mapa) */
   sem_posicao: number
 }

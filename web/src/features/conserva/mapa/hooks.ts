@@ -1,7 +1,7 @@
 /**
  * Diagrama da rodovia e memória de quantidades (migração 0085): o mapa por faixa e lado (conserva_mapa, só leitura), os
  * lançamentos de uma faixa, a memória de quantidades por local (obra_trecho_memoria, gravada por
- * trecho_memoria_salvar), a meta diária da frente (obra_frente.meta_diaria) e os itens de demanda pendentes do local
+ * trecho_memoria_salvar), a meta por dia do serviço (servico_parametro.meta_diaria, 0102) e os itens de demanda pendentes do local
  * (vw_demanda_item).
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -157,8 +157,8 @@ export interface SalvarMemoriaInput {
   linhas: LinhaMemoriaInput[]
   /** troca a memória do local nos serviços das linhas (lista vazia apaga a memória inteira do local) */
   substituir?: boolean
-  /** a meta diária da frente (a linha Meta/Dia da planilha) */
-  meta?: { frente_id: string; meta_diaria: MetaDiaria } | null
+  /** a meta por dia do serviço (a linha Meta/Dia da planilha) */
+  meta?: { obra_id: string; servico_id: string; meta_diaria: MetaDiaria } | null
 }
 
 export function useSalvarMemoria(): ReturnType<
@@ -174,40 +174,19 @@ export function useSalvarMemoria(): ReturnType<
       })
       if (error) throw new Error(error.message)
       if (meta) {
-        const r = await supabase
-          .from('obra_frente')
-          .update({ meta_diaria: meta.meta_diaria })
-          .eq('id', meta.frente_id)
+        const r = await supabase.rpc('conserva_servico_salvar', {
+          _obra_id: meta.obra_id,
+          _servico: { id: meta.servico_id, meta_diaria: meta.meta_diaria }
+        })
         if (r.error)
-          throw new Error(`A memória foi gravada, mas a meta da frente não: ${r.error.message}`)
+          throw new Error(`A memória foi gravada, mas a meta do serviço não: ${r.error.message}`)
       }
       return Number(data ?? 0)
     },
     onError: () => undefined,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [...CHAVE] })
-      void qc.invalidateQueries({ queryKey: ['conserva', 'frentes'] })
-    }
-  })
-}
-
-/** Grava a meta diária da frente (null apaga). */
-export function useSalvarMetaFrente(): ReturnType<
-  typeof useMutation<void, Error, { frente_id: string; meta_diaria: MetaDiaria | null }>
-> {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ frente_id, meta_diaria }) => {
-      const { error } = await supabase
-        .from('obra_frente')
-        .update({ meta_diaria })
-        .eq('id', frente_id)
-      if (error) throw new Error(error.message)
-    },
-    onError: () => undefined,
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['conserva', 'frentes'] })
-      void qc.invalidateQueries({ queryKey: [...CHAVE] })
+      void qc.invalidateQueries({ queryKey: ['conserva', 'servicos'] })
     }
   })
 }

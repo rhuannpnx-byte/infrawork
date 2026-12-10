@@ -66,7 +66,8 @@ const CENARIOS = [
   // conserva: só em obra de conserva (empresa com a capacidade `conserva`)
   ['/planejamento/parametrizacao', 'Novo contrato'],
   ['/planejamento/parametrizacao', 'Nova frente'],
-  ['/planejamento/parametrizacao', 'Novo serviço'],
+  ['/planejamento/trechos', 'Novo serviço'],
+  ['/planejamento/trechos', 'Editar o serviço ', { exato: false }],
   ['/planejamento/parametrizacao', 'Novo equipamento'],
   ['/acompanhamento/conserva', 'Importar'],
   ['/acompanhamento/conserva', 'Lançar produção'],
@@ -93,12 +94,13 @@ const CENARIOS = [
   // diário de obra: o PDF do período e, com a capacidade diario_obra, o sistema de diário (vínculo e relatórios)
   ['/acompanhamento/conserva/diario', 'PDF do período'],
   ['/acompanhamento/conserva/diario', 'Sistema de diário', { exato: false }],
-  // mapa da rodovia: a importação da memória, o painel de uma faixa (célula do diagrama), a memória por km e a meta
-  // da frente
+  // diagrama da rodovia: a importação da memória, o painel de uma faixa (célula do diagrama); em Locais e serviços, a
+  // importação e a memória por km (na tabela da memória e na coluna do eixo)
   ['/acompanhamento/conserva/mapa', 'Importar memória'],
   ['/acompanhamento/conserva/mapa', 'última execução em', { exato: false }],
-  ['/planejamento/parametrizacao', 'Ver a memória de ', { exato: false }],
-  ['/planejamento/parametrizacao', 'Editar a meta por dia de ', { exato: false }],
+  ['/planejamento/trechos', 'Importar memória…'],
+  ['/planejamento/trechos', 'Ver a memória de ', { exato: false }],
+  ['/planejamento/trechos', 'Memória de ', { exato: false }],
   // lados e marcos de km de um eixo
   ['/planejamento/trechos', 'Lados e marcos de km de', { exato: false }],
   // só aparece em empresa com a integração do SIGA habilitada

@@ -3163,15 +3163,21 @@ const med = { obra: obraMed.id }
     JSON.stringify(mem.filter((m) => m.item_orcamentario_id).map((m) => [m.lado, m.area_m2]))
   )
 
-  // meta diária da frente, por lado (um número vira o total)
-  const metaRuim = await sb.from('obra_frente').update({ meta_diaria: { XX: 1 } }).eq('id', fMec.id).select('id')
-  const metaZero = await sb.from('obra_frente').update({ meta_diaria: { LD: 0 } }).eq('id', fMec.id).select('id')
-  const [fMecMeta] = await q('obra_frente', (t) => t.update({ meta_diaria: { LD: 960, CC: 5694, LE: 1248 } }).eq('id', fMec.id).select('meta_diaria'))
-  const [fManMeta] = await q('obra_frente', (t) => t.update({ meta_diaria: 500 }).eq('id', fMan.id).select('meta_diaria'))
+  // meta por dia do serviço (0102), por lado (um número vira o total); o cadastro grava e o null apaga
+  const metaServ = (id, meta_diaria) => sb.rpc('conserva_servico_salvar', { _obra_id: OM, _servico: { id, meta_diaria } })
+  const metaRuim = await metaServ(sMec, { XX: 1 })
+  const metaZero = await metaServ(sMec, { LD: 0 })
+  await rpc('conserva_servico_salvar', { _obra_id: OM, _servico: { id: sMec, meta_diaria: { LD: 960, CC: 5694, LE: 1248 } } })
+  await rpc('conserva_servico_salvar', { _obra_id: OM, _servico: { id: sMan, meta_diaria: 500 } })
+  await rpc('conserva_servico_salvar', { _obra_id: OM, _servico: { id: sRem, meta_diaria: { total: 3 } } })
+  await rpc('conserva_servico_salvar', { _obra_id: OM, _servico: { id: sRem, meta_diaria: null } })
+  const metas = new Map((await q('servico_parametro', (t) => t.select('item_orcamentario_id, meta_diaria').in('item_orcamentario_id', [sMec, sMan, sRem]))).map((p) => [p.item_orcamentario_id, p.meta_diaria]))
+  const semMetaNaFrente = await sb.from('obra_frente').select('meta_diaria').eq('id', fMec.id)
   check(
-    'meta diária da frente: por lado (LD, CC, LE ou total), números maiores que zero; um número vira {"total": n}',
-    /Lado inválido na meta diária/.test(motivo(metaRuim)) && /maior que zero/.test(motivo(metaZero)) && fMecMeta.meta_diaria.CC === 5694 && fManMeta.meta_diaria.total === 500,
-    `${motivo(metaRuim)} / ${motivo(metaZero)} / ${JSON.stringify(fManMeta.meta_diaria)}`
+    'meta por dia do serviço: por lado (LD, CC, LE ou total), números maiores que zero; um número vira {"total": n}; null apaga; a frente não tem mais meta',
+    /Lado inválido na meta por dia/.test(motivo(metaRuim)) && /maior que zero/.test(motivo(metaZero)) && metas.get(sMec)?.CC === 5694 && metas.get(sMan)?.total === 500 &&
+      metas.get(sRem) === null && !!semMetaNaFrente.error,
+    `${motivo(metaRuim)} / ${motivo(metaZero)} / ${JSON.stringify([...metas])}`
   )
 
   // lançamentos: roçada mecanizada e manual sobrepostas, remendos (pontos), limpa rodas (contrato 11) e herbicida sem preço
@@ -3213,7 +3219,7 @@ const med = { obra: obraMed.id }
   const mCC = lado(mMec, 'CC')
   const mLE = lado(mMec, 'LE')
   check(
-    'mapa por lado: executado, memória, % coberto, lançamentos, meta da frente e dias para completar (o que falta da memória ÷ meta)',
+    'mapa por lado: executado, memória, % coberto, lançamentos, meta do serviço da frente e dias para completar (o que falta da memória ÷ meta)',
     Number(mLD.extensao_executada_m) === 3000 && Number(mLD.area_memoria_m2) === 40000 && Number(mLD.area_coberta_m2) === 12000 && Number(mLD.percentual_coberto) === 30 &&
       mLD.lancamentos === 2 && Number(mLD.meta_diaria) === 960 && Number(mLD.dias_para_completar) === 30 &&
       Number(mCC.percentual_coberto) === 10 && Number(mCC.dias_para_completar) === 16 && Number(mLE.area_coberta_m2) === 4000 && Number(mLE.dias_para_completar) === 29 &&

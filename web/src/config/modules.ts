@@ -201,6 +201,7 @@ export const MODULES: ModuleConfig[] = [
             icon: 'sliders-horizontal',
             label: 'Parametrização',
             route: '/planejamento/parametrizacao',
+            ocultoNaModalidade: ['conserva'],
             requiresObra: true
           },
           {
@@ -220,6 +221,23 @@ export const MODULES: ModuleConfig[] = [
             icon: 'route',
             label: 'Locais',
             route: '/planejamento/trechos',
+            ocultoNaModalidade: ['conserva'],
+            requiresObra: true
+          },
+          // obra de conserva: os locais com a memória e o cadastro dos serviços; a parametrização (contratos, frentes,
+          // equipamentos e tipos de demanda) fica por último
+          {
+            icon: 'route',
+            label: 'Locais e serviços',
+            route: '/planejamento/trechos',
+            modalidade: ['conserva'],
+            requiresObra: true
+          },
+          {
+            icon: 'sliders-horizontal',
+            label: 'Parametrização',
+            route: '/planejamento/parametrizacao',
+            modalidade: ['conserva'],
             requiresObra: true
           }
         ]

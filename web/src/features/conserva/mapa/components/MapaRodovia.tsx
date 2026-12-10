@@ -277,13 +277,21 @@ export function MapaRodovia(): ReactNode {
   const faixaSel = selecao && m ? (m.faixas.find((f) => f.ordem === selecao.ordem) ?? null) : null
   const kmTxt = (metros: number): string =>
     local ? formatNumber(kmDaPosicao(metros, local), 3) : '—'
+  // a meta é dos serviços: os do filtro ou, sem eles, os das frentes do filtro (a mesma regra do banco)
+  const servicosDaMeta = filtro.servicos?.length
+    ? filtro.servicos
+    : filtro.frentes?.length
+      ? (frentes.data ?? [])
+          .filter((f) => filtro.frentes!.includes(f.id))
+          .flatMap((f) => f.servicos.map((s) => s.item_orcamentario_id))
+      : []
   const metaUnidade = (() => {
-    const lays = new Set(
-      (m?.frentes ?? []).filter((f) => filtro.frentes?.includes(f.id)).map((f) => f.layout)
+    const modos = new Set(
+      (servicos.data ?? []).filter((s) => servicosDaMeta.includes(s.id)).map((s) => s.modo_medicao)
     )
-    if (!lays.size) return null
-    if ([...lays].every((l) => l === 'area_lado' || l === 'area_tres_lados')) return 'm²'
-    if ([...lays].every((l) => l === 'extensao' || l === 'extensao_lados')) return 'm'
+    if (!modos.size) return null
+    if ([...modos].every((x) => x === 'extensao_largura')) return 'm²'
+    if ([...modos].every((x) => x === 'extensao')) return 'm'
     return null
   })()
 
@@ -673,11 +681,11 @@ export function MapaRodovia(): ReactNode {
               </table>
             </div>
             <p className="px-4 py-2 text-xs text-text-muted">
-              {filtro.frentes?.length
+              {servicosDaMeta.length
                 ? metaUnidade
-                  ? `Dias para completar: o que falta ${metaUnidade === 'm²' ? 'da memória' : 'da extensão'} na última passada, dividido pela soma das metas por dia das frentes no lado (cadastre a meta em Planejamento › Parametrização).`
-                  : 'Dias para completar: escolha frentes do mesmo tipo (todas de área ou todas de extensão).'
-                : 'Escolha as frentes para ver a meta por dia e os dias para completar.'}
+                  ? `Dias para completar: o que falta ${metaUnidade === 'm²' ? 'da memória' : 'da extensão'} na última passada, dividido pela soma das metas por dia dos serviços no lado (a meta fica no cadastro do serviço, em Planejamento › Locais e serviços).`
+                  : 'Dias para completar: escolha serviços medidos do mesmo jeito (todos por área ou todos por extensão).'
+                : 'Escolha as frentes ou os serviços para ver a meta por dia e os dias para completar.'}
             </p>
           </Secao>
         ) : null}
@@ -884,8 +892,8 @@ export function MapaRodovia(): ReactNode {
             geometry_sentido: t.geometry_sentido,
             lado_rotulos: t.lado_rotulos ?? null
           }))}
+          obraId={obraId!}
           servicos={servicos.data ?? []}
-          frentes={frentes.data ?? []}
           memoria={memoria.data ?? []}
           onClose={() => setImportar(false)}
         />

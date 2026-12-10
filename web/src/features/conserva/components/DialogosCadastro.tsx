@@ -23,10 +23,14 @@ import {
   DESCRICAO_MODO_MEDICAO,
   ROTULO_FRENTE_EXECUTOR,
   rotuloFrenteLayout,
+  rotuloLado,
   rotuloModoMedicao
 } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { TIPO_VEICULO_LABEL, type TipoVeiculo } from '@/features/acompanhamento/hooks/viagens'
+import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
+import type { MetaDiaria } from '@/types/conserva-mapa'
+import { chavesMeta, nomesDosLados, unidadeMeta, type ChaveMeta } from '../meta'
 import {
   FRENTE_LAYOUTS,
   type FrenteExecutor,
@@ -106,12 +110,7 @@ export function ContratoDialog({
   }
   const e = (k: keyof typeof f): string | undefined => (tentou ? erros[k] : undefined)
   return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      size="md"
-      disableDismiss={salvar.isPending}
-    >
+    <Dialog open onOpenChange={(o) => !o && onClose()} size="md" disableDismiss={salvar.isPending}>
       <form onSubmit={enviar} noValidate>
         <DialogHeader>
           <DialogTitle>{contrato ? `Contrato ${contrato.numero}` : 'Novo contrato'}</DialogTitle>
@@ -442,9 +441,25 @@ export function ServicoDialog({
   })
   const [tentou, setTentou] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  const { data: trechos = [] } = useObraTrechos(obraId)
+  const ladosLocais = trechos.filter((t) => t.tipo === 'eixo').map((t) => t.lado_rotulos ?? null)
+  const [meta, setMeta] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(servico?.meta_diaria ?? {}).map(([k, v]) => [k, numeroParaCampo(v ?? null, 3)])
+    )
+  )
   const fatorNum = parseNumero(fator)
   const qtdNum = quantidade.trim() ? parseNumero(quantidade) : null
   const usaFator = modo !== 'quantidade' && modo !== 'contagem'
+  const chaves = chavesMeta(
+    modo !== 'quantidade' && pede.pede_lado,
+    ladosLocais,
+    servico?.meta_diaria
+  )
+  const nomesLados = nomesDosLados(ladosLocais)
+  const unMeta = unidadeMeta(modo, unidade)
+  const metaNum = (k: ChaveMeta): number | null =>
+    (meta[k] ?? '').trim() ? parseNumero(meta[k]!) : null
   const erros: Record<string, string> = {}
   if (!descricao.trim()) erros.descricao = 'Informe a descrição do serviço.'
   if (!unidade.trim()) erros.unidade = 'Informe a unidade (ha, km, t, m, un…).'
@@ -452,12 +467,22 @@ export function ServicoDialog({
     erros.fator = 'O fator é um número maior que zero.'
   if (quantidade.trim() && (qtdNum == null || qtdNum < 0))
     erros.quantidade = 'A quantidade não pode ser negativa.'
+  for (const k of chaves) {
+    const n = metaNum(k)
+    if ((meta[k] ?? '').trim() && (n == null || n <= 0))
+      erros[`meta_${k}`] = 'A meta é um número maior que zero (vazio: sem meta).'
+  }
   const e = (k: string): string | undefined => (tentou ? erros[k] : undefined)
   const enviar = (ev: FormEvent): void => {
     ev.preventDefault()
     setTentou(true)
     setErro(null)
     if (Object.keys(erros).length) return
+    const metaDiaria: MetaDiaria = {}
+    for (const k of chaves) {
+      const n = metaNum(k)
+      if (n != null && n > 0) metaDiaria[k] = n
+    }
     salvar.mutate(
       {
         obra_id: obraId,
@@ -471,7 +496,8 @@ export function ServicoDialog({
           medida_fator: usaFator ? fatorNum! : 1,
           ...(modo === 'quantidade'
             ? { pede_lado: false, pede_faixa: false, pede_chuva: false, pede_gps: false }
-            : pede)
+            : pede),
+          meta_diaria: Object.keys(metaDiaria).length ? metaDiaria : null
         }
       },
       {
@@ -602,6 +628,36 @@ export function ServicoDialog({
               </div>
             </fieldset>
           ) : null}
+          <fieldset className="rounded border border-border px-3 pb-3 pt-1">
+            <legend className="px-1 text-sm font-medium text-text">Meta por dia</legend>
+            <p className="mb-2 text-xs text-text-muted">
+              A produção esperada por dia de trabalho, em {unMeta}. Vazio: sem meta.
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {chaves.map((k) => (
+                <Campo
+                  key={k}
+                  rotulo={
+                    k === 'total'
+                      ? chaves.length === 1
+                        ? `Meta (${unMeta}/dia)`
+                        : `Total (${unMeta}/dia)`
+                      : `${rotuloLado(k, null)}${nomesLados.get(k)?.length ? ` (${nomesLados.get(k)!.join(', ')})` : ''}`
+                  }
+                  erro={e(`meta_${k}`)}
+                >
+                  <Input
+                    mascara="decimal"
+                    casas={3}
+                    value={meta[k] ?? ''}
+                    onChange={(x) => setMeta({ ...meta, [k]: x.target.value })}
+                    placeholder="Sem meta"
+                    className="text-right tabular"
+                  />
+                </Campo>
+              ))}
+            </div>
+          </fieldset>
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={onClose} disabled={salvar.isPending}>

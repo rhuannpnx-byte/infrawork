@@ -16,13 +16,13 @@ import { fmtDataBR } from '@/features/planejamento/lib/dates'
 import { ProntidaoObra } from '@/features/gerencial/components/ProntidaoObra'
 
 export function PlanejamentoIndex(): ReactNode {
-  // a obra de conserva não tem plano: no Planejamento ela usa só os locais e o calendário
+  // a obra de conserva não tem plano: o Planejamento dela abre em Locais e serviços
   const navigate = useNavigate()
   const { obraId } = useCurrentScope()
   const modalidade = useModalidadeObra(obraId)
   const conserva = modalidade.data === 'conserva'
   useEffect(() => {
-    if (conserva) void navigate({ to: '/planejamento/parametrizacao', replace: true })
+    if (conserva) void navigate({ to: '/planejamento/trechos', replace: true })
   }, [conserva, navigate])
   if (conserva) return null
   if (obraId && modalidade.isLoading) return <PulseBlock h={256} className="m-5" />

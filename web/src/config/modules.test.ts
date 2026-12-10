@@ -23,7 +23,9 @@ describe('menu por modalidade da obra', () => {
   it('a obra de conserva mostra só o que a conserva usa', () => {
     const m = menu('conserva')
     expect(Object.keys(m)).not.toContain('orcamento')
-    expect(m.planejamento).toEqual({ CONFIGURAÇÃO: ['Parametrização', 'Calendário', 'Locais'] })
+    expect(m.planejamento).toEqual({
+      CONFIGURAÇÃO: ['Calendário', 'Locais e serviços', 'Parametrização']
+    })
     expect(m.acompanhamento).toEqual({
       CONSERVA: [
         'Lançamentos',
@@ -50,5 +52,11 @@ describe('menu por modalidade da obra', () => {
     )
     expect(todos).not.toContain('Medição')
     expect(todos).not.toContain('Envio ao diário')
+    expect(m.planejamento.CONFIGURAÇÃO).toEqual([
+      'Parametrização',
+      'Calendário',
+      'Equipes',
+      'Locais'
+    ])
   })
 })

@@ -307,7 +307,7 @@ export const ROTULO_MEMORIA_ORIGEM: Record<string, string> = {
 }
 export const rotuloMemoriaOrigem = (o: string): string => ROTULO_MEMORIA_ORIGEM[o] ?? o
 
-/** Chave da meta diária da frente (`obra_frente.meta_diaria`): os lados ou o total (local sem lados). */
+/** Chave da meta por dia do serviço (`servico_parametro.meta_diaria`): os lados ou o total (sem lado). */
 export const ROTULO_META_LADO: Record<string, string> = {
   ...ROTULO_LADO,
   total: 'Total'

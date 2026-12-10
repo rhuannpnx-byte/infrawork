@@ -27,6 +27,14 @@ import { Secao } from '@/components/ui/secao'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { CadeiaTravaBanner } from '@/features/orcamento/components/CadeiaTravaBanner'
 import { useObra } from '@/features/gerencial/hooks'
+import { useModalidadeObra, useServicosConserva } from '@/features/conserva/hooks'
+import { SecaoServicos } from '@/features/conserva/components/SecaoServicos'
+import { useMemoriaObra } from '@/features/conserva/mapa/hooks'
+import {
+  MemoriaPorKmDialog,
+  SecaoMemoria,
+  localMemoria
+} from '@/features/conserva/mapa/components/SecaoMemoria'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { usePermissao } from '@/hooks/usePermissao'
 import { downloadBlob, nomeComStamp } from '@/lib/files/download'
@@ -78,6 +86,30 @@ export function LocaisPagina(): ReactNode {
   const scope = useCurrentScope()
   const obraId = scope.obraId!
   const readOnly = !usePermissao('planejamento').edita
+  // obra de conserva: "Locais e serviços", com a memória de quantidades no lugar das quantidades por serviço e o
+  // cadastro único dos serviços
+  const modalidade = useModalidadeObra(obraId)
+  const conserva = modalidade.data === 'conserva'
+  const memoria = useMemoriaObra(conserva ? obraId : null)
+  const servicosConserva = useServicosConserva(conserva ? obraId : null)
+  const [importarMemoria, setImportarMemoria] = useState(false)
+  const [memoriaDe, setMemoriaDe] = useState<ObraTrecho | null>(null)
+  // por local: a área da memória (a geral, a do diagrama; sem ela, a do primeiro serviço) e qual delas abrir por km
+  const memoriaPorLocal = useMemo(() => {
+    const escolha = new Map<string, string | null>()
+    for (const x of memoria.data ?? [])
+      if (!escolha.has(x.trecho_id) || x.item_orcamentario_id === null)
+        escolha.set(x.trecho_id, x.item_orcamentario_id)
+    const m = new Map<string, { item: string | null; area: number }>()
+    for (const x of memoria.data ?? []) {
+      const item = escolha.get(x.trecho_id) ?? null
+      if (x.item_orcamentario_id !== item) continue
+      const g = m.get(x.trecho_id) ?? { item, area: 0 }
+      g.area += x.area_m2
+      m.set(x.trecho_id, g)
+    }
+    return m
+  }, [memoria.data])
   const { data: trechos = [], isPending, error, refetch } = useObraTrechos(obraId)
   const { data: obra } = useObra(obraId)
   const { data: agrupadores = [] } = useAgrupadoresTrecho(obraId)
@@ -176,37 +208,29 @@ export function LocaisPagina(): ReactNode {
     }
   }
 
+  if (modalidade.isPending) return <Carregando texto="Carregando os locais…" />
+
   return (
     <div className="flex h-full flex-col">
       <PageHeader
-        title="Locais"
-        subtitle="Eixos e áreas da obra, com as quantidades por serviço."
+        title={conserva ? 'Locais e serviços' : 'Locais'}
+        subtitle={
+          conserva
+            ? 'Rodovias e áreas da obra, a memória de quantidades e os serviços (um cadastro só, para todos os locais).'
+            : 'Eixos e áreas da obra, com as quantidades por serviço.'
+        }
         actions={
-          <>
-            <Button size="sm" variant="ghost" disabled={exportando} onClick={() => void exportar()}>
-              <Download size={12} /> {exportando ? 'Exportando…' : 'Exportar planilha'}
-            </Button>
-            {!readOnly ? (
+          conserva ? (
+            !readOnly ? (
               <>
-                {comQuantidades.length > 0 ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="hover:text-danger"
-                    disabled={!!trava || excluirQtd.isPending}
-                    onClick={() => void excluirQuantidades()}
-                    title={
-                      trava
-                        ? `Não dá para excluir: ${trava}`
-                        : 'Apaga as quantidades de todos os locais, para importar a planilha de novo'
-                    }
-                  >
-                    <Trash2 size={12} />{' '}
-                    {excluirQtd.isPending ? 'Excluindo…' : 'Excluir quantidades…'}
-                  </Button>
-                ) : null}
-                <Button size="sm" variant="secondary" onClick={() => setImportar(true)}>
-                  <Upload size={12} /> Importar quantidades…
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!eixos.length}
+                  title={!eixos.length ? 'Crie o eixo (a rodovia) antes' : undefined}
+                  onClick={() => setImportarMemoria(true)}
+                >
+                  <Upload size={12} /> Importar memória…
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => setNovo('area')}>
                   <Plus size={12} /> Nova área
@@ -215,16 +239,58 @@ export function LocaisPagina(): ReactNode {
                   <Plus size={12} /> Novo eixo
                 </Button>
               </>
-            ) : null}
-          </>
+            ) : null
+          ) : (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={exportando}
+                onClick={() => void exportar()}
+              >
+                <Download size={12} /> {exportando ? 'Exportando…' : 'Exportar planilha'}
+              </Button>
+              {!readOnly ? (
+                <>
+                  {comQuantidades.length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="hover:text-danger"
+                      disabled={!!trava || excluirQtd.isPending}
+                      onClick={() => void excluirQuantidades()}
+                      title={
+                        trava
+                          ? `Não dá para excluir: ${trava}`
+                          : 'Apaga as quantidades de todos os locais, para importar a planilha de novo'
+                      }
+                    >
+                      <Trash2 size={12} />{' '}
+                      {excluirQtd.isPending ? 'Excluindo…' : 'Excluir quantidades…'}
+                    </Button>
+                  ) : null}
+                  <Button size="sm" variant="secondary" onClick={() => setImportar(true)}>
+                    <Upload size={12} /> Importar quantidades…
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setNovo('area')}>
+                    <Plus size={12} /> Nova área
+                  </Button>
+                  <Button size="sm" onClick={() => setNovo('eixo')}>
+                    <Plus size={12} /> Novo eixo
+                  </Button>
+                </>
+              ) : null}
+            </>
+          )
         }
       />
       <CadeiaTravaBanner obraId={obraId} modulo="planejamento" />
       <div className="flex-1 overflow-auto">
         <div className="space-y-4 p-5">
           <p className="max-w-[75ch] text-sm text-text-muted">
-            Um eixo tem estaqueamento; uma área não tem estacas. As tarefas do cronograma tiram a
-            posição e a quantidade destes locais.
+            {conserva
+              ? 'Um eixo é a rodovia, com estacas, lados e marcos de km; uma área não tem estacas. A memória de quantidades dá a área de cada km e lado, a base do % coberto no diagrama da rodovia.'
+              : 'Um eixo tem estaqueamento; uma área não tem estacas. As tarefas do cronograma tiram a posição e a quantidade destes locais.'}
           </p>
           {isPending ? (
             <Carregando texto="Carregando os locais…" />
@@ -234,9 +300,17 @@ export function LocaisPagina(): ReactNode {
             <EmptyState
               icon="route"
               title="Nenhum local ainda"
-              description="Crie um eixo (nome, estaca inicial e estaca final; o mapa é opcional) ou uma área. Depois informe as quantidades por serviço, na grade ou importando a planilha, e crie as tarefas a partir delas."
+              description={
+                conserva
+                  ? 'Crie o eixo da rodovia (nome, estaca inicial e estaca final; o mapa é opcional) ou uma área. Depois importe a memória de quantidades.'
+                  : 'Crie um eixo (nome, estaca inicial e estaca final; o mapa é opcional) ou uma área. Depois informe as quantidades por serviço, na grade ou importando a planilha, e crie as tarefas a partir delas.'
+              }
               action={
-                !readOnly ? (
+                conserva && !readOnly ? (
+                  <Button size="sm" onClick={() => setNovo('eixo')}>
+                    <Plus size={12} /> Novo eixo
+                  </Button>
+                ) : !readOnly ? (
                   <div className="flex gap-2">
                     <Button size="sm" onClick={() => setNovo('eixo')}>
                       <Plus size={12} /> Novo eixo
@@ -270,7 +344,9 @@ export function LocaisPagina(): ReactNode {
                       <th className="w-[180px] px-2 py-2 text-left font-semibold">
                         Lados e marcos
                       </th>
-                      <th className="w-[190px] px-2 py-2 text-left font-semibold">Quantidades</th>
+                      <th className="w-[190px] px-2 py-2 text-left font-semibold">
+                        {conserva ? 'Memória' : 'Quantidades'}
+                      </th>
                       <th className="w-24 px-2 py-2" aria-label="Ações" />
                     </tr>
                   </thead>
@@ -288,6 +364,18 @@ export function LocaisPagina(): ReactNode {
                         onQuantidades={() => setQuantidadesDe(t)}
                         onNasTarefas={() => setTarefasDe(t)}
                         confirm={confirm}
+                        memoria={
+                          conserva
+                            ? {
+                                pendente: memoria.isPending,
+                                area: memoriaPorLocal.get(t.id)?.area ?? 0,
+                                abrir: () =>
+                                  memoriaPorLocal.has(t.id)
+                                    ? setMemoriaDe(t)
+                                    : !readOnly && setImportarMemoria(true)
+                              }
+                            : undefined
+                        }
                       />
                     ))}
                   </tbody>
@@ -310,7 +398,9 @@ export function LocaisPagina(): ReactNode {
                       <th className="w-20 px-2 py-2 text-left font-semibold">Ordem</th>
                       <th className="w-full px-2 py-2 text-left font-semibold">Nome</th>
                       <th className="w-[140px] px-2 py-2 text-left font-semibold">Mapa</th>
-                      <th className="w-[190px] px-2 py-2 text-left font-semibold">Quantidades</th>
+                      {!conserva ? (
+                        <th className="w-[190px] px-2 py-2 text-left font-semibold">Quantidades</th>
+                      ) : null}
                       <th className="w-24 px-2 py-2" aria-label="Ações" />
                     </tr>
                   </thead>
@@ -328,6 +418,18 @@ export function LocaisPagina(): ReactNode {
                         onQuantidades={() => setQuantidadesDe(t)}
                         onNasTarefas={() => setTarefasDe(t)}
                         confirm={confirm}
+                        memoria={
+                          conserva
+                            ? {
+                                pendente: memoria.isPending,
+                                area: memoriaPorLocal.get(t.id)?.area ?? 0,
+                                abrir: () =>
+                                  memoriaPorLocal.has(t.id)
+                                    ? setMemoriaDe(t)
+                                    : !readOnly && setImportarMemoria(true)
+                              }
+                            : undefined
+                        }
                       />
                     ))}
                   </tbody>
@@ -336,7 +438,18 @@ export function LocaisPagina(): ReactNode {
             </Secao>
           ) : null}
 
-          {trechos.length > 0 ? (
+          {conserva ? (
+            <>
+              <SecaoMemoria
+                obraId={obraId}
+                servicos={servicosConserva.data ?? []}
+                podePlanejar={!readOnly}
+                importar={importarMemoria}
+                onImportar={setImportarMemoria}
+              />
+              <SecaoServicos obraId={obraId} />
+            </>
+          ) : trechos.length > 0 ? (
             <QuantidadesPorLocal
               trechos={trechos}
               totais={totaisPorLocal}
@@ -371,6 +484,24 @@ export function LocaisPagina(): ReactNode {
           obraNome={obraNome}
         />
       ) : null}
+      {memoriaDe && memoriaPorLocal.has(memoriaDe.id) ? (
+        <MemoriaPorKmDialog
+          local={localMemoria(memoriaDe)}
+          titulo={
+            memoriaPorLocal.get(memoriaDe.id)!.item
+              ? (servicosConserva.data?.find(
+                  (s) => s.id === memoriaPorLocal.get(memoriaDe.id)!.item
+                )?.descricao ?? 'Serviço')
+              : 'Geral (diagrama)'
+          }
+          faixas={(memoria.data ?? []).filter(
+            (x) =>
+              x.trecho_id === memoriaDe.id &&
+              x.item_orcamentario_id === memoriaPorLocal.get(memoriaDe.id)!.item
+          )}
+          onClose={() => setMemoriaDe(null)}
+        />
+      ) : null}
       {tarefasDe ? (
         <QuantidadesNasTarefasDialog
           open
@@ -396,7 +527,8 @@ function LinhaLocal({
   onEditar,
   onQuantidades,
   onNasTarefas,
-  confirm
+  confirm,
+  memoria
 }: {
   trecho: ObraTrecho
   obraId: string
@@ -410,6 +542,8 @@ function LinhaLocal({
   onQuantidades: () => void
   onNasTarefas: () => void
   confirm: ReturnType<typeof useConfirm>
+  /** obra de conserva: a coluna mostra a memória de quantidades do eixo (as áreas não têm memória) */
+  memoria?: { pendente: boolean; area: number; abrir: () => void }
 }): ReactNode {
   const updTrecho = useUpdateTrecho()
   const delTrecho = useDeleteTrecho()
@@ -657,50 +791,86 @@ function LinhaLocal({
             </button>
           </td>
         )}
-        <td className="px-2 py-1.5">
-          {resumoPendente ? (
-            <span role="status" className="text-xs text-text-muted">
-              Carregando…
-            </span>
-          ) : nServ === 0 && nTarefas > 0 ? (
-            // sem grade, mas com quantidade nas tarefas do plano (cronograma importado ou digitado)
-            <button
-              type="button"
-              onClick={onNasTarefas}
-              className={BOTAO_CELULA}
-              style={{ borderColor: trecho.cor }}
-              title={`${contar(nTarefas, 'serviço', 'serviços')} com quantidade nas tarefas do plano, sem grade neste local`}
-            >
-              <ClipboardList size={12} />
-              {contar(nTarefas, 'serviço', 'serviços')} nas tarefas
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={ehEixo && comp <= 0}
-              onClick={onQuantidades}
-              className={cn(
-                BOTAO_CELULA,
-                nServ === 0 && 'border-dashed border-border-strong text-text-muted'
+        {memoria ? (
+          ehEixo ? (
+            <td className="px-2 py-1.5">
+              {memoria.pendente ? (
+                <span role="status" className="text-xs text-text-muted">
+                  Carregando…
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={readOnly && memoria.area <= 0}
+                  onClick={memoria.abrir}
+                  className={cn(
+                    BOTAO_CELULA,
+                    memoria.area <= 0 && 'border-dashed border-border-strong text-text-muted'
+                  )}
+                  style={memoria.area > 0 ? { borderColor: trecho.cor } : undefined}
+                  title={
+                    memoria.area > 0
+                      ? 'Ver a memória por km e lado'
+                      : 'Importar a planilha com a área de cada km e lado'
+                  }
+                  aria-label={
+                    memoria.area > 0
+                      ? `Memória de ${trecho.nome}: ${formatNumber(memoria.area / 10000, 2)} ha. Ver por km`
+                      : `Importar a memória de ${trecho.nome}`
+                  }
+                >
+                  <ClipboardList size={12} />
+                  {memoria.area > 0 ? `${formatNumber(memoria.area / 10000, 2)} ha` : 'Sem memória'}
+                </button>
               )}
-              style={nServ > 0 ? { borderColor: trecho.cor } : undefined}
-              title={
-                ehEixo && comp <= 0
-                  ? 'Defina as estacas do eixo antes'
+            </td>
+          ) : null
+        ) : (
+          <td className="px-2 py-1.5">
+            {resumoPendente ? (
+              <span role="status" className="text-xs text-text-muted">
+                Carregando…
+              </span>
+            ) : nServ === 0 && nTarefas > 0 ? (
+              // sem grade, mas com quantidade nas tarefas do plano (cronograma importado ou digitado)
+              <button
+                type="button"
+                onClick={onNasTarefas}
+                className={BOTAO_CELULA}
+                style={{ borderColor: trecho.cor }}
+                title={`${contar(nTarefas, 'serviço', 'serviços')} com quantidade nas tarefas do plano, sem grade neste local`}
+              >
+                <ClipboardList size={12} />
+                {contar(nTarefas, 'serviço', 'serviços')} nas tarefas
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={ehEixo && comp <= 0}
+                onClick={onQuantidades}
+                className={cn(
+                  BOTAO_CELULA,
+                  nServ === 0 && 'border-dashed border-border-strong text-text-muted'
+                )}
+                style={nServ > 0 ? { borderColor: trecho.cor } : undefined}
+                title={
+                  ehEixo && comp <= 0
+                    ? 'Defina as estacas do eixo antes'
+                    : nServ === 0
+                      ? 'Informar as quantidades por serviço'
+                      : `Versão ${resumo!.numero}: ${contar(nServ, 'serviço', 'serviços')} em ${contar(resumo!.faixas, 'faixa', 'faixas')}`
+                }
+              >
+                <ClipboardList size={12} />
+                {ehEixo && comp <= 0
+                  ? 'Sem estacas'
                   : nServ === 0
-                    ? 'Informar as quantidades por serviço'
-                    : `Versão ${resumo!.numero}: ${contar(nServ, 'serviço', 'serviços')} em ${contar(resumo!.faixas, 'faixa', 'faixas')}`
-              }
-            >
-              <ClipboardList size={12} />
-              {ehEixo && comp <= 0
-                ? 'Sem estacas'
-                : nServ === 0
-                  ? 'Sem quantidades'
-                  : `${contar(nServ, 'serviço', 'serviços')}, versão ${resumo!.numero}`}
-            </button>
-          )}
-        </td>
+                    ? 'Sem quantidades'
+                    : `${contar(nServ, 'serviço', 'serviços')}, versão ${resumo!.numero}`}
+              </button>
+            )}
+          </td>
+        )}
         <td className="whitespace-nowrap px-2 py-1.5 text-right">
           {ocupado ? (
             <span role="status" className="text-xs text-text-muted">

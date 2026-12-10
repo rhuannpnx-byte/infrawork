@@ -1,7 +1,7 @@
 /**
- * Parametrização da obra de conserva (Planejamento › Parametrização): contratos, frentes de serviço (com o layout da aba e os serviços), serviços com a
- * forma de medir, os equipamentos da obra com o apelido do campo, a memória de quantidades e a meta por dia das
- * frentes (o diagrama da rodovia) e os tipos de demanda do cliente. A prontidão da obra diz o que falta.
+ * Parametrização da obra de conserva (Planejamento › Parametrização): contratos, frentes de serviço (com o layout da aba
+ * e os serviços), os equipamentos da obra com o apelido do campo e os tipos de demanda do cliente. A prontidão da obra
+ * diz o que falta. Os serviços (com a meta por dia) e a memória de quantidades ficam em Planejamento › Locais e serviços.
  */
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -17,14 +17,12 @@ import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { ProntidaoObra } from '@/features/gerencial/components/ProntidaoObra'
 import { useEquipes } from '@/features/planejamento/hooks/equipes'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { formatNumber } from '@/lib/format'
 import { dataBR } from '@/lib/format/local-date'
 import { LAYOUTS } from '@/lib/xlsx/conserva/layouts'
-import { contar, rotuloFrenteExecutor, rotuloFrenteLayout, rotuloModoMedicao } from '@/lib/rotulos'
+import { contar, rotuloFrenteExecutor, rotuloFrenteLayout } from '@/lib/rotulos'
 import { usePermissao } from '@/hooks/usePermissao'
 import type { ObraContrato } from '@/types/conserva'
 import { SecaoTiposDemanda } from '../demandas/components/TiposDemanda'
-import { SecaoMemoria } from '../mapa/components/SecaoMemoria'
 import {
   useContratos,
   useEquipamentosObra,
@@ -38,13 +36,7 @@ import {
   type FrenteComServicos,
   type ServicoConserva
 } from '../hooks'
-import {
-  ContratoDialog,
-  EquipamentoDialog,
-  FrenteDialog,
-  ServicoDialog,
-  rotuloVeiculo
-} from './DialogosCadastro'
+import { ContratoDialog, EquipamentoDialog, FrenteDialog, rotuloVeiculo } from './DialogosCadastro'
 
 const CAB =
   'border-y border-border bg-bg-elevated text-left text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
@@ -52,7 +44,6 @@ const CAB =
 type Dialogo =
   | { tipo: 'contrato'; item: ObraContrato | null }
   | { tipo: 'frente'; item: FrenteComServicos | null }
-  | { tipo: 'servico'; item: ServicoConserva | null }
   | { tipo: 'equipamento'; item: EquipamentoObra | null }
 
 export function CadastroConserva(): ReactNode {
@@ -99,24 +90,20 @@ export function CadastroConserva(): ReactNode {
     (contratos.data ?? []).find((c) => c.id === id)?.numero ?? '—'
   const servicoDe = (id: string): ServicoConserva | undefined =>
     (servicos.data ?? []).find((s) => s.id === id)
-  const frentesDoServico = (id: string): string[] =>
-    (frentes.data ?? [])
-      .filter((f) => f.servicos.some((s) => s.item_orcamentario_id === id))
-      .map((f) => f.nome)
   const usados = new Set((equipamentos.data ?? []).map((e) => e.veiculo_id))
 
   return (
     <div className="flex h-full flex-col">
       <PageHeader
         title="Parametrização"
-        subtitle="Contratos, frentes de serviço, serviços, equipamentos, memória de quantidades e tipos de demanda."
+        subtitle="Contratos, frentes de serviço, equipamentos e tipos de demanda. Os serviços e a memória de quantidades ficam em Locais e serviços."
         actions={
           <Button
             size="sm"
             variant="secondary"
             onClick={() => navigateActiveTab('/planejamento/trechos')}
           >
-            <Route size={12} /> Locais (rodovias, lados e marcos)
+            <Route size={12} /> Locais e serviços
           </Button>
         }
       />
@@ -319,99 +306,6 @@ export function CadastroConserva(): ReactNode {
               </EstadoConsulta>
             </Secao>
 
-            {/* Serviços */}
-            <Secao
-              titulo="Serviços"
-              nota="O que se lança, com a unidade e a forma de medir. O banco calcula a quantidade pelas medidas."
-              semRecuo
-              acoes={
-                <Button
-                  size="sm"
-                  disabled={ro}
-                  title={motivoRo}
-                  onClick={() => setDialogo({ tipo: 'servico', item: null })}
-                >
-                  <Plus size={12} /> Novo serviço
-                </Button>
-              }
-            >
-              <EstadoConsulta
-                consulta={servicos}
-                oQue="os serviços"
-                vazio={(servicos.data ?? []).length === 0}
-                textoVazio="Nenhum serviço ainda. Cadastre cada serviço do contrato com a unidade e a forma de medir."
-                className="px-4 pb-4"
-              >
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[900px] text-sm">
-                    <thead>
-                      <tr className={CAB}>
-                        <th className="px-4 py-2 font-semibold">Código</th>
-                        <th className="px-2 py-2 font-semibold">Descrição</th>
-                        <th className="px-2 py-2 font-semibold">Unidade</th>
-                        <th className="px-2 py-2 font-semibold">Forma de medir</th>
-                        <th className="px-2 py-2 text-right font-semibold">Fator</th>
-                        <th className="px-2 py-2 font-semibold">Pede</th>
-                        <th className="px-2 py-2 font-semibold">Frentes</th>
-                        <th className="w-14 px-2 py-2" aria-label="Ações" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(servicos.data ?? []).map((s) => {
-                        const fs = frentesDoServico(s.id)
-                        return (
-                          <tr key={s.id} className="border-b border-border last:border-b-0">
-                            <td className="px-4 py-1.5 tabular text-text-dim">
-                              {s.servico_codigo ?? s.codigo}
-                            </td>
-                            <td className="px-2 py-1.5 text-text">{s.descricao}</td>
-                            <td className="px-2 py-1.5 text-text-muted">{s.unidade ?? '—'}</td>
-                            <td className="px-2 py-1.5 text-text-muted">
-                              {rotuloModoMedicao(s.modo_medicao)}
-                            </td>
-                            <td className="px-2 py-1.5 text-right tabular text-text-muted">
-                              {s.modo_medicao === 'quantidade' || s.modo_medicao === 'contagem'
-                                ? '—'
-                                : formatNumber(s.medida_fator, 4)}
-                            </td>
-                            <td className="px-2 py-1.5 text-text-muted">
-                              {[
-                                s.pede_lado && 'lado',
-                                s.pede_faixa && 'faixa',
-                                s.pede_chuva && 'chuva',
-                                s.pede_gps && 'GPS'
-                              ]
-                                .filter(Boolean)
-                                .join(', ') || '—'}
-                            </td>
-                            <td className="px-2 py-1.5 text-text-muted">
-                              {fs.length ? (
-                                fs.join(', ')
-                              ) : (
-                                <span className="text-warn">Fora das frentes</span>
-                              )}
-                            </td>
-                            <td className="px-2 py-1.5 text-right">
-                              {!ro ? (
-                                <IconButton
-                                  size="sm"
-                                  variant="accent"
-                                  aria-label={`Editar o serviço ${s.descricao}`}
-                                  onClick={() => setDialogo({ tipo: 'servico', item: s })}
-                                >
-                                  <Pencil size={14} />
-                                </IconButton>
-                              ) : null}
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </EstadoConsulta>
-            </Secao>
-
             {/* Equipamentos */}
             <Secao
               titulo="Equipamentos da obra"
@@ -526,16 +420,6 @@ export function CadastroConserva(): ReactNode {
               </EstadoConsulta>
             </Secao>
 
-            {/* Memória de quantidades e meta por dia das frentes (o diagrama da rodovia) */}
-            {obraId ? (
-              <SecaoMemoria
-                obraId={obraId}
-                frentes={frentes.data ?? []}
-                servicos={servicos.data ?? []}
-                podePlanejar={!ro}
-              />
-            ) : null}
-
             {/* Tipos de demanda do cliente */}
             {obraId ? <SecaoTiposDemanda obraId={obraId} ro={ro} /> : null}
           </div>
@@ -557,9 +441,6 @@ export function CadastroConserva(): ReactNode {
           proximaOrdem={Math.max(0, ...(frentes.data ?? []).map((f) => f.ordem)) + 1}
           onClose={fechar}
         />
-      ) : null}
-      {dialogo?.tipo === 'servico' && obraId ? (
-        <ServicoDialog obraId={obraId} servico={dialogo.item} onClose={fechar} />
       ) : null}
       {dialogo?.tipo === 'equipamento' && obraId ? (
         <EquipamentoDialog

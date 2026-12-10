@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
 import type { ModoMedicao } from '@/lib/medida/calculo'
+import type { MetaDiaria } from '@/types/conserva-mapa'
 import type {
   FrenteExecutor,
   FrenteLayout,
@@ -262,6 +263,8 @@ export interface ServicoConserva {
   controla_material: boolean
   material_recurso_id: string | null
   material_unidade: string | null
+  /** meta por dia de trabalho, por lado ou total, na unidade da forma de medir (null = sem meta) */
+  meta_diaria: MetaDiaria | null
 }
 
 /** Os serviços lançáveis da obra (agrupadores com serviço de custo) com a forma de medir. */
@@ -291,7 +294,7 @@ export function useServicosConserva(
         supabase
           .from('servico_parametro')
           .select(
-            'item_orcamentario_id, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps, exige_local, controla_material, material_recurso_id, material_unidade'
+            'item_orcamentario_id, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps, exige_local, controla_material, material_recurso_id, material_unidade, meta_diaria'
           )
           .eq('obra_id', obraId!)
       ])
@@ -329,7 +332,8 @@ export function useServicosConserva(
           exige_local: !!p.exige_local,
           controla_material: !!p.controla_material,
           material_recurso_id: (p.material_recurso_id as string | null) ?? null,
-          material_unidade: (p.material_unidade as string | null) ?? null
+          material_unidade: (p.material_unidade as string | null) ?? null,
+          meta_diaria: (p.meta_diaria as MetaDiaria | null) ?? null
         }
       })
     }
