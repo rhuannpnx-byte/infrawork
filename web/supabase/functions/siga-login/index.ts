@@ -107,15 +107,15 @@ Deno.serve(async (req) => {
     return json({ error: RECUSA }, 401)
   }
 
-  // 4. o usuário do InfraWork
-  const { data: vinculo, error: vincErr } = await admin
+  // 4. o usuário do InfraWork. Várias contas daqui podem usar o mesmo usuário do SIGA; a de entrada é uma só.
+  const { data: vinculos, error: vincErr } = await admin
     .from('integracao_usuario')
     .select('user_id, origem')
     .eq('integracao_id', integracao.id)
     .eq('externo_id', u.id)
-    .maybeSingle()
   if (vincErr) return json({ error: 'Não foi possível entrar agora. Tente de novo.' }, 500)
-  if (vinculo && vinculo.origem !== 'login')
+  const vinculo = (vinculos ?? []).find((v) => v.origem === 'login')
+  if (!vinculo && (vinculos ?? []).length)
     return json({ error: 'Este usuário tem conta própria no sistema: entre com o e-mail.' }, 403)
 
   let userId = vinculo?.user_id as string | undefined

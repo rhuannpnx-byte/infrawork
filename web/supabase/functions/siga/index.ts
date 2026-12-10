@@ -321,7 +321,8 @@ async function sincronizarTodas(admin: SupabaseClient): Promise<Record<string, u
           .from('integracao_usuario')
           .select('externo_id')
           .eq('integracao_id', lista[0].integracao_id)
-        const ids = (ligados ?? []).map((x) => Number(x.externo_id))
+        // várias contas daqui podem usar o mesmo usuário de lá: cada um é conferido uma vez
+        const ids = [...new Set((ligados ?? []).map((x) => Number(x.externo_id)))]
         if (ids.length)
           await admin.rpc('siga_usuarios_conferir', {
             _integracao_id: lista[0].integracao_id,

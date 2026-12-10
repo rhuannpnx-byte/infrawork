@@ -25,13 +25,14 @@ interface Props {
   usuario: UsuarioComEmpresa | null
   /** Todos os vínculos da empresa: quem já está ligado a quem. */
   vinculos: VinculoUsuarioSiga[]
-  /** Nome de cada usuário do InfraWork, para dizer a quem um usuário do SIGA já está ligado. */
+  /** Nome de cada usuário do InfraWork, para dizer quem mais usa um usuário do SIGA. */
   nomes: Map<string, string>
 }
 
 /**
- * Liga um usuário do InfraWork ao usuário dele no SIGA. O lançamento feito por ele em obra do SIGA é gravado lá
- * com o nome desse usuário.
+ * Liga um usuário do InfraWork a um usuário do SIGA. O lançamento feito por ele em obra do SIGA é gravado lá com o
+ * nome desse usuário. Várias contas daqui podem usar o mesmo usuário de lá (as equipes de um encarregado, por
+ * exemplo), sem criar uma conta no SIGA para cada uma.
  */
 export function UsuarioSigaDialog(props: Props): ReactNode {
   const gravar = useVincularUsuarioSiga()
@@ -67,27 +68,29 @@ function Corpo({
   const [escolha, setEscolha] = useState<string | null>(atual ? String(atual.externo_id) : null)
   const [erro, setErro] = useState<string | null>(null)
 
-  const opcoes = useMemo<OpcaoLista[]>(() => {
-    const donos = new Map(vinculos.map((v) => [v.externo_id, v.user_id]))
-    return (lista.data ?? [])
-      .filter((u) => {
-        const dono = donos.get(u.id)
-        return !dono || dono === usuario.id
-      })
-      .map((u) => ({ valor: String(u.id), rotulo: u.nome, dica: u.login }))
-  }, [lista.data, vinculos, usuario.id])
+  /** Quem mais usa cada usuário do SIGA (fora este usuário). */
+  const outros = useMemo(() => {
+    const m = new Map<number, string[]>()
+    for (const v of vinculos) {
+      if (v.user_id === usuario.id) continue
+      const lista = m.get(v.externo_id) ?? []
+      lista.push(nomes.get(v.user_id) ?? v.externo_nome)
+      m.set(v.externo_id, lista)
+    }
+    return m
+  }, [vinculos, usuario.id, nomes])
 
-  const ocupados = useMemo(
+  const opcoes = useMemo<OpcaoLista[]>(
     () =>
-      vinculos
-        .filter((v) => v.user_id !== usuario.id)
-        .map((v) => {
-          const dono = nomes.get(v.user_id)
-          // quem entra pelo SIGA tem aqui o mesmo nome de lá
-          return dono && dono !== v.externo_nome ? `${v.externo_nome} (${dono})` : v.externo_nome
-        }),
-    [vinculos, usuario.id, nomes]
+      (lista.data ?? []).map((u) => {
+        const n = outros.get(u.id)?.length ?? 0
+        const usado = n === 0 ? '' : n === 1 ? ' · usado por 1 conta' : ` · usado por ${n} contas`
+        return { valor: String(u.id), rotulo: u.nome, dica: `${u.login}${usado}` }
+      }),
+    [lista.data, outros]
   )
+
+  const compartilhado = escolha != null ? (outros.get(Number(escolha)) ?? []) : []
 
   const salvar = async (externo: number | null): Promise<void> => {
     if (!usuario.empresa_id) return
@@ -153,11 +156,16 @@ function Corpo({
                 O usuário ligado hoje ({atual.externo_nome}) está inativo no SIGA.
               </p>
             ) : null}
-            {ocupados.length > 0 ? (
+            {compartilhado.length > 0 ? (
               <p className="text-xs text-text-dim">
-                Fora da lista, por já estarem ligados: {ocupados.join('; ')}.
+                Este usuário do SIGA também é usado por: {compartilhado.join('; ')}. O que todos
+                lançarem vai para o SIGA com o nome dele.
               </p>
-            ) : null}
+            ) : (
+              <p className="text-xs text-text-dim">
+                Um mesmo usuário do SIGA pode servir a várias contas daqui.
+              </p>
+            )}
           </>
         )}
       </DialogBody>
