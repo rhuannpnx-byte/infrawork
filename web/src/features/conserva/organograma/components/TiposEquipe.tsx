@@ -86,7 +86,7 @@ export function SecaoTiposEquipe({
         consulta={consulta}
         oQue="os tipos de equipe"
         vazio={tipos.length === 0}
-        textoVazio="Nenhum tipo de equipe ainda. Crie um por tipo (roçada mecanizada, capina química, multifuncional…) ou importe a planilha do organograma."
+        textoVazio="Nenhum tipo de equipe ainda. Crie um por tipo (roçada mecanizada, capina química, multifuncional…)."
         className="px-4 pb-4"
       >
         <div className="overflow-x-auto">

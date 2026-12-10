@@ -224,34 +224,3 @@ export function useSalvarTipoEquipe(): ReturnType<
     onSuccess: () => invalidar(qc)
   })
 }
-
-export interface ResultadoImportacao {
-  contratos: number
-  servicos: number
-  tipos: number
-  encarregados: number
-  equipes: number
-  tipos_desativados: number
-}
-
-export function useImportarOrganograma(): ReturnType<
-  typeof useMutation<
-    ResultadoImportacao,
-    Error,
-    { obra_id: string; dados: Record<string, unknown> }
-  >
-> {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ obra_id, dados }) => {
-      const { data, error } = await supabase.rpc('conserva_organograma_importar', {
-        _obra_id: obra_id,
-        _dados: dados
-      })
-      if (error) throw new Error(error.message)
-      return data as ResultadoImportacao
-    },
-    onError: () => undefined,
-    onSuccess: () => invalidar(qc)
-  })
-}

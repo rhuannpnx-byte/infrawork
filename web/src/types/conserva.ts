@@ -76,8 +76,8 @@ export interface ObraFrenteServico {
 export interface ObraEquipamento {
   id: string
   obra_id: string
-  /** `frota_veiculo` da empresa da obra */
-  veiculo_id: string
+  /** `frota_veiculo` da empresa da obra que ocupa a vaga; nulo quando o trator da vaga muda */
+  veiculo_id: string | null
   /** como o campo chama o equipamento nesta obra ("TP 01") */
   apelido: string
   equipe_id: string | null

@@ -55,7 +55,7 @@ export const rotuloVeiculo = (
     ? [v.prefixo, v.placa, TIPO_VEICULO_LABEL[v.tipo as TipoVeiculo] ?? v.tipo, v.modelo]
         .filter(Boolean)
         .join(' · ')
-    : '—'
+    : 'Sem veículo fixo'
 
 // ── Contrato ───────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -685,7 +685,7 @@ export function EquipamentoDialog({
   obraId: string
   equipamento: EquipamentoObra | null
   veiculos: VeiculoFrota[]
-  /** veículos já na obra (com outro apelido) */
+  /** veículos que já ocupam outra vaga da obra */
   usados: Set<string>
   equipes: { id: string; nome: string }[]
   onClose: () => void
@@ -698,7 +698,6 @@ export function EquipamentoDialog({
   const [tentou, setTentou] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const erros: Record<string, string> = {}
-  if (!veiculoId) erros.veiculo = 'Escolha o veículo da frota.'
   if (!apelido.trim()) erros.apelido = 'Informe como o campo chama o equipamento (ex.: TP 01).'
   else if (apelido.trim().length > 30) erros.apelido = 'Até 30 caracteres.'
   const e = (k: string): string | undefined => (tentou ? erros[k] : undefined)
@@ -712,7 +711,7 @@ export function EquipamentoDialog({
       {
         id: equipamento?.id,
         obra_id: obraId,
-        veiculo_id: veiculoId,
+        veiculo_id: veiculoId || null,
         apelido: apelido.trim(),
         equipe_id: equipeId || null,
         ativo
@@ -734,32 +733,19 @@ export function EquipamentoDialog({
             {equipamento ? `Equipamento ${equipamento.apelido}` : 'Novo equipamento da obra'}
           </DialogTitle>
           <DialogDescription>
-            O veículo da frota com o apelido usado no campo. A equipe do equipamento entra no
-            lançamento.
+            A vaga do equipamento na equipe, pelo nome usado no campo. O trator que ocupa a vaga
+            pode mudar (manutenção, troca): o lançamento fica no TP.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
           <DialogErrorBanner message={erro} />
-          <Campo rotulo="Veículo da frota" obrigatorio erro={e('veiculo')}>
-            <Select
-              value={veiculoId}
-              onChange={(x) => setVeiculoId(x.target.value)}
-              data-foco-inicial=""
-            >
-              <option value="">Escolha o veículo</option>
-              {lista.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {rotuloVeiculo(v)}
-                </option>
-              ))}
-            </Select>
-          </Campo>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Campo rotulo="Apelido no campo" obrigatorio erro={e('apelido')}>
               <Input
                 value={apelido}
                 onChange={(x) => setApelido(x.target.value)}
                 placeholder="TP 01"
+                data-foco-inicial=""
               />
             </Campo>
             <Campo rotulo="Equipe">
@@ -773,6 +759,19 @@ export function EquipamentoDialog({
               </Select>
             </Campo>
           </div>
+          <Campo
+            rotulo="Veículo da frota"
+            dica="Opcional. Deixe sem veículo quando o trator da vaga muda."
+          >
+            <Select value={veiculoId} onChange={(x) => setVeiculoId(x.target.value)}>
+              <option value="">Sem veículo fixo</option>
+              {lista.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {rotuloVeiculo(v)}
+                </option>
+              ))}
+            </Select>
+          </Campo>
           <label className={cn('flex items-center gap-2 text-sm text-text')}>
             <input
               type="checkbox"

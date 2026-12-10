@@ -1924,6 +1924,21 @@ const consv = {}
   )
   await q('acompanhamento_producao', (t) => t.delete().in('id', [idTemp, idTemp2]).select('id'))
 
+  // vaga sem trator fixo: o TP existe sem veículo da frota; o app recebe o apelido e o lançamento usa a vaga
+  const [tpVaga] = await q('obra_equipamento', (t) => t.insert({ obra_id: OC, veiculo_id: null, apelido: 'TP 05', equipe_id: eqC2.id }).select())
+  const catVaga = await rpc('campo_catalogo', { _obra_id: OC })
+  const vagaNoApp = catVaga.equipamentos.find((x) => x.id === tpVaga.id)
+  const idVaga = await salvar({ item_orcamentario_id: rocada, posicao_inicio_m: 1700, posicao_fim_m: 1800, lado: 'LD', largura_m: 4, equipamento_id: tpVaga.id })
+  const pVaga = await lerProd(idVaga)
+  check(
+    'equipamento sem veículo fixo: a vaga (TP 05) entra no catálogo do app só com o apelido e o lançamento fica nela, com a equipe dela',
+    vagaNoApp?.apelido === 'TP 05' && vagaNoApp?.prefixo === null && vagaNoApp?.tipo === null && vagaNoApp?.equipe_id === eqC2.id &&
+      pVaga.equipamento_id === tpVaga.id && pVaga.equipe_id === eqC2.id && Number(pVaga.quantidade) === 0.04,
+    JSON.stringify({ vagaNoApp, prod: [pVaga.equipamento_id, pVaga.equipe_id, pVaga.quantidade] })
+  )
+  await q('acompanhamento_producao', (t) => t.delete().eq('id', idVaga).select('id'))
+  await q('obra_equipamento', (t) => t.delete().eq('id', tpVaga.id).select('id'))
+
   // prontidão da obra de conserva
   const pr = await rpc('obra_prontidao', { _obra_id: OC })
   const et = (k) => pr.etapas.find((e) => e.chave === k)
@@ -2684,6 +2699,14 @@ let apiDiario = null
       m1.expediente_inicio === expIni && m1.expediente_fim === expFim && (expIni ? m1.expediente_origem?.tipo === 'calendario' : m1.expediente_origem === null),
     JSON.stringify({ clima: m1.clima, chuva: m1.chuva, eq: m1.equipamentos.map((e) => [e.apelido, e.descricao, e.lancamentos]), equipes: m1.equipes.map((e) => [e.nome, e.lancamentos]), exp: [m1.expediente_inicio, m1.expediente_fim, expIni, expFim] })
   )
+  await q('obra_equipamento', (t) => t.update({ veiculo_id: null }).eq('id', tp2.id).select('id'))
+  const mVaga = await rpc('diario_montar', { _obra_id: OD, _data: D })
+  await q('obra_equipamento', (t) => t.update({ veiculo_id: veics[1].id }).eq('id', tp2.id).select('id'))
+  check(
+    'diário/montar: a vaga sem trator fixo continua na lista de equipamentos do dia, descrita pelo apelido',
+    mVaga.equipamentos.length === 2 && mVaga.equipamentos[1].apelido === 'TP 02' && mVaga.equipamentos[1].descricao === 'TP 02' && mVaga.equipamentos[1].equipamento_id === tp2.id,
+    JSON.stringify(mVaga.equipamentos.map((e) => [e.apelido, e.descricao]))
+  )
   const [dm] = m1.demandas
   check(
     'diário/montar: a demanda atendida no dia (tipo, número, o quê, onde, quem atendeu) e as fotos candidatas na ordem da hora, com a legenda sugerida, sem a evidência do cliente nem a foto da véspera',
@@ -3380,37 +3403,30 @@ const med = { obra: obraMed.id }
       `${etOrg.resumo} / ${etTipos.titulo}: ${etTipos.resumo}`
     )
 
-    // importação da planilha: contratos, serviços, tipos, encarregados e equipes (com o que já existe ou nascendo)
-    const imp = await rpc('conserva_organograma_importar', { _obra_id: OM, _dados: {
-      contratos: [{ ref: '10', id: c10.id }, { ref: '12', numero: '12', nome: 'Extra' }],
-      servicos: [{ ref: 'mec', id: sMec }, { ref: 'cap', descricao: 'Capina química T', unidade: 'km', modo_medicao: 'extensao', medida_fator: 0.001 }],
-      tipos: [{ ref: 'cq', nome: 'CAPINA QUIMICA', layout: 'extensao', executor: 'equipe', servicos: ['cap'] }, { ref: 'rm', id: tipo, servicos: ['mec'] }],
-      encarregados: [{ ref: 'novo', nome: 'Encarregado da planilha' }, { ref: 'enc', id: enc.id }],
-      equipes: [
-        { nome: 'CAPINA QUIMICA 01', tipo: 'cq', contrato: '12', encarregado: 'novo', base: 'BR-Y', fiscais: [{ nome: 'Fiscal C', equipamento: ' tp  x1 ' }, { nome: 'Fiscal D', equipamento: 'TP 99' }] },
-        { id: eqId, nome: 'ROÇADA MECANIZADA 01', tipo: 'rm', contrato: '10', encarregado: 'enc', fiscais: [{ nome: 'Fiscal A2', equipamento: 'TP X1' }] }
-      ],
-      desativar_tipos: [fHerb.id]
-    } })
+    // o organograma montado pelas funções da tela: contrato, serviço, tipo com pacote, encarregado e equipes com fiscais
+    const [ct12] = await q('obra_contrato', (t) => t.insert({ obra_id: OM, numero: '12', nome: 'Extra', ordem: 9 }).select('id'))
+    const svCap = await rpc('conserva_servico_salvar', { _obra_id: OM, _servico: { descricao: 'Capina química T', unidade: 'km', modo_medicao: 'extensao', medida_fator: 0.001 } })
+    const tCqId = await rpc('conserva_tipo_salvar', { _obra_id: OM, _tipo: { nome: 'CAPINA QUIMICA', layout: 'extensao', executor: 'equipe', servicos: [{ item_orcamentario_id: svCap }] } })
+    await rpc('conserva_tipo_salvar', { _obra_id: OM, _tipo: { id: tipo, servicos: [{ item_orcamentario_id: sMec }] } })
+    const [encNovo] = await q('encarregado', (t) => t.insert({ obra_id: OM, nome: 'Encarregado novo' }).select('id'))
+    await rpc('conserva_equipe_salvar', { _obra_id: OM, _equipe: {
+      nome: 'CAPINA QUIMICA 01', frente_id: tCqId, contrato_id: ct12.id, encarregado_id: encNovo.id, base: 'BR-Y',
+      fiscais: [{ nome: 'Fiscal C', equipamento_id: eqT.id }, { nome: 'Fiscal D' }] } })
+    await rpc('conserva_equipe_salvar', { _obra_id: OM, _equipe: {
+      id: eqId, nome: 'ROÇADA MECANIZADA 01', frente_id: tipo, contrato_id: c10.id, encarregado_id: enc.id, fiscais: [{ nome: 'Fiscal A2', equipamento_id: eqT.id }] } })
     const [cq] = await q('equipe', (t) => t.select('id, frente_id, contrato_id, encarregado_id, base').eq('obra_id', OM).eq('nome', 'CAPINA QUIMICA 01'))
-    const [tCq] = await q('obra_frente', (t) => t.select('id, layout').eq('obra_id', OM).eq('nome', 'CAPINA QUIMICA'))
-    const [ct12] = await q('obra_contrato', (t) => t.select('id').eq('obra_id', OM).eq('numero', '12'))
-    const [encNovo] = await q('encarregado', (t) => t.select('id').eq('obra_id', OM).eq('nome', 'Encarregado da planilha'))
+    const [tCq] = await q('obra_frente', (t) => t.select('id, layout').eq('id', tCqId))
     const fisCq = await q('equipe_fiscal', (t) => t.select('nome, equipamento_id').eq('equipe_id', cq?.id).order('ordem'))
-    const pacCq = await q('obra_frente_servico', (t) => t.select('item_orcamentario_id').eq('frente_id', tCq?.id))
-    const [svCap] = await q('item_orcamentario', (t) => t.select('id, unidade_referencia').eq('id', pacCq[0]?.item_orcamentario_id))
-    const eqImp = await lerEq()
-    const [herb] = await q('obra_frente', (t) => t.select('ativa').eq('id', fHerb.id))
-    const impComum = await sb.rpc('conserva_organograma_importar', { _obra_id: obraId, _dados: {} })
+    const pacCq = await q('obra_frente_servico', (t) => t.select('item_orcamentario_id').eq('frente_id', tCqId))
+    const [eqTDepois] = await q('obra_equipamento', (t) => t.select('equipe_id').eq('id', eqT.id))
+    const eqOrg = await lerEq()
     check(
-      'importação do organograma: cria o que falta e liga o que existe numa transação; fiscal acha o equipamento pelo apelido (maiúsculas e espaços não importam); as frentes marcadas são desativadas; obra comum é recusada',
-      imp.contratos === 1 && imp.servicos === 1 && imp.tipos === 1 && imp.encarregados === 1 && imp.equipes === 2 && imp.tipos_desativados === 1 &&
-        cq?.frente_id === tCq?.id && tCq?.layout === 'extensao' && cq?.contrato_id === ct12?.id && cq?.encarregado_id === encNovo?.id && cq?.base === 'BR-Y' &&
-        fisCq.length === 2 && fisCq[0].equipamento_id === eqT.id && fisCq[1].equipamento_id === null && svCap?.unidade_referencia === 'km' &&
-        eqImp.contrato_id === c10.id && eqImp.encarregado_id === enc.id && herb.ativa === false && /obra de conserva/.test(motivo(impComum)),
-      JSON.stringify({ imp, cq, fisCq, eqImp: eqImp.contrato_id === c10.id, herb, comum: motivo(impComum) })
+      'organograma pelas funções da tela: tipo com pacote, equipe com tipo, contrato, encarregado, base e fiscais; o equipamento do fiscal passa para a equipe dele',
+      cq?.frente_id === tCqId && tCq?.layout === 'extensao' && cq?.contrato_id === ct12.id && cq?.encarregado_id === encNovo.id && cq?.base === 'BR-Y' &&
+        fisCq.length === 2 && fisCq[0].equipamento_id === eqT.id && fisCq[1].equipamento_id === null && pacCq.length === 1 && pacCq[0].item_orcamentario_id === svCap &&
+        eqOrg.contrato_id === c10.id && eqOrg.encarregado_id === enc.id && eqTDepois?.equipe_id === eqId,
+      JSON.stringify({ cq, fisCq, pacCq, eqT: eqTDepois })
     )
-    await q('obra_frente', (t) => t.update({ ativa: true }).eq('id', fHerb.id).select('id'))
     await q('equipe', (t) => t.update({ user_id: null }).eq('id', eqId).select('id'))
     Object.assign(med, { tipo, sMec })
   }
@@ -3969,8 +3985,7 @@ const med = { obra: obraMed.id }
     const fnsO = [
       ['conserva_equipe_salvar', { _obra_id: OM, _equipe: { nome: 'Equipe indevida' } }],
       ['conserva_tipo_salvar', { _obra_id: OM, _tipo: { nome: 'Tipo indevido' } }],
-      ['conserva_frente_recursos_salvar', { _frente_id: med.tipo, _recursos: [] }],
-      ['conserva_organograma_importar', { _obra_id: OM, _dados: {} }]
+      ['conserva_frente_recursos_salvar', { _frente_id: med.tipo, _recursos: [] }]
     ]
     for (const [f, a] of fnsO) {
       const rs = [await novoCliente().rpc(f, a), await u.admB.c.rpc(f, a), await u.cli.c.rpc(f, a), await u.apt.c.rpc(f, a)]

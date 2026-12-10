@@ -89,12 +89,15 @@ export interface FrenteDto {
   rotulos: Record<string, string>
 }
 
-/** Equipamento da frota dentro da obra, com o apelido do campo ("TP 01") e a equipe dele. */
+/**
+ * Vaga de equipamento da obra, pelo apelido do campo ("TP 01"), e a equipe dela. O veículo da frota é opcional: o
+ * trator da vaga pode mudar, e sem veículo prefixo, tipo e modelo vêm nulos.
+ */
 export interface EquipamentoDto {
   id: string
   apelido: string
-  prefixo: string
-  tipo: string
+  prefixo: string | null
+  tipo: string | null
   modelo: string | null
   equipe_id: string | null
 }

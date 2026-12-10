@@ -6,7 +6,7 @@
  */
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { FileUp, Pencil, Plus, Route, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Route, Trash2 } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -38,7 +38,6 @@ import {
 import { useOrganograma, type EncarregadoOrg, type EquipeOrg } from '../organograma/hooks'
 import { Organograma } from '../organograma/components/Organograma'
 import { EncarregadoOrgDialog, EquipeDialog } from '../organograma/components/DialogosOrganograma'
-import { ImportarOrganogramaDialog } from '../organograma/components/ImportarOrganogramaDialog'
 import { SecaoTiposEquipe } from '../organograma/components/TiposEquipe'
 import { ContratoDialog, EquipamentoDialog, rotuloVeiculo } from './DialogosCadastro'
 
@@ -50,7 +49,6 @@ type Dialogo =
   | { tipo: 'equipamento'; item: EquipamentoObra | null }
   | { tipo: 'equipe'; item: EquipeOrg | null; encarregado?: string | null }
   | { tipo: 'encarregado'; item: EncarregadoOrg | null }
-  | { tipo: 'importar' }
 
 type Aba = 'organograma' | 'tipos' | 'contratos' | 'equipamentos' | 'demandas'
 
@@ -104,7 +102,9 @@ export function CadastroConserva(): ReactNode {
     }
   }
 
-  const usados = new Set((equipamentos.data ?? []).map((e) => e.veiculo_id))
+  const usados = new Set(
+    (equipamentos.data ?? []).flatMap((e) => (e.veiculo_id ? [e.veiculo_id] : []))
+  )
 
   return (
     <div className="flex h-full flex-col">
@@ -115,15 +115,6 @@ export function CadastroConserva(): ReactNode {
           <>
             {aba === 'organograma' ? (
               <>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={ro || !org.data}
-                  title={motivoRo}
-                  onClick={() => setDialogo({ tipo: 'importar' })}
-                >
-                  <FileUp size={12} /> Importar planilha
-                </Button>
                 <Button
                   size="sm"
                   disabled={ro}
@@ -291,18 +282,13 @@ export function CadastroConserva(): ReactNode {
             {aba === 'equipamentos' ? (
               <Secao
                 titulo="Equipamentos da obra"
-                nota="Veículo da frota com o apelido do campo (TP 01) e a equipe dele."
+                nota="A vaga do equipamento na equipe, pelo apelido do campo (TP 01). O veículo da frota é opcional: o trator da vaga pode mudar."
                 semRecuo
                 acoes={
                   <Button
                     size="sm"
-                    disabled={ro || (veiculos.data ?? []).length === 0}
-                    title={
-                      motivoRo ??
-                      ((veiculos.data ?? []).length === 0
-                        ? 'Cadastre os veículos em Gerencial › Frota antes'
-                        : undefined)
-                    }
+                    disabled={ro}
+                    title={motivoRo ?? undefined}
                     onClick={() => setDialogo({ tipo: 'equipamento', item: null })}
                   >
                     <Plus size={12} /> Novo equipamento
@@ -313,22 +299,8 @@ export function CadastroConserva(): ReactNode {
                   consulta={equipamentos}
                   oQue="os equipamentos"
                   vazio={(equipamentos.data ?? []).length === 0}
-                  textoVazio={
-                    (veiculos.data ?? []).length === 0
-                      ? 'A frota da obra está vazia: cadastre os tratores em Gerencial › Frota e volte aqui para dar o apelido.'
-                      : 'Nenhum equipamento ainda. Inclua os tratores com o apelido usado no campo.'
-                  }
-                  acaoVazio={
-                    (veiculos.data ?? []).length === 0 ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => navigateActiveTab('/gerencial/frota')}
-                      >
-                        Abrir Gerencial › Frota
-                      </Button>
-                    ) : undefined
-                  }
+                  textoVazio="Nenhum equipamento ainda. Inclua as vagas com o apelido usado no campo (TP 01)."
+
                   className="px-4 pb-4"
                 >
                   <div className="overflow-x-auto">
@@ -435,17 +407,6 @@ export function CadastroConserva(): ReactNode {
           encarregado={dialogo.item}
           org={org.data}
           logins={logins.data ?? []}
-          onClose={fechar}
-        />
-      ) : null}
-      {dialogo?.tipo === 'importar' && obraId && org.data ? (
-        <ImportarOrganogramaDialog
-          obraId={obraId}
-          org={org.data}
-          contratos={contratos.data ?? []}
-          tipos={frentes.data ?? []}
-          servicos={servicos.data ?? []}
-          equipamentos={equipamentos.data ?? []}
           onClose={fechar}
         />
       ) : null}

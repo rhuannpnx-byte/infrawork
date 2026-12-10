@@ -363,8 +363,6 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
   conserva_frente_recursos_salvar:
     'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
-  conserva_organograma_importar:
-    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
   fn_tipo_da_equipe:
     'interna: o tipo da equipe (ou do equipamento) que vira a frente da demanda e da programação (gatilhos)',
   fn_programacao_item_lacunas:

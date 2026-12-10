@@ -66,8 +66,7 @@ const CENARIOS = [
   ['/acompanhamento/producao', 'Importar planilha'],
   ['/acompanhamento/producao', 'Lançar produção'],
   // conserva: só em obra de conserva (empresa com a capacidade `conserva`)
-  // Parametrização da conserva: organograma (importar a planilha, encarregado e equipe) e as abas dos cadastros
-  ['/planejamento/parametrizacao', 'Importar planilha', { aba: 'Organograma' }],
+  // Parametrização da conserva: organograma (encarregado e equipe) e as abas dos cadastros
   ['/planejamento/parametrizacao', 'Encarregado', { aba: 'Organograma' }],
   ['/planejamento/parametrizacao', 'Editar o encarregado ', { aba: 'Organograma', exato: false }],
   ['/planejamento/parametrizacao', 'Nova equipe', { aba: 'Organograma', exato: false }],

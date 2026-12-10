@@ -420,7 +420,7 @@ export function useVeiculosDaObra(
 export interface EquipamentoInput {
   id?: string
   obra_id: string
-  veiculo_id?: string
+  veiculo_id?: string | null
   apelido?: string
   equipe_id?: string | null
   ativo?: boolean
@@ -440,7 +440,7 @@ export function useSalvarEquipamento(): ReturnType<
           /uq_obra_equipamento_apelido/.test(r.error.message)
             ? 'Já existe um equipamento com esse apelido nesta obra.'
             : /uq_obra_equipamento_veiculo/.test(r.error.message)
-              ? 'Esse veículo já está nesta obra.'
+              ? 'Esse veículo já ocupa outra vaga nesta obra.'
               : r.error.message
         )
     },

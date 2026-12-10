@@ -60,9 +60,14 @@ export function nomeNaFrente(s: Pick<ServicoDto, 'id' | 'descricao'>, frente?: F
   return frente?.rotulos?.[s.id] ?? s.descricao
 }
 
-/** Como o apontador conhece o equipamento: o prefixo da frota; sem prefixo, o apelido da obra. */
-export function rotuloDoEquipamento(e: Pick<EquipamentoDto, 'prefixo' | 'apelido'>): string {
-  return e.prefixo?.trim() || e.apelido
+/** Como o apontador conhece o equipamento: o apelido da vaga ("TP 03"); o trator que ocupa a vaga pode mudar. */
+export function rotuloDoEquipamento(e: Pick<EquipamentoDto, 'apelido'>): string {
+  return e.apelido
+}
+
+/** A linha de baixo do equipamento: o prefixo e o modelo do trator, quando a vaga tem um fixo. */
+export function detalheDoEquipamento(e: Pick<EquipamentoDto, 'prefixo' | 'modelo'>): string | null {
+  return [e.prefixo?.trim() || null, e.modelo?.trim() || null].filter(Boolean).join(' · ') || null
 }
 
 /** Os equipamentos que a frente oferece (os da obra; tratores primeiro, depois pelo apelido). */
