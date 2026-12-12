@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/core/db/dexie'
-import type { OutProducao } from '@/core/db/entities'
+import type { OutFoto, OutProducao, OutProgramacao } from '@/core/db/entities'
 import type { DemandaItemDto } from '@/types/demandas'
+import type { ProducaoDoTrechoDto } from '@/types/programacao'
 import { inicioDoDia, linhasDaProducao, resumoDosLancamentos, type LinhaDeProducao } from './regras'
 
 export interface ProducaoDaTarefa {
@@ -45,6 +46,103 @@ export function useProducaoDoItem(item: DemandaItemDto | null | undefined): Prod
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locais, chave])
+}
+
+// ─── o trecho programado ──────────────────────────────────────────────────────
+
+/**
+ * Os lançamentos de produção de um trecho programado: os que o servidor já devolveu ligados a ele e os da fila do
+ * aparelho gravados pela tarefa dele (`programacaoItemId`), cada um uma vez.
+ */
+export function useProducaoDoTrecho(
+  itemId: string | null | undefined,
+  doServidor: ProducaoDoTrechoDto[] | undefined,
+): ProducaoDaTarefa {
+  const chave = (doServidor ?? []).map((p) => p.app_uuid ?? p.id).join(',')
+  const locais = useLiveQuery(
+    async () =>
+      itemId
+        ? (await db.out_producao.where('programacaoItemId').equals(itemId).toArray()).filter(
+            (p) => !p.excluir,
+          )
+        : [],
+    [itemId],
+  )
+  return useMemo(() => {
+    const fila = locais ?? []
+    const linhas = linhasDaProducao(doServidor ?? [], fila)
+    return {
+      linhas,
+      doAparelho: new Map(fila.map((p) => [p.id, p])),
+      aguardando: linhas.filter((l) => l.envio === 'aguardando').length,
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locais, chave])
+}
+
+/** As fotos do trecho programado neste aparelho, da mais antiga para a mais nova. */
+export function useFotosDoTrecho(itemId: string | null | undefined) {
+  const fotos = useLiveQuery(
+    async () =>
+      itemId ? db.out_foto.where('programacaoItemId').equals(itemId).sortBy('capturedAt') : [],
+    [itemId],
+  )
+  return useMiniaturas(fotos)
+}
+
+export interface FilaDosTrechos {
+  /** os lançamentos da fila do aparelho, por trecho */
+  producoes: Map<string, OutProducao[]>
+  /** as fotos do aparelho, por trecho: quantas ao todo e quantas já subiram */
+  fotos: Map<string, { total: number; enviadas: number }>
+}
+
+/** O que o aparelho tem de cada trecho (lançamentos e fotos), para a lista dizer o avanço e o que falta. */
+export function useFilaDosTrechos(itemIds: readonly string[]): FilaDosTrechos {
+  const chave = itemIds.join(',')
+  const fila = useLiveQuery(async () => {
+    if (!itemIds.length) return { producoes: [] as OutProducao[], fotos: [] as OutFoto[] }
+    const [producoes, fotos] = await Promise.all([
+      db.out_producao
+        .where('programacaoItemId')
+        .anyOf([...itemIds])
+        .toArray(),
+      db.out_foto
+        .where('programacaoItemId')
+        .anyOf([...itemIds])
+        .toArray(),
+    ])
+    return { producoes: producoes.filter((p) => !p.excluir), fotos }
+    // a lista entra pela chave
+  }, [chave])
+  return useMemo(() => {
+    const producoes = new Map<string, OutProducao[]>()
+    const fotos = new Map<string, { total: number; enviadas: number }>()
+    for (const p of fila?.producoes ?? []) {
+      if (!p.programacaoItemId) continue
+      producoes.set(p.programacaoItemId, [...(producoes.get(p.programacaoItemId) ?? []), p])
+    }
+    for (const f of fila?.fotos ?? []) {
+      if (!f.programacaoItemId) continue
+      const n = fotos.get(f.programacaoItemId) ?? { total: 0, enviadas: 0 }
+      fotos.set(f.programacaoItemId, {
+        total: n.total + 1,
+        enviadas: n.enviadas + (f.syncStatus === 'SYNCED' ? 1 : 0),
+      })
+    }
+    return { producoes, fotos }
+  }, [fila])
+}
+
+/** Os "concluir" de trecho gravados neste aparelho, na obra (o que saiu da lista e o que ainda espera a internet). */
+export function useTrechosConcluidos(obraId: string | null | undefined): OutProgramacao[] {
+  return (
+    useLiveQuery(
+      async () =>
+        obraId ? db.out_programacao.where('obraId').equals(obraId).sortBy('capturedAt') : [],
+      [obraId],
+    ) ?? []
+  )
 }
 
 // ─── a produção sem tarefa ────────────────────────────────────────────────────
@@ -96,6 +194,11 @@ export function useFotosDosLancamentos(ids: readonly string[]) {
     async () => (ids.length ? db.out_foto.where('producaoId').anyOf([...ids]).sortBy('capturedAt') : []),
     [chave],
   )
+  return useMiniaturas(fotos)
+}
+
+/** As fotos com a miniatura de cada uma (o endereço vale enquanto a tela está aberta). */
+function useMiniaturas(fotos: OutFoto[] | undefined) {
   const [urls, setUrls] = useState<Record<string, string>>({})
   useEffect(() => {
     const criadas: Record<string, string> = {}

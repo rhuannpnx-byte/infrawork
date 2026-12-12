@@ -15,11 +15,19 @@ import { comoCompartilhar } from './regras'
  */
 export function CompartilharSheet({
   item,
+  carregarArquivos,
+  titulo = 'Compartilhar o atendimento',
+  descricao = 'A foto da correção e o texto do item, para mandar ao cliente.',
   texto,
   semCopiar = false,
   onDismiss,
 }: {
-  item: DemandaItemDto
+  /** o item de demanda (as fotos da correção dele); sem ele, `carregarArquivos` diz de onde vêm as fotos */
+  item?: DemandaItemDto
+  /** as fotos de outra tarefa (o trecho programado) */
+  carregarArquivos?: () => Promise<File[]>
+  titulo?: string
+  descricao?: string
   texto: string
   semCopiar?: boolean
   onDismiss: () => void
@@ -31,7 +39,13 @@ export function CompartilharSheet({
 
   useEffect(() => {
     let vivo = true
-    void arquivosDaCorrecao(item)
+    void (
+      carregarArquivos
+        ? carregarArquivos()
+        : item
+          ? arquivosDaCorrecao(item)
+          : Promise.resolve([] as File[])
+    )
       .catch(() => [] as File[])
       .then((a) => {
         if (vivo) setArquivos(a)
@@ -39,6 +53,8 @@ export function CompartilharSheet({
     return () => {
       vivo = false
     }
+    // as fotos são lidas uma vez, ao abrir (a função de leitura muda a cada desenho da tela de origem)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item])
 
   const urls = useMemo(() => (arquivos ?? []).map((f) => URL.createObjectURL(f)), [arquivos])
@@ -91,11 +107,9 @@ export function CompartilharSheet({
         <div className="flex items-start justify-between border-b border-border px-4 pb-3 pt-4">
           <div className="min-w-0 flex-1 pr-2">
             <h2 id={tituloId} className="text-lg font-semibold text-on-surface">
-              Compartilhar o atendimento
+              {titulo}
             </h2>
-            <p className="mt-0.5 text-xs text-on-surface-dim">
-              A foto da correção e o texto do item, para mandar ao cliente.
-            </p>
+            <p className="mt-0.5 text-xs text-on-surface-dim">{descricao}</p>
           </div>
           <Button variant="ghost" size="icon" onClick={onDismiss} aria-label="Fechar">
             <X className="h-5 w-5" />
@@ -113,15 +127,15 @@ export function CompartilharSheet({
             </p>
           </div>
           <div>
-            <p className="rotulo">Fotos da correção</p>
+            <p className="rotulo">{item ? 'Fotos da correção' : 'Fotos'}</p>
             {arquivos == null ? (
               <p className="mt-1 flex items-center gap-2 text-sm text-on-surface-dim">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Lendo as fotos…
               </p>
             ) : nFotos === 0 ? (
               <p className="mt-1 text-sm text-on-surface-dim">
-                Nenhuma foto da correção neste aparelho
-                {item.correcoes.length ? ' (as do servidor precisam de internet)' : ''}.
+                {item ? 'Nenhuma foto da correção neste aparelho' : 'Nenhuma foto neste aparelho'}
+                {item?.correcoes.length ? ' (as do servidor precisam de internet)' : ''}.
               </p>
             ) : (
               <ul className="mt-1 grid grid-cols-3 gap-2">
@@ -129,7 +143,7 @@ export function CompartilharSheet({
                   <li key={f.name} className="space-y-1">
                     <img
                       src={urls[i]}
-                      alt={`Foto da correção ${i + 1}`}
+                      alt={item ? `Foto da correção ${i + 1}` : `Foto ${i + 1}`}
                       className="aspect-square w-full rounded-md border border-border object-cover"
                     />
                     {modo !== 'arquivos' && (

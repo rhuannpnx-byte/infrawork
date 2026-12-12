@@ -5,6 +5,7 @@ import { pushFotoOutbox } from './fotoSync'
 import { pushCarreteiroSigaOutbox } from './carreteiroSigaSync'
 import { pushParteDiariaSigaOutbox } from './parteDiariaSigaSync'
 import { pushDemandaOutbox } from './demandaSync'
+import { pushTrechoConcluidoOutbox } from './trechoConcluidoSync'
 import { sincronizarDemandas, sincronizarDemandasDaObraAtual } from './demandaListaSync'
 import { sincronizarProgramacao, sincronizarProgramacaoDaObraAtual } from './programacaoSync'
 import { refreshAllCatalogs } from './catalogSync'
@@ -109,16 +110,23 @@ export async function enviarFilas() {
     pushCarreteiroSigaOutbox(),
     pushParteDiariaSigaOutbox(),
   ])
-  const demandas = await pushDemandaOutbox().catch((e) => {
-    console.warn('[fgSync] demandas falharam:', e)
-    return null
-  })
-  return { prod, fichas, fotos, carreteiro, parteDiaria, demandas }
+  // os atendimentos de demanda e os trechos concluídos vão por último: esperam a produção e as fotos deles
+  const [demandas, trechos] = await Promise.all([
+    pushDemandaOutbox().catch((e) => {
+      console.warn('[fgSync] demandas falharam:', e)
+      return null
+    }),
+    pushTrechoConcluidoOutbox().catch((e) => {
+      console.warn('[fgSync] trechos concluídos falharam:', e)
+      return null
+    }),
+  ])
+  return { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos }
 }
 
 async function doSync(reason: string): Promise<void> {
   console.info('[fgSync] ciclo:', reason)
-  const { prod, fichas, fotos, carreteiro, parteDiaria, demandas } = await enviarFilas()
+  const { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos } = await enviarFilas()
   const nFichas = fichas.status === 'fulfilled' ? fichas.value.accepted : 0
   const nFotos = fotos.status === 'fulfilled' ? fotos.value.accepted : 0
   // Carreteiro do SIGA: a ficha de obra em simulação foi conferida, mas não gravada lá; o aviso diz qual é qual
@@ -142,6 +150,7 @@ async function doSync(reason: string): Promise<void> {
     demandas?.accepted
       ? contar(demandas.accepted, 'atendimento de demanda', 'atendimentos de demanda')
       : null,
+    trechos?.accepted ? contar(trechos.accepted, 'trecho concluído', 'trechos concluídos') : null,
   ].filter((x): x is string => x != null)
   if (aceitos.length) dispatchToast('ok', `Enviado: ${listar(aceitos)}.`)
   const recusados =
@@ -149,7 +158,8 @@ async function doSync(reason: string): Promise<void> {
     (fichas.status === 'fulfilled' ? fichas.value.rejected : 0) +
     (carr?.rejected ?? 0) +
     (pd?.rejected ?? 0) +
-    (demandas?.rejected ?? 0)
+    (demandas?.rejected ?? 0) +
+    (trechos?.rejected ?? 0)
   if (recusados > 0)
     dispatchToast(
       'bad',
@@ -165,8 +175,10 @@ async function doSync(reason: string): Promise<void> {
   )
   // a programação semanal: a das obras com lançamento aceito agora (o executado anda) e a da obra atual a cada poucos
   // minutos
-  for (const obraId of prod?.obras ?? [])
-    void sincronizarProgramacao(obraId).catch((e) => console.warn('[fgSync] programação da obra:', e))
+  for (const obraId of new Set([...(prod?.obras ?? []), ...(trechos?.obras ?? [])]))
+    void sincronizarProgramacao(obraId).catch((e) =>
+      console.warn('[fgSync] programação da obra:', e),
+    )
   void sincronizarProgramacaoDaObraAtual(forcar ? 0 : PROGRAMACAO_MS).catch((e) =>
     console.warn('[fgSync] programação falhou:', e),
   )

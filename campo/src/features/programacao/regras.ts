@@ -97,6 +97,34 @@ export function programadoHoje(
   return item.dias.length === 0 || item.dias.includes(diaDaSemana(hoje))
 }
 
+const NOME_COMPLETO_DO_DIA = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo']
+
+export interface PrazoDoTrecho {
+  /** "até sexta" */
+  texto: string
+  tom: 'normal' | 'hoje' | 'passou'
+}
+
+/**
+ * Até quando o trecho está programado: o último dia do item na semana ("até sexta"; sem dias, a semana toda, "até
+ * domingo"). No dia, "até hoje"; depois dele, "era até sexta"; na semana que ainda não começou, vai com a data.
+ */
+export function prazoDoTrecho(
+  item: Pick<ItemProgramadoDto, 'dias'>,
+  semana: Pick<SemanaProgramadaDto, 'inicio'>,
+  hoje: string,
+): PrazoDoTrecho {
+  const dias = item.dias.filter((x) => x >= 1 && x <= 7)
+  const ultimo = dias.length ? Math.max(...dias) : 7
+  const dia = somarDias(semana.inicio, ultimo - 1)
+  const nome = NOME_COMPLETO_DO_DIA[ultimo - 1]!
+  if (dia === hoje) return { texto: 'até hoje', tom: 'hoje' }
+  if (dia < hoje) return { texto: `era até ${nome}`, tom: 'passou' }
+  if (semana.inicio > segundaDaSemana(hoje))
+    return { texto: `até ${nome}, ${diaMes(dia)}`, tom: 'normal' }
+  return { texto: `até ${nome}`, tom: 'normal' }
+}
+
 /** Número no padrão brasileiro, sem zeros à direita. */
 const numero = (v: number, casas = 3): string =>
   v.toLocaleString('pt-BR', { maximumFractionDigits: casas, useGrouping: false })

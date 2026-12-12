@@ -116,6 +116,8 @@ export interface OutProducao {
   espessuraM?: number | null
   chuva?: boolean
   gps?: GpsLancamento | null
+  /** o trecho programado em que a equipe lançou (tarefa da programação). Ausente nos demais lançamentos */
+  programacaoItemId?: string | null
   capturedAt: string
   cadastradorNome: string
   /** exclusão pedida pelo operador (vai como `excluir` no próximo envio) */
@@ -207,6 +209,8 @@ export interface OutFoto {
   demandaItemId?: string | null
   /** "TRO 22712026 · item 1": o item da foto, para as listas */
   demandaRotulo?: string | null
+  /** foto de um trecho programado (vai com `programacao_item_id`, na pasta `programacao/`). Ausente nas demais */
+  programacaoItemId?: string | null
   /** o local da foto (obra_trecho) e a posição no eixo, em metros internos; ausentes nas fotos de antes */
   trechoId?: string | null
   posicaoM?: number | null
@@ -320,6 +324,29 @@ export interface OutDemanda {
   /** "TRO 22712026 · item 1" e o que fazer: para mostrar a recusa mesmo depois que o item sair da lista */
   rotulo: string
   resumo: string | null
+  capturedAt: string
+  cadastradorNome: string
+  syncStatus: SyncStatus
+  lastSyncAttempt?: number | null
+  failureReason?: string | null
+  retryCount?: number
+}
+
+/**
+ * O "concluir" de um trecho programado, gravado no aparelho e enviado por `campo_sync_programacao` depois dos
+ * lançamentos e das fotos do trecho. Guarda o rótulo e o texto do trecho: ele sai da lista assim que o servidor
+ * recebe, e a tela "Concluído" (e a recusa, se houver) ainda precisa dizer qual era.
+ */
+export interface OutProgramacao {
+  id: string // uuid (vira app_uuid)
+  obraId: string
+  itemId: string
+  /** quando a equipe concluiu no aparelho */
+  concluidoEm: string
+  /** "Roçada manual · BR-060 km 393,6 → 385" */
+  rotulo: string
+  /** o texto que acompanha as fotos ao compartilhar */
+  texto: string | null
   capturedAt: string
   cadastradorNome: string
   syncStatus: SyncStatus

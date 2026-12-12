@@ -1,4 +1,7 @@
-/** As fotos de um item (evidência ou correção): miniaturas, a foto ampliada, baixar e excluir. */
+/**
+ * As fotos de um item (evidência ou correção da demanda, ou as do trecho programado, sem papel): miniaturas, a foto
+ * ampliada, baixar e excluir.
+ */
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Download, Trash2 } from 'lucide-react'
@@ -15,22 +18,34 @@ import { IconButton } from '@/components/ui/IconButton'
 import { Carregando, ErroConsulta } from '@/components/ui/estado'
 import { rotuloFotoPapel } from '@/lib/rotulos'
 import { baixarFoto, urlsDasFotos } from '../fotos'
-import type { FotoDoItem } from '../hooks'
+import type { DemandaFotoPapel } from '@/types/demandas'
 import { dataHoraBR } from '../prazo'
 
-export function FotosDoItem({
+/** O que a galeria precisa de uma foto. */
+export interface FotoDaGaleria {
+  id: string
+  storage_key: string
+  captured_at: string | null
+  created_at: string
+  /** só nas fotos de demanda */
+  papel?: DemandaFotoPapel | null
+}
+
+const papelDe = (f: FotoDaGaleria): string => (f.papel ? rotuloFotoPapel(f.papel) : 'Foto')
+
+export function FotosDoItem<T extends FotoDaGaleria>({
   fotos,
   titulo,
   nomeArquivo,
   aoExcluir,
   vazio
 }: {
-  fotos: FotoDoItem[]
+  fotos: T[]
   /** "TRO 123 · item 2" (legenda da foto ampliada) */
   titulo: string
   /** base do nome do arquivo baixado */
   nomeArquivo: string
-  aoExcluir?: (f: FotoDoItem) => void
+  aoExcluir?: (f: T) => void
   vazio: ReactNode
 }): ReactNode {
   const keys = fotos.map((f) => f.storage_key)
@@ -40,10 +55,10 @@ export function FotosDoItem({
     staleTime: 50 * 60_000,
     queryFn: () => urlsDasFotos(keys)
   })
-  const [aberta, setAberta] = useState<FotoDoItem | null>(null)
+  const [aberta, setAberta] = useState<T | null>(null)
   const [baixando, setBaixando] = useState(false)
 
-  const baixar = async (f: FotoDoItem, i: number): Promise<void> => {
+  const baixar = async (f: T, i: number): Promise<void> => {
     setBaixando(true)
     try {
       const blob = await baixarFoto(f.storage_key)
@@ -76,7 +91,11 @@ export function FotosDoItem({
             <button
               type="button"
               onClick={() => setAberta(f)}
-              aria-label={`Ampliar a foto de ${rotuloFotoPapel(f.papel).toLowerCase()} ${i + 1}`}
+              aria-label={
+                f.papel
+                  ? `Ampliar a foto de ${papelDe(f).toLowerCase()} ${i + 1}`
+                  : `Ampliar a foto ${i + 1}`
+              }
               className="block aspect-[4/3] w-full overflow-hidden rounded border border-border bg-bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {urls.data?.[f.storage_key] ? (
@@ -120,7 +139,7 @@ export function FotosDoItem({
         <Dialog open onOpenChange={(o) => !o && setAberta(null)} size="xl">
           <DialogHeader>
             <DialogTitle>
-              {rotuloFotoPapel(aberta.papel)} · {titulo}
+              {papelDe(aberta)} · {titulo}
             </DialogTitle>
             <DialogDescription>
               {dataHoraBR(aberta.captured_at ?? aberta.created_at)}
@@ -130,7 +149,7 @@ export function FotosDoItem({
             {urls.data?.[aberta.storage_key] ? (
               <img
                 src={urls.data[aberta.storage_key]}
-                alt={`${rotuloFotoPapel(aberta.papel)} de ${titulo}`}
+                alt={`${papelDe(aberta)} de ${titulo}`}
                 className="max-h-[70vh] max-w-full object-contain"
               />
             ) : null}

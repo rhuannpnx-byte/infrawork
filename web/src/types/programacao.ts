@@ -76,6 +76,15 @@ export interface ProgramacaoItem {
   demanda_item_id: string | null
   /** o item da semana anterior que não foi executado e veio para esta ("Trazer o que faltou") */
   absorvido_de?: string | null
+  /** o serviço que a equipe lança no trecho (migração 0114); null = item antigo, sem serviço */
+  item_orcamentario_id: string | null
+  /** na unidade do serviço: calculada pelo banco (extensão × lados, ou a área cadastrada) ou digitada */
+  quantidade_prevista: number | null
+  /** a prevista foi digitada pelo planejador (o banco não recalcula) */
+  quantidade_manual: boolean
+  /** a equipe concluiu o trecho pelo app */
+  concluido_em: string | null
+  concluido_por: string | null
   created_at: string
   updated_at: string
 }
@@ -115,6 +124,20 @@ export interface ProgramacaoItemExecucao extends ProgramacaoItem {
   /** lançamentos da semana na faixa (frente, executor, local e lados do item) */
   lancamentos: number
   ultimo_lancamento: string | null
+  /** o nome do serviço no pacote do tipo (ou a descrição dele) */
+  servico_nome: string | null
+  servico_unidade: string | null
+  /** quantidade lançada do serviço: o que a equipe ligou ao trecho, mais o lançamento solto dentro dele na semana */
+  quantidade_executada: number | null
+  /**
+   * 0 a 100, numa regra só: concluído pela equipe = 100; a quantidade lançada sobre a prevista; sem quantidade, o
+   * trecho coberto; sem trecho, ter lançamento.
+   */
+  avanco_percentual: number
+  /** avanço a 100% (a regra única de "cumprido") */
+  concluido: boolean
+  /** fotos que a equipe tirou no trecho */
+  fotos: number
 }
 
 /** Totais de uma frente na semana (`vw_programacao_semana_resumo.frentes`). */
@@ -127,6 +150,9 @@ export interface ProgramacaoFrenteResumo {
   extensao_executada_m: number | null
   percentual_executado: number | null
   lancamentos: number
+  /** média do avanço dos itens da frente (0 a 100) */
+  avanco_percentual: number | null
+  itens_concluidos: number
 }
 
 /** `vw_programacao_semana_resumo`: a semana com os totais. */
@@ -137,8 +163,10 @@ export interface ProgramacaoSemanaResumo extends ProgramacaoSemana {
   semana_atual: boolean
   itens: number
   itens_com_execucao: number
-  /** extensão a 100% ou, na contagem, com ao menos um lançamento */
+  /** itens com o avanço a 100% (`vw_programacao_item_execucao.concluido`) */
   itens_concluidos: number
+  /** média do avanço dos itens (0 a 100): serviços de unidades diferentes não se somam */
+  avanco_percentual: number | null
   extensao_programada_m: number | null
   extensao_executada_m: number | null
   percentual_executado: number | null
@@ -171,6 +199,11 @@ export interface ProgramacaoItemEntrada {
   ordem?: number
   /** item novo com a demanda e sem local: o banco copia dela o local, o km, o lado, a frente e a equipe */
   demanda_item_id?: string | null
+  /** o serviço do item (do pacote do tipo da equipe); no item novo com demanda, vem dela */
+  item_orcamentario_id?: string | null
+  /** digitada: fica manual; null (ou `quantidade_manual: false`) = o banco calcula */
+  quantidade_prevista?: number | null
+  quantidade_manual?: boolean
 }
 
 /** `programacao_salvar(_obra_id, _dados)` → uuid da semana. Sem id, a semana com o mesmo início é usada (ou criada). */
@@ -206,6 +239,8 @@ export interface SugestaoProposta {
   extensao_m: number
   /** a média × os dias passaria do fim do local */
   limitado_pelo_fim: boolean
+  /** o serviço que o executor vinha lançando (ou o primeiro do pacote do tipo) */
+  item_orcamentario_id?: string | null
 }
 
 export interface ProgramacaoSugestao {
@@ -287,6 +322,13 @@ export interface CampoProgramacaoItem {
     lancamentos: number
     ultimo_lancamento: string | null
   }
+  /** o serviço do trecho (migração 0114) */
+  servico?: { id: string; nome: string | null; unidade: string | null } | null
+  quantidade_prevista?: number | null
+  quantidade_executada?: number | null
+  avanco_percentual?: number
+  concluido?: boolean
+  fotos?: number
 }
 
 export interface CampoProgramacaoSemana {

@@ -3482,7 +3482,7 @@ const med = { obra: obraMed.id }
     await q('equipe', (t) => t.update({ user_id: null }).eq('id', eqId).select('id'))
     Object.assign(med, { tipo, sMec })
   }
-  Object.assign(med, { trecho: br.id, contrato: c10.id })
+  Object.assign(med, { trecho: br.id, contrato: c10.id, sHerb, sLimpa })
 }
 
 // ── 11. Segurança e papéis (migração 0035): duas empresas, um usuário de cada papel ───────────────────────────
@@ -3833,6 +3833,8 @@ const med = { obra: obraMed.id }
       ['programacao_reabrir', { _semana_id: prog.semana }],
       ['programacao_copiar', { _obra_id: OP, _de: prog.inicioN, _para: prog.inicioLivre }],
       ['programacao_sugerir', { _obra_id: OP, _inicio: prog.inicioN }],
+      ['programacao_item_reabrir', { _item_id: prog.itemN }],
+      ['programacao_item_prever', { _obra_id: OP, _item: {} }],
       ['campo_programacao', { _obra_id: OP }]
     ]
     for (const [f, a] of fnsP) {
@@ -3842,11 +3844,11 @@ const med = { obra: obraMed.id }
       check(`${f}: recusa quem não entrou, o adm de outra empresa e o cliente da obra`, !!an.error && !!ou.error && !!cl.error, `${an.error?.code ?? 'passou'} / ${ou.error?.code ?? 'passou'} / ${cl.error?.code ?? 'passou'}`)
     }
     const aptP = {}
-    for (const [f, a] of fnsP.slice(0, 5)) aptP[f] = (await u.apt.c.rpc(f, a)).error?.code ?? 'passou'
+    for (const [f, a] of fnsP.slice(0, 6)) aptP[f] = (await u.apt.c.rpc(f, a)).error?.code ?? 'passou'
     const aptDireto = await u.apt.c.from('programacao_item').update({ obs: 'apontador' }).eq('id', prog.itemN).select('id')
     const aptApp = await u.apt.c.rpc('campo_programacao', { _obra_id: OP })
     check(
-      'programação: o apontador não grava, não envia, não reabre, não copia nem pede sugestão, e não grava direto; recebe a semana atual e a próxima pelo app',
+      'programação: o apontador não grava, não envia, não reabre (a semana nem o trecho concluído), não copia nem pede sugestão, e não grava direto; recebe a semana atual e a próxima pelo app',
       Object.values(aptP).every((c) => c === '42501') && (aptDireto.data ?? []).length === 0 && aptApp.data?.semanas?.length === 2 && aptApp.data.semanas[0].itens.length === 4,
       JSON.stringify({ aptP, direto: aptDireto.data?.length ?? aptDireto.error?.code, app: aptApp.data?.semanas?.map((s) => s.itens.length) ?? aptApp.error?.message })
     )
@@ -3855,7 +3857,8 @@ const med = { obra: obraMed.id }
     const internasP = []
     for (const [f, a] of [
       ['fn_calendario_dias_trabalho', { _obra_id: OP, _de: prog.inicioN, _ate: prog.inicioN }],
-      ['fn_programacao_segunda_msg', { _d: prog.inicioN }]
+      ['fn_programacao_segunda_msg', { _d: prog.inicioN }],
+      ['fn_programacao_item_previsto', { _i: {} }]
     ]) internasP.push((await u.eng.c.rpc(f, a)).error?.code ?? 'passou')
     const cliGrava = await u.cli.c.from('programacao_semana').insert({ obra_id: OP, inicio: prog.inicioLivre })
     const bApaga = await u.admB.c.from('programacao_item').delete().eq('obra_id', OP).select('id')
@@ -4076,8 +4079,8 @@ const med = { obra: obraMed.id }
     const [sem] = await q('programacao_semana', (t) => t.select('id').eq('obra_id', OM).eq('inicio', iso(seg)))
     const semId = sem?.id ?? (await q('programacao_semana', (t) => t.insert({ obra_id: OM, inicio: iso(seg) }).select('id')))[0].id
     const pis = await q('programacao_item', (t) => t.insert([
-      { semana_id: semId, obra_id: OM, frente_id: rm.frente_id, equipamento_id: eqRm.id, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 0, posicao_fim_m: 1000, obs: `org-${STAMP}` },
-      { semana_id: semId, obra_id: OM, frente_id: cq.frente_id, equipe_id: cq.id, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 0, posicao_fim_m: 1000, obs: `org-${STAMP}` }
+      { semana_id: semId, obra_id: OM, frente_id: rm.frente_id, equipamento_id: eqRm.id, item_orcamentario_id: med.sMec, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 0, posicao_fim_m: 1000, obs: `org-${STAMP}` },
+      { semana_id: semId, obra_id: OM, frente_id: cq.frente_id, equipe_id: cq.id, item_orcamentario_id: pacCq.item_orcamentario_id, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 0, posicao_fim_m: 1000, obs: `org-${STAMP}` }
     ]).select('id'))
     const itensDaSemana = (cp) => (cp.data?.semanas ?? []).flatMap((s) => s.itens).filter((i) => i.obs === `org-${STAMP}`)
 
@@ -4135,18 +4138,18 @@ const med = { obra: obraMed.id }
     // basta (mesmo no tipo que lança por equipamento); "Trazer o que faltou" absorve o trecho sem lançamento da semana
     // anterior, por lado, sem repetir
     const [itTipo] = await q('demanda_item', (t) => t.insert({ demanda_id: dem.id, obra_id: OM, ordem: 3, equipe_id: cq.id, item_orcamentario_id: pacCq.item_orcamentario_id }).select('frente_id'))
-    const salvaEq = await sb.rpc('programacao_salvar', { _obra_id: OM, _dados: { inicio: iso(seg).split('-').reverse().join('/'), itens: [{ equipe_id: rm.id, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 2000, posicao_fim_m: 2500, obs: `org-${STAMP}` }] } })
+    const salvaEq = await sb.rpc('programacao_salvar', { _obra_id: OM, _dados: { inicio: iso(seg).split('-').reverse().join('/'), itens: [{ equipe_id: rm.id, item_orcamentario_id: med.sMec, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 2000, posicao_fim_m: 2500, obs: `org-${STAMP}` }] } })
     const [piEq] = await q('programacao_item', (t) => t.select('id, frente_id, equipe_id, equipamento_id').eq('semana_id', semId).eq('posicao_inicio_m', 2000))
     const segAnt = new Date(seg); segAnt.setDate(segAnt.getDate() - 7)
     const [semAnt] = await q('programacao_semana', (t) => t.insert({ obra_id: OM, inicio: iso(segAnt) }).select('id'))
-    const [piAnt] = await q('programacao_item', (t) => t.insert({ semana_id: semAnt.id, obra_id: OM, equipe_id: cq.id, trecho_id: med.trecho, lados: ['LD', 'LE'], posicao_inicio_m: 0, posicao_fim_m: 1000, obs: `ant-${STAMP}` }).select('id, frente_id'))
+    const [piAnt] = await q('programacao_item', (t) => t.insert({ semana_id: semAnt.id, obra_id: OM, equipe_id: cq.id, item_orcamentario_id: pacCq.item_orcamentario_id, trecho_id: med.trecho, lados: ['LD', 'LE'], posicao_inicio_m: 0, posicao_fim_m: 1000, obs: `ant-${STAMP}` }).select('id, frente_id'))
     const [svCq] = await q('obra_frente_servico', (t) => t.select('item_orcamentario_id').eq('frente_id', cq.frente_id).limit(1))
     const diaAnt = new Date(segAnt); diaAnt.setDate(diaAnt.getDate() + 1)
-    const [pAnt] = await q('acompanhamento_producao', (t) => t.insert({ obra_id: OM, data: iso(diaAnt), item_orcamentario_id: svCq.item_orcamentario_id, quantidade: 1, equipe_id: cq.id, trecho_id: med.trecho, lado: 'LD', posicao_inicio_m: 200, posicao_fim_m: 500 }).select('id'))
+    const [pAnt] = await q('acompanhamento_producao', (t) => t.insert({ obra_id: OM, data: iso(diaAnt), item_orcamentario_id: svCq.item_orcamentario_id, quantidade: 0.3, equipe_id: cq.id, trecho_id: med.trecho, lado: 'LD', posicao_inicio_m: 200, posicao_fim_m: 500 }).select('id'))
     const previa = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg), _simular: true })
     const absorveu = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg) })
     const previaDepois = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg), _simular: true })
-    const trazidos = await q('programacao_item', (t) => t.select('lados, posicao_inicio_m, posicao_fim_m, equipe_id, frente_id').eq('absorvido_de', piAnt.id).order('posicao_inicio_m').order('lados'))
+    const trazidos = await q('programacao_item', (t) => t.select('lados, posicao_inicio_m, posicao_fim_m, equipe_id, frente_id, item_orcamentario_id, quantidade_prevista, quantidade_manual').eq('absorvido_de', piAnt.id).order('posicao_inicio_m').order('lados'))
     const deNovo = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg) })
     const absorverB = await u.admB.c.rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg) })
     const lacunas = trazidos.map((x) => `${x.lados.join('+')}:${Number(x.posicao_inicio_m)}-${Number(x.posicao_fim_m)}`).join(' ')
@@ -4156,7 +4159,7 @@ const med = { obra: obraMed.id }
     const faixas = async () => (await q('programacao_item', (t) => t.select('lados, posicao_inicio_m, posicao_fim_m').eq('absorvido_de', piAnt.id).order('posicao_inicio_m'))).map((x) => `${x.lados.join('+')}:${Number(x.posicao_inicio_m)}-${Number(x.posicao_fim_m)}`).join(' ')
     const lacunasDepois = await faixas()
     await q('programacao_item', (t) => t.update({ obs: `editado-${STAMP}` }).eq('absorvido_de', piAnt.id).eq('posicao_inicio_m', 0).select('id'))
-    const [pAnt3] = await q('acompanhamento_producao', (t) => t.insert({ obra_id: OM, data: iso(diaAnt), item_orcamentario_id: svCq.item_orcamentario_id, quantidade: 1, equipe_id: cq.id, trecho_id: med.trecho, lado: 'LD', posicao_inicio_m: 500, posicao_fim_m: 1000 }).select('id'))
+    const [pAnt3] = await q('acompanhamento_producao', (t) => t.insert({ obra_id: OM, data: iso(diaAnt), item_orcamentario_id: svCq.item_orcamentario_id, quantidade: 0.5, equipe_id: cq.id, trecho_id: med.trecho, lado: 'LD', posicao_inicio_m: 500, posicao_fim_m: 1000 }).select('id'))
     const refezEditado = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg) })
     const lacunasEditado = await faixas()
     check(
@@ -4171,9 +4174,159 @@ const med = { obra: obraMed.id }
       itTipo?.frente_id === cq.frente_id && !salvaEq.error && piEq?.frente_id === rm.frente_id && piEq?.equipe_id === rm.id && piEq?.equipamento_id === null &&
         piAnt?.frente_id === cq.frente_id && absorveu === 3 && lacunas === 'LD:0-200 LE:0-1000 LD:500-1000' &&
         trazidos.every((x) => x.equipe_id === cq.id && x.frente_id === cq.frente_id) && deNovo === 0 && !!absorverB.error &&
-        previa === 3 && previaDepois === 0,
-      JSON.stringify({ itTipo, salva: salvaEq.error?.message, piEq, previa, absorveu, previaDepois, lacunas, deNovo, b: absorverB.error?.code })
+        previa === 3 && previaDepois === 0 &&
+        // 0114: o que veio leva o serviço, e a quantidade prevista é a do trecho que faltou (km × lados)
+        trazidos.every((x) => x.item_orcamentario_id === pacCq.item_orcamentario_id && x.quantidade_manual === false) &&
+        trazidos.map((x) => Number(x.quantidade_prevista)).join() === '0.2,1,0.5',
+      JSON.stringify({ itTipo, salva: salvaEq.error?.message, piEq, previa, absorveu, previaDepois, lacunas, deNovo, b: absorverB.error?.code, qtd: trazidos.map((x) => x.quantidade_prevista) })
     )
+    // 0114: programação com serviço e quantidade. O item leva um serviço do pacote do tipo da equipe; a quantidade
+    // prevista sai da extensão × lados (m, km) ou das quantidades do local (m², ha); o avanço é pela quantidade
+    // lançada; a equipe conclui o trecho pelo app, a foto fica ligada a ele e o concluído sai do app
+    {
+      const motivo = (r) => r.error?.message ?? 'passou'
+      const num = (v) => (v === null || v === undefined ? null : Number(v))
+      const salvarPI = (itens) => sb.rpc('programacao_salvar', { _obra_id: OM, _dados: { id: semId, itens } })
+      const base = { equipe_id: rm.id, trecho_id: med.trecho, lados: ['LD', 'LE'], posicao_inicio_m: 4000, posicao_fim_m: 5000, obs: `q-${STAMP}` }
+      const semServ = await salvarPI([base])
+      const foraPac = await salvarPI([{ ...base, item_orcamentario_id: pacCq.item_orcamentario_id }])
+      const prever = async (item, c = sb) => (await c.rpc('programacao_item_prever', { _obra_id: OM, _item: { trecho_id: med.trecho, ...item } })).data
+      const pvKm = await prever({ item_orcamentario_id: med.sHerb, posicao_inicio_m: 0, posicao_fim_m: 1500, lados: ['LD', 'LE'] })
+      const pvHa = await prever({ item_orcamentario_id: med.sMec, posicao_inicio_m: 2000, posicao_fim_m: 500, lados: ['LD', 'CC'] })
+      const pvUn = await prever({ item_orcamentario_id: med.sLimpa, posicao_inicio_m: 0, posicao_fim_m: 1500, lados: ['LD'] })
+      // as quantidades do próprio serviço valem antes das gerais do local
+      await rpc('trecho_memoria_salvar', { _trecho_id: med.trecho, _linhas: [{ lado: 'LD', km: 105, area_m2: 6000, item_orcamentario_id: med.sMec }], _substituir: false })
+      const pvServ = await prever({ item_orcamentario_id: med.sMec, posicao_inicio_m: 5000, posicao_fim_m: 6000, lados: ['LD'] })
+      await q('obra_trecho_memoria', (t) => t.delete().eq('trecho_id', med.trecho).eq('item_orcamentario_id', med.sMec).select('id'))
+      const pvB = await u.admB.c.rpc('programacao_item_prever', { _obra_id: OM, _item: { trecho_id: med.trecho, item_orcamentario_id: med.sMec, posicao_inicio_m: 0, posicao_fim_m: 1000 } })
+      check(
+        'programação com serviço: no organograma o item sem serviço e o serviço fora do pacote do tipo são recusados; a prévia calcula a extensão × lados (km), a área das quantidades do local (ha, as do serviço antes das gerais) e não calcula a contagem; a outra empresa não pede a prévia',
+        /Escolha o serviço do item da programação/.test(motivo(semServ)) && /não está no pacote do tipo/.test(motivo(foraPac)) &&
+          num(pvKm?.quantidade) === 3 && pvKm?.unidade === 'km' && num(pvHa?.quantidade) === 2.1 && pvHa?.unidade === 'ha' &&
+          pvUn?.quantidade === null && pvUn?.unidade === 'un' && num(pvServ?.quantidade) === 0.6 && !!pvB.error,
+        JSON.stringify({ semServ: motivo(semServ).slice(0, 50), foraPac: motivo(foraPac).slice(0, 60), pvKm, pvHa, pvUn, pvServ, b: pvB.error?.code ?? 'passou' })
+      )
+
+      const okSalva = await salvarPI([{ ...base, item_orcamentario_id: med.sMec }])
+      const lerPI = async () => (await q('vw_programacao_item_execucao', (t) => t.select('*').eq('semana_id', semId))).find((x) => x.obs === `q-${STAMP}`)
+      const v0 = await lerPI()
+      const digitada = await salvarPI([{ id: v0?.id, quantidade_prevista: 0.5 }])
+      const v1 = await lerPI()
+      await salvarPI([{ id: v0?.id, posicao_inicio_m: 4000, posicao_fim_m: 6000 }])
+      const v2 = await lerPI()
+      await salvarPI([{ id: v0?.id, quantidade_manual: false }])
+      const v3 = await lerPI()
+      const negativa = await salvarPI([{ id: v0?.id, quantidade_prevista: -1 }])
+      check(
+        'programação com serviço: o item nasce com a quantidade prevista calculada (0,8 ha nos dois lados), a digitada vale e não é refeita quando o trecho muda, e voltar para a calculada refaz (1,6 ha); negativa é recusada',
+        !okSalva.error && v0?.item_orcamentario_id === med.sMec && v0?.servico_unidade === 'ha' && !!v0?.servico_nome && num(v0?.quantidade_prevista) === 0.8 && v0?.quantidade_manual === false &&
+          num(v0?.quantidade_executada) === 0 && num(v0?.avanco_percentual) === 0 && v0?.concluido === false &&
+          !digitada.error && num(v1?.quantidade_prevista) === 0.5 && v1?.quantidade_manual === true &&
+          num(v2?.quantidade_prevista) === 0.5 && num(v2?.posicao_fim_m) === 6000 &&
+          num(v3?.quantidade_prevista) === 1.6 && v3?.quantidade_manual === false && /não pode ser negativa/.test(motivo(negativa)),
+        JSON.stringify({ salva: motivo(okSalva), v0: v0 && [v0.servico_nome, v0.servico_unidade, v0.quantidade_prevista, v0.quantidade_manual, v0.avanco_percentual], v1: v1?.quantidade_prevista, v2: v2?.quantidade_prevista, v3: v3?.quantidade_prevista, negativa: motivo(negativa).slice(0, 50) })
+      )
+
+      // o executado: o lançamento que a equipe ligou ao trecho conta inteiro; o solto do mesmo serviço e executor conta
+      // na parte que caiu dentro do trecho; o de outro lado ou de outro serviço não conta
+      await q('equipe', (t) => t.update({ user_id: apt.id }).eq('id', rm.id).select('id'))
+      const lanc = (extra) => ({ app_uuid: crypto.randomUUID(), obra_id: OM, data: iso(seg), item_orcamentario_id: med.sMec, trecho_id: med.trecho, ...extra })
+      const lLig = lanc({ posicao_inicio_m: 4000, posicao_fim_m: 5000, programacao_item_id: v0?.id, medida: { lado: 'LD', largura_m: 4, equipamento_id: eqRm.id } }) // 0,4 ha
+      const lSolto = lanc({ posicao_inicio_m: 5500, posicao_fim_m: 6500, medida: { lado: 'LE', largura_m: 4, equipamento_id: eqRm.id } }) // 0,4 ha, metade dentro
+      const lFora = lanc({ posicao_inicio_m: 4000, posicao_fim_m: 5000, medida: { lado: 'CC', largura_m: 10, equipamento_id: eqRm.id } }) // canteiro: o item é LD e LE
+      const syncProg = (await u.apt.c.rpc('campo_sync_producao', { _registros: [lLig, lSolto, lFora] })).data
+      const lancs = await q('acompanhamento_producao', (t) => t.select('id, app_uuid, programacao_item_id, quantidade').in('app_uuid', [lLig.app_uuid, lSolto.app_uuid, lFora.app_uuid]))
+      const doApp = (id) => lancs.find((l) => l.app_uuid === id)
+      const fotoUuid = crypto.randomUUID()
+      const fotoTrecho = await u.apt.c.rpc('campo_registrar_foto', { _meta: { app_uuid: fotoUuid, obra_id: OM, programacao_item_id: v0?.id, item_orcamentario_id: med.sMec, storage_key: `${empresa.id}/${OM}/programacao/${fotoUuid}.jpg`, mime: 'image/jpeg', size_bytes: 14 } })
+      const [fotoRow] = await q('acompanhamento_foto', (t) => t.select('id, programacao_item_id').eq('app_uuid', fotoUuid))
+      const v4 = await lerPI()
+      const noApp = async (c = u.apt.c) => ((await c.rpc('campo_programacao', { _obra_id: OM })).data?.semanas ?? []).flatMap((x) => x.itens).filter((i) => i.id === v0?.id)
+      const [appAntes] = await noApp()
+      const [resumoAntes] = await q('vw_programacao_semana_resumo', (t) => t.select('itens, itens_concluidos, avanco_percentual').eq('id', semId))
+      check(
+        'programação com serviço: o lançamento ligado ao trecho pelo app conta inteiro e o solto do mesmo serviço na parte dentro do trecho (0,4 + 0,2 de 1,6 ha = 37,5%); o de outro lado não conta; a foto fica ligada ao trecho; o app recebe o serviço, o previsto, o executado, o avanço, o lançamento ligado e as fotos',
+        syncProg?.aceitos?.length === 3 && doApp(lLig.app_uuid)?.programacao_item_id === v0?.id && doApp(lSolto.app_uuid)?.programacao_item_id === null &&
+          num(doApp(lLig.app_uuid)?.quantidade) === 0.4 && num(v4?.quantidade_executada) === 0.6 && num(v4?.avanco_percentual) === 37.5 && v4?.concluido === false &&
+          fotoTrecho.data?.duplicada === false && fotoRow?.programacao_item_id === v0?.id && num(v4?.fotos) === 1 &&
+          appAntes?.servico?.id === med.sMec && appAntes?.servico?.unidade === 'ha' && !!appAntes?.servico?.nome && num(appAntes?.quantidade_prevista) === 1.6 &&
+          num(appAntes?.quantidade_executada) === 0.6 && num(appAntes?.avanco_percentual) === 37.5 && appAntes?.concluido === false && num(appAntes?.fotos) === 1 &&
+          appAntes?.producoes?.length === 1 && appAntes.producoes[0].app_uuid === lLig.app_uuid && num(appAntes.producoes[0].quantidade) === 0.4 && appAntes.producoes[0].lado === 'LD' &&
+          num(resumoAntes?.avanco_percentual) !== null && num(resumoAntes?.itens_concluidos) !== null,
+        JSON.stringify({ sync: syncProg?.rejeitados ?? syncProg, lancs: lancs.map((l) => [l.programacao_item_id === v0?.id, l.quantidade]), foto: fotoTrecho.error?.message ?? fotoTrecho.data, v4: v4 && [v4.quantidade_executada, v4.avanco_percentual, v4.fotos], app: appAntes && [appAntes.servico, appAntes.quantidade_prevista, appAntes.quantidade_executada, appAntes.avanco_percentual, appAntes.fotos], resumoAntes })
+      )
+
+      // a sugestão da semana seguinte já vem com o serviço que o executor lançou por último
+      const segSeg = new Date(seg); segSeg.setDate(segSeg.getDate() + 7)
+      const sugOM = (await sb.rpc('programacao_sugerir', { _obra_id: OM, _inicio: iso(segSeg) })).data
+      const sugRm = (sugOM?.sugestoes ?? []).find((x) => x.proposta && (x.equipamento_id === eqRm.id || x.equipe_id === rm.id))
+      check('programação com serviço: a proposta da sugestão leva o serviço que o executor lançou por último', sugRm?.proposta?.item_orcamentario_id === med.sMec, JSON.stringify((sugOM?.sugestoes ?? []).map((x) => [x.equipe_nome ?? x.equipamento_apelido, x.motivo, x.proposta?.item_orcamentario_id === med.sMec])))
+
+      // a equipe conclui o trecho pelo app (um toque): só o trecho dela; repetir não faz nada; o que saiu da
+      // programação é aceito sem efeito; o concluído sai do app e o escritório reabre
+      const concluir = (c, item) => c.rpc('campo_sync_programacao', { _registros: [{ app_uuid: crypto.randomUUID(), item_id: item, obra_id: OM, em: new Date().toISOString() }] })
+      const deOutra = (await concluir(u.apt.c, pis[1].id)).data
+      const conclOk = (await concluir(u.apt.c, v0?.id)).data
+      const [v5] = await q('programacao_item', (t) => t.select('concluido_em, concluido_por').eq('id', v0?.id))
+      const conclDeNovo = (await concluir(u.apt.c, v0?.id)).data
+      const [v5b] = await q('programacao_item', (t) => t.select('concluido_em').eq('id', v0?.id))
+      const sumiu = (await concluir(u.apt.c, crypto.randomUUID())).data
+      const conclB = (await concluir(u.admB.c, v0?.id)).data
+      const conclAnon = await concluir(novoCliente(), v0?.id)
+      const v6 = await lerPI()
+      const appDepois = await noApp()
+      const appGod = await noApp(sb)
+      const reabrirB = await u.admB.c.rpc('programacao_item_reabrir', { _item_id: v0?.id })
+      const reabrirApt = await u.apt.c.rpc('programacao_item_reabrir', { _item_id: v0?.id })
+      const reabriu = await sb.rpc('programacao_item_reabrir', { _item_id: v0?.id })
+      const v7 = await lerPI()
+      const appReaberto = await noApp()
+      check(
+        'concluir o trecho pelo app: o login da equipe conclui o trecho dela (vale 100% mesmo abaixo da quantidade), não o de outra equipe; repetir não muda a hora; o item que saiu é aceito sem efeito; a outra empresa é rejeitada e quem não entrou não chama; o concluído sai do app de todos; o escritório reabre (a outra empresa e a equipe não) e o trecho volta com o avanço lançado',
+        /outra equipe/.test(deOutra?.rejeitados?.[0]?.motivo ?? '') && conclOk?.aceitos?.length === 1 && !!v5?.concluido_em && v5?.concluido_por === apt.id &&
+          conclDeNovo?.aceitos?.length === 1 && v5b?.concluido_em === v5?.concluido_em && sumiu?.aceitos?.length === 1 &&
+          conclB?.aceitos?.length === 0 && conclB?.rejeitados?.length === 1 && !!conclAnon.error &&
+          v6?.concluido === true && num(v6?.avanco_percentual) === 100 && num(v6?.quantidade_executada) === 0.6 && appDepois.length === 0 && appGod.length === 0 &&
+          !!reabrirB.error && !!reabrirApt.error && !reabriu.error && v7?.concluido === false && v7?.concluido_em === null && num(v7?.avanco_percentual) === 37.5 && appReaberto.length === 1,
+        JSON.stringify({ deOutra: deOutra?.rejeitados?.[0]?.motivo ?? deOutra, conclOk, v5, conclDeNovo, sumiu, conclB, anon: conclAnon.error?.code ?? 'passou', v6: v6 && [v6.concluido, v6.avanco_percentual], app: [appDepois.length, appGod.length, appReaberto.length], reabrir: [reabrirB.error?.code ?? 'passou', reabrirApt.error?.code ?? 'passou', motivo(reabriu)], v7: v7 && [v7.concluido, v7.avanco_percentual] })
+      )
+      await q('equipe', (t) => t.update({ user_id: null }).eq('id', rm.id).select('id'))
+
+      // trazer o que faltou não traz o trecho que a equipe concluiu
+      await q('programacao_item', (t) => t.delete().eq('absorvido_de', piAnt.id).select('id'))
+      const faltaAberto = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg), _simular: true })
+      const conclAnt = (await concluir(sb, piAnt.id)).data
+      const faltaConcluido = await rpc('programacao_absorver', { _obra_id: OM, _inicio: iso(seg), _simular: true })
+      check('trazer o que faltou: o trecho que a equipe concluiu na semana anterior não vem', faltaAberto === 3 && conclAnt?.aceitos?.length === 1 && faltaConcluido === 0, JSON.stringify({ faltaAberto, conclAnt, faltaConcluido }))
+
+      // copiar a semana leva o serviço e a quantidade; o serviço que saiu do pacote do tipo não acompanha, e a semana
+      // com item sem serviço não é enviada ao app
+      const segCopia = new Date(seg); segCopia.setDate(segCopia.getDate() + 35)
+      const idCopia = await rpc('programacao_copiar', { _obra_id: OM, _de: iso(seg), _para: iso(segCopia) })
+      const copiados = await q('programacao_item', (t) => t.select('obs, item_orcamentario_id, quantidade_prevista, quantidade_manual, concluido_em').eq('semana_id', idCopia))
+      const cQ = copiados.find((x) => x.obs === `q-${STAMP}`)
+      const enviaCopia = await sb.rpc('programacao_enviar', { _semana_id: idCopia })
+      await rpc('programacao_reabrir', { _semana_id: idCopia })
+      const [svOutro] = await q('obra_frente_servico', (t) => t.select('item_orcamentario_id').eq('frente_id', cq.frente_id).limit(1))
+      await rpc('conserva_tipo_salvar', { _obra_id: OM, _tipo: { id: med.tipo, servicos: [{ item_orcamentario_id: med.sHerb }] } })
+      const idCopia2 = await rpc('programacao_copiar', { _obra_id: OM, _de: iso(seg), _para: iso(segCopia), _substituir: true })
+      const copiados2 = await q('programacao_item', (t) => t.select('obs, frente_id, item_orcamentario_id').eq('semana_id', idCopia2))
+      const semServCopia = copiados2.filter((x) => x.item_orcamentario_id === null)
+      const enviaSemServ = await sb.rpc('programacao_enviar', { _semana_id: idCopia2 })
+      await rpc('conserva_tipo_salvar', { _obra_id: OM, _tipo: { id: med.tipo, servicos: [{ item_orcamentario_id: med.sMec }] } })
+      check(
+        'copiar a semana: o item leva o serviço e a quantidade (a calculada é refeita) e não leva o "concluído"; o serviço que saiu do pacote do tipo não acompanha e a semana com item sem serviço não é enviada',
+        copiados.length > 0 && copiados.every((x) => !!x.item_orcamentario_id && x.concluido_em === null) && cQ?.item_orcamentario_id === med.sMec && num(cQ?.quantidade_prevista) === 1.6 && cQ?.quantidade_manual === false &&
+          !enviaCopia.error && idCopia2 === idCopia && semServCopia.length > 0 && semServCopia.every((x) => x.frente_id === med.tipo) &&
+          copiados2.filter((x) => x.frente_id === cq.frente_id).every((x) => x.item_orcamentario_id === svOutro.item_orcamentario_id) &&
+          /sem serviço: escolha o serviço antes de enviar/.test(motivo(enviaSemServ)),
+        JSON.stringify({ n: copiados.length, cQ, envia: motivo(enviaCopia), semServ: semServCopia.length, enviaSemServ: motivo(enviaSemServ).slice(0, 80) })
+      )
+      await q('programacao_item', (t) => t.delete().eq('semana_id', idCopia).select('id'))
+      await q('programacao_semana', (t) => t.delete().eq('id', idCopia).select('id'))
+      if (fotoRow) await sb.from('acompanhamento_foto').delete().eq('id', fotoRow.id)
+      await q('acompanhamento_producao', (t) => t.delete().in('id', lancs.map((l) => l.id)).select('id'))
+    }
     await q('acompanhamento_producao', (t) => t.delete().eq('id', pAnt.id).select('id'))
     await q('programacao_item', (t) => t.delete().eq('semana_id', semAnt.id).select('id'))
     await q('programacao_semana', (t) => t.delete().eq('id', semAnt.id).select('id'))

@@ -35,9 +35,27 @@ import { hojeLocal } from '@/lib/datas'
 import { contar, plural } from '@/lib/texto'
 import type { CatCatalogo } from '@/core/db/entities'
 import type { ItemProgramadoDto, SemanaProgramadaDto } from '@/types/programacao'
+import { obraComOrganograma } from '@/lib/equipes'
 import { useVoltar } from '@/lib/voltar'
+import { TrechosParaFazer } from './lista'
 
 const NOME_DA_SEMANA: Record<QualSemana, string> = { atual: 'Semana atual', proxima: 'Próxima semana' }
+
+/**
+ * A programação no app. Na obra montada pelo organograma é a lista do que falta fazer, e cada trecho é uma tarefa de
+ * uma tela só (`lista.tsx` e `tarefa.tsx`); nas outras, a tela de sempre, logo abaixo.
+ */
+export function ProgramacaoRoute() {
+  const authed = useIsAuthenticated()
+  const session = useSession()
+  const obraId = session?.obraAtualId ?? null
+  const catalogo = useCatalogo(obraId)
+  if (!authed) return <Navigate to="/login" replace />
+  if (!obraId) return <Navigate to="/" replace />
+  // o catálogo ainda está sendo lido do aparelho: não pisca a tela errada
+  if (catalogo === undefined) return null
+  return obraComOrganograma(catalogo) ? <TrechosParaFazer /> : <ProgramacaoDaSemana />
+}
 
 /**
  * A programação semanal da obra (o que o escritório programou para cada frente e executor): a semana atual ou a
@@ -47,7 +65,7 @@ const NOME_DA_SEMANA: Record<QualSemana, string> = { atual: 'Semana atual', prox
  * e o formulário no local, no lado e no km onde a execução parou. Funciona sem internet (a programação fica no
  * aparelho; o executado anda quando os lançamentos sobem).
  */
-export function ProgramacaoRoute() {
+function ProgramacaoDaSemana() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()

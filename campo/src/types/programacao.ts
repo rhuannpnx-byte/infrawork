@@ -7,6 +7,10 @@
  * Posições em metros internos do local (`posicao_*_m`); `km_inicial`/`km_final` já vêm na numeração do local
  * (`trecho_unidade`). Dias: 1 = segunda … 7 = domingo; vazio = a semana toda. Com `_versao` igual à atual, só
  * `{ versao, sem_mudanca: true }`.
+ *
+ * Desde a migração 0114 o trecho nasce com o serviço e a quantidade prevista: o avanço é a quantidade lançada sobre a
+ * prevista. Vêm também os lançamentos que a equipe ligou ao trecho pelo app e quantas fotos ele tem; na obra montada
+ * pelo organograma o trecho concluído (pela equipe, ou a 100%) não vem mais.
  */
 import type { FrenteDto, LadoChave } from './dtos'
 
@@ -35,6 +39,25 @@ export interface DemandaDoItemDto {
   tipo: string | null
   numero: string | null
   situacao: string | null
+}
+
+/** O serviço do trecho programado (0114). */
+export interface ServicoDoItemDto {
+  id: string
+  nome: string | null
+  unidade: string | null
+}
+
+/** Um lançamento de produção que a equipe ligou ao trecho pelo app. */
+export interface ProducaoDoTrechoDto {
+  id: string
+  app_uuid: string | null
+  /** AAAA-MM-DD */
+  data: string
+  servico_nome: string | null
+  quantidade: number | null
+  unidade: string | null
+  lado: LadoChave | null
 }
 
 export interface ItemProgramadoDto {
@@ -71,6 +94,30 @@ export interface ItemProgramadoDto {
   /** o item de demanda do cliente que este item vai atender */
   demanda: DemandaDoItemDto | null
   executado: ExecutadoDoItemDto
+  // ── serviço e quantidade (0114). Ausentes na programação guardada antes: o trecho vale como "sem serviço" ──
+  servico?: ServicoDoItemDto | null
+  /** na unidade do serviço; null = o escritório não informou (contagem, volume) */
+  quantidade_prevista?: number | null
+  /** o que já foi lançado no trecho na semana, na unidade do serviço */
+  quantidade_executada?: number | null
+  /** 0 a 100 */
+  avanco_percentual?: number | null
+  /** concluído pela equipe ou a 100% (na obra montada pelo organograma esses não vêm) */
+  concluido?: boolean
+  /** quantas fotos o trecho tem no servidor */
+  fotos?: number
+  /** os lançamentos ligados ao trecho pelo app */
+  producoes?: ProducaoDoTrechoDto[]
+}
+
+/** O "concluir" de um trecho programado, enviado por `campo_sync_programacao` (idempotente pelo app_uuid). */
+export interface ProgramacaoRegistroDto {
+  app_uuid: string
+  item_id: string
+  obra_id: string
+  tipo: 'concluir'
+  /** quando a equipe concluiu no aparelho (ISO) */
+  em: string
 }
 
 export interface SemanaProgramadaDto {

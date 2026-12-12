@@ -46,6 +46,8 @@ import { PARTE_DIARIA_NAO_LIGADA } from '@/features/parteDiariaSiga/avisos'
 import { resumoDasDemandas } from '@/features/demandas/regras'
 import { useAgora, useDemandasDaObra } from '@/features/demandas/useDemandas'
 import { useProgramacaoDaObra } from '@/features/programacao/useProgramacao'
+import { trechosPorFazer } from '@/features/tarefas/regras'
+import { useTrechosConcluidos } from '@/features/tarefas/useTarefa'
 import {
   chaveDoExecutor,
   nomeDoExecutor,
@@ -88,6 +90,7 @@ export function HomeRoute() {
   const andamento = usePacotesAndamento()
   const demandas = useDemandasDaObra(session?.obraAtualId)
   const programacao = useProgramacaoDaObra(session?.obraAtualId)
+  const trechosConcluidos = useTrechosConcluidos(session?.obraAtualId)
   const agora = useAgora(60_000)
   const [showPicker, setShowPicker] = useState(false)
   const [showDados, setShowDados] = useState(false)
@@ -187,6 +190,8 @@ export function HomeRoute() {
         (i) => chaveDoExecutor(i) === programacao.filtro.executor,
       )
     : null
+  // na obra montada pelo organograma a programação é a lista do que falta fazer: o cartão conta os trechos por fazer
+  const trechosAFazer = trechosPorFazer(itensDaSemana, trechosConcluidos).length
   // o que a obra precisa para trabalhar sem sinal, e o que já está guardado
   const prontidao = prontidaoDaObra({
     catalogo,
@@ -270,6 +275,9 @@ export function HomeRoute() {
                 outbox.demandas > 0
                   ? contar(outbox.demandas, 'atendimento de demanda', 'atendimentos de demanda')
                   : null,
+                outbox.trechos > 0
+                  ? contar(outbox.trechos, 'trecho concluído', 'trechos concluídos')
+                  : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -285,6 +293,7 @@ export function HomeRoute() {
                       outbox.recusadosCarreteiroSiga > 0 ? 'Carreteiro' : null,
                       outbox.recusadosParteDiariaSiga > 0 ? 'Parte Diária' : null,
                       outbox.recusadosDemandas > 0 ? 'Demandas' : null,
+                      outbox.recusadosTrechos > 0 ? 'Programação' : null,
                     ].filter((x): x is string => x != null),
                   )}
                   : abra e corrija
@@ -367,7 +376,11 @@ export function HomeRoute() {
               subtitle={[
                 qualSemana === 'proxima' ? 'Próxima semana' : null,
                 executorFiltrado ? nomeDoExecutor(executorFiltrado) : null,
-                resumoTexto(resumoDaSemana(itensDaSemana)),
+                fotosDaTarefa
+                  ? trechosAFazer > 0
+                    ? contar(trechosAFazer, 'trecho para fazer', 'trechos para fazer')
+                    : 'Nada para fazer agora'
+                  : resumoTexto(resumoDaSemana(itensDaSemana)),
               ]
                 .filter(Boolean)
                 .join(' · ')}

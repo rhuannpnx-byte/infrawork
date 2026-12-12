@@ -92,6 +92,8 @@ export interface ContextoFoto {
   ladoNome?: string | null
   /** o item de demanda que a foto responde e a linha dele na marca d'água */
   demanda?: { itemId: string; linha: string } | null
+  /** o trecho programado da foto e a linha dele na marca d'água ("Programação 07/12 a 13/12") */
+  programacao?: { itemId: string; linha: string } | null
   /**
    * A foto de uma tarefa: o serviço, a equipe e o local são os da tarefa, então a conferência não pergunta nada —
    * mostra a foto com a marca d'água e só "Refazer" ou "Usar foto".
@@ -508,8 +510,8 @@ function FormMode({
   const [erroAoSalvar, setErroAoSalvar] = useState(false)
   const renderSeqRef = useRef(0)
 
-  // a linha do item de demanda (foto da correção)
-  const linhaDemanda = contexto?.demanda?.linha ?? null
+  // a linha da tarefa na marca d'água: o item de demanda (foto da correção) ou o trecho programado
+  const linhaDemanda = contexto?.demanda?.linha ?? contexto?.programacao?.linha ?? null
 
   // Local e estaca da foto (migração 0098): o seletor do local, a estaca digitada e "Usar a posição da foto", como no
   // lançamento da conserva. A foto de um lançamento começa no local dele, com a estaca pela posição do celular no
@@ -615,7 +617,8 @@ function FormMode({
         obraCodigo,
         producaoId: contexto?.producaoId ?? null,
         demandaItemId: contexto?.demanda?.itemId ?? null,
-        demandaRotulo: linhaDemanda,
+        demandaRotulo: contexto?.demanda ? linhaDemanda : null,
+        programacaoItemId: contexto?.programacao?.itemId ?? null,
         servicoId,
         servicoNome,
         encarregadoId,

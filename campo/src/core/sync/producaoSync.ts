@@ -118,6 +118,8 @@ export function paraDto(o: OutProducao): ProducaoRegistroDto {
     frente: null,
     obs: o.obs,
     material_qtd: o.materialQtd,
+    // o trecho programado só vai no lançamento feito pela tarefa dele (sem a chave, o banco não mexe na ligação)
+    ...(o.programacaoItemId ? { programacao_item_id: o.programacaoItemId } : {}),
     ...(comMedida
       ? {
           medida: {

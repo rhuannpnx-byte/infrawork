@@ -1,6 +1,7 @@
 /**
  * A grade da semana por frente, no formato do centro de operação (executor, rodovia, km de → até, lados, dias, área,
- * interdição, observação), com a demanda ligada, a execução (barra e "x de y km" ou "n lançamentos") e o selo "hoje".
+ * interdição, observação), com o serviço do trecho, a demanda ligada, a execução (barra e "x de y" na unidade do
+ * serviço, "x de y km" ou "n lançamentos") e o selo "hoje".
  * Cada frente tem a linha de título com o resumo dela e o atalho para acrescentar um item.
  */
 import { Fragment, type ReactNode } from 'react'
@@ -10,7 +11,7 @@ import { Dropdown, DropdownItem, DropdownSeparator } from '@/components/ui/dropd
 import { IconButton } from '@/components/ui/IconButton'
 import { contar, rotuloDemandaItemSituacao } from '@/lib/rotulos'
 import type { ProgramacaoFrenteResumo, ProgramacaoItemExecucao } from '@/types/programacao'
-import { km } from '../execucao'
+import { avancoTexto } from '../execucao'
 import { programadoHoje, textoDosDias } from '../semana'
 import { CelulaExecucao, descricaoDoItem, faixaDoItem } from './Execucao'
 
@@ -44,14 +45,12 @@ export function gruposPorFrente(itens: readonly ProgramacaoItemExecucao[]): Grup
   return out
 }
 
-/** "42% de 23,4 km · 7 lançamentos" (o que a frente tem). */
+/** "42% · 1 de 3 concluídos · 7 lançamentos" (o avanço médio dos trechos da frente). */
 export function resumoDaFrente(f: ProgramacaoFrenteResumo | undefined): string | null {
   if (!f) return null
   const partes: string[] = []
-  if (f.extensao_programada_m)
-    partes.push(
-      `${Number(f.percentual_executado ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% de ${km(f.extensao_programada_m)} km`
-    )
+  if (f.avanco_percentual != null) partes.push(avancoTexto(f.avanco_percentual))
+  if (f.itens) partes.push(`${f.itens_concluidos} de ${contar(f.itens, 'concluído', 'concluídos')}`)
   partes.push(contar(f.lancamentos, 'lançamento', 'lançamentos'))
   return partes.join(' · ')
 }
@@ -64,6 +63,7 @@ export function GradeProgramacao({
   futura,
   editavel,
   motivoTravado,
+  organograma,
   aoNovo,
   aoEditar,
   aoExcluir,
@@ -79,6 +79,8 @@ export function GradeProgramacao({
   editavel: boolean
   /** por que não dá para editar (semana enviada, sem permissão) */
   motivoTravado?: string
+  /** a obra distribui o trabalho pelo organograma: o item sem serviço fica marcado */
+  organograma?: boolean
   aoNovo: (frenteId: string) => void
   aoEditar: (i: ProgramacaoItemExecucao) => void
   aoExcluir: (i: ProgramacaoItemExecucao) => void
@@ -93,10 +95,11 @@ export function GradeProgramacao({
       role="region"
       aria-label="Programação da semana por frente"
     >
-      <table className="w-full min-w-[1180px] border-collapse text-sm" data-sem-ajuste>
+      <table className="w-full min-w-[1320px] border-collapse text-sm" data-sem-ajuste>
         <thead className="border-b border-border bg-bg-elevated">
           <tr className="text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim">
             <th className={CAB}>Executor</th>
+            <th className={CAB}>Serviço</th>
             <th className={CAB}>Rodovia</th>
             <th className={CAB}>Km</th>
             <th className={CAB}>Lados</th>
@@ -115,7 +118,7 @@ export function GradeProgramacao({
             return (
               <Fragment key={g.frente_id}>
                 <tr className="border-b border-border bg-bg-elevated">
-                  <th scope="colgroup" colSpan={10} className="px-2 py-1.5 text-left font-normal">
+                  <th scope="colgroup" colSpan={11} className="px-2 py-1.5 text-left font-normal">
                     <span className="text-sm font-semibold uppercase tracking-[0.04em] text-text">
                       {g.frente_nome}
                     </span>
@@ -158,6 +161,22 @@ export function GradeProgramacao({
                             Da semana anterior
                           </Badge>
                         ) : null}
+                      </td>
+                      <td className="max-w-[14rem] px-2 py-1.5">
+                        {i.servico_nome ? (
+                          <span className="line-clamp-2" title={i.servico_nome}>
+                            {i.servico_nome}
+                          </span>
+                        ) : organograma ? (
+                          <Badge
+                            variant="warn"
+                            title="Item anterior à programação por serviço: edite e escolha o serviço que a equipe lança no trecho"
+                          >
+                            Sem serviço
+                          </Badge>
+                        ) : (
+                          <span className="text-text-dim">—</span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-2 py-1.5">{i.trecho_nome}</td>
                       <td className="whitespace-nowrap px-2 py-1.5 tabular">{faixaDoItem(i)}</td>

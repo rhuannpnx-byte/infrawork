@@ -32,6 +32,7 @@ import { FotosListRoute } from '@/routes/fotos/list'
 import { DemandasListRoute } from '@/routes/demandas/list'
 import { DemandaItemRoute } from '@/routes/demandas/item'
 import { ProgramacaoRoute } from '@/routes/programacao/index'
+import { TarefaDoTrechoRoute } from '@/routes/programacao/tarefa'
 import { FotosCaptureRoute } from '@/routes/fotos/capture'
 import { useIsAuthenticated, useSession, useTokenValid } from '@/core/auth/SessionStore'
 import { podeVerPainel } from '@/features/painel/papel'
@@ -202,6 +203,8 @@ export function App() {
           <Route path="/demandas/:itemId" element={<DemandaItemRoute />} />
           {/* Programação semanal: só nas obras com itens na semana atual ou na próxima (o cartão da tela inicial) */}
           <Route path="/programacao" element={<ProgramacaoRoute />} />
+          {/* O trecho programado como tarefa (obra montada pelo organograma) */}
+          <Route path="/programacao/:itemId" element={<TarefaDoTrechoRoute />} />
           <Route path="/fotos" element={<FotosListRoute />} />
           <Route path="/fotos/capture" element={<FotosCaptureRoute />} />
           <Route

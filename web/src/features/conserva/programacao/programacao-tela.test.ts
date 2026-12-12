@@ -7,25 +7,35 @@ import { describe, expect, it } from 'vitest'
 import type { DemandaItemVista } from '@/types/demandas'
 import type { ProgramacaoSugestao } from '@/types/programacao'
 import {
+  avancoTexto,
+  comLigacoes,
   execucaoDoItem,
+  executadoTexto,
   km,
   lancamentoNoItem,
   lancamentosDoItem,
-  type ItemParaExecucao
+  programadoTexto,
+  type ItemParaExecucao,
+  type ItemParaTexto
 } from './execucao'
 import {
   demandasDaSemana,
   entradaDaDemanda,
+  entradaDaPrevia,
   entradaDaSugestao,
   entradaDoItem,
   errosDoItem,
   explicarMotivo,
   formComDemanda,
   formComEquipe,
+  formDoItem,
   formVazio,
   marcadasDeInicio,
   opcoesInterdicao,
   reordenar,
+  servicoDaDemandaNaFrente,
+  servicoNaFrente,
+  servicosDaFrente,
   type Cadastro
 } from './itens'
 import {
@@ -71,6 +81,8 @@ describe('semana', () => {
 
 // ── Executado ──
 const ITEM: ItemParaExecucao = {
+  id: 'i1',
+  item_orcamentario_id: null,
   frente_id: 'f1',
   trecho_id: 't1',
   trecho_tipo: 'eixo',
@@ -148,24 +160,155 @@ describe('executado do item (regra da view)', () => {
     expect(l.map((x) => x.id)).toEqual(['a', 'b'])
     expect(km(700)).toBe('0,7')
     expect(km(12_345)).toBe('12,3')
+    expect(execucaoDoItem(texto({ extensao_executada_m: 700, avanco_percentual: 50 }))).toEqual({
+      fracao: 0.5,
+      texto: '0,7 de 1,4 km',
+      percentual: '50%',
+      tom: 'accent',
+      pelaEquipe: false
+    })
     expect(
-      execucaoDoItem({
-        medida: 'extensao',
-        extensao_programada_m: 1400,
-        extensao_executada_m: 700,
-        percentual_executado: 50,
-        lancamentos: 1
+      execucaoDoItem(
+        texto({
+          medida: 'contagem',
+          extensao_programada_m: null,
+          extensao_executada_m: null,
+          lancamentos: 3,
+          avanco_percentual: 100,
+          concluido: true
+        })
+      )
+    ).toMatchObject({ texto: '3 lançamentos', fracao: null, tom: 'success' })
+  })
+})
+
+// ── Serviço e quantidade (0114) ──
+const texto = (x: Partial<ItemParaTexto> = {}): ItemParaTexto => ({
+  medida: 'extensao',
+  extensao_programada_m: 1400,
+  extensao_executada_m: 0,
+  lancamentos: 0,
+  item_orcamentario_id: null,
+  servico_unidade: null,
+  quantidade_prevista: null,
+  quantidade_executada: null,
+  avanco_percentual: 0,
+  concluido: false,
+  concluido_em: null,
+  ...x
+})
+
+describe('item com serviço: o avanço pela quantidade', () => {
+  const comServico: ItemParaExecucao = { ...ITEM, item_orcamentario_id: 's1' }
+
+  it('o lançamento ligado ao trecho pelo app conta só nele, em qualquer dia', () => {
+    const ligado = lanc({
+      item_orcamentario_id: 's1',
+      programacao_item_id: 'i1',
+      data: '2026-11-20',
+      frente_id: 'f9',
+      trecho_id: 't9'
+    })
+    expect(lancamentoNoItem(comServico, ligado)).toBe(true)
+    expect(lancamentoNoItem({ ...comServico, id: 'i2' }, ligado)).toBe(false)
+    // ligado ao trecho, mas de outro serviço: não entra na quantidade
+    expect(lancamentoNoItem(comServico, { ...ligado, item_orcamentario_id: 's2' })).toBe(false)
+  })
+
+  it('o lançamento solto: mesmo serviço, local, executor e lado, na semana, tocando a faixa', () => {
+    const solto = lanc({ item_orcamentario_id: 's1' })
+    expect(lancamentoNoItem(comServico, solto)).toBe(true)
+    // a frente não importa: vale o serviço
+    expect(lancamentoNoItem(comServico, { ...solto, frente_id: 'f9' })).toBe(true)
+    expect(lancamentoNoItem(comServico, { ...solto, item_orcamentario_id: 's2' })).toBe(false)
+    expect(lancamentoNoItem(comServico, { ...solto, data: '2026-11-29' })).toBe(false)
+    expect(lancamentoNoItem(comServico, { ...solto, equipamento_id: 'eq2' })).toBe(false)
+    expect(lancamentoNoItem(comServico, { ...solto, lado: 'CC' })).toBe(false)
+    // encostar na ponta conta (a view rateia pelo que caiu dentro); fora, não
+    expect(
+      lancamentoNoItem(comServico, { ...solto, posicao_inicio_m: 2000, posicao_fim_m: 2300 })
+    ).toBe(true)
+    expect(
+      lancamentoNoItem(comServico, { ...solto, posicao_inicio_m: 2001, posicao_fim_m: 2300 })
+    ).toBe(false)
+    // lançamento sem posição do mesmo serviço e local conta inteiro
+    expect(lancamentoNoItem(comServico, { ...solto, posicao_inicio_m: null })).toBe(true)
+  })
+
+  it('comLigacoes junta o trecho que a equipe escolheu no app', () => {
+    const l = comLigacoes([{ id: 'a' }, { id: 'b' }], new Map([['b', 'i1']]))
+    expect(l).toEqual([
+      { id: 'a', programacao_item_id: null },
+      { id: 'b', programacao_item_id: 'i1' }
+    ])
+    expect(comLigacoes([{ id: 'a' }], undefined)[0]!.programacao_item_id).toBeNull()
+  })
+
+  it('a coluna: quantidade lançada sobre a prevista, na unidade do serviço', () => {
+    const i = texto({
+      item_orcamentario_id: 's1',
+      servico_unidade: 'ha',
+      quantidade_prevista: 3.4,
+      quantidade_executada: 1.5,
+      avanco_percentual: 44.1
+    })
+    expect(execucaoDoItem(i)).toEqual({
+      fracao: 0.441,
+      texto: '1,5 de 3,4 ha',
+      percentual: '44%',
+      tom: 'accent',
+      pelaEquipe: false
+    })
+    expect(programadoTexto(i)).toBe('3,4 ha')
+    expect(executadoTexto(i)).toBe('1,5 ha')
+    expect(avancoTexto(4.26)).toBe('4,3%')
+    expect(avancoTexto(null)).toBe('0%')
+  })
+
+  it('concluído pela equipe vale 100% mesmo com a quantidade abaixo da prevista', () => {
+    const e = execucaoDoItem(
+      texto({
+        item_orcamentario_id: 's1',
+        servico_unidade: 'ha',
+        quantidade_prevista: 3.4,
+        quantidade_executada: 2.9,
+        avanco_percentual: 100,
+        concluido: true,
+        concluido_em: '2026-12-03T18:10:00Z'
       })
-    ).toEqual({ fracao: 0.5, texto: '0,7 de 1,4 km', percentual: '50%', tom: 'accent' })
-    expect(
-      execucaoDoItem({
-        medida: 'contagem',
-        extensao_programada_m: null,
-        extensao_executada_m: null,
-        percentual_executado: null,
-        lancamentos: 3
-      }).texto
-    ).toBe('3 lançamentos')
+    )
+    expect(e).toMatchObject({ percentual: '100%', tom: 'success', pelaEquipe: true })
+    expect(e.texto).toBe('2,9 de 3,4 ha')
+  })
+
+  it('serviço sem quantidade prevista: o trecho coberto; em ponto, o que foi lançado', () => {
+    const semPrevista = texto({
+      item_orcamentario_id: 's1',
+      servico_unidade: 'un',
+      extensao_executada_m: 700,
+      avanco_percentual: 50
+    })
+    expect(execucaoDoItem(semPrevista).texto).toBe('0,7 de 1,4 km')
+    const ponto = texto({
+      medida: 'contagem',
+      extensao_programada_m: null,
+      extensao_executada_m: null,
+      item_orcamentario_id: 's1',
+      servico_unidade: 'un',
+      quantidade_executada: 12,
+      lancamentos: 2,
+      avanco_percentual: 100,
+      concluido: true
+    })
+    expect(execucaoDoItem(ponto)).toMatchObject({
+      texto: '12 un lançados',
+      fracao: null,
+      tom: 'success'
+    })
+    expect(programadoTexto(ponto)).toBe('Sem quantidade')
+    expect(executadoTexto(ponto)).toBe('12 un')
+    expect(programadoTexto(texto())).toBe('1,4 km')
+    expect(programadoTexto(texto({ medida: 'contagem' }))).toBe('Contagem')
   })
 })
 
@@ -244,7 +387,10 @@ describe('formulário do item', () => {
       area: 'Conservação',
       interdicao: 'Acostamento',
       obs: 'TP. ROC. ARTICULADA',
-      demanda_item_id: null
+      demanda_item_id: null,
+      item_orcamentario_id: null,
+      quantidade_prevista: null,
+      quantidade_manual: false
     })
     // frente por equipe; a frente toda numa frente por equipamento
     expect(entradaDoItem({ ...f, frente_id: 'fq', executor_id: 'man1' }, CAD)).toMatchObject({
@@ -470,6 +616,32 @@ describe('organograma: o item pela equipe', () => {
       { id: 'mec1', nome: 'Roçada mecanizada 01', frente_id: 'fm' },
       { id: 'mec2', nome: 'Roçada mecanizada 02', frente_id: 'fm' },
       { id: 'man1', nome: 'Manual 01', frente_id: 'fq' }
+    ],
+    // o tipo mecanizado tem um serviço só; o manual, dois (um com o nome do pacote)
+    frentes: [
+      {
+        id: 'fm',
+        nome: 'Roçada mecanizada',
+        executor: 'equipamento',
+        ativa: true,
+        servicos: [{ item_orcamentario_id: 'smec', rotulo: null }]
+      },
+      {
+        id: 'fq',
+        nome: 'Roçada manual',
+        executor: 'equipe',
+        ativa: true,
+        servicos: [
+          { item_orcamentario_id: 'sman', rotulo: 'Roçada com roçadeira costal' },
+          { item_orcamentario_id: 'spoda', rotulo: null }
+        ]
+      }
+    ],
+    servicos: [
+      { id: 'smec', descricao: 'Roçada mecanizada', unidade: 'ha' },
+      { id: 'sman', descricao: 'Roçada manual', unidade: 'ha' },
+      { id: 'spoda', descricao: 'Poda de árvores', unidade: 'un' },
+      { id: 'sfora', descricao: 'Limpeza de drenagem', unidade: 'm' }
     ]
   }
   const base = formVazio({ trecho_id: 'br060', lados: ['LD'], km_ini: '170', km_fim: '171' })
@@ -505,5 +677,120 @@ describe('organograma: o item pela equipe', () => {
       frente_id: 'fq',
       executor_id: 'man1'
     })
+  })
+
+  it('o serviço é do pacote do tipo: o único já vem; com vários, a tela pede', () => {
+    expect(servicosDaFrente('fq', ORG)).toEqual([
+      { id: 'sman', rotulo: 'Roçada com roçadeira costal (ha)', unidade: 'ha' },
+      { id: 'spoda', rotulo: 'Poda de árvores (un)', unidade: 'un' }
+    ])
+    expect(servicosDaFrente('', ORG)).toEqual([])
+    // tipo de um serviço só: escolher a equipe já escolhe o serviço
+    expect(formComEquipe(base, 'mec1', ORG).servico_id).toBe('smec')
+    // tipo com dois: fica para o planejador, e sem ele o item não grava
+    const man = formComEquipe(base, 'man1', ORG)
+    expect(man.servico_id).toBe('')
+    expect(errosDoItem(man, ORG)).toEqual({
+      servico_id: 'Escolha o serviço que a equipe vai lançar no trecho.'
+    })
+    expect(errosDoItem({ ...man, servico_id: 'spoda' }, ORG)).toEqual({})
+    // trocar de equipe: o serviço fica só se for do tipo novo
+    expect(formComEquipe({ ...man, servico_id: 'spoda' }, 'mec1', ORG).servico_id).toBe('smec')
+    expect(servicoNaFrente('spoda', 'fq', ORG)).toBe('spoda')
+    expect(errosDoItem({ ...man, servico_id: 'sfora' }, ORG).servico_id).toBe(
+      'O serviço não é do tipo da equipe: escolha outro.'
+    )
+  })
+
+  it('frente sem pacote aceita qualquer serviço da obra, e fora do organograma o serviço é opcional', () => {
+    const SEM: Cadastro = { ...CAD, servicos: ORG.servicos }
+    expect(servicosDaFrente('fq', SEM).map((x) => x.id)).toEqual(['smec', 'sman', 'spoda', 'sfora'])
+    const f = formVazio({ frente_id: 'fq', trecho_id: 'patio' })
+    expect(errosDoItem(f, SEM)).toEqual({})
+    expect(errosDoItem({ ...f, servico_id: 'sfora' }, SEM)).toEqual({})
+    expect(servicoNaFrente('', 'fq', SEM)).toBe('')
+  })
+
+  it('a quantidade prevista: vazia é a calculada; digitada fica manual', () => {
+    const f = { ...formComEquipe(base, 'mec1', ORG) }
+    expect(entradaDoItem(f, ORG)).toMatchObject({
+      item_orcamentario_id: 'smec',
+      quantidade_prevista: null,
+      quantidade_manual: false
+    })
+    const dig = { ...f, qtd_prevista: '3,4', qtd_manual: true }
+    expect(errosDoItem(dig, ORG)).toEqual({})
+    expect(entradaDoItem(dig, ORG)).toMatchObject({
+      quantidade_prevista: 3.4,
+      quantidade_manual: true
+    })
+    // apagou o campo: volta a calculada
+    expect(entradaDoItem({ ...dig, qtd_prevista: ' ' }, ORG)).toMatchObject({
+      quantidade_prevista: null,
+      quantidade_manual: false
+    })
+    // sem serviço não há quantidade
+    expect(errosDoItem({ ...dig, servico_id: '' }, ORG).qtd_prevista).toBe(
+      'Escolha o serviço antes de informar a quantidade.'
+    )
+  })
+
+  it('o item gravado volta ao formulário com o serviço e só a quantidade digitada', () => {
+    const gravado = {
+      id: 'i1',
+      frente_id: 'fm',
+      frente_executor: 'equipamento' as const,
+      equipamento_id: null,
+      equipe_id: 'mec1',
+      trecho_id: 'br060',
+      lados: ['LD' as const],
+      km_inicial: 170,
+      km_final: 171,
+      dias: [],
+      area: 'Conservação',
+      interdicao: null,
+      obs: null,
+      demanda_item_id: null,
+      item_orcamentario_id: 'smec',
+      quantidade_prevista: 1.25,
+      quantidade_manual: false
+    }
+    expect(formDoItem(gravado)).toMatchObject({
+      servico_id: 'smec',
+      qtd_prevista: '',
+      qtd_manual: false
+    })
+    expect(formDoItem({ ...gravado, quantidade_manual: true })).toMatchObject({
+      qtd_prevista: '1,25',
+      qtd_manual: true
+    })
+  })
+
+  it('a prévia da quantidade pede o serviço, o local em eixo e os dois km (em posição)', () => {
+    const f = formComEquipe(base, 'mec1', ORG)
+    expect(entradaDaPrevia(f, ORG)).toEqual({
+      item_orcamentario_id: 'smec',
+      trecho_id: 'br060',
+      posicao_inicio_m: 6000,
+      posicao_fim_m: 7000,
+      lados: ['LD']
+    })
+    expect(entradaDaPrevia({ ...f, km_fim: '' }, ORG)).toBeNull()
+    expect(entradaDaPrevia({ ...f, servico_id: '' }, ORG)).toBeNull()
+    expect(entradaDaPrevia({ ...f, trecho_id: 'patio' }, ORG)).toBeNull()
+  })
+
+  it('a demanda leva o serviço quando ele é do tipo da equipe; se não, o único do tipo ou a tela pede', () => {
+    const d = dem({ equipe_id: 'man1', frente_id: 'fq', item_orcamentario_id: 'spoda' })
+    expect(formComDemanda(formVazio(), d, ORG).servico_id).toBe('spoda')
+    expect(servicoDaDemandaNaFrente(d, 'fq', ORG)).toBe('spoda')
+    // a demanda foi para outra equipe: o serviço dela não é do tipo
+    expect(servicoDaDemandaNaFrente(d, 'fm', ORG)).toBe('smec')
+    expect(servicoDaDemandaNaFrente({ item_orcamentario_id: 'sfora' }, 'fq', ORG)).toBe('')
+    expect(entradaDaDemanda(d, 'fq', ORG.locais, 'man1', 'spoda')).toMatchObject({
+      equipe_id: 'man1',
+      item_orcamentario_id: 'spoda'
+    })
+    expect(entradaDaDemanda(d, 'fq', ORG.locais, 'man1')).not.toHaveProperty('item_orcamentario_id')
   })
 })

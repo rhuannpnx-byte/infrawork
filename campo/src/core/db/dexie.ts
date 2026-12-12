@@ -17,6 +17,7 @@ import type {
   OutFoto,
   OutParteDiariaSiga,
   OutProducao,
+  OutProgramacao,
   PacoteEstado,
   PacoteSigaParte,
 } from './entities'
@@ -48,6 +49,7 @@ class CampoDatabase extends Dexie {
   out_demanda!: EntityTable<OutDemanda, 'id'>
   cat_programacao!: EntityTable<CatProgramacao, 'obraId'>
   cat_estoque!: EntityTable<CatEstoque, 'obraId'>
+  out_programacao!: EntityTable<OutProgramacao, 'id'>
 
   constructor() {
     super('infrawork_campo')
@@ -115,6 +117,14 @@ class CampoDatabase extends Dexie {
     })
     this.version(11).stores({
       cat_painel_series: null,
+    })
+    // v12 — a tarefa da programação (migração 0114 do web): o lançamento e a foto ganham o trecho programado
+    // (`programacaoItemId`, com índice para a tela do trecho ler os seus) e a fila do "concluir" (`out_programacao`).
+    // Só índices e tabela nova: as filas não são tocadas.
+    this.version(12).stores({
+      out_producao: '&id, syncStatus, obraId, capturedAt, [obraId+dt], programacaoItemId',
+      out_foto: '&id, syncStatus, obraId, capturedAt, producaoId, demandaItemId, programacaoItemId',
+      out_programacao: '&id, syncStatus, obraId, itemId, capturedAt',
     })
   }
 }

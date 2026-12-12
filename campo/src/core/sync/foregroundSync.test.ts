@@ -33,8 +33,17 @@ vi.mock('./parteDiariaSigaSync', () => ({ pushParteDiariaSigaOutbox: fila('parte
 vi.mock('./demandaSync', () => ({
   pushDemandaOutbox: fila('demandas', { accepted: 2, rejected: 0, obras: ['o1'] }),
 }))
-vi.mock('./demandaListaSync', () => ({ sincronizarDemandas: vi.fn(), sincronizarDemandasDaObraAtual: vi.fn() }))
-vi.mock('./programacaoSync', () => ({ sincronizarProgramacao: vi.fn(), sincronizarProgramacaoDaObraAtual: vi.fn() }))
+vi.mock('./trechoConcluidoSync', () => ({
+  pushTrechoConcluidoOutbox: fila('trechos', { accepted: 1, rejected: 0, obras: ['o1'] }),
+}))
+vi.mock('./demandaListaSync', () => ({
+  sincronizarDemandas: vi.fn(),
+  sincronizarDemandasDaObraAtual: vi.fn(),
+}))
+vi.mock('./programacaoSync', () => ({
+  sincronizarProgramacao: vi.fn(),
+  sincronizarProgramacaoDaObraAtual: vi.fn(),
+}))
 vi.mock('./catalogSync', () => ({ refreshAllCatalogs: vi.fn() }))
 vi.mock('./painelSync', () => ({ refreshPainelDaObraAtual: vi.fn() }))
 vi.mock('@/core/offline/pacotesSync', () => ({ sincronizarPacotes: vi.fn() }))
@@ -44,18 +53,24 @@ vi.mock('@/core/auth/SessionStore', () => ({ sessionStore: {} }))
 import { enviarFilas } from './foregroundSync'
 
 describe('ciclo de envio', () => {
-  it('produção → fotos (com fichas e SIGA) → demandas', async () => {
+  it('produção → fotos (com fichas e SIGA) → demandas e trechos concluídos', async () => {
     const ciclo = enviarFilas()
     // deixa a produção terminar e as outras começarem
     for (let i = 0; i < 10; i++) await Promise.resolve()
     expect(ordem.eventos).not.toContain('demandas:início')
-    expect(ordem.eventos.indexOf('produção:fim')).toBeLessThan(ordem.eventos.indexOf('fotos:início'))
+    expect(ordem.eventos).not.toContain('trechos:início')
+    expect(ordem.eventos.indexOf('produção:fim')).toBeLessThan(
+      ordem.eventos.indexOf('fotos:início'),
+    )
     ordem.soltarFotos()
     const r = await ciclo
     const e = ordem.eventos
     expect(e.indexOf('fotos:fim')).toBeLessThan(e.indexOf('demandas:início'))
     expect(e.indexOf('fichas:fim')).toBeLessThan(e.indexOf('demandas:início'))
-    expect(e[e.length - 1]).toBe('demandas:fim')
+    expect(e.indexOf('fotos:fim')).toBeLessThan(e.indexOf('trechos:início'))
+    expect(e.indexOf('produção:fim')).toBeLessThan(e.indexOf('trechos:início'))
+    expect(e.slice(-2).sort()).toEqual(['demandas:fim', 'trechos:fim'])
     expect(r.demandas).toMatchObject({ accepted: 2, obras: ['o1'] })
+    expect(r.trechos).toMatchObject({ accepted: 1, obras: ['o1'] })
   })
 })

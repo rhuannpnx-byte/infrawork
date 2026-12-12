@@ -36,6 +36,7 @@ export function PassoProducao({
   motivo,
   onAbrir,
   onVerTodos,
+  comDia = false,
 }: {
   numero: number
   atual: boolean
@@ -50,6 +51,8 @@ export function PassoProducao({
   motivo: string | null
   onAbrir: (linha: LinhaDeProducao) => void
   onVerTodos: () => void
+  /** o dia da semana na frente de cada linha (o trecho programado recebe lançamentos em vários dias) */
+  comDia?: boolean
 }) {
   const cabem = linhas.length + faltam.length <= LINHAS_NO_PASSO
   const faltamNaTela = cabem ? faltam : faltam.slice(0, LINHAS_NO_PASSO - 1)
@@ -89,7 +92,12 @@ export function PassoProducao({
           )}
           {linhasNaTela.map((l) => (
             <li key={l.id}>
-              <LinhaDoLancamento linha={l} nomeDoLado={nomeDoLado} onAbrir={onAbrir} />
+              <LinhaDoLancamento
+                linha={l}
+                nomeDoLado={nomeDoLado}
+                onAbrir={onAbrir}
+                comDia={comDia}
+              />
             </li>
           ))}
           {faltamNaTela.map((lado) => (
@@ -125,12 +133,14 @@ export function LinhaDoLancamento({
   linha,
   nomeDoLado,
   onAbrir,
+  comDia = false,
 }: {
   linha: LinhaDeProducao
   nomeDoLado: (lado: Lado) => string
   onAbrir: (linha: LinhaDeProducao) => void
+  comDia?: boolean
 }) {
-  const rotulo = rotuloDaLinha(linha, nomeDoLado)
+  const rotulo = rotuloDaLinha(linha, nomeDoLado, comDia)
   const conteudo = (
     <>
       <span className="min-w-0 flex-1 truncate font-medium text-on-surface">{rotulo}</span>

@@ -15,6 +15,8 @@ export interface SaveFotoInput {
   demandaItemId?: string | null
   /** "TRO 22712026 · item 1" */
   demandaRotulo?: string | null
+  /** foto de um trecho programado (vai na pasta `programacao/`, com o trecho) */
+  programacaoItemId?: string | null
   /** o local da foto e a posição no eixo (metros internos); a linha dele na marca d'água */
   trechoId?: string | null
   posicaoM?: number | null
@@ -56,6 +58,7 @@ export async function saveFoto(
     ...(input.demandaItemId
       ? { demandaItemId: input.demandaItemId, demandaRotulo: input.demandaRotulo ?? null }
       : {}),
+    ...(input.programacaoItemId ? { programacaoItemId: input.programacaoItemId } : {}),
     trechoId: input.trechoId ?? null,
     posicaoM: input.trechoId ? (input.posicaoM ?? null) : null,
     localRotulo: input.localRotulo ?? null,

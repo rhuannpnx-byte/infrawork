@@ -7,6 +7,10 @@
  * por equipe vai a equipe; vazio = a frente toda. Na obra com organograma (equipe com tipo), o item pede a equipe: o
  * tipo (frente) sai dela e o equipamento, opcional, é um dos da equipe; vazio = a equipe toda. O km é digitado na numeração do local, na ordem do trabalho (km
  * 393,6 → 385 é o sentido decrescente); o banco converte para a posição.
+ *
+ * O serviço do item é um dos do pacote do tipo (frente sem pacote: qualquer serviço lançável da obra); no organograma
+ * ele é obrigatório. A quantidade prevista é calculada pelo banco (extensão × lados, ou a área cadastrada em Locais e
+ * serviços) ou digitada pelo planejador; vazia, vale a calculada.
  */
 import { parseNumero } from '@/lib/format'
 import { numeroParaCampo } from '@/lib/mascara/numero'
@@ -31,6 +35,14 @@ export interface FrenteCad {
   nome: string
   executor: FrenteExecutor
   ativa: boolean
+  /** o pacote de serviços do tipo, na ordem (vazio = qualquer serviço da obra) */
+  servicos?: readonly { item_orcamentario_id: string; rotulo: string | null }[]
+}
+/** Um serviço lançável da obra. */
+export interface ServicoCad {
+  id: string
+  descricao: string
+  unidade: string | null
 }
 export interface EquipamentoCad {
   id: string
@@ -56,6 +68,47 @@ export interface Cadastro {
   equipamentos: readonly EquipamentoCad[]
   equipes: readonly EquipeCad[]
   locais: readonly LocalCad[]
+  /** os serviços lançáveis da obra */
+  servicos?: readonly ServicoCad[]
+}
+
+export interface ServicoOpcao {
+  id: string
+  /** "Roçada manual (ha)" */
+  rotulo: string
+  unidade: string | null
+}
+
+/** Os serviços que o item pode ter: os do pacote da frente (tipo); frente sem pacote, os da obra. */
+export function servicosDaFrente(
+  frenteId: string | null | undefined,
+  cad: Pick<Cadastro, 'frentes' | 'servicos'>
+): ServicoOpcao[] {
+  const todos = cad.servicos ?? []
+  const op = (x: ServicoCad, r?: string | null): ServicoOpcao => ({
+    id: x.id,
+    rotulo: `${r || x.descricao}${x.unidade ? ` (${x.unidade})` : ''}`,
+    unidade: x.unidade
+  })
+  const pacote = frenteId ? cad.frentes.find((f) => f.id === frenteId)?.servicos : undefined
+  if (pacote?.length)
+    return pacote.flatMap((p) => {
+      const x = todos.find((y) => y.id === p.item_orcamentario_id)
+      return x ? [op(x, p.rotulo)] : []
+    })
+  return frenteId ? todos.map((x) => op(x)) : []
+}
+
+/** O serviço do formulário depois de trocar a frente: fica se for do pacote; pacote de um serviço só já o escolhe. */
+export function servicoNaFrente(
+  servicoId: string,
+  frenteId: string,
+  cad: Pick<Cadastro, 'frentes' | 'servicos'>
+): string {
+  const ops = servicosDaFrente(frenteId, cad)
+  if (ops.some((o) => o.id === servicoId)) return servicoId
+  const pacote = cad.frentes.find((f) => f.id === frenteId)?.servicos ?? []
+  return pacote.length === 1 && ops.length === 1 ? ops[0]!.id : ''
 }
 
 /** A obra tem organograma: alguma equipe tem tipo (o item pede a equipe, não a frente). */
@@ -83,7 +136,8 @@ export function formComEquipe(f: ItemForm, equipeId: string, cad: Cadastro): Ite
     equipe_id: equipeId,
     frente_id: frenteId,
     executor_id:
-      frente?.executor === 'equipamento' ? (equipamentoFica ? f.executor_id : '') : equipeId
+      frente?.executor === 'equipamento' ? (equipamentoFica ? f.executor_id : '') : equipeId,
+    servico_id: servicoNaFrente(f.servico_id, frenteId, cad)
   }
 }
 
@@ -119,6 +173,12 @@ export interface ItemForm {
   interdicao: string
   obs: string
   demanda_item_id: string
+  /** o serviço do item ('' = sem serviço) */
+  servico_id: string
+  /** a quantidade prevista digitada ("3,4"); só vale com `qtd_manual` */
+  qtd_prevista: string
+  /** digitada pelo planejador; falso = a que o banco calcula */
+  qtd_manual: boolean
 }
 
 export const formVazio = (base?: Partial<ItemForm>): ItemForm => ({
@@ -134,6 +194,9 @@ export const formVazio = (base?: Partial<ItemForm>): ItemForm => ({
   interdicao: '',
   obs: '',
   demanda_item_id: '',
+  servico_id: '',
+  qtd_prevista: '',
+  qtd_manual: false,
   ...base
 })
 
@@ -155,6 +218,9 @@ export function formDoItem(
     | 'interdicao'
     | 'obs'
     | 'demanda_item_id'
+    | 'item_orcamentario_id'
+    | 'quantidade_prevista'
+    | 'quantidade_manual'
   >
 ): ItemForm {
   return {
@@ -170,7 +236,10 @@ export function formDoItem(
     area: i.area ?? AREA_PADRAO,
     interdicao: i.interdicao ?? '',
     obs: i.obs ?? '',
-    demanda_item_id: i.demanda_item_id ?? ''
+    demanda_item_id: i.demanda_item_id ?? '',
+    servico_id: i.item_orcamentario_id ?? '',
+    qtd_prevista: i.quantidade_manual ? numeroParaCampo(i.quantidade_prevista, 3) : '',
+    qtd_manual: !!i.quantidade_manual && i.quantidade_prevista != null
   }
 }
 
@@ -185,6 +254,8 @@ export type CampoItem =
   | 'area'
   | 'interdicao'
   | 'obs'
+  | 'servico_id'
+  | 'qtd_prevista'
 
 /** Confere o formulário; devolve a mensagem de cada campo com problema (vazio = pode gravar). */
 export function errosDoItem(f: ItemForm, cad: Cadastro): Partial<Record<CampoItem, string>> {
@@ -233,10 +304,56 @@ export function errosDoItem(f: ItemForm, cad: Cadastro): Partial<Record<CampoIte
       }
     }
   }
+  if (frente) {
+    if (org && !f.servico_id) e.servico_id = 'Escolha o serviço que a equipe vai lançar no trecho.'
+    else if (f.servico_id && !servicosDaFrente(f.frente_id, cad).some((x) => x.id === f.servico_id))
+      e.servico_id = org
+        ? 'O serviço não é do tipo da equipe: escolha outro.'
+        : 'O serviço não é da frente: escolha outro.'
+  }
+  if (f.qtd_manual && f.qtd_prevista.trim()) {
+    const q = parseNumero(f.qtd_prevista)
+    if (q == null) e.qtd_prevista = 'Número inválido.'
+    else if (q < 0) e.qtd_prevista = 'A quantidade não pode ser negativa.'
+    else if (!f.servico_id) e.qtd_prevista = 'Escolha o serviço antes de informar a quantidade.'
+  }
   if (f.area.trim().length > 60) e.area = 'Até 60 caracteres.'
   if (f.interdicao.trim().length > 60) e.interdicao = 'Até 60 caracteres.'
   if (f.obs.trim().length > 300) e.obs = 'Até 300 caracteres.'
   return e
+}
+
+/** A quantidade prevista foi digitada (e não está vazia)? */
+export const quantidadeDigitada = (f: Pick<ItemForm, 'qtd_manual' | 'qtd_prevista'>): boolean =>
+  f.qtd_manual && f.qtd_prevista.trim() !== ''
+
+/**
+ * O que a prévia da quantidade (`programacao_item_prever`) precisa: o serviço, o local, a posição (o km do formulário
+ * convertido) e os lados. Null enquanto o formulário não tem o bastante.
+ */
+export function entradaDaPrevia(
+  f: Pick<ItemForm, 'servico_id' | 'trecho_id' | 'km_ini' | 'km_fim' | 'lados'>,
+  cad: Pick<Cadastro, 'locais'>
+): {
+  item_orcamentario_id: string
+  trecho_id: string
+  posicao_inicio_m: number
+  posicao_fim_m: number | null
+  lados: Lado[]
+} | null {
+  const local = cad.locais.find((x) => x.id === f.trecho_id)
+  if (!f.servico_id || !local || local.tipo !== 'eixo') return null
+  const ini = f.km_ini.trim() ? parseNumero(f.km_ini) : null
+  const fim = f.km_fim.trim() ? parseNumero(f.km_fim) : null
+  if (ini == null || fim == null) return null
+  const lados = ladosDoLocal(local)
+  return {
+    item_orcamentario_id: f.servico_id,
+    trecho_id: f.trecho_id,
+    posicao_inicio_m: Math.round(posicaoDoKm(ini, local) * 1000) / 1000,
+    posicao_fim_m: Math.round(posicaoDoKm(fim, local) * 1000) / 1000,
+    lados: lados.filter((l) => f.lados.includes(l))
+  }
 }
 
 /**
@@ -294,6 +411,11 @@ export function entradaDoItem(
   out.interdicao = f.interdicao.trim() || null
   out.obs = f.obs.trim() || null
   out.demanda_item_id = f.demanda_item_id || null
+  // serviço e quantidade: digitada fica manual; vazia, o banco calcula (e recalcula quando o trecho muda)
+  out.item_orcamentario_id = f.servico_id || null
+  const digitada = quantidadeDigitada(f) && !!f.servico_id
+  out.quantidade_prevista = digitada ? parseNumero(f.qtd_prevista) : null
+  out.quantidade_manual = digitada
   return out
 }
 
@@ -347,18 +469,26 @@ export function formComDemanda(f: ItemForm, d: DemandaItemVista, cad: Cadastro):
         ? f.lados.filter((l) => ladosDoLocal(local).includes(l))
         : []
   }
+  // o serviço da demanda entra quando é do pacote da frente do item
+  const comServico = (x: ItemForm): ItemForm =>
+    d.item_orcamentario_id &&
+    servicosDaFrente(x.frente_id, cad).some((o) => o.id === d.item_orcamentario_id)
+      ? { ...x, servico_id: d.item_orcamentario_id }
+      : x
   if (temOrganograma(cad)) {
     // no organograma a demanda já diz a equipe (e o tipo sai dela)
-    return d.equipe_id && !f.equipe_id && cad.equipes.some((x) => x.id === d.equipe_id)
-      ? formComEquipe(out, d.equipe_id, cad)
-      : out
+    return comServico(
+      d.equipe_id && !f.equipe_id && cad.equipes.some((x) => x.id === d.equipe_id)
+        ? formComEquipe(out, d.equipe_id, cad)
+        : out
+    )
   }
   if (d.frente_id && !f.frente_id && cad.frentes.some((x) => x.id === d.frente_id && x.ativa))
     out.frente_id = d.frente_id
   const frente = cad.frentes.find((x) => x.id === out.frente_id)
   if (d.equipe_id && frente?.executor === 'equipe' && !out.executor_id)
     out.executor_id = d.equipe_id
-  return out
+  return comServico(out)
 }
 
 /** Fim da semana (domingo 23:59:59,999 em -03:00), para comparar com o prazo. */
@@ -406,20 +536,35 @@ export function demandasDaSemana(
 
 /**
  * O item de demanda como item da programação: o banco copia da demanda o local, o km, o lado e a equipe (frente por
- * equipe). Sem lado na demanda, vão os lados do local (o item precisa de ao menos um).
+ * equipe). Sem lado na demanda, vão os lados do local (o item precisa de ao menos um). O serviço vai quando foi
+ * escolhido na tela; sem ele, o banco usa o da demanda.
  */
 export function entradaDaDemanda(
   d: DemandaItemVista,
   frenteId: string,
   locais: readonly LocalCad[],
   /** a equipe escolhida no organograma (o tipo já veio dela em frenteId) */
-  equipeId?: string
+  equipeId?: string,
+  servicoId?: string
 ): ProgramacaoItemEntrada {
   const out: ProgramacaoItemEntrada = { demanda_item_id: d.id, frente_id: frenteId }
   if (equipeId) out.equipe_id = equipeId
+  if (servicoId) out.item_orcamentario_id = servicoId
   const local = d.trecho_id ? locais.find((x) => x.id === d.trecho_id) : null
   if (!d.lado && ladosDoLocal(local).length) out.lados = ladosDoLocal(local)
   return out
+}
+
+/**
+ * O serviço com que o item de demanda entra na programação da frente: o da demanda, quando é do pacote da frente; se
+ * não, o serviço único do pacote; se não, '' (a tela pede).
+ */
+export function servicoDaDemandaNaFrente(
+  d: Pick<DemandaItemVista, 'item_orcamentario_id'>,
+  frenteId: string,
+  cad: Pick<Cadastro, 'frentes' | 'servicos'>
+): string {
+  return frenteId ? servicoNaFrente(d.item_orcamentario_id ?? '', frenteId, cad) : ''
 }
 
 // ── Sugestões ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -435,7 +580,8 @@ export function entradaDaSugestao(s: ProgramacaoSugestao): ProgramacaoItemEntrad
     lados: [...p.lados],
     posicao_inicio_m: Number(p.posicao_inicio_m),
     posicao_fim_m: Number(p.posicao_fim_m),
-    dias: [...p.dias]
+    dias: [...p.dias],
+    ...(p.item_orcamentario_id ? { item_orcamentario_id: p.item_orcamentario_id } : {})
   }
 }
 

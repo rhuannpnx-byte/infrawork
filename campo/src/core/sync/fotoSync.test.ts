@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/core/api/endpoints', () => ({ syncEndpoints: {} }))
 import type { OutFoto } from '@/core/db/entities'
-import { esperaFalhaMs, meta, storageKeyDaFoto } from './fotoSync'
+import {
+  esperaFalhaMs,
+  GUARDAR_FOTO_DA_CORRECAO_MS,
+  guardaDepoisDeEnviar,
+  meta,
+  storageKeyDaFoto,
+} from './fotoSync'
 
 describe('esperaFalhaMs', () => {
   it('cresce 1, 2, 4… min e para em 6 h', () => {
@@ -42,6 +48,32 @@ describe('caminho no bucket e registro da foto', () => {
     expect(storageKeyDaFoto(foto({ demandaItemId: 'item-1' }))).toBe('e1/o1/demanda/f1.jpg')
     expect(storageKeyDaFoto(foto({ producaoId: 'p1' }))).toBe('e1/o1/campo/f1.jpg')
     expect(storageKeyDaFoto(foto())).toBe('e1/o1/avulsa/f1.jpg')
+  })
+
+  it('a foto do trecho programado vai para a pasta programacao/ e leva o trecho no registro', () => {
+    const doTrecho = foto({ programacaoItemId: 'trecho-1' })
+    expect(storageKeyDaFoto(doTrecho)).toBe('e1/o1/programacao/f1.jpg')
+    expect(meta(doTrecho)).toMatchObject({
+      programacao_item_id: 'trecho-1',
+      storage_key: 'e1/o1/programacao/f1.jpg',
+    })
+    expect(meta(doTrecho)).not.toHaveProperty('demanda_item_id')
+    // as outras não mandam a chave: o banco anterior à 0114 recebe o mesmo de antes
+    expect(meta(foto({ producaoId: 'p1' }))).not.toHaveProperty('programacao_item_id')
+    expect(meta(foto({ demandaItemId: 'item-1' }))).not.toHaveProperty('programacao_item_id')
+  })
+
+  it('a foto de uma tarefa fica três dias no aparelho depois de enviada, para compartilhar; as outras não', () => {
+    const agora = new Date('2026-12-02T12:00:00.000Z').getTime()
+    expect(guardaDepoisDeEnviar(foto({ demandaItemId: 'item-1' }), agora)).toBe(true)
+    expect(guardaDepoisDeEnviar(foto({ programacaoItemId: 'trecho-1' }), agora)).toBe(true)
+    expect(guardaDepoisDeEnviar(foto({ producaoId: 'p1' }), agora)).toBe(false)
+    expect(
+      guardaDepoisDeEnviar(
+        foto({ programacaoItemId: 'trecho-1' }),
+        agora + GUARDAR_FOTO_DA_CORRECAO_MS,
+      ),
+    ).toBe(false)
   })
 
   it('o registro leva o item e o papel só na foto da correção', () => {

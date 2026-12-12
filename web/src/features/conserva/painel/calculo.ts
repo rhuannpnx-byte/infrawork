@@ -66,6 +66,10 @@ export interface ItemProgPainel {
   percentual_executado: number | null
   lancamentos: number
   absorvido_de: string | null
+  /** o avanço do item pela regra única do banco (0 a 100): quantidade lançada sobre a prevista, trecho coberto… */
+  avanco_percentual?: number | null
+  /** o item a 100% por essa regra (ou concluído pela equipe no app) */
+  concluido?: boolean | null
 }
 
 export interface EquipePainel {
@@ -205,15 +209,22 @@ export const dataLocal = (iso: string): string =>
 
 // ── Programação ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Quanto do item foi feito: extensão = a fração executada (até 1); contagem = 1 se teve lançamento. */
+/**
+ * Quanto do item foi feito (0 a 1). Vale o avanço que o banco calcula (`vw_programacao_item_execucao`): a quantidade
+ * lançada sobre a prevista, o trecho coberto ou ter lançamento, e 1 quando a equipe concluiu. Sem ele: extensão = a
+ * fração executada; contagem = 1 se teve lançamento.
+ */
 export function cumprimentoDoItem(i: ItemProgPainel): number {
+  if (i.avanco_percentual != null)
+    return Math.min(1, Math.max(0, Number(i.avanco_percentual) / 100))
   if (i.medida === 'extensao' && Number(i.extensao_programada_m ?? 0) > 0)
     return Math.min(1, Math.max(0, Number(i.percentual_executado ?? 0) / 100))
   return i.lancamentos > 0 ? 1 : 0
 }
 
-/** O item foi cumprido (a faixa toda, com a tolerância de arredondamento, ou a contagem com lançamento). */
-export const itemCumprido = (i: ItemProgPainel): boolean => cumprimentoDoItem(i) >= 0.995
+/** O item foi cumprido: o `concluido` do banco (a regra única); sem ele, o cumprimento a 99,95%. */
+export const itemCumprido = (i: ItemProgPainel): boolean =>
+  i.concluido != null ? i.concluido : cumprimentoDoItem(i) >= 0.9995
 
 export type MomentoSemanaPainel = 'fechada' | 'em_andamento' | 'futura'
 
@@ -246,7 +257,7 @@ function resumirItens(itens: readonly ItemProgPainel[]): Omit<SemanaPainel, 'ini
   for (const i of itens) {
     const c = cumprimentoDoItem(i)
     soma += c
-    if (c >= 0.995) cumpridos++
+    if (itemCumprido(i)) cumpridos++
     if (i.absorvido_de) trazidos++
     if (i.medida === 'extensao') {
       prog += Number(i.extensao_programada_m ?? 0)

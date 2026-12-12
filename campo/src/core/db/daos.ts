@@ -425,6 +425,8 @@ export interface OutboxCounts {
   parteDiariaSiga: number
   /** atendimentos de demanda */
   demandas: number
+  /** trechos programados concluídos */
+  trechos: number
   recusados: number
   /** recusados por módulo, para a tela inicial dizer onde corrigir */
   recusadosProducao: number
@@ -432,6 +434,7 @@ export interface OutboxCounts {
   recusadosCarreteiroSiga: number
   recusadosParteDiariaSiga: number
   recusadosDemandas: number
+  recusadosTrechos: number
   total: number
 }
 
@@ -439,18 +442,20 @@ export interface OutboxCounts {
 export function useOutboxCounts(): OutboxCounts | undefined {
   return useLiveQuery(async () => {
     const fila = ['PENDING', 'SYNCING', 'FAILED']
-    const [p, f, fo, c, pd, d, rp, rf, rc, rpd, rd] = await Promise.all([
+    const [p, f, fo, c, pd, d, t, rp, rf, rc, rpd, rd, rt] = await Promise.all([
       db.out_producao.where('syncStatus').anyOf(fila).count(),
       db.out_ficha.where('syncStatus').anyOf(fila).count(),
       db.out_foto.where('syncStatus').anyOf(fila).count(),
       db.out_carreteiro_siga.where('syncStatus').anyOf(fila).count(),
       db.out_parte_diaria_siga.where('syncStatus').anyOf(fila).count(),
       db.out_demanda.where('syncStatus').anyOf(fila).count(),
+      db.out_programacao.where('syncStatus').anyOf(fila).count(),
       db.out_producao.where('syncStatus').equals('REJEITADA').count(),
       db.out_ficha.where('syncStatus').equals('REJEITADA').count(),
       db.out_carreteiro_siga.where('syncStatus').equals('REJEITADA').count(),
       db.out_parte_diaria_siga.where('syncStatus').equals('REJEITADA').count(),
       db.out_demanda.where('syncStatus').equals('REJEITADA').count(),
+      db.out_programacao.where('syncStatus').equals('REJEITADA').count(),
     ])
     return {
       producao: p,
@@ -459,13 +464,15 @@ export function useOutboxCounts(): OutboxCounts | undefined {
       carreteiroSiga: c,
       parteDiariaSiga: pd,
       demandas: d,
-      recusados: rp + rf + rc + rpd + rd,
+      trechos: t,
+      recusados: rp + rf + rc + rpd + rd + rt,
       recusadosProducao: rp,
       recusadosFichas: rf,
       recusadosCarreteiroSiga: rc,
       recusadosParteDiariaSiga: rpd,
       recusadosDemandas: rd,
-      total: p + f + fo + c + pd + d,
+      recusadosTrechos: rt,
+      total: p + f + fo + c + pd + d + t,
     }
   }, [])
 }

@@ -1,9 +1,22 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '@/core/db/dexie'
-import type { CatCatalogo, CatDemandas, OutDemanda, OutFoto, OutProducao } from '@/core/db/entities'
+import type {
+  CatCatalogo,
+  CatDemandas,
+  CatProgramacao,
+  OutDemanda,
+  OutFoto,
+  OutProducao,
+  OutProgramacao,
+} from '@/core/db/entities'
 import type { DemandaItemDto } from '@/types/demandas'
-import { limparEnviadosDasTarefas, limparProducaoEnviada } from './limpeza'
+import type { ItemProgramadoDto } from '@/types/programacao'
+import {
+  limparEnviadosDasTarefas,
+  limparEnviadosDosTrechos,
+  limparProducaoEnviada,
+} from './limpeza'
 
 const AGORA = new Date(2026, 11, 12, 10, 0, 0)
 const ONTEM = new Date(2026, 11, 11, 15, 0, 0).toISOString()
@@ -65,7 +78,14 @@ const foto = (id: string, itemId: string | null, p: Partial<OutFoto> = {}): OutF
   }) as OutFoto
 
 beforeEach(async () => {
-  await Promise.all([db.cat_catalogo.clear(), db.cat_demandas.clear(), db.out_demanda.clear(), db.out_foto.clear()])
+  await Promise.all([
+    db.cat_catalogo.clear(),
+    db.cat_demandas.clear(),
+    db.out_demanda.clear(),
+    db.out_foto.clear(),
+    db.cat_programacao.clear(),
+    db.out_programacao.clear(),
+  ])
 })
 
 describe('limparEnviadosDasTarefas', () => {
@@ -180,5 +200,109 @@ describe('limpeza da produção enviada', () => {
     await db.out_producao.put(producao('velho', HA_20_DIAS))
     expect(await limparProducaoEnviada('o1', AGORA)).toEqual({ producoes: 0, fotos: 0 })
     expect(await db.out_producao.count()).toBe(1)
+  })
+})
+
+describe('limparEnviadosDosTrechos', () => {
+  const programacao = (itens: string[]): CatProgramacao =>
+    ({
+      obraId: 'o1',
+      versao: 'v',
+      semanas: [
+        {
+          id: 's1',
+          inicio: '2026-12-07',
+          fim: '2026-12-13',
+          itens: itens.map((id) => ({ id }) as ItemProgramadoDto),
+        },
+      ],
+      geradoEm: null,
+      fetchedAt: LISTA_PEDIDA_EM,
+    }) as CatProgramacao
+
+  const conclusao = (
+    id: string,
+    itemId: string,
+    p: Partial<OutProgramacao> = {},
+  ): OutProgramacao => ({
+    id,
+    obraId: 'o1',
+    itemId,
+    concluidoEm: ONTEM,
+    rotulo: 'Roçada manual',
+    texto: null,
+    capturedAt: ONTEM,
+    cadastradorNome: 'x',
+    syncStatus: 'SYNCED',
+    lastSyncAttempt: ENVIADO_EM,
+    ...p,
+  })
+  const fotoDoTrecho = (id: string, itemId: string, p: Partial<OutFoto> = {}): OutFoto =>
+    foto(id, null, { programacaoItemId: itemId, ...p })
+
+  it('o trecho que saiu da lista leva o concluir e as fotos enviados de antes de hoje', async () => {
+    await db.cat_catalogo.put(catalogo(true))
+    await db.cat_programacao.put(programacao(['na-lista']))
+    await db.out_programacao.bulkPut([conclusao('c1', 'saiu')])
+    await db.out_foto.bulkPut([
+      fotoDoTrecho('f1', 'saiu'),
+      fotoDoTrecho('f2', 'saiu'),
+      fotoDoTrecho('f3', 'na-lista'),
+    ])
+
+    expect(await limparEnviadosDosTrechos('o1', AGORA)).toEqual({ registros: 1, fotos: 2 })
+    expect(await db.out_programacao.count()).toBe(0)
+    // a foto do trecho que ainda está por fazer fica: a tela dele mostra
+    expect((await db.out_foto.toArray()).map((f) => f.id)).toEqual(['f3'])
+  })
+
+  it('fica o de hoje, o que a programação guardada ainda não viu e o trecho com algo por enviar', async () => {
+    await db.cat_catalogo.put(catalogo(true))
+    await db.cat_programacao.put(programacao([]))
+    await db.out_programacao.bulkPut([
+      conclusao('hoje', 't-hoje', { capturedAt: HOJE }),
+      conclusao('nao-visto', 't-nao-visto', { lastSyncAttempt: LISTA_PEDIDA_EM + 1 }),
+      conclusao('esperando', 't-esperando', { syncStatus: 'PENDING', lastSyncAttempt: null }),
+      conclusao('com-foto', 't-com-foto'),
+    ])
+    await db.out_foto.bulkPut([
+      fotoDoTrecho('f-esperando', 't-esperando'),
+      fotoDoTrecho('f-pendente', 't-com-foto', { syncStatus: 'PENDING', lastSyncAttempt: null }),
+    ])
+
+    expect(await limparEnviadosDosTrechos('o1', AGORA)).toEqual({ registros: 0, fotos: 0 })
+    expect(await db.out_programacao.count()).toBe(4)
+    expect(await db.out_foto.count()).toBe(2)
+  })
+
+  it('a conclusão recusada sai quando o trecho não está mais na lista; com o trecho na lista, fica para refazer', async () => {
+    await db.cat_catalogo.put(catalogo(true))
+    await db.cat_programacao.put(programacao(['na-lista']))
+    await db.out_programacao.bulkPut([
+      conclusao('r-saiu', 'saiu', {
+        syncStatus: 'REJEITADA',
+        failureReason: 'O trecho programado é de outra equipe',
+      }),
+      conclusao('r-fica', 'na-lista', {
+        syncStatus: 'REJEITADA',
+        failureReason: 'O trecho programado é de outra equipe',
+      }),
+    ])
+
+    expect(await limparEnviadosDosTrechos('o1', AGORA)).toEqual({ registros: 1, fotos: 0 })
+    expect((await db.out_programacao.toArray()).map((r) => r.id)).toEqual(['r-fica'])
+  })
+
+  it('não mexe na obra sem organograma nem nas fotos que não são de trecho', async () => {
+    await db.cat_catalogo.put(catalogo(false))
+    await db.cat_programacao.put(programacao([]))
+    await db.out_programacao.bulkPut([conclusao('c1', 'saiu')])
+    await db.out_foto.bulkPut([fotoDoTrecho('f1', 'saiu')])
+    expect(await limparEnviadosDosTrechos('o1', AGORA)).toEqual({ registros: 0, fotos: 0 })
+
+    await db.cat_catalogo.put(catalogo(true))
+    await db.out_foto.bulkPut([foto('f-demanda', 'item-de-demanda'), foto('f-solta', null)])
+    expect(await limparEnviadosDosTrechos('o1', AGORA)).toEqual({ registros: 1, fotos: 1 })
+    expect((await db.out_foto.toArray()).map((f) => f.id).sort()).toEqual(['f-demanda', 'f-solta'])
   })
 })

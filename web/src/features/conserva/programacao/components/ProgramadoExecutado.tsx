@@ -14,8 +14,16 @@ import { useLancamentosConserva, type LancamentoConserva } from '@/features/cons
 import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import type { ProgramacaoItemExecucao } from '@/types/programacao'
-import { execucaoDoItem, km, lancamentoNoItem, lancamentosDoItem } from '../execucao'
-import { useItensSemana, useSemanaProgramacao } from '../hooks'
+import {
+  avancoTexto,
+  comLigacoes,
+  execucaoDoItem,
+  executadoTexto,
+  lancamentoNoItem,
+  lancamentosDoItem,
+  programadoTexto
+} from '../execucao'
+import { useItensSemana, useLigadosAosTrechos, useSemanaProgramacao } from '../hooks'
 import type { LocalCad } from '../itens'
 import { momentoDaSemana, rotuloSemana, semanaPassada, somarDias, textoDosDias } from '../semana'
 import { descricaoDoItem, faixaDoItem, rotaLancamentos, TabelaLancamentos } from './Execucao'
@@ -23,8 +31,6 @@ import { gruposPorFrente, resumoDaFrente } from './GradeProgramacao'
 import { SeletorSemana } from './SeletorSemana'
 
 const CAB = 'whitespace-nowrap px-2 py-2 text-left font-semibold'
-const pctTexto = (v: number | null | undefined): string =>
-  `${Number(v ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
 
 export function ProgramadoExecutado({
   obraId,
@@ -44,7 +50,11 @@ export function ProgramadoExecutado({
   const [abertos, setAbertos] = useState<Set<string>>(new Set())
   const [verFora, setVerFora] = useState(false)
   const itens = useMemo(() => itensQ.data ?? [], [itensQ.data])
-  const lancamentos = useMemo(() => lancs.data ?? [], [lancs.data])
+  const ligadosQ = useLigadosAosTrechos(obraId, futura ? '' : inicio, futura ? '' : fim)
+  const lancamentos = useMemo(
+    () => comLigacoes(lancs.data ?? [], ligadosQ.data),
+    [lancs.data, ligadosQ.data]
+  )
   const grupos = gruposPorFrente(itens)
   const fora = useMemo(
     () => lancamentos.filter((l) => !itens.some((i) => lancamentoNoItem(i, l))),
@@ -79,19 +89,17 @@ export function ProgramadoExecutado({
           carregando={carregando}
         />
         <Indicador
-          rotulo="Executado (extensão)"
-          valor={s?.extensao_programada_m ? pctTexto(s.percentual_executado) : '—'}
+          rotulo="Avanço da semana"
+          valor={s?.itens ? avancoTexto(s.avanco_percentual) : '—'}
           tamanho="sm"
           carregando={carregando}
-          titulo="Extensão lançada dentro das faixas programadas, por lado, sobre a extensão programada"
+          titulo="Média do avanço dos trechos: a quantidade lançada sobre a prevista de cada um (sem quantidade, o trecho coberto ou ter lançamento)"
         >
-          {s?.extensao_programada_m ? (
-            <>
-              <BarraAvanco valor={Number(s.percentual_executado ?? 0) / 100} />
-              <span className="text-xs tabular">
-                {km(s.extensao_executada_m)} de {km(s.extensao_programada_m)} km
-              </span>
-            </>
+          {s?.itens ? (
+            <BarraAvanco
+              valor={Number(s.avanco_percentual ?? 0) / 100}
+              tom={s.itens_concluidos === s.itens ? 'success' : 'accent'}
+            />
           ) : null}
         </Indicador>
         <Indicador
@@ -116,7 +124,7 @@ export function ProgramadoExecutado({
           tom={s && s.itens && s.itens_concluidos === s.itens ? 'success' : 'neutro'}
           tamanho="sm"
           carregando={carregando}
-          titulo="Extensão a 100% ou, nos itens por contagem, com ao menos um lançamento"
+          titulo="Trechos com o avanço a 100%: a quantidade prevista lançada, o trecho todo coberto ou concluído pela equipe no app"
         />
         <Indicador
           rotulo="Lançamentos fora da programação"
@@ -258,6 +266,7 @@ function LinhaComparativo({
           <span className="font-medium text-text">{i.executor_nome ?? 'Frente toda'}</span>
           <span className="block text-xs text-text-muted">
             {[
+              i.servico_nome,
               i.trecho_nome,
               faixaDoItem(i) === 'Área' ? 'área' : `km ${faixaDoItem(i)}`,
               i.lados_texto
@@ -267,15 +276,9 @@ function LinhaComparativo({
           </span>
         </td>
         <td className="whitespace-nowrap px-2 py-1.5">{textoDosDias(i.dias)}</td>
+        <td className="whitespace-nowrap px-2 py-1.5 text-right tabular">{programadoTexto(i)}</td>
         <td className="whitespace-nowrap px-2 py-1.5 text-right tabular">
-          {i.medida === 'extensao' ? `${km(i.extensao_programada_m)} km` : 'Contagem'}
-        </td>
-        <td className="whitespace-nowrap px-2 py-1.5 text-right tabular">
-          {futura
-            ? '—'
-            : i.medida === 'extensao'
-              ? `${km(i.extensao_executada_m)} km`
-              : contar(i.lancamentos, 'lançamento', 'lançamentos')}
+          {futura ? '—' : executadoTexto(i)}
         </td>
         <td className="px-2 py-1.5">
           {futura ? (
@@ -290,10 +293,13 @@ function LinhaComparativo({
               <span className="tabular text-xs font-semibold">{e.percentual}</span>
             </span>
           ) : (
-            <span className={cn('text-xs', i.lancamentos ? 'text-success' : 'text-text-muted')}>
-              {i.lancamentos ? 'Com execução' : 'Sem execução'}
+            <span className={cn('text-xs', i.concluido ? 'text-success' : 'text-text-muted')}>
+              {i.concluido ? 'Com execução' : 'Sem execução'}
             </span>
           )}
+          {!futura && e.pelaEquipe ? (
+            <span className="block text-xs text-success">Concluído pela equipe</span>
+          ) : null}
         </td>
         <td className="whitespace-nowrap px-2 py-1.5">
           <button

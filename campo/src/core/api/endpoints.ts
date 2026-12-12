@@ -10,7 +10,7 @@ import type {
   ProducaoRegistroDto,
 } from '@/types/dtos'
 import type { CampoDemandasDto, DemandaRegistroDto } from '@/types/demandas'
-import type { CampoProgramacaoDto } from '@/types/programacao'
+import type { CampoProgramacaoDto, ProgramacaoRegistroDto } from '@/types/programacao'
 import type { AtivoEstoqueDto, ConsumoDto } from '@/types/estoque'
 import { lerAtivoEstoque, lerConsumo } from '@/features/estoque/lib'
 import type {
@@ -326,6 +326,10 @@ export const syncEndpoints = {
   /** Atendimentos dos itens de demanda (idempotente pelo app_uuid; a produção ligada vai antes). */
   demandas: (registros: DemandaRegistroDto[]) =>
     rpc<ProducaoBatchResponse>('campo_sync_demanda', { _registros: registros }, PRAZO_ENVIO),
+
+  /** O "concluir" dos trechos programados (idempotente pelo app_uuid; a produção e as fotos do trecho vão antes). */
+  trechosConcluidos: (registros: ProgramacaoRegistroDto[]) =>
+    rpc<ProducaoBatchResponse>('campo_sync_programacao', { _registros: registros }, PRAZO_ENVIO),
 
   /**
    * O arquivo de uma foto do bucket (a evidência que o cliente mandou, guardada para abrir sem sinal; a correção de

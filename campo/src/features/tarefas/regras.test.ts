@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   TEXTO_DO_ENVIO,
+  avancoDoTrecho,
   enviadosQuePodemSair,
   envioDaTarefa,
   inicioDoDia,
@@ -14,6 +15,7 @@ import {
   resumoDosLancamentos,
   textoDosConcluidos,
   totalLancado,
+  trechosPorFazer,
   type LancamentoComparavel,
   type ProducaoDoAparelho,
   type ProducaoDoServidor,
@@ -334,5 +336,68 @@ describe('produção sem tarefa', () => {
       new Set(['velho-com-foto']),
     )
     expect(saem.map((l) => l.id)).toEqual(['velho'])
+  })
+})
+
+describe('o trecho programado', () => {
+  const trecho = {
+    quantidade_prevista: 3.4,
+    quantidade_executada: 0.9,
+    servico: { unidade: 'ha' },
+    producoes: [{ id: 'srv-1', app_uuid: 'a1' }],
+  }
+
+  it('o avanço é o que o servidor conta mais o que o aparelho lançou e o servidor ainda não devolveu', () => {
+    const a = avancoDoTrecho(trecho, [
+      // já está na conta do servidor
+      { id: 'a1', quantidade: 0.9, envio: 'enviado' },
+      // na fila do aparelho
+      { id: 'a2', quantidade: 0.6, envio: 'aguardando' },
+    ])
+    expect(a).toMatchObject({ previsto: 3.4, executado: 1.5, unidade: 'ha' })
+    expect(Math.round(a.percentual!)).toBe(44)
+  })
+
+  it('o lançamento que subiu depois da última leitura da programação ainda conta pelo aparelho', () => {
+    const a = avancoDoTrecho(trecho, [
+      { id: 'a1', quantidade: 0.9, envio: 'enviado' },
+      { id: 'a3', quantidade: 0.5, envio: 'enviado' },
+    ])
+    expect(a.executado).toBe(1.4)
+  })
+
+  it('o recusado não conta, e o avanço não passa de 100%', () => {
+    expect(avancoDoTrecho(trecho, [{ id: 'x', quantidade: 2, envio: 'recusado' }]).executado).toBe(
+      0.9,
+    )
+    expect(
+      avancoDoTrecho(trecho, [{ id: 'x', quantidade: 9, envio: 'aguardando' }]).percentual,
+    ).toBe(100)
+  })
+
+  it('sem quantidade prevista não há percentual: só o que foi lançado', () => {
+    const a = avancoDoTrecho(
+      { quantidade_prevista: null, quantidade_executada: 2, servico: { unidade: 'un' } },
+      [{ id: 'x', quantidade: 3, envio: 'aguardando' }],
+    )
+    expect(a).toEqual({ previsto: null, executado: 5, unidade: 'un', percentual: null })
+    // a programação guardada antes da 0114 não traz nada disso
+    expect(avancoDoTrecho({}, [])).toEqual({
+      previsto: null,
+      executado: 0,
+      unidade: null,
+      percentual: null,
+    })
+  })
+
+  it('por fazer: fora o que o servidor deu como concluído e o que a equipe concluiu neste aparelho', () => {
+    const itens = [{ id: 't1' }, { id: 't2', concluido: true }, { id: 't3' }, { id: 't4' }]
+    const feitos = [
+      { itemId: 't3', syncStatus: 'PENDING' as const },
+      // a conclusão recusada devolve o trecho para a lista
+      { itemId: 't4', syncStatus: 'REJEITADA' as const },
+    ]
+    expect(trechosPorFazer(itens, feitos).map((i) => i.id)).toEqual(['t1', 't4'])
+    expect(trechosPorFazer(itens, []).map((i) => i.id)).toEqual(['t1', 't3', 't4'])
   })
 })

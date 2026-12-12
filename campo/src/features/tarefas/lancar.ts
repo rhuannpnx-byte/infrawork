@@ -91,9 +91,13 @@ export function motivoParaNaoRegravar(atual: Pick<OutProducao, 'syncStatus'> | u
 
 /**
  * Grava os lançamentos na fila (um, ou um por lado). O lançamento reaberto (mesmo id) é atualizado; o que já foi
- * enviado não é regravado no aparelho.
+ * enviado não é regravado no aparelho. `ligacao`: o trecho programado em que a equipe está lançando.
  */
-export async function gravarLancamentos(quem: QuemLanca, drafts: ApontamentoDraft[]): Promise<string[]> {
+export async function gravarLancamentos(
+  quem: QuemLanca,
+  drafts: ApontamentoDraft[],
+  ligacao?: Pick<OutProducao, 'programacaoItemId'>,
+): Promise<string[]> {
   const user = sessionStore.current()
   if (!user) throw new Error('Sem sessão de usuário')
   if (!quem.obraId) throw new Error('Lançamento sem obra')
@@ -103,7 +107,7 @@ export async function gravarLancamentos(quem: QuemLanca, drafts: ApontamentoDraf
   const gravar = novas.map((e, i) => {
     const motivo = motivoParaNaoRegravar(atuais[i])
     if (motivo) throw new Error(motivo)
-    return atuais[i] ? { ...e, capturedAt: atuais[i]!.capturedAt } : e
+    return { ...e, ...ligacao, ...(atuais[i] ? { capturedAt: atuais[i]!.capturedAt } : {}) }
   })
   await db.out_producao.bulkPut(gravar)
   return gravar.map((e) => e.id)
@@ -140,6 +144,30 @@ export async function excluirLancamentoDaDemanda(itemId: string, producaoId: str
       .delete()
     await db.out_producao.delete(producaoId)
   })
+}
+
+// ─── o trecho programado ──────────────────────────────────────────────────────
+
+/**
+ * "Salvar produção" na tarefa de um trecho programado: grava os lançamentos já ligados ao trecho (o avanço dele conta
+ * cada um uma vez) e pede o envio. Funciona sem internet.
+ */
+export async function lancarNoTrecho(
+  quem: QuemLanca,
+  itemId: string,
+  drafts: ApontamentoDraft[],
+): Promise<string[]> {
+  const ids = await gravarLancamentos(quem, drafts, { programacaoItemId: itemId })
+  void triggerForegroundSync('post-save-producao', { ignoreCooldown: true })
+  return ids
+}
+
+/** Exclui um lançamento do trecho que ainda não foi enviado. */
+export async function excluirLancamentoDoTrecho(producaoId: string): Promise<void> {
+  const atual = await db.out_producao.get(producaoId)
+  const motivo = motivoParaNaoRegravar(atual)
+  if (motivo) throw new Error(motivo)
+  await db.out_producao.delete(producaoId)
 }
 
 // ─── o lançamento repetido ────────────────────────────────────────────────────

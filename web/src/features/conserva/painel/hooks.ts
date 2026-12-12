@@ -121,7 +121,8 @@ export function useProgramacaoPainel(
           .from('vw_programacao_item_execucao')
           .select(
             'id, semana_inicio, frente_id, equipe_id, trecho_id, medida, extensao_programada_m, ' +
-              'extensao_executada_m, percentual_executado, lancamentos, absorvido_de'
+              'extensao_executada_m, percentual_executado, lancamentos, absorvido_de, ' +
+              'avanco_percentual, concluido'
           )
           .eq('obra_id', obraId!)
           .gte('semana_inicio', segundaDaData(de))
@@ -141,7 +142,9 @@ export function useProgramacaoPainel(
         extensao_executada_m: num(i.extensao_executada_m),
         percentual_executado: num(i.percentual_executado),
         lancamentos: Number(i.lancamentos ?? 0),
-        absorvido_de: (i.absorvido_de as string | null) ?? null
+        absorvido_de: (i.absorvido_de as string | null) ?? null,
+        avanco_percentual: num(i.avanco_percentual),
+        concluido: i.concluido == null ? null : !!i.concluido
       }))
     }
   })

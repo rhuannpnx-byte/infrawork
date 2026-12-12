@@ -19,7 +19,12 @@ import { BarraAvanco, FaixaIndicadores, Indicador } from '@/components/ui/indica
 import { TabPill } from '@/components/ui/TabPill'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { dataHoraBR } from '@/features/conserva/demandas/prazo'
-import { useEquipamentosObra, useFrentes, useLancamentosConserva } from '@/features/conserva/hooks'
+import {
+  useEquipamentosObra,
+  useFrentes,
+  useLancamentosConserva,
+  useServicosConserva
+} from '@/features/conserva/hooks'
 import { useEquipes } from '@/features/planejamento/hooks/equipes'
 import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
@@ -27,7 +32,7 @@ import { diaMesBR, hojeLocalISO } from '@/lib/format/local-date'
 import { contar, rotuloProgramacaoSituacao } from '@/lib/rotulos'
 import { usePermissao } from '@/hooks/usePermissao'
 import type { ProgramacaoItemExecucao } from '@/types/programacao'
-import { km } from '../execucao'
+import { avancoTexto, comLigacoes } from '../execucao'
 import { baixarPlanilhaProgramacao } from '../exportar'
 import {
   useCopiarProgramacao,
@@ -35,11 +40,12 @@ import {
   useEnviarProgramacao,
   useFaltouDaAnterior,
   useItensSemana,
+  useLigadosAosTrechos,
   useSalvarProgramacao,
   useSemanaProgramacao,
   useTrazerFaltou
 } from '../hooks'
-import { opcoesInterdicao, reordenar, type Cadastro, type LocalCad } from '../itens'
+import { opcoesInterdicao, reordenar, temOrganograma, type Cadastro, type LocalCad } from '../itens'
 import { momentoDaSemana, rotuloSemana, semanaPadrao, somarDias } from '../semana'
 import { DemandasSemanaDialog } from './DemandasSemanaDialog'
 import { descricaoDoItem, LancamentosDoItemPainel } from './Execucao'
@@ -53,9 +59,6 @@ type Dialogo =
   | { tipo: 'item'; item: ProgramacaoItemExecucao | null; frente?: string | null }
   | { tipo: 'sugestoes' }
   | { tipo: 'demandas' }
-
-const pctTexto = (v: number | null | undefined): string =>
-  `${Number(v ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
 
 export function ProgramacaoSemanal(): ReactNode {
   const { obraId, obra } = useCurrentScope()
@@ -71,12 +74,18 @@ export function ProgramacaoSemanal(): ReactNode {
   const anterior = useSemanaProgramacao(obraId, somarDias(inicio, -7))
   const itensQ = useItensSemana(semana.data?.id)
   const frentesQ = useFrentes(obraId)
+  const servicosQ = useServicosConserva(obraId)
   const equipamentosQ = useEquipamentosObra(obraId)
   const equipesQ = useEquipes(obraId, { incluirInativas: true })
   const trechosQ = useObraTrechos(obraId)
   const demandasQ = useDemandasPendentes(obraId)
   const [verItem, setVerItem] = useState<ProgramacaoItemExecucao | null>(null)
   const lancs = useLancamentosConserva(obraId, verItem ? inicio : '', verItem ? fim : '')
+  const ligadosQ = useLigadosAosTrechos(obraId, verItem ? inicio : '', verItem ? fim : '')
+  const lancamentosDaSemana = useMemo(
+    () => comLigacoes(lancs.data ?? [], ligadosQ.data),
+    [lancs.data, ligadosQ.data]
+  )
   const [dialogo, setDialogo] = useState<Dialogo | null>(null)
   const [exportando, setExportando] = useState(false)
   const salvar = useSalvarProgramacao()
@@ -106,7 +115,8 @@ export function ProgramacaoSemanal(): ReactNode {
         id: f.id,
         nome: f.nome,
         executor: f.executor,
-        ativa: f.ativa
+        ativa: f.ativa,
+        servicos: f.servicos
       })),
       equipamentos: (equipamentosQ.data ?? []).map((e) => ({
         id: e.id,
@@ -120,10 +130,16 @@ export function ProgramacaoSemanal(): ReactNode {
         ativo: q.ativo,
         frente_id: q.frente_id ?? null
       })),
-      locais
+      locais,
+      servicos: (servicosQ.data ?? []).map((x) => ({
+        id: x.id,
+        descricao: x.descricao,
+        unidade: x.unidade
+      }))
     }),
-    [frentesQ.data, equipamentosQ.data, equipesQ.data, locais]
+    [frentesQ.data, equipamentosQ.data, equipesQ.data, locais, servicosQ.data]
   )
+  const organograma = temOrganograma(cad)
 
   const s = semana.data ?? null
   const itens = useMemo(() => (s ? (itensQ.data ?? []) : []), [s, itensQ.data])
@@ -444,25 +460,27 @@ export function ProgramacaoSemanal(): ReactNode {
               ) : null}
             </Indicador>
             <Indicador
-              rotulo="Executado (extensão)"
-              valor={
-                futura ? '—' : s?.extensao_programada_m ? pctTexto(s.percentual_executado) : '—'
-              }
+              rotulo="Avanço da semana"
+              valor={futura || !s?.itens ? '—' : avancoTexto(s.avanco_percentual)}
               tamanho="sm"
               carregando={carregando}
-              titulo="Extensão lançada dentro das faixas programadas, por lado, sobre a extensão programada"
+              titulo="Média do avanço dos trechos: a quantidade lançada sobre a prevista de cada um (sem quantidade, o trecho coberto ou ter lançamento)"
             >
               {futura ? (
                 <span className="text-xs">A semana começa em {futura}</span>
-              ) : s?.extensao_programada_m ? (
+              ) : s?.itens ? (
                 <>
-                  <BarraAvanco valor={Number(s.percentual_executado ?? 0) / 100} />
+                  <BarraAvanco
+                    valor={Number(s.avanco_percentual ?? 0) / 100}
+                    tom={s.itens_concluidos === s.itens ? 'success' : 'accent'}
+                  />
                   <span className="text-xs tabular">
-                    {km(s.extensao_executada_m)} de {km(s.extensao_programada_m)} km
+                    {s.itens_concluidos.toLocaleString('pt-BR')} de{' '}
+                    {contar(s.itens, 'trecho concluído', 'trechos concluídos')}
                   </span>
                 </>
               ) : (
-                <span className="text-xs">Sem item medido por extensão</span>
+                <span className="text-xs">Sem trecho programado</span>
               )}
             </Indicador>
             <Indicador
@@ -553,6 +571,7 @@ export function ProgramacaoSemanal(): ReactNode {
                 futura={futura}
                 editavel={editavel}
                 motivoTravado={motivoTravado}
+                organograma={organograma}
                 aoNovo={(frente) => setDialogo({ tipo: 'item', item: null, frente })}
                 aoEditar={(item) => setDialogo({ tipo: 'item', item })}
                 aoExcluir={(i) => void excluirItem(i)}
@@ -594,9 +613,10 @@ export function ProgramacaoSemanal(): ReactNode {
       {verItem ? (
         <LancamentosDoItemPainel
           item={itens.find((i) => i.id === verItem.id) ?? verItem}
-          lancamentos={lancs.data ?? []}
+          lancamentos={lancamentosDaSemana}
           consulta={lancs}
           locais={locais}
+          podeReabrir={podePlanejar}
           onClose={() => setVerItem(null)}
         />
       ) : null}

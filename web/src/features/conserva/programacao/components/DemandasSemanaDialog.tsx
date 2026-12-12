@@ -20,12 +20,15 @@ import { EstadoConsulta } from '@/components/ui/estado'
 import { Select } from '@/components/ui/select'
 import { kmDoItem } from '@/features/conserva/demandas/resposta'
 import { prazoBR } from '@/features/conserva/demandas/prazo'
+import { cn } from '@/lib/utils'
 import { contar } from '@/lib/rotulos'
 import type { DemandaItemVista } from '@/types/demandas'
 import { useSalvarProgramacao } from '../hooks'
 import {
   demandasDaSemana,
   entradaDaDemanda,
+  servicoDaDemandaNaFrente,
+  servicosDaFrente,
   rotuloDemanda,
   rotuloEquipe,
   temOrganograma,
@@ -74,6 +77,16 @@ export function DemandasSemanaDialog({
       ? (equipesOrg.find((q) => q.id === equipeDe(d))?.frente_id ?? '')
       : (frente[d.id] ??
         (d.frente_id && frentesAtivas.some((f) => f.id === d.frente_id) ? d.frente_id : ''))
+  // o serviço do item: o da demanda quando é do tipo da equipe; se não, o planejador escolhe
+  const [servico, setServico] = useState<Record<string, string>>({})
+  const temServicos = (cad.servicos?.length ?? 0) > 0
+  const servicoDe = (d: DemandaItemVista): string => {
+    const fr = frenteDe(d)
+    const escolhido = servico[d.id]
+    if (escolhido != null && servicosDaFrente(fr, cad).some((o) => o.id === escolhido))
+      return escolhido
+    return servicoDaDemandaNaFrente(d, fr, cad)
+  }
   const podem = lista.filter((x) => !x.bloqueio)
   const sel = marcadas ?? new Set(podem.filter((x) => frenteDe(x.item)).map((x) => x.item.id))
   const marcar = (id: string): void =>
@@ -84,6 +97,10 @@ export function DemandasSemanaDialog({
       return n
     })
   const semFrente = podem.filter((x) => sel.has(x.item.id) && !frenteDe(x.item))
+  // no organograma o item da programação pede o serviço (o avanço do trecho é pela quantidade dele)
+  const semServico = org
+    ? podem.filter((x) => sel.has(x.item.id) && frenteDe(x.item) && !servicoDe(x.item))
+    : []
 
   const programar = async (): Promise<void> => {
     setErro(null)
@@ -93,10 +110,20 @@ export function DemandasSemanaDialog({
       )
       return
     }
+    if (semServico.length) {
+      setErro(`Escolha o serviço de ${semServico.map((x) => rotuloDemanda(x.item)).join(', ')}.`)
+      return
+    }
     const itens = podem
       .filter((x) => sel.has(x.item.id))
       .map((x) =>
-        entradaDaDemanda(x.item, frenteDe(x.item), cad.locais, org ? equipeDe(x.item) : undefined)
+        entradaDaDemanda(
+          x.item,
+          frenteDe(x.item),
+          cad.locais,
+          org ? equipeDe(x.item) : undefined,
+          servicoDe(x.item) || undefined
+        )
       )
     if (!itens.length) return
     try {
@@ -136,7 +163,10 @@ export function DemandasSemanaDialog({
               role="region"
               aria-label="Demandas pendentes da semana"
             >
-              <table className="w-full min-w-[760px] text-sm" data-sem-ajuste>
+              <table
+                className={cn('w-full text-sm', temServicos ? 'min-w-[980px]' : 'min-w-[760px]')}
+                data-sem-ajuste
+              >
                 <thead className="border-b border-border bg-bg-elevated">
                   <tr className="text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim">
                     <th className="w-9 px-2 py-1.5" aria-label="Programar" />
@@ -145,6 +175,7 @@ export function DemandasSemanaDialog({
                     <th className={CAB}>O quê</th>
                     <th className={CAB}>Prazo</th>
                     <th className={CAB}>{org ? 'Equipe' : 'Frente'}</th>
+                    {temServicos ? <th className={CAB}>Serviço</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -224,6 +255,37 @@ export function DemandasSemanaDialog({
                             </Select>
                           )}
                         </td>
+                        {temServicos ? (
+                          <td className="px-2 py-1.5">
+                            <Select
+                              aria-label={`Serviço de ${rot}`}
+                              value={servicoDe(d)}
+                              disabled={!!bloqueio || !frenteDe(d)}
+                              title={
+                                bloqueio ??
+                                (frenteDe(d)
+                                  ? undefined
+                                  : `Escolha a ${org ? 'equipe' : 'frente'} antes`)
+                              }
+                              aria-invalid={
+                                org && sel.has(d.id) && !!frenteDe(d) && !servicoDe(d)
+                                  ? true
+                                  : undefined
+                              }
+                              onChange={(e) =>
+                                setServico((m) => ({ ...m, [d.id]: e.target.value }))
+                              }
+                              className="h-7 min-w-[13rem]"
+                            >
+                              <option value="">{org ? 'Escolha o serviço' : 'Sem serviço'}</option>
+                              {servicosDaFrente(frenteDe(d), cad).map((o) => (
+                                <option key={o.id} value={o.id}>
+                                  {o.rotulo}
+                                </option>
+                              ))}
+                            </Select>
+                          </td>
+                        ) : null}
                       </tr>
                     )
                   })}

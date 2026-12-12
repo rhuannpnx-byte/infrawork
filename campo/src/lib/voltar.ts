@@ -24,6 +24,20 @@ export function useVoltar(destino: string): () => void {
 }
 
 /**
+ * A seta "Voltar" de uma tela que mais de uma tela abre (a tarefa da demanda, aberta pela lista de demandas ou pelo
+ * trecho programado que a atende): volta para a tela de onde veio, seja a tela-mãe ou uma das `outras`. Sem origem
+ * conhecida (endereço aberto direto, app reaberto), vai para a tela-mãe no lugar da atual.
+ */
+export function useVoltarParaOrigem(destino: string, outras: readonly string[]): () => void {
+  const navigate = useNavigate()
+  const origem = useOrigem()
+  return () =>
+    origem != null && (origem === destino || outras.includes(origem))
+      ? navigate(-1)
+      : navigate(destino, { replace: true })
+}
+
+/**
  * "Voltar ao início" de uma tela aberta por outra que veio da entrada do app. Com a pilha conhecida, volta as duas
  * no histórico e não sobra tela para o voltar do aparelho; sem isso, a entrada entra no lugar da tela atual.
  */

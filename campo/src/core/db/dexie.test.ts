@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** O banco como cada versão anterior do app deixou no aparelho. */
-function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10): Dexie {
+function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11): Dexie {
   const antigo = new Dexie('infrawork_campo')
   antigo.version(1).stores({
     cat_obra: '&id, codigo',
@@ -46,6 +46,7 @@ function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10): Dexie {
   if (ate >= 9) antigo.version(9).stores({ cat_estoque: '&obraId' })
   // a versão do painel do serviço, retirada: as séries dos serviços por obra
   if (ate >= 10) antigo.version(10).stores({ cat_painel_series: '&obraId' })
+  if (ate >= 11) antigo.version(11).stores({ cat_painel_series: null })
   return antigo
 }
 
@@ -61,7 +62,9 @@ const TABELAS_DOS_PACOTES = ['pacote_siga', 'pacote_estado']
 const TABELAS_DAS_DEMANDAS = ['cat_demandas', 'cat_demanda_foto', 'out_demanda']
 const TABELAS_DA_PROGRAMACAO = ['cat_programacao']
 const TABELAS_DO_ESTOQUE = ['cat_estoque']
-const VERSAO_ATUAL = 11
+/** a fila do "concluir" do trecho programado (v12) */
+const TABELAS_DA_TAREFA = ['out_programacao']
+const VERSAO_ATUAL = 12
 
 describe('banco local: migrações', () => {
   it('quem tinha a versão 2 mantém as filas e ganha as tabelas do Carreteiro, da Parte Diária e dos pacotes', async () => {
@@ -113,6 +116,7 @@ describe('banco local: migrações', () => {
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
         ...TABELAS_DO_ESTOQUE,
+        ...TABELAS_DA_TAREFA,
       ].sort(),
     )
     expect(await db.out_carreteiro_siga.count()).toBe(0)
@@ -216,6 +220,7 @@ describe('banco local: migrações', () => {
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
         ...TABELAS_DO_ESTOQUE,
+        ...TABELAS_DA_TAREFA,
       ].sort(),
     )
     // nascem vazias e aceitam gravação pela chave composta (obra, módulo, parte)
@@ -292,7 +297,14 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, 'cat_eixo', ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE].sort(),
+      [
+        ...tabelasAntigas,
+        'cat_eixo',
+        ...TABELAS_DAS_DEMANDAS,
+        ...TABELAS_DA_PROGRAMACAO,
+        ...TABELAS_DO_ESTOQUE,
+        ...TABELAS_DA_TAREFA,
+      ].sort(),
     )
     // a fila de produção inteira, com a situação de cada lançamento, e consultável pelos índices do envio
     expect((await db.out_producao.get('p-pendente'))?.quantidade).toBe(12.5)
@@ -344,7 +356,13 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, ...TABELAS_DAS_DEMANDAS, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE].sort(),
+      [
+        ...tabelasAntigas,
+        ...TABELAS_DAS_DEMANDAS,
+        ...TABELAS_DA_PROGRAMACAO,
+        ...TABELAS_DO_ESTOQUE,
+        ...TABELAS_DA_TAREFA,
+      ].sort(),
     )
     // as filas inteiras, consultáveis pelos índices do envio
     expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
@@ -411,7 +429,12 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, ...TABELAS_DA_PROGRAMACAO, ...TABELAS_DO_ESTOQUE].sort(),
+      [
+        ...tabelasAntigas,
+        ...TABELAS_DA_PROGRAMACAO,
+        ...TABELAS_DO_ESTOQUE,
+        ...TABELAS_DA_TAREFA,
+      ].sort(),
     )
     // a fila de produção inteira, com a situação de cada lançamento, e consultável pelos índices do envio e da semana
     expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(2)
@@ -458,7 +481,9 @@ describe('banco local: migrações', () => {
     const { db } = await import('./dexie')
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
-    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, ...TABELAS_DO_ESTOQUE].sort())
+    expect(db.tables.map((t) => t.name).sort()).toEqual(
+      [...tabelasAntigas, ...TABELAS_DO_ESTOQUE, ...TABELAS_DA_TAREFA].sort(),
+    )
     expect(await db.out_producao.where('syncStatus').equals('PENDING').count()).toBe(1)
     expect(await db.out_foto.where('producaoId').equals('p1').count()).toBe(1)
     expect(await db.out_demanda.where('syncStatus').equals('PENDING').count()).toBe(1)
@@ -483,10 +508,106 @@ describe('banco local: migrações', () => {
     const { db } = await import('./dexie')
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
-    expect(db.tables.map((t) => t.name).sort()).toEqual(tabelasAntigas.filter((n) => n !== 'cat_painel_series').sort())
+    expect(db.tables.map((t) => t.name).sort()).toEqual(
+      [...tabelasAntigas.filter((n) => n !== 'cat_painel_series'), ...TABELAS_DA_TAREFA].sort(),
+    )
     expect(db.backendDB().objectStoreNames.contains('cat_painel_series')).toBe(false)
     expect(await db.out_producao.where('syncStatus').equals('PENDING').count()).toBe(1)
     expect((await db.cat_painel.get('o1'))?.versao).toBe('v-painel')
     expect((await db.cat_estoque.get('o1'))?.fetchedAt).toBe(5)
+  })
+  it('quem tinha a versão 11 sobe para a atual sem perder nenhuma fila e ganha o trecho programado no lançamento e na foto', async () => {
+    const antigo = bancoAntigo(11)
+    await antigo.open()
+    expect(antigo.verno).toBe(11)
+    await antigo.table('out_producao').bulkPut([
+      {
+        id: 'p-pendente',
+        syncStatus: 'PENDING',
+        obraId: 'o1',
+        dt: '2026-12-10',
+        capturedAt: 'x',
+        quantidade: 0.6,
+      },
+      {
+        id: 'p-enviada',
+        syncStatus: 'SYNCED',
+        obraId: 'o1',
+        dt: '2026-12-09',
+        capturedAt: 'w',
+        quantidade: 0.9,
+      },
+    ])
+    await antigo.table('out_foto').bulkPut([
+      {
+        id: 'f-demanda',
+        syncStatus: 'PENDING',
+        obraId: 'o1',
+        capturedAt: 'x',
+        producaoId: null,
+        demandaItemId: 'i1',
+        fileData: new Uint8Array([1, 2, 3]).buffer,
+      },
+      {
+        id: 'f-producao',
+        syncStatus: 'FAILED',
+        obraId: 'o1',
+        capturedAt: 'y',
+        producaoId: 'p-pendente',
+      },
+    ])
+    await antigo
+      .table('out_demanda')
+      .put({ id: 'a1', syncStatus: 'PENDING', obraId: 'o1', itemId: 'i1', capturedAt: 'x' })
+    await antigo
+      .table('cat_programacao')
+      .put({ obraId: 'o1', versao: 'v-prog', semanas: [], geradoEm: null, fetchedAt: 3 })
+    const tabelasAntigas = antigo.tables.map((t) => t.name)
+    antigo.close()
+
+    const { db } = await import('./dexie')
+    await db.open()
+    expect(db.verno).toBe(VERSAO_ATUAL)
+    expect(db.tables.map((t) => t.name).sort()).toEqual(
+      [...tabelasAntigas, ...TABELAS_DA_TAREFA].sort(),
+    )
+    // as filas inteiras, pelos índices de antes
+    expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
+    expect(
+      await db.out_producao
+        .where('[obraId+dt]')
+        .between(['o1', '2026-12-07'], ['o1', '2026-12-13'], true, true)
+        .count(),
+    ).toBe(2)
+    expect((await db.out_producao.get('p-pendente'))?.quantidade).toBe(0.6)
+    expect(await db.out_foto.where('demandaItemId').equals('i1').count()).toBe(1)
+    expect((await db.out_foto.get('f-demanda'))?.fileData?.byteLength).toBe(3)
+    expect(await db.out_foto.where('producaoId').equals('p-pendente').count()).toBe(1)
+    expect(await db.out_demanda.where('itemId').equals('i1').count()).toBe(1)
+    expect((await db.cat_programacao.get('o1'))?.versao).toBe('v-prog')
+    // o que já estava na fila não é de trecho nenhum; o lançamento e a foto novos são achados pelo trecho
+    expect(await db.out_producao.where('programacaoItemId').equals('t1').count()).toBe(0)
+    await db.out_producao.update('p-pendente', { programacaoItemId: 't1' })
+    expect(
+      (await db.out_producao.where('programacaoItemId').equals('t1').primaryKeys()) as string[],
+    ).toEqual(['p-pendente'])
+    await db.out_foto.update('f-producao', { programacaoItemId: 't1' })
+    expect(await db.out_foto.where('programacaoItemId').equals('t1').count()).toBe(1)
+    // a fila do "concluir" nasce vazia e é lida pela situação, pela obra e pelo trecho
+    expect(await db.out_programacao.count()).toBe(0)
+    await db.out_programacao.put({
+      id: 'c1',
+      obraId: 'o1',
+      itemId: 't1',
+      concluidoEm: '2026-12-10T15:00:00.000Z',
+      rotulo: 'Roçada manual',
+      texto: null,
+      capturedAt: '2026-12-10T15:00:00.000Z',
+      cadastradorNome: 'Equipe',
+      syncStatus: 'PENDING',
+    })
+    expect(await db.out_programacao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
+    expect(await db.out_programacao.where('itemId').equals('t1').count()).toBe(1)
+    expect(await db.out_programacao.where('obraId').equals('o1').count()).toBe(1)
   })
 })

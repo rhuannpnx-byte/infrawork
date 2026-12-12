@@ -12,6 +12,7 @@ import {
   kmTexto,
   lancamentoNoItem,
   pontoDePartida,
+  prazoDoTrecho,
   programadoHoje,
   resumoDaSemana,
   resumoTexto,
@@ -129,6 +130,35 @@ describe('os textos do item', () => {
     expect(programadoHoje(item({ dias: [2, 4] }), s, '2026-12-02')).toBe(false)
     expect(programadoHoje(item({ dias: [] }), s, '2026-12-06')).toBe(true)
     expect(programadoHoje(item({ dias: [] }), { inicio: '2026-12-07' }, '2026-12-01')).toBe(false)
+  })
+
+  it('até quando o trecho está programado: o último dia do item na semana', () => {
+    const s = { inicio: '2026-11-30' }
+    // seg a sex, visto na terça: até sexta
+    expect(prazoDoTrecho(item({ dias: [1, 2, 3, 4, 5] }), s, '2026-12-01')).toEqual({
+      texto: 'até sexta',
+      tom: 'normal',
+    })
+    // no último dia
+    expect(prazoDoTrecho(item({ dias: [1, 2, 3, 4, 5] }), s, '2026-12-04')).toEqual({
+      texto: 'até hoje',
+      tom: 'hoje',
+    })
+    // depois dele
+    expect(prazoDoTrecho(item({ dias: [2, 4] }), s, '2026-12-05')).toEqual({
+      texto: 'era até quinta',
+      tom: 'passou',
+    })
+    // sem dias = a semana toda
+    expect(prazoDoTrecho(item({ dias: [] }), s, '2026-12-01')).toEqual({
+      texto: 'até domingo',
+      tom: 'normal',
+    })
+    // a semana que ainda não começou vai com a data
+    expect(prazoDoTrecho(item({ dias: [3] }), { inicio: '2026-12-07' }, '2026-12-01')).toEqual({
+      texto: 'até quarta, 09/12',
+      tom: 'normal',
+    })
   })
 
   it('o km de → até na ordem do trabalho, o ponto e a área', () => {

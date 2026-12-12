@@ -81,6 +81,11 @@ const dem = (x: Partial<DemandaPainel> = {}): DemandaPainel => ({
 describe('programação: cada semana medida sozinha', () => {
   it('extensão conta a fração feita (até 100%); contagem conta se teve lançamento', () => {
     expect(cumprimentoDoItem(item({ percentual_executado: 40 }))).toBe(0.4)
+    // com o avanço do banco (quantidade lançada sobre a prevista), é ele que vale
+    expect(cumprimentoDoItem(item({ percentual_executado: 40, avanco_percentual: 75 }))).toBe(0.75)
+    expect(
+      cumprimentoDoItem(item({ medida: 'contagem', lancamentos: 0, avanco_percentual: 100 }))
+    ).toBe(1)
     expect(cumprimentoDoItem(item({ percentual_executado: 130 }))).toBe(1)
     expect(
       cumprimentoDoItem(item({ medida: 'contagem', extensao_programada_m: null, lancamentos: 2 }))

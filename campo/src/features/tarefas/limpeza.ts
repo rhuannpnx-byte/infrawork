@@ -54,6 +54,61 @@ export async function limparEnviadosDasTarefas(
 }
 
 /**
+ * Na obra montada pelo organograma, o trecho programado que saiu da lista (concluído, ou tirado pelo escritório) leva
+ * junto o que o aparelho guardava dele: o "concluir" enviado e as fotos enviadas. Sai só o que é de antes de hoje,
+ * depois que a programação guardada já foi conferida de novo com o servidor. O trecho que ainda tem algo esperando a
+ * internet fica inteiro. A conclusão recusada de um trecho que não está mais na lista também sai: não há mais onde
+ * corrigir. Nas outras obras não mexe em nada.
+ */
+export async function limparEnviadosDosTrechos(
+  obraId: string,
+  agora: Date = new Date(),
+): Promise<{ registros: number; fotos: number }> {
+  const nada = { registros: 0, fotos: 0 }
+  const [catalogo, guardada] = await Promise.all([
+    db.cat_catalogo.get(obraId),
+    db.cat_programacao.get(obraId),
+  ])
+  if (!obraComOrganograma(catalogo) || !guardada || guardada.semSuporte) return nada
+
+  const naLista = new Set(guardada.semanas.flatMap((s) => s.itens.map((i) => i.id)))
+  const hoje = inicioDoDia(agora)
+  const registros = await db.out_programacao.where('obraId').equals(obraId).toArray()
+  const fotos = await db.out_foto
+    .where('obraId')
+    .equals(obraId)
+    .filter((f) => !!f.programacaoItemId)
+    .toArray()
+  const naFila = (s: string) => s === 'PENDING' || s === 'SYNCING' || s === 'FAILED'
+  const comPendencia = new Set<string>()
+  for (const r of registros) if (naFila(r.syncStatus)) comPendencia.add(r.itemId)
+  for (const f of fotos) if (f.syncStatus !== 'SYNCED') comPendencia.add(f.programacaoItemId!)
+  const encerrado = (itemId: string) => !naLista.has(itemId) && !comPendencia.has(itemId)
+
+  const registrosQueSaem = [
+    ...enviadosQuePodemSair(
+      registros.filter((r) => encerrado(r.itemId)),
+      hoje,
+      guardada.fetchedAt,
+    ),
+    ...registros.filter(
+      (r) => r.syncStatus === 'REJEITADA' && encerrado(r.itemId) && r.capturedAt < hoje,
+    ),
+  ]
+  const fotosQueSaem = enviadosQuePodemSair(
+    fotos.filter((f) => encerrado(f.programacaoItemId!)),
+    hoje,
+    guardada.fetchedAt,
+  )
+  if (!registrosQueSaem.length && !fotosQueSaem.length) return nada
+  await db.transaction('rw', db.out_programacao, db.out_foto, async () => {
+    await db.out_programacao.bulkDelete(registrosQueSaem.map((r) => r.id))
+    await db.out_foto.bulkDelete(fotosQueSaem.map((f) => f.id))
+  })
+  return { registros: registrosQueSaem.length, fotos: fotosQueSaem.length }
+}
+
+/**
  * Na obra montada pelo organograma, o lançamento de produção enviado não fica em lista nenhuma do app, e sai do
  * aparelho depois de 14 dias (até lá, a programação da semana e o aviso de lançamento repetido leem dele). Sai junto a
  * foto dele que também já subiu. Não sai o lançamento que ainda segura alguma coisa: uma foto por enviar, ou a ligação

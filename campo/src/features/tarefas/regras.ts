@@ -163,6 +163,74 @@ export function totalLancado(linhas: Pick<LinhaDeProducao, 'quantidade' | 'envio
 /** Quantas linhas cabem no passo sem a tela rolar; acima disso, o passo mostra o resumo e a última. */
 export const LINHAS_NO_PASSO = 3
 
+// ─── o trecho programado ──────────────────────────────────────────────────────
+
+/** O que o servidor diz do trecho programado, para o avanço. */
+export interface TrechoMedido {
+  /** na unidade do serviço; null = o escritório não informou */
+  quantidade_prevista?: number | null
+  /** o que o servidor já conta como lançado no trecho */
+  quantidade_executada?: number | null
+  servico?: { unidade: string | null } | null
+  /** os lançamentos ligados ao trecho que o servidor já tem */
+  producoes?: { id: string; app_uuid: string | null }[]
+}
+
+export interface AvancoDoTrecho {
+  /** null = o trecho não tem quantidade prevista (contagem, volume, serviço sem cadastro) */
+  previsto: number | null
+  executado: number
+  unidade: string | null
+  /** 0 a 100; null sem a prevista */
+  percentual: number | null
+}
+
+/**
+ * O avanço do trecho pela quantidade: o que o servidor já conta mais o que este aparelho lançou e o servidor ainda não
+ * devolveu (o que está na fila, ou subiu depois da última leitura da programação). O recusado não conta. Assim a barra
+ * anda na hora em que a equipe salva, com ou sem internet.
+ */
+export function avancoDoTrecho(
+  trecho: TrechoMedido,
+  linhas: readonly Pick<LinhaDeProducao, 'id' | 'quantidade' | 'envio'>[],
+): AvancoDoTrecho {
+  const noServidor = new Set((trecho.producoes ?? []).map((p) => p.app_uuid ?? p.id))
+  const doAparelho = linhas
+    .filter((l) => !noServidor.has(l.id) && l.envio !== 'recusado')
+    .reduce((s, l) => s + (l.quantidade ?? 0), 0)
+  const executado = Math.round(((trecho.quantidade_executada ?? 0) + doAparelho) * 10_000) / 10_000
+  const previsto =
+    trecho.quantidade_prevista != null && trecho.quantidade_prevista > 0
+      ? trecho.quantidade_prevista
+      : null
+  return {
+    previsto,
+    executado,
+    unidade: trecho.servico?.unidade ?? null,
+    percentual: previsto != null ? Math.max(0, Math.min(100, (executado / previsto) * 100)) : null,
+  }
+}
+
+/** O "concluir" de um trecho gravado no aparelho, para saber o que sai da lista. */
+export interface TrechoConcluidoNoAparelho {
+  itemId: string
+  syncStatus: 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
+}
+
+/**
+ * Os trechos que ainda estão por fazer: os que o servidor não deu como concluídos e que a equipe não concluiu neste
+ * aparelho (a conclusão que o servidor recusou não conta: o trecho volta para a lista).
+ */
+export function trechosPorFazer<T extends { id: string; concluido?: boolean }>(
+  itens: readonly T[],
+  concluidos: readonly TrechoConcluidoNoAparelho[],
+): T[] {
+  const feitos = new Set(
+    concluidos.filter((c) => c.syncStatus !== 'REJEITADA').map((c) => c.itemId),
+  )
+  return itens.filter((i) => !i.concluido && !feitos.has(i.id))
+}
+
 // ─── o que já saiu da lista ───────────────────────────────────────────────────
 
 /** Um "concluir" gravado no aparelho. */

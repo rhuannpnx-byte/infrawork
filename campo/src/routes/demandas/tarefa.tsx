@@ -54,7 +54,7 @@ import { paraProducao, producaoLancadaFora } from '@/lib/equipes'
 import { kmParaLer } from '@/lib/estaca'
 import { nomeDoLado, nomeNaFrente, servicosLancaveis } from '@/lib/frentes'
 import { linkDoMapa } from '@/lib/mapa'
-import { useVoltar, type Origem } from '@/lib/voltar'
+import { useOrigem, useVoltarParaOrigem, type Origem } from '@/lib/voltar'
 import type { LadoChave, LocalDto, ServicoDto } from '@/types/dtos'
 import type { DemandaItemDto } from '@/types/demandas'
 
@@ -94,7 +94,9 @@ export function TarefaDaDemandaRoute() {
   const agora = useAgora()
   const { online } = useSyncStatus()
   useRenovarDemandas(obraId)
-  const voltar = useVoltar('/demandas')
+  // a tarefa aberta pelo trecho programado que a atende volta para a programação; as outras, para as demandas
+  const voltar = useVoltarParaOrigem('/demandas', ['/programacao'])
+  const voltarRotulo = useOrigem() === '/programacao' ? 'Voltar para a programação' : 'Voltar para as demandas'
   const faltaId = useId()
   const [folha, setFolha] = useState<Folha>(null)
   const [concluida, setConcluida] = useState<Concluida | null>(null)
@@ -131,7 +133,7 @@ export function TarefaDaDemandaRoute() {
           carregarArquivos={() => arquivosDaCorrecao(fechada.item)}
           onSemCompartilhar={() => setFolha({ tipo: 'compartilhar' })}
           onVoltar={voltar}
-          voltarRotulo="Voltar para as demandas"
+          voltarRotulo={voltarRotulo}
           onFechar={voltar}
         />
         {folha?.tipo === 'compartilhar' && (
@@ -165,7 +167,7 @@ export function TarefaDaDemandaRoute() {
             <RecusaDemanda key={r.id} registro={r} />
           ))}
           <Button variant="outline" className="w-full" onClick={voltar}>
-            Voltar para as demandas
+            {voltarRotulo}
           </Button>
         </div>
       </main>
@@ -304,7 +306,7 @@ export function TarefaDaDemandaRoute() {
         rodape={
           cancelado ? (
             <Button variant="outline" size="lg" className="w-full" onClick={voltar}>
-              Voltar para as demandas
+              {voltarRotulo}
             </Button>
           ) : (
             <>

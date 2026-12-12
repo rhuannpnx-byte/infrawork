@@ -380,6 +380,14 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'interna: os trechos que o item da programação não executou, por lado (usada por programacao_absorver)',
   programacao_absorver:
     'PENDENTE da atualização do MCP desta rodada (rotinas por equipe): vai para a ferramenta da programação',
+  fn_programacao_item_previsto:
+    'interna: a quantidade prevista do item da programação (extensão × lados, ou a área cadastrada em Locais e serviços); usada pelo gatilho do item e por programacao_item_prever',
+  programacao_item_prever:
+    'PENDENTE da atualização do MCP desta rodada (programação com serviço e quantidade): a prévia da quantidade prevista vai para a ferramenta da programação',
+  programacao_item_reabrir:
+    'PENDENTE da atualização do MCP desta rodada (programação com serviço e quantidade): desfazer o "concluído" da equipe vai para a ferramenta da programação',
+  campo_sync_programacao:
+    'API do app de campo: a equipe conclui o trecho programado pelo app (idempotente); a IA não conclui pela equipe',
   diario_administracao_salvar:
     'PENDENTE da atualização do MCP desta rodada (composição do diário): vai para a ferramenta do diário'
 }

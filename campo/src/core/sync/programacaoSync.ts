@@ -2,6 +2,7 @@ import { db } from '@/core/db/dexie'
 import { catalogEndpoints } from '@/core/api/endpoints'
 import { ApiError } from '@/core/api/fetchClient'
 import { sessionStore } from '@/core/auth/SessionStore'
+import { limparEnviadosDosTrechos } from '@/features/tarefas/limpeza'
 
 /**
  * A programação semanal de cada obra no aparelho (`cat_programacao`): a semana atual e a próxima, com o executado de
@@ -24,7 +25,15 @@ const rodando = new Map<string, Promise<boolean>>()
 export function sincronizarProgramacao(obraId: string): Promise<boolean> {
   const atual = rodando.get(obraId)
   if (atual) return atual
-  const p = conferir(obraId).finally(() => rodando.delete(obraId))
+  const p = conferir(obraId)
+    .then(async (mudou) => {
+      // o trecho que saiu da lista leva junto o que o aparelho guardava dele (obra montada pelo organograma)
+      await limparEnviadosDosTrechos(obraId).catch((e) =>
+        console.warn('[programação] limpeza dos enviados:', e),
+      )
+      return mudou
+    })
+    .finally(() => rodando.delete(obraId))
   rodando.set(obraId, p)
   return p
 }

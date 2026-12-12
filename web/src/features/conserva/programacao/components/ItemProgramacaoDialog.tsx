@@ -1,8 +1,10 @@
 /**
  * Novo item da programação ou edição de um item: frente, executor coerente com a frente (equipamento ou equipe; vazio
  * = a frente toda; no organograma, a equipe, de onde sai o tipo, e o equipamento dela, opcional), o item de demanda que ele atende (preenche local, km e lado), local, lados com os nomes do local,
- * km de/até na numeração do local e na ordem do trabalho, dias, área, interdição e observação. Grava por
- * `programacao_salvar` (a semana é criada no primeiro item).
+ * km de/até na numeração do local e na ordem do trabalho, dias, área, interdição e observação. O serviço é um dos do
+ * pacote do tipo da equipe (obrigatório no organograma) e a quantidade prevista vem calculada pelo banco (a prévia de
+ * `programacao_item_prever`) ou é digitada; "Recalcular" volta à calculada. Grava por `programacao_salvar` (a semana é
+ * criada no primeiro item).
  */
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -21,13 +23,16 @@ import { Input } from '@/components/ui/input'
 import { ListaPesquisavel } from '@/components/ui/lista-pesquisavel'
 import { Select } from '@/components/ui/select'
 import { kmDoItem } from '@/features/conserva/demandas/resposta'
+import { numeroParaCampo } from '@/lib/mascara/numero'
 import { prazoBR } from '@/features/conserva/demandas/prazo'
 import { ROTULO_DIA_SEMANA_CURTO, rotuloDemandaItemSituacao, rotuloLado } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { DIAS_SEMANA, type DiaSemana, type ProgramacaoItemExecucao } from '@/types/programacao'
 import type { DemandaItemVista } from '@/types/demandas'
-import { useSalvarProgramacao } from '../hooks'
+import { usePreviaQuantidade, useSalvarProgramacao } from '../hooks'
+import { quantidadeTexto } from '../execucao'
 import {
+  entradaDaPrevia,
   entradaDoItem,
   errosDoItem,
   faixaDoLocal,
@@ -36,8 +41,11 @@ import {
   formDoItem,
   formVazio,
   ladosDoLocal,
+  quantidadeDigitada,
   rotuloDemanda,
   rotuloEquipe,
+  servicoNaFrente,
+  servicosDaFrente,
   temOrganograma,
   type Cadastro,
   type ItemForm
@@ -77,6 +85,8 @@ export function ItemProgramacaoDialog({
   )
   const [tentou, setTentou] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  // o campo da quantidade fica vazio enquanto se apaga para digitar outra (ao sair, volta a calculada)
+  const [apagandoQtd, setApagandoQtd] = useState(false)
   const ocupado = salvar.isPending
 
   const frente = cad.frentes.find((x) => x.id === f.frente_id) ?? null
@@ -106,6 +116,30 @@ export function ItemProgramacaoDialog({
       : cad.equipes
           .filter((x) => x.ativo !== false || x.id === original?.executor_id)
           .map((x) => ({ id: x.id, nome: x.nome }))
+  // serviço e quantidade prevista
+  const servicos = servicosDaFrente(f.frente_id, cad)
+  const servico = servicos.find((x) => x.id === f.servico_id) ?? null
+  const previaEntrada = useMemo(
+    () => entradaDaPrevia(f, cad),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só o que entra na prévia
+    [f.servico_id, f.trecho_id, f.km_ini, f.km_fim, f.lados, cad]
+  )
+  const previa = usePreviaQuantidade(obraId, previaEntrada)
+  const calculada = previaEntrada ? (previa.data?.quantidade ?? null) : null
+  const digitada = quantidadeDigitada(f)
+  const unidade = servico?.unidade ?? null
+  const dicaQtd = !f.servico_id
+    ? 'Escolha o serviço: a quantidade é na unidade dele.'
+    : digitada
+      ? `Digitada.${calculada != null ? ` O sistema calcula ${quantidadeTexto(calculada, unidade)}.` : ''}`
+      : calculada != null
+        ? /^(m|km)$/i.test(unidade ?? '')
+          ? 'Calculada: a extensão do trecho × os lados.'
+          : 'Calculada pelas quantidades do local (Locais e serviços).'
+        : previaEntrada && previa.isLoading
+          ? 'Calculando…'
+          : 'Sem cálculo para este serviço e trecho: digite, ou o avanço fica pelos lançamentos.'
+
   const opcoesDemanda = useMemo(() => {
     const ops = demandas.map((d) => {
       const k = kmDoItem(d, cad.locais)
@@ -203,7 +237,8 @@ export function ItemProgramacaoDialog({
                       const nova = cad.frentes.find((x) => x.id === e.target.value)
                       mudar({
                         frente_id: e.target.value,
-                        executor_id: nova?.executor === 'equipe' ? f.equipe_id : ''
+                        executor_id: nova?.executor === 'equipe' ? f.equipe_id : '',
+                        servico_id: servicoNaFrente(f.servico_id, e.target.value, cad)
                       })
                     }}
                   >
@@ -255,7 +290,8 @@ export function ItemProgramacaoDialog({
                     const nova = cad.frentes.find((x) => x.id === e.target.value)
                     mudar({
                       frente_id: e.target.value,
-                      executor_id: nova?.executor === frente?.executor ? f.executor_id : ''
+                      executor_id: nova?.executor === frente?.executor ? f.executor_id : '',
+                      servico_id: servicoNaFrente(f.servico_id, e.target.value, cad)
                     })
                   }}
                 >
@@ -301,6 +337,48 @@ export function ItemProgramacaoDialog({
               </Campo>
             </div>
           )}
+
+          <Campo
+            rotulo="Serviço"
+            obrigatorio={org}
+            erro={erros.servico_id}
+            dica={
+              !frente
+                ? org
+                  ? 'Escolha a equipe: os serviços são os do tipo dela.'
+                  : 'Escolha a frente: os serviços são os dela.'
+                : servicos.length === 0
+                  ? 'A obra não tem serviço lançável: cadastre em Planejamento › Locais e serviços.'
+                  : 'O que a equipe lança no trecho. O avanço é medido pela quantidade dele.'
+            }
+          >
+            <Select
+              value={f.servico_id}
+              disabled={!frente || servicos.length === 0}
+              title={
+                !frente
+                  ? org
+                    ? 'Escolha a equipe antes'
+                    : 'Escolha a frente antes'
+                  : servicos.length === 0
+                    ? 'A obra não tem serviço lançável'
+                    : undefined
+              }
+              onChange={(e) => mudar({ servico_id: e.target.value })}
+            >
+              <option value="">{org ? 'Escolha o serviço' : 'Sem serviço'}</option>
+              {servicos.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.rotulo}
+                </option>
+              ))}
+              {f.servico_id && !servico ? (
+                <option value={f.servico_id}>
+                  {item?.servico_nome ?? 'Serviço'} (fora do tipo)
+                </option>
+              ) : null}
+            </Select>
+          </Campo>
 
           <Campo
             rotulo="Demanda que o item atende"
@@ -434,6 +512,41 @@ export function ItemProgramacaoDialog({
               </span>
             ) : null}
           </fieldset>
+
+          <div className="flex flex-wrap items-start gap-2">
+            <Campo
+              rotulo={`Quantidade prevista${unidade ? ` (${unidade})` : ''}`}
+              erro={erros.qtd_prevista}
+              dica={dicaQtd}
+              className="min-w-[14rem] flex-1 sm:max-w-[22rem]"
+            >
+              <Input
+                mascara="decimal"
+                casas={3}
+                value={digitada ? f.qtd_prevista : apagandoQtd ? '' : numeroParaCampo(calculada, 3)}
+                disabled={!f.servico_id}
+                title={f.servico_id ? undefined : 'Escolha o serviço antes'}
+                onChange={(e) => {
+                  const t = e.target.value
+                  setApagandoQtd(t.trim() === '')
+                  mudar({ qtd_prevista: t, qtd_manual: t.trim() !== '' })
+                }}
+                onBlur={() => setApagandoQtd(false)}
+                className="text-right tabular"
+              />
+            </Campo>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="mt-6"
+              disabled={!digitada}
+              title={digitada ? undefined : 'A quantidade já é a calculada pelo sistema'}
+              onClick={() => mudar({ qtd_prevista: '', qtd_manual: false })}
+            >
+              Recalcular
+            </Button>
+          </div>
 
           <fieldset className="space-y-1">
             <legend className={cabGrupo}>Dias</legend>

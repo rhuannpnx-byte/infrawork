@@ -271,6 +271,8 @@ export interface ProducaoRegistroDto {
   material_qtd: number | null
   /** só quando o serviço tem forma de medir ou o lançamento tem frente/equipamento */
   medida?: MedidaDto
+  /** o trecho programado em que a equipe lançou (migração 0114); só vai nesses lançamentos */
+  programacao_item_id?: string
   excluir?: boolean
 }
 
@@ -334,6 +336,8 @@ export interface FotoMetaDto {
   /** foto da correção de um item de demanda (migração 0082); só vai nessas fotos */
   demanda_item_id?: string
   papel?: 'correcao'
+  /** foto de um trecho programado (migração 0114); só vai nessas fotos */
+  programacao_item_id?: string
   /**
    * o local da foto e a posição no eixo, em metros internos (migração 0098); null = sem local. Vão sempre, mesmo
    * null: o banco anterior à 0098 ignora as duas chaves.
