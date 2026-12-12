@@ -652,9 +652,9 @@ function FormMode({
         <header className="border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
           <div className="px-4 py-3">
             <h1 className="text-lg font-semibold text-on-surface">Ficou boa?</h1>
-            {linhaDemanda && (
+            {(linhaDemanda ?? contexto?.servicoNome) && (
               <p className="tabular truncate text-xs text-on-surface-dim" data-testid="linha-demanda">
-                {linhaDemanda}
+                {linhaDemanda ?? contexto?.servicoNome}
               </p>
             )}
           </div>

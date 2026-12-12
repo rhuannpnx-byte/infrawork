@@ -8,6 +8,7 @@ import type { ApontamentoDraft } from '@/features/producao/producaoStore'
 import { encarregadoDaEquipe, equipamentosDaEquipe, paraProducao, tipoDaEquipe } from '@/lib/equipes'
 import { equipamentosDaObra, rotuloDoEquipamento } from '@/lib/frentes'
 import type { EquipamentoDto, FrenteDto } from '@/types/dtos'
+import { lancamentoRepetido } from './regras'
 
 /**
  * O lançamento de produção feito pela tela da tarefa (obra montada pelo organograma): salvou, está lançado. Vai direto
@@ -137,6 +138,55 @@ export async function excluirLancamentoDaDemanda(itemId: string, producaoId: str
       .equals(itemId)
       .filter((r) => r.producaoAppUuid === producaoId && r.syncStatus !== 'SYNCED')
       .delete()
+    await db.out_producao.delete(producaoId)
+  })
+}
+
+// ─── o lançamento repetido ────────────────────────────────────────────────────
+
+/**
+ * O lançamento do aparelho que estes repetem (o mesmo dia, serviço, equipe, equipamento, local, lado e trecho), para a
+ * folha perguntar antes de gravar de novo. O lançamento reaberto para corrigir não se compara com ele mesmo.
+ */
+export async function procurarRepetido(quem: QuemLanca, drafts: ApontamentoDraft[]): Promise<OutProducao | null> {
+  if (!quem.obraId) return null
+  const doDia = await db.out_producao.where('[obraId+dt]').equals([quem.obraId, quem.dt]).toArray()
+  if (!doDia.length) return null
+  const agora = new Date().toISOString()
+  const ids = new Set(drafts.map((d) => d.id))
+  const outros = doDia.filter((p) => !ids.has(p.id))
+  for (const d of drafts) {
+    if (d.qtd == null) continue
+    const repetido = lancamentoRepetido(paraEntidade(d, quem, '', agora), outros)
+    if (repetido) return repetido
+  }
+  return null
+}
+
+// ─── a produção sem tarefa ────────────────────────────────────────────────────
+
+/**
+ * "Salvar e enviar" na produção sem tarefa (o serviço feito que não veio de uma demanda nem da programação): grava os
+ * lançamentos na fila e pede o envio. Não há sessão nem "finalizar".
+ */
+export async function lancarSemTarefa(quem: QuemLanca, drafts: ApontamentoDraft[]): Promise<string[]> {
+  const ids = await gravarLancamentos(quem, drafts)
+  void triggerForegroundSync('post-save-producao', { ignoreCooldown: true })
+  return ids
+}
+
+/**
+ * Exclui um lançamento sem tarefa que ainda não foi enviado. As fotos dele que também não subiram passam para outro
+ * lançamento do mesmo grupo (`herdeiro`); sem herdeiro, saem junto (a foto de um lançamento que não existe não sobe).
+ */
+export async function excluirLancamentoSemTarefa(producaoId: string, herdeiro: string | null): Promise<void> {
+  await db.transaction('rw', db.out_producao, db.out_foto, async () => {
+    const atual = await db.out_producao.get(producaoId)
+    const motivo = motivoParaNaoRegravar(atual)
+    if (motivo) throw new Error(motivo)
+    const fotos = db.out_foto.where('producaoId').equals(producaoId)
+    if (herdeiro) await fotos.modify({ producaoId: herdeiro })
+    else await fotos.filter((f) => f.syncStatus !== 'SYNCED').delete()
     await db.out_producao.delete(producaoId)
   })
 }

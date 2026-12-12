@@ -1,9 +1,9 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/core/db/dexie'
 import type { OutProducao } from '@/core/db/entities'
 import type { DemandaItemDto } from '@/types/demandas'
-import { linhasDaProducao, type LinhaDeProducao } from './regras'
+import { inicioDoDia, linhasDaProducao, resumoDosLancamentos, type LinhaDeProducao } from './regras'
 
 export interface ProducaoDaTarefa {
   linhas: LinhaDeProducao[]
@@ -45,4 +45,72 @@ export function useProducaoDoItem(item: DemandaItemDto | null | undefined): Prod
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locais, chave])
+}
+
+// ─── a produção sem tarefa ────────────────────────────────────────────────────
+
+export interface LancamentosSemTarefa {
+  /** ainda não enviados (ou recusados), do mais novo para o mais antigo: a lista que a tela mostra */
+  pendentes: OutProducao[]
+  /** o contador que fica no lugar dos enviados */
+  resumo: { enviadosHoje: number; aguardando: number }
+}
+
+/**
+ * Os lançamentos de produção da obra que não vieram de uma tarefa (os ligados a um item de demanda aparecem na tarefa
+ * dele). O que já foi enviado não entra na lista: só no contador do dia.
+ */
+export function useLancamentosSemTarefa(obraId: string | null | undefined): LancamentosSemTarefa | undefined {
+  return useLiveQuery(async () => {
+    if (!obraId) return { pendentes: [], resumo: { enviadosHoje: 0, aguardando: 0 } }
+    const [todos, registros] = await Promise.all([
+      db.out_producao.where('obraId').equals(obraId).toArray(),
+      db.out_demanda.where('obraId').equals(obraId).toArray(),
+    ])
+    const daTarefa = new Set(registros.map((r) => r.producaoAppUuid).filter((id): id is string => !!id))
+    const semTarefa = todos.filter((p) => !daTarefa.has(p.id))
+    return {
+      pendentes: semTarefa
+        .filter((p) => !p.excluir && p.syncStatus !== 'SYNCED')
+        .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt)),
+      resumo: resumoDosLancamentos(semTarefa, inicioDoDia()),
+    }
+  }, [obraId])
+}
+
+/** Os lançamentos pelo id, na ordem pedida (o que já saiu do aparelho, ou foi excluído, fica de fora). */
+export function useLancamentos(ids: readonly string[]): OutProducao[] | undefined {
+  const chave = ids.join(',')
+  return useLiveQuery(
+    async () =>
+      (await db.out_producao.bulkGet([...ids])).filter((p): p is OutProducao => !!p && !p.excluir),
+    // a lista entra pela chave
+    [chave],
+  )
+}
+
+/** As fotos tiradas para estes lançamentos, da mais antiga para a mais nova, com a miniatura enquanto o arquivo existe. */
+export function useFotosDosLancamentos(ids: readonly string[]) {
+  const chave = ids.join(',')
+  const fotos = useLiveQuery(
+    async () => (ids.length ? db.out_foto.where('producaoId').anyOf([...ids]).sortBy('capturedAt') : []),
+    [chave],
+  )
+  const [urls, setUrls] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const criadas: Record<string, string> = {}
+    for (const f of fotos ?? []) {
+      const blob = f.fileData
+        ? new Blob([f.fileData], { type: f.mime || 'image/jpeg' })
+        : (f.fileBlob ?? null)
+      if (blob) criadas[f.id] = URL.createObjectURL(blob)
+    }
+    setUrls(criadas)
+    return () => Object.values(criadas).forEach((u) => URL.revokeObjectURL(u))
+  }, [fotos])
+  return (fotos ?? []).map((f) => ({
+    id: f.id,
+    syncStatus: f.syncStatus,
+    url: urls[f.id] ?? null,
+  }))
 }

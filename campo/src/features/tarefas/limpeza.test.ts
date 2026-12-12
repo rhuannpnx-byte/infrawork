@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '@/core/db/dexie'
-import type { CatCatalogo, CatDemandas, OutDemanda, OutFoto } from '@/core/db/entities'
+import type { CatCatalogo, CatDemandas, OutDemanda, OutFoto, OutProducao } from '@/core/db/entities'
 import type { DemandaItemDto } from '@/types/demandas'
-import { limparEnviadosDasTarefas } from './limpeza'
+import { limparEnviadosDasTarefas, limparProducaoEnviada } from './limpeza'
 
 const AGORA = new Date(2026, 11, 12, 10, 0, 0)
 const ONTEM = new Date(2026, 11, 11, 15, 0, 0).toISOString()
@@ -124,5 +124,61 @@ describe('limparEnviadosDasTarefas', () => {
     expect(await limparEnviadosDasTarefas('o1', AGORA)).toEqual({ registros: 0, fotos: 0 })
     expect(await db.out_demanda.count()).toBe(1)
     expect(await db.out_foto.count()).toBe(1)
+  })
+})
+
+describe('limpeza da produção enviada', () => {
+  const HA_20_DIAS = new Date(2026, 10, 22, 9, 0, 0).toISOString()
+  const HA_5_DIAS = new Date(2026, 11, 7, 9, 0, 0).toISOString()
+
+  const producao = (id: string, capturedAt: string, p: Partial<OutProducao> = {}): OutProducao =>
+    ({
+      id,
+      obraId: 'o1',
+      obraCodigo: 'X',
+      dt: capturedAt.slice(0, 10),
+      servicoId: 's1',
+      quantidade: 1,
+      capturedAt,
+      syncStatus: 'SYNCED',
+      ...p,
+    }) as OutProducao
+
+  beforeEach(async () => {
+    await Promise.all([db.out_producao.clear(), db.out_foto.clear(), db.out_demanda.clear(), db.cat_catalogo.clear()])
+  })
+
+  it('sai o lançamento enviado há mais de 14 dias, com a foto dele já enviada; o recente e o da fila ficam', async () => {
+    await db.cat_catalogo.put(catalogo(true))
+    await db.out_producao.bulkPut([
+      producao('velho', HA_20_DIAS),
+      producao('recente', HA_5_DIAS),
+      producao('velho-na-fila', HA_20_DIAS, { syncStatus: 'FAILED' }),
+    ])
+    await db.out_foto.bulkPut([
+      foto('f-velho', null, { producaoId: 'velho', capturedAt: HA_20_DIAS }),
+      foto('f-recente', null, { producaoId: 'recente', capturedAt: HA_5_DIAS }),
+    ])
+    expect(await limparProducaoEnviada('o1', AGORA)).toEqual({ producoes: 1, fotos: 1 })
+    expect((await db.out_producao.toCollection().primaryKeys()).sort()).toEqual(['recente', 'velho-na-fila'])
+    expect(await db.out_foto.toCollection().primaryKeys()).toEqual(['f-recente'])
+  })
+
+  it('fica o lançamento antigo que ainda segura uma foto por enviar ou a ligação com a demanda', async () => {
+    await db.cat_catalogo.put(catalogo(true))
+    await db.out_producao.bulkPut([producao('com-foto', HA_20_DIAS), producao('com-ligacao', HA_20_DIAS)])
+    await db.out_foto.put(foto('f1', null, { producaoId: 'com-foto', capturedAt: HA_20_DIAS, syncStatus: 'PENDING' }))
+    await db.out_demanda.put(
+      registro('r1', 'i1', { producaoAppUuid: 'com-ligacao', situacao: 'em_atendimento', syncStatus: 'FAILED' }),
+    )
+    expect(await limparProducaoEnviada('o1', AGORA)).toEqual({ producoes: 0, fotos: 0 })
+    expect(await db.out_producao.count()).toBe(2)
+  })
+
+  it('nas outras obras nada sai', async () => {
+    await db.cat_catalogo.put(catalogo(false))
+    await db.out_producao.put(producao('velho', HA_20_DIAS))
+    expect(await limparProducaoEnviada('o1', AGORA)).toEqual({ producoes: 0, fotos: 0 })
+    expect(await db.out_producao.count()).toBe(1)
   })
 })

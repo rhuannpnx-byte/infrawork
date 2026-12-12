@@ -234,3 +234,109 @@ export function enviadosQuePodemSair<T extends EnviadoNoAparelho>(
 export function inicioDoDia(agora: Date = new Date()): string {
   return new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()).toISOString()
 }
+
+// ─── produção sem tarefa ──────────────────────────────────────────────────────
+
+/** O que diz onde e o que um lançamento mediu (para achar o repetido). */
+export interface LancamentoComparavel {
+  id: string
+  dt: string
+  servicoId: string
+  equipeId: string | null
+  equipamentoId?: string | null
+  localId: string | null
+  lado?: Lado | null
+  posicaoInicioM: number | null
+  posicaoFimM: number | null
+  capturedAt: string
+  syncStatus?: string
+  excluir?: boolean
+}
+
+const mesmoMetro = (a: number | null, b: number | null): boolean =>
+  a == null || b == null ? a == null && b == null : Math.round(a) === Math.round(b)
+
+/**
+ * O lançamento que repete este: o mesmo dia, serviço, equipe, equipamento, local, lado e trecho (ao metro). A
+ * quantidade não entra: lançar de novo o mesmo lugar no mesmo dia é o engano que acontece. O recusado e o excluído não
+ * contam, nem o próprio lançamento reaberto para corrigir. Devolve o mais recente.
+ */
+export function lancamentoRepetido<T extends LancamentoComparavel>(
+  novo: LancamentoComparavel,
+  existentes: readonly T[],
+): T | null {
+  const iguais = existentes.filter(
+    (e) =>
+      e.id !== novo.id &&
+      !e.excluir &&
+      e.syncStatus !== 'REJEITADA' &&
+      e.dt === novo.dt &&
+      e.servicoId === novo.servicoId &&
+      (e.equipeId ?? null) === (novo.equipeId ?? null) &&
+      (e.equipamentoId ?? null) === (novo.equipamentoId ?? null) &&
+      (e.localId ?? null) === (novo.localId ?? null) &&
+      (e.lado ?? null) === (novo.lado ?? null) &&
+      mesmoMetro(e.posicaoInicioM, novo.posicaoInicioM) &&
+      mesmoMetro(e.posicaoFimM, novo.posicaoFimM),
+  )
+  if (!iguais.length) return null
+  return iguais.reduce((a, b) => (b.capturedAt > a.capturedAt ? b : a))
+}
+
+/** Um lançamento de produção na fila do aparelho, para o contador. */
+export interface LancamentoNoAparelho {
+  capturedAt: string
+  syncStatus: 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
+  excluir?: boolean
+}
+
+/**
+ * O contador da produção sem tarefa (o que foi enviado não fica em lista): quantos lançamentos subiram hoje e quantos
+ * ainda esperam a internet. O recusado não entra em nenhum dos dois: ele aparece na lista, para corrigir.
+ */
+export function resumoDosLancamentos(
+  lancamentos: readonly LancamentoNoAparelho[],
+  inicioDeHoje: string,
+): { enviadosHoje: number; aguardando: number } {
+  let enviadosHoje = 0
+  let aguardando = 0
+  for (const l of lancamentos) {
+    if (l.excluir || l.syncStatus === 'REJEITADA') continue
+    if (l.syncStatus === 'SYNCED') {
+      if (l.capturedAt >= inicioDeHoje) enviadosHoje++
+    } else aguardando++
+  }
+  return { enviadosHoje, aguardando }
+}
+
+/** Por quantos dias o lançamento enviado fica no aparelho (a programação da semana e o aviso de repetido leem dele). */
+export const DIAS_DA_PRODUCAO_ENVIADA = 14
+
+/** Um lançamento de produção enviado, para decidir se sai do aparelho. */
+export interface ProducaoEnviada {
+  id: string
+  dt: string
+  capturedAt: string
+  syncStatus: 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
+  excluir?: boolean
+}
+
+/**
+ * Os lançamentos de produção que podem sair do aparelho: enviados, com o dia e a gravação mais antigos que o limite, e
+ * sem nada que ainda dependa deles (`seguros`: os que têm foto ou ligação com uma demanda ainda por enviar).
+ */
+export function producaoQuePodeSair<T extends ProducaoEnviada>(
+  linhas: readonly T[],
+  limiteDt: string,
+  limiteIso: string,
+  seguros: ReadonlySet<string>,
+): T[] {
+  return linhas.filter(
+    (l) =>
+      l.syncStatus === 'SYNCED' &&
+      !l.excluir &&
+      l.dt < limiteDt &&
+      l.capturedAt < limiteIso &&
+      !seguros.has(l.id),
+  )
+}

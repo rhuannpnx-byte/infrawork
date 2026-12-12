@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 /** O que a navegação leva no estado para a tela aberta saber de onde veio. */
 export interface Origem {
   origem?: string
+  /** a tela de origem foi aberta pela entrada do app: duas voltas no histórico chegam à entrada */
+  daEntrada?: boolean
 }
 
 /** A tela de onde esta foi aberta (o caminho), quando a navegação veio de dentro do app. */
@@ -19,4 +21,14 @@ export function useVoltar(destino: string): () => void {
   const navigate = useNavigate()
   const origem = useOrigem()
   return () => (origem === destino ? navigate(-1) : navigate(destino, { replace: true }))
+}
+
+/**
+ * "Voltar ao início" de uma tela aberta por outra que veio da entrada do app. Com a pilha conhecida, volta as duas
+ * no histórico e não sobra tela para o voltar do aparelho; sem isso, a entrada entra no lugar da tela atual.
+ */
+export function useVoltarAoInicio(): () => void {
+  const navigate = useNavigate()
+  const estado = useLocation().state as Origem | null
+  return () => (estado?.origem && estado.daEntrada ? navigate(-2) : navigate('/', { replace: true }))
 }

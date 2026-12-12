@@ -8,6 +8,10 @@
  * que abre o formulário) reaproveitar a mesma. A entrada que não deu para tirar (a tela navegou para outra ao fechar
  * a folha) é pulada quando o histórico passa por ela.
  *
+ * A tela que navega ou troca de endereço ao fechar a folha (salvou o lançamento e vai para a tela dele) pede a vez
+ * com `quandoLivre`: feito com a entrada da folha ali, ela ficaria no meio da pilha, e a troca de endereço cairia
+ * sobre ela, deixando o endereço antigo para o voltar do aparelho.
+ *
  * Fica separado do gancho para ter teste: a ordem dos eventos do histórico é o que quebra.
  */
 
@@ -25,19 +29,30 @@ interface Registro {
 export interface HistoricoDasFolhas {
   /** Registra a folha que abriu. Devolve a função a chamar quando ela fechar (por qualquer caminho). */
   abrir(fechar: () => void): () => void
+  /** Roda `f` quando o histórico não está em cima da entrada de uma folha: na hora, ou depois de ela sair. */
+  quandoLivre(f: () => void): void
 }
 
 export function criarHistoricoDasFolhas(
   win: JanelaDoHistorico,
   depois: (f: () => void) => void = (f) => queueMicrotask(f),
+  // depois de todos os ouvintes do `popstate` (o roteador também escuta): navegar no meio deles o confundiria
+  maisTarde: (f: () => void) => void = (f) => setTimeout(f, 0),
 ): HistoricoDasFolhas {
   const abertas: Registro[] = []
   // voltas pedidas por este módulo que ainda não chegaram (não são o voltar do aparelho)
   let voltasNossas = 0
   let seq = 0
+  // quem espera o histórico sair de cima da entrada de uma folha, na ordem em que pediu
+  const esperando: Array<() => void> = []
 
   const vivas = () => abertas.filter((r) => !r.fechando)
   const marca = () => (win.history.state as { __folha?: string } | null)?.__folha ?? null
+  const livre = () => voltasNossas === 0 && !marca()
+
+  function atenderEspera() {
+    while (esperando.length > 0 && livre()) esperando.shift()!()
+  }
 
   function garantirEntrada() {
     // uma volta nossa a caminho: a entrada entra quando ela chegar (antes disso ficaria "à frente" no histórico)
@@ -66,6 +81,7 @@ export function criarHistoricoDasFolhas(
     if (vivas().length > 0) garantirEntrada()
     // caiu na entrada de uma folha que já fechou: segue voltando
     else tirarEntrada()
+    if (esperando.length > 0) maisTarde(atenderEspera)
   })
 
   return {
@@ -81,6 +97,10 @@ export function criarHistoricoDasFolhas(
         })
       }
     },
+    quandoLivre(f) {
+      if (esperando.length === 0 && livre()) f()
+      else esperando.push(f)
+    },
   }
 }
 
@@ -91,4 +111,14 @@ export function historicoDasFolhas(): HistoricoDasFolhas | null {
   if (typeof window === 'undefined') return null
   doNavegador ??= criarHistoricoDasFolhas(window)
   return doNavegador
+}
+
+/**
+ * Navega (ou troca o endereço) depois que a folha aberta sair do histórico. Quem chama fecha a folha no mesmo passo.
+ * Sem `window` (teste), roda na hora.
+ */
+export function depoisDasFolhas(f: () => void): void {
+  const h = historicoDasFolhas()
+  if (h) h.quandoLivre(f)
+  else f()
 }

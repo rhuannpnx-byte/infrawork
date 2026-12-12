@@ -4,6 +4,7 @@ import { LoginRoute } from '@/routes/login'
 import { DefinirSenhaRoute } from '@/routes/definir-senha'
 import { HomeRoute } from '@/routes/home'
 import { ProducaoListRoute } from '@/routes/producao/list'
+import { ProducaoLancadaRoute } from '@/routes/producao/semTarefa'
 import { ProducaoSetupRoute } from '@/routes/producao/setup'
 import { ProducaoSessionRoute } from '@/routes/producao/session'
 import { CarreteiroIndexRoute } from '@/routes/carreteiro/index'
@@ -176,6 +177,7 @@ export function App() {
           />
           <Route path="/" element={authed ? <HomeRoute /> : <Navigate to="/login" replace />} />
           <Route path="/producao" element={<ProducaoListRoute />} />
+          <Route path="/producao/lancado/:ids" element={<ProducaoLancadaRoute />} />
           <Route path="/producao/setup" element={<ProducaoSetupRoute />} />
           <Route path="/producao/session" element={<ProducaoSessionRoute />} />
           <Route path="/carreteiro" element={<CarreteiroIndexRoute />} />

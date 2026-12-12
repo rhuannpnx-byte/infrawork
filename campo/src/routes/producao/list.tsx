@@ -13,7 +13,9 @@ import { formatBR } from '@/lib/datas'
 import { contar, plural } from '@/lib/texto'
 import { useProducaoStore } from '@/features/producao/producaoStore'
 import { loadSessionItensAsDrafts } from '@/features/producao/producaoRepo'
+import { obraComOrganograma, producaoLancadaFora } from '@/lib/equipes'
 import { useVoltar } from '@/lib/voltar'
+import { ProducaoSemTarefaRoute } from './semTarefa'
 
 /**
  * Ponto de entrada do fluxo de Produção. Lista APENAS sessões com itens
@@ -31,6 +33,15 @@ import { useVoltar } from '@/lib/voltar'
  * estado e permite forçar ciclo se quiser.
  */
 export function ProducaoListRoute() {
+  const session = useSession()
+  const catalogo = useCatalogo(session?.obraAtualId)
+  // na obra montada pelo organograma não há sessão: a equipe escolhe o serviço e lança (`semTarefa.tsx`)
+  if (session?.obraAtualId != null && catalogo === undefined) return null
+  if (obraComOrganograma(catalogo) && !producaoLancadaFora(catalogo)) return <ProducaoSemTarefaRoute />
+  return <ListaDeSessoes />
+}
+
+function ListaDeSessoes() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()

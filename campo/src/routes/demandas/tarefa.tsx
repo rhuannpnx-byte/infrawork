@@ -1,10 +1,10 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, MapPin } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { useCatalogo, useEixos, useObra } from '@/core/db/daos'
-import type { CatEixo, OutProducao } from '@/core/db/entities'
+import type { OutProducao } from '@/core/db/entities'
 import { useSyncStatus } from '@/core/sync/useSyncStatus'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { CompartilharSheet } from '@/features/demandas/CompartilharSheet'
@@ -32,19 +32,11 @@ import {
 } from '@/features/demandas/useDemandas'
 import { VisorDeFoto } from '@/features/demandas/VisorDeFoto'
 import { deleteFoto } from '@/features/fotos/fotoRepo'
-import { Escolha } from '@/features/producao/MedidaFields'
 import { rascunhoDoRegistro } from '@/features/producao/producaoRepo'
-import type { ApontamentoDraft } from '@/features/producao/producaoStore'
-import { ServicoFormSheet } from '@/features/producao/ServicoFormSheet'
 import { Concluido } from '@/features/tarefas/Concluido'
 import { FolhaDaTarefa } from '@/features/tarefas/FolhaDaTarefa'
-import {
-  equipeDaTarefa,
-  excluirLancamentoDaDemanda,
-  lancarNaDemanda,
-  quemLanca,
-  type EquipeDaTarefa,
-} from '@/features/tarefas/lancar'
+import { FolhaDeLancamento } from '@/features/tarefas/FolhaDeLancamento'
+import { equipeDaTarefa, excluirLancamentoDaDemanda, lancarNaDemanda } from '@/features/tarefas/lancar'
 import { PassoFotos, type FotoDaTarefa } from '@/features/tarefas/PassoFotos'
 import { LinhaDoLancamento, PassoProducao } from '@/features/tarefas/PassoProducao'
 import {
@@ -57,11 +49,10 @@ import {
 import { TelaTarefa } from '@/features/tarefas/TelaTarefa'
 import { useProducaoDoItem } from '@/features/tarefas/useTarefa'
 import type { ContextoFoto } from '@/routes/fotos/capture'
-import { formatBR, hojeLocal, ontemLocal } from '@/lib/datas'
 import { latLngDaPosicao } from '@/lib/eixoGps'
 import { paraProducao, producaoLancadaFora } from '@/lib/equipes'
 import { kmParaLer } from '@/lib/estaca'
-import { nomeDoLado, nomeNaFrente, rotuloDoEquipamento, servicosLancaveis } from '@/lib/frentes'
+import { nomeDoLado, nomeNaFrente, servicosLancaveis } from '@/lib/frentes'
 import { linkDoMapa } from '@/lib/mapa'
 import { useVoltar, type Origem } from '@/lib/voltar'
 import type { LadoChave, LocalDto, ServicoDto } from '@/types/dtos'
@@ -407,14 +398,27 @@ export function TarefaDaDemandaRoute() {
       )}
       {folha?.tipo === 'lancar' && equipe && (
         <FolhaDeLancamento
-          item={i}
           servico={folha.servico}
           inicial={folha.inicial}
           equipe={equipe}
           locais={locais}
           eixos={eixos ?? []}
-          faltam={faltam}
-          feitos={feitos}
+          sugestao={sugestaoDaDemanda(
+            {
+              trechoId: i.trecho_id,
+              posicaoInicioM: i.posicao_inicio_m,
+              posicaoFimM: i.posicao_fim_m,
+              // já abre no lado que falta
+              lado: faltam[0] ?? i.lado ?? (i.lados?.length === 1 ? i.lados[0]! : null),
+            },
+            locais,
+          )}
+          ladosPermitidos={i.lados?.length ? i.lados : null}
+          ladosFeitos={feitos}
+          rotuloSalvar="Salvar produção"
+          gravar={(quem, drafts) => lancarNaDemanda(quem, i.id, drafts)}
+          excluir={(id) => excluirLancamentoDaDemanda(i.id, id)}
+          onSalvo={() => setFolha(null)}
           onFechar={() => setFolha(null)}
         />
       )}
@@ -582,164 +586,5 @@ function Detalhes({
           ))}
       </dl>
     </>
-  )
-}
-
-// ----------------------------------------------------------------------------
-//  A folha do lançamento, por cima da tarefa
-// ----------------------------------------------------------------------------
-
-const CHAVE_ULTIMO_EQUIPAMENTO = 'infrawork-campo:ultimo-equipamento:'
-
-function ultimoEquipamento(equipeId: string | null): string | null {
-  try {
-    return equipeId ? localStorage.getItem(CHAVE_ULTIMO_EQUIPAMENTO + equipeId) : null
-  } catch {
-    return null
-  }
-}
-
-/**
- * O formulário do serviço aberto pela tarefa: o serviço, a equipe e o local vêm do item (o lado já vem no que falta);
- * em cima, o dia (hoje, a não ser que a pessoa diga ontem) e, na equipe que lança por equipamento, o trator. Salvar
- * grava direto na fila, liga o lançamento ao item e fecha a folha. O lançamento reaberto pode ser excluído.
- */
-function FolhaDeLancamento({
-  item,
-  servico,
-  inicial,
-  equipe,
-  locais,
-  eixos,
-  faltam,
-  feitos,
-  onFechar,
-}: {
-  item: DemandaItemDto
-  servico: ServicoDto
-  inicial: OutProducao | null
-  equipe: EquipeDaTarefa
-  locais: LocalDto[]
-  eixos: CatEixo[]
-  faltam: LadoChave[]
-  feitos: LadoChave[]
-  onFechar: () => void
-}) {
-  const hoje = hojeLocal()
-  const ontem = ontemLocal()
-  const [dia, setDia] = useState(inicial?.dt ?? hoje)
-  const equipamentos = equipe.equipamentos
-  const [equipamentoId, setEquipamentoId] = useState<string | null>(() => {
-    const ids = new Set(equipamentos.map((e) => e.id))
-    const candidato =
-      inicial?.equipamentoId ?? (equipamentos.length === 1 ? equipamentos[0]!.id : ultimoEquipamento(equipe.quem.equipeId))
-    return candidato && ids.has(candidato) ? candidato : null
-  })
-  const [erro, setErro] = useState<string | null>(null)
-  const [erroEquipamento, setErroEquipamento] = useState<string | null>(null)
-  const salvando = useRef(false)
-  // o rascunho do lançamento reaberto é montado uma vez (a folha guarda o que a pessoa mexe)
-  const rascunho = useMemo(() => (inicial ? rascunhoDoRegistro(inicial, servico) : null), [inicial, servico])
-  const sugestao = useMemo(
-    () =>
-      sugestaoDaDemanda(
-        {
-          trechoId: item.trecho_id,
-          posicaoInicioM: item.posicao_inicio_m,
-          posicaoFimM: item.posicao_fim_m,
-          // já abre no lado que falta
-          lado: faltam[0] ?? item.lado ?? (item.lados?.length === 1 ? item.lados[0]! : null),
-        },
-        locais,
-      ),
-    // a sugestão vale para a folha que abriu
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  )
-  const dias = [
-    { valor: hoje, nome: 'Hoje' },
-    { valor: ontem, nome: `Ontem (${formatBR(ontem).slice(0, 5)})` },
-    ...(dia !== hoje && dia !== ontem ? [{ valor: dia, nome: formatBR(dia) }] : []),
-  ]
-  const soTratores = equipamentos.length > 0 && equipamentos.every((e) => e.tipo === 'trator')
-
-  async function salvar(drafts: ApontamentoDraft[]) {
-    if (salvando.current) return
-    setErro(null)
-    const equipamento = equipamentos.find((e) => e.id === equipamentoId) ?? null
-    if (equipamentos.length > 0 && !equipamento) {
-      setErroEquipamento(soTratores ? 'Escolha o trator.' : 'Escolha o equipamento.')
-      return
-    }
-    salvando.current = true
-    try {
-      await lancarNaDemanda(quemLanca(equipe, dia, equipamento), item.id, drafts)
-      if (equipamento && equipe.quem.equipeId) {
-        try {
-          localStorage.setItem(CHAVE_ULTIMO_EQUIPAMENTO + equipe.quem.equipeId, equipamento.id)
-        } catch {
-          /* sem espaço: só não lembra o trator */
-        }
-      }
-      onFechar()
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Não foi possível gravar no aparelho. Tente de novo.')
-    } finally {
-      salvando.current = false
-    }
-  }
-
-  async function excluir() {
-    if (!inicial || !window.confirm('Excluir este lançamento?')) return
-    try {
-      await excluirLancamentoDaDemanda(item.id, inicial.id)
-      onFechar()
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : 'O lançamento não pôde ser excluído.')
-    }
-  }
-
-  return (
-    <ServicoFormSheet
-      servico={servico}
-      locais={locais}
-      initial={rascunho}
-      frente={equipe.frente}
-      eixos={eixos}
-      sugestao={sugestao}
-      rotuloSalvar="Salvar produção"
-      onExcluir={inicial ? () => void excluir() : undefined}
-      ladosPermitidos={item.lados?.length ? item.lados : null}
-      ladosFeitos={feitos}
-      onSave={(drafts) => void salvar(drafts)}
-      onDismiss={onFechar}
-      topo={
-        <>
-          {inicial?.syncStatus === 'REJEITADA' && (
-            <p role="alert" className="rounded-md bg-bad/10 px-3 py-2 text-sm text-bad">
-              O servidor recusou: {inicial.failureReason ?? 'sem o motivo'}. Corrija e salve de novo.
-            </p>
-          )}
-          {erro && (
-            <p role="alert" className="rounded-md bg-bad/10 px-3 py-2 text-sm text-bad">
-              {erro}
-            </p>
-          )}
-          <Escolha rotulo="Dia" opcoes={dias} valor={dia} onChange={setDia} />
-          {equipamentos.length > 1 && (
-            <Escolha
-              rotulo={soTratores ? 'Trator *' : 'Equipamento *'}
-              opcoes={equipamentos.map((e) => ({ valor: e.id, nome: rotuloDoEquipamento(e) }))}
-              valor={equipamentoId}
-              onChange={(v) => {
-                setEquipamentoId(v)
-                setErroEquipamento(null)
-              }}
-              erro={erroEquipamento}
-            />
-          )}
-        </>
-      }
-    />
   )
 }

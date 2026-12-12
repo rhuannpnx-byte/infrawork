@@ -12,6 +12,9 @@ import { cn } from '@/lib/cn'
  *   } }))
  *
  * Auto-dismiss: ok=2s, info=3s, warn/bad=6s.
+ *
+ * A tela com rodapé preso (a da tarefa) informa a altura dele em `--rodape-da-tela`, e os avisos sobem para cima
+ * dele: o "Enviado" não cobre o botão que a pessoa vai tocar em seguida.
  */
 
 export type ToastKind = 'ok' | 'warn' | 'bad' | 'info'
@@ -48,7 +51,7 @@ export function ToastHost() {
   if (toasts.length === 0) return null
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-3 pb-safe-plus-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[var(--rodape-da-tela,0px)] z-50 flex flex-col items-center gap-2 p-3 pb-safe-plus-4">
       {toasts.map((t) => (
         <ToastItem
           key={t.id}

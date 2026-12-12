@@ -287,6 +287,20 @@ async function esperar(cond, ms = 20000, passo = 250) {
   }
   return false
 }
+/** "Usar minha posição" num campo do formulário, com o celular num ponto: espera a leitura nova (o eixo, "longe" ou o motivo). */
+async function usarPosicao(page, ctx, ponto, botao) {
+  await ctx.setGeolocation(ponto)
+  const b = page.getByRole('button', { name: botao, exact: true })
+  const caixa = b.locator('xpath=..')
+  const antes = (await caixa.locator('[role=status]').innerText()).trim()
+  await b.click()
+  for (let i = 0; i < 150; i++) {
+    const agora = (await caixa.locator('[role=status]').innerText()).trim()
+    if (agora !== antes && /do eixo|Longe|Digite/.test(agora)) break
+    await page.waitForTimeout(100)
+  }
+  return (await caixa.locator('[role=status]').innerText()).trim()
+}
 async function abrirItem(page, ordem) {
   await page.locator(`[data-testid=item-demanda][data-item="${cad.itens[ordem].id}"]`).click()
   await page.waitForURL(`${BASE}/demandas/${cad.itens[ordem].id}`)
@@ -346,10 +360,10 @@ try {
   const fotosEnviadas = () => page.getByTestId('miniatura-da-foto').evaluateAll((els) => els.every((e) => e.dataset.envio === 'enviado'))
   const passo = async (id) => ({ atual: await page.getByTestId(id).getAttribute('data-atual'), feito: await page.getByTestId(id).getAttribute('data-feito') })
   /** A tela da tarefa cabe na janela: a página não rola, o miolo não rola e "Concluir" está à vista. */
-  const medir = () =>
-    page.evaluate(() => {
+  const medir = (ultimo = '[data-testid=concluir-tarefa]') =>
+    page.evaluate((ultimo) => {
       const corpo = document.querySelector('[data-testid=corpo-da-tarefa]')
-      const botao = document.querySelector('[data-testid=concluir-tarefa]')?.getBoundingClientRect()
+      const botao = document.querySelector(ultimo)?.getBoundingClientRect()
       // texto cortado com reticências: o que não coube na largura
       const cortado = (el) => !!el && el.scrollWidth > el.clientWidth + 1
       return {
@@ -360,14 +374,14 @@ try {
         corpo: corpo ? [corpo.scrollHeight, corpo.clientHeight] : null,
         concluirAte: botao ? Math.round(botao.bottom) : null
       }
-    })
+    }, ultimo)
   const cabe = (m) =>
     m.pagina <= m.janela[1] && !!m.corpo && m.corpo[0] <= m.corpo[1] && m.concluirAte != null && m.concluirAte <= m.janela[1] &&
     !m.tituloCortado && !m.fotoCortado
-  async function noCelularPequeno(nome) {
+  async function noCelularPequeno(nome, ultimo) {
     await page.setViewportSize(PEQUENO)
     await page.waitForTimeout(300)
-    const m = await medir()
+    const m = await medir(ultimo)
     await page.screenshot({ path: `${S}/${nome}_360x640.png` })
     await page.setViewportSize(GRANDE)
     await page.waitForTimeout(200)
@@ -764,6 +778,230 @@ try {
     'da lista, o voltar do aparelho cai na entrada; o cartão Demandas não tem mais pendentes e não há cartão Fotos',
     page.url() === `${BASE}/` && !/[12] ite(m|ns) pendente/.test(await texto(cartao)) && (await page.getByTestId('card-fotos').count()) === 0,
     await texto(cartao)
+  )
+
+  // ── produção sem tarefa: o serviço feito que não veio de uma demanda nem da programação ──
+  const URL_PRODUCAO = `${BASE}/producao`
+  const lancada = page.getByTestId('tela-tarefa')
+  const pendentes = () =>
+    page.getByTestId('lancamento-pendente').evaluateAll((els) => els.map((e) => ({ envio: e.dataset.envio, texto: e.innerText.replace(/\s+/g, ' ').trim() })))
+  const abrirServico = async (id) => {
+    await page.locator(`[data-testid=servico-da-equipe][data-servico="${id}"]`).click()
+    await page.getByTestId('salvar-lancamento').waitFor()
+    await page.waitForTimeout(300)
+  }
+  /** A roçada num trecho da BR-452: o km pela posição do celular (que também escolhe a rodovia), o lado e a largura. */
+  const preencherRocada = async (kmIni, kmFim, lado, largura) => {
+    await usarPosicao(page, ctx, pontoNoKm('BR-452', kmIni), 'Usar minha posição no km inicial')
+    await usarPosicao(page, ctx, pontoNoKm('BR-452', kmFim), 'Usar minha posição no km final')
+    await folha(page).getByRole('radio', { name: lado }).click()
+    await page.getByLabel('Largura (m) *').fill(String(largura))
+  }
+
+  /** A área da linha ("Leste 0,1992 ha"): o km vem da posição do celular, então confere com folga. */
+  const haPerto = (t, alvo) => {
+    const m = /(\d+(?:,\d+)?)\s*ha/.exec(t)
+    return !!m && Math.abs(Number(m[1].replace(',', '.')) - alvo) < 0.006
+  }
+  /** A posição da tela na pilha do navegador: igual à de antes quer dizer que nenhuma tela ficou para trás. */
+  const posicaoNaPilha = () => page.evaluate(() => window.history.state?.idx ?? null)
+  const pilhaNaEntrada = await posicaoNaPilha()
+
+  await page.getByTestId('card-producao').click()
+  await page.waitForURL(URL_PRODUCAO)
+  await page.getByTestId('producao-sem-tarefa').waitFor()
+  await esperar(async () => (await page.getByTestId('servico-da-equipe').count()) === 2, 8000)
+  const escolha = await texto(page.locator('main'))
+  const oferecidos = (await page.getByTestId('servico-da-equipe').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
+  check(
+    'produção sem tarefa: a tela pergunta "O que foi feito?" e oferece só os serviços da equipe; não há sessão para abrir nem finalizar',
+    /Lançar produção/.test(escolha) && /O que foi feito\?/i.test(escolha) && /ROÇADA MANUAL 01/.test(await texto(page.getByTestId('equipe-da-producao'))) &&
+      oferecidos.join('|') === 'Roçada manual ha|Poda de árvores un' && !/sess[ãa]o/i.test(escolha) && (await pendentes()).length === 0,
+    `${oferecidos.join('|')} · ${escolha.slice(0, 160)}`
+  )
+  await temas(page, '15_producao_o_que_foi_feito')
+
+  // a folha do serviço por cima da tela (o endereço não muda)
+  await abrirServico(cad.sRoc)
+  const formA = {
+    url: page.url(),
+    botao: await texto(page.getByTestId('salvar-lancamento')),
+    dias: await folha(page).getByRole('radiogroup', { name: 'Dia' }).getByRole('radio').allInnerTexts(),
+    hoje: await folha(page).getByRole('radio', { name: 'Hoje' }).getAttribute('aria-checked')
+  }
+  await preencherRocada(120, 120.5, 'Leste', 4)
+  formA.lados = await folha(page).getByRole('radiogroup', { name: 'Lado *' }).getByRole('radio').allInnerTexts()
+  await temas(page, '16_producao_folha')
+  await page.getByTestId('salvar-lancamento').click()
+  await page.waitForURL(new RegExp(`^${BASE}/producao/lancado/`))
+  await lancada.waitFor()
+  const URL_LANCADA = page.url()
+  await esperar(async () => (await linhas()).length === 1, 5000)
+  const la = await linhas()
+  const telaLancada = await texto(lancada)
+  check(
+    '"Salvar e enviar" lança sem "finalizar" e cai na tela do que foi lançado: Roçada manual, Leste 0,20 ha, com a vez da foto',
+    formA.url === URL_PRODUCAO && formA.botao === 'Salvar e enviar' && formA.dias[0] === 'Hoje' && formA.hoje === 'true' &&
+      formA.lados.join('|') === 'Leste|Canteiro central|Oeste' && /Produção lançada/.test(telaLancada) &&
+      /Roçada manual/.test(await texto(page.getByTestId('o-que-foi-lancado'))) && la.length === 1 && la[0].lado === 'LD' && haPerto(la[0].texto, 0.2) &&
+      (await passo('passo-producao')).feito === 'sim' && (await passo('passo-fotos')).atual === 'sim',
+    `${curto(formA)} · ${curto(la)} · ${telaLancada.slice(0, 120)}`
+  )
+  await temas(page, '17_producao_lancada')
+
+  // as fotos do lançamento: o botão tem nome, a conferência não pergunta nada, cabem várias
+  await fotografar(URL_LANCADA)
+  await esperar(async () => (await miniaturas()) === 1, 5000)
+  await fotografar(URL_LANCADA)
+  await esperar(async () => (await miniaturas()) === 2, 5000)
+  check(
+    'fotos do lançamento sem tarefa: "Tirar foto" com nome, conferência sem perguntas, duas fotos; a tela volta para o mesmo lançamento',
+    page.url() === URL_LANCADA && (await miniaturas()) === 2 && /2 fotos/.test(await texto(page.getByTestId('passo-fotos'))) && (await passo('passo-fotos')).feito === 'sim'
+  )
+
+  // o outro lado, na mesma tela
+  await page.getByTestId('lancar-producao').click()
+  await page.getByTestId('salvar-lancamento').waitFor()
+  await preencherRocada(120, 120.5, 'Oeste', 4)
+  await page.getByTestId('salvar-lancamento').click()
+  await semFolha(page)
+  await esperar(async () => (await linhas()).length === 2, 5000)
+  const lb = await linhas()
+  check(
+    'o outro lado na mesma tela: "Lançar produção" abre a folha do mesmo serviço e as duas linhas ficam juntas (Leste e Oeste)',
+    lb.map((l) => l.lado).join() === 'LD,LE' && lb.every((l) => haPerto(l.texto, 0.2)) && new RegExp(`^${BASE}/producao/lancado/[^/]+,[^/]+$`).test(page.url()),
+    `${curto(lb)} · ${page.url().slice(-80)}`
+  )
+  const URL_LANCADA2 = page.url()
+
+  // o mesmo lançamento de novo: a folha pergunta antes de gravar
+  await page.getByTestId('lancar-producao').click()
+  await page.getByTestId('salvar-lancamento').waitFor()
+  await preencherRocada(120, 120.5, 'Oeste', 5)
+  await page.getByTestId('salvar-lancamento').click()
+  await page.getByTestId('lancamento-repetido').waitFor()
+  const aviso = await texto(page.getByTestId('aviso-de-repetido'))
+  await temas(page, '18_lancar_de_novo')
+  await page.getByTestId('nao-lancar-de-novo').click()
+  await esperar(async () => (await page.getByTestId('lancamento-repetido').count()) === 0, 3000)
+  const ficouNaFolha = (await page.getByTestId('salvar-lancamento').count()) === 1 && (await linhas()).length === 2
+  await page.getByTestId('salvar-lancamento').click()
+  await page.getByTestId('lancamento-repetido').waitFor()
+  await page.getByTestId('lancar-de-novo').click()
+  await semFolha(page)
+  await esperar(async () => (await linhas()).length === 3, 5000)
+  check(
+    'lançamento repetido (mesmo dia, serviço, lado e trecho): "Este lançamento já foi feito hoje às HH:MM"; "Não" volta para a folha sem gravar; "Lançar de novo" grava',
+    /^Este lançamento já foi feito hoje às \d\d:\d\d\.$/.test(aviso) && ficouNaFolha && (await linhas()).length === 3,
+    `${aviso} · ${ficouNaFolha}`
+  )
+
+  // sem rolagem no celular pequeno, com 3 lançamentos e 2 fotos
+  await temas(page, '19_producao_lancada_cheia')
+  const m2 = await noCelularPequeno('19_producao_lancada_cheia', '[data-testid=voltar-para-o-inicio]')
+  check('sem rolagem em 360 × 640: a tela do que foi lançado (3 lançamentos, 2 fotos) cabe na tela', cabe(m2), curto(m2))
+
+  // sem internet: o lançamento ainda não enviado pode ser excluído (a foto dele passa para outro do grupo)
+  await esperar(async () => (await linhas()).every((l) => l.envio === 'enviado'), 30000)
+  await ctx.setOffline(true)
+  await page.waitForTimeout(400)
+  await page.getByTestId('lancar-producao').click()
+  await page.getByTestId('salvar-lancamento').waitFor()
+  await preencherRocada(121, 121.2, 'Canteiro central', 3)
+  await page.getByTestId('salvar-lancamento').click()
+  await semFolha(page)
+  await esperar(async () => (await linhas()).some((l) => l.envio === 'aguardando'), 5000)
+  await page.getByText('Ver todos').click()
+  await folha(page).waitFor()
+  const todosB = (await folha(page).getByTestId('linha-de-producao').count())
+  await folha(page).getByRole('button', { name: /^Canteiro central.*corrigir$/ }).click()
+  await page.getByTestId('salvar-lancamento').waitFor()
+  await page.getByRole('button', { name: 'Excluir lançamento' }).click()
+  await esperar(
+    async () => page.url().split('/').pop().split(',').length === 3 && (await page.getByRole('dialog').count()) === 0 && (await linhas()).length === 3,
+    8000
+  )
+  check(
+    'sem internet, o lançamento ainda não enviado abre para corrigir e pode ser excluído: voltam os 3, as 2 fotos ficam e o endereço acompanha',
+    todosB === 4 && (await linhas()).length === 3 && (await miniaturas()) === 2 && page.url().split('/').pop().split(',').length === 3 &&
+      URL_LANCADA2.split('/').pop().split(',').length === 2,
+    `${todosB} · ${page.url().slice(-120)}`
+  )
+
+  // "Lançar outro serviço" volta para a pergunta; sem internet o lançamento fica na lista "Aguardando envio"
+  await page.getByTestId('lancar-outro').click()
+  await page.waitForURL(URL_PRODUCAO)
+  await page.getByTestId('producao-sem-tarefa').waitFor()
+  const pilhaLancarOutro = await posicaoNaPilha()
+  check(
+    '"Lançar outro" volta para a pergunta "O que foi feito?" pela pilha: a tela do lançamento não fica para o voltar do aparelho',
+    pilhaLancarOutro === pilhaNaEntrada + 1,
+    `pilha ${pilhaNaEntrada} → ${pilhaLancarOutro}`
+  )
+  await abrirServico(cad.sPoda)
+  await usarPosicao(page, ctx, pontoNoKm('BR-452', 60), 'Usar minha posição no km')
+  await page.getByLabel('Quantidade (un) *').fill('2')
+  await page.getByTestId('salvar-lancamento').click()
+  await page.waitForURL(new RegExp(`^${BASE}/producao/lancado/`))
+  await lancada.waitFor()
+  const envioSemRede = await texto(page.getByTestId('envio-do-lancamento'))
+  await page.getByRole('button', { name: 'Voltar', exact: true }).click()
+  await page.waitForURL(URL_PRODUCAO)
+  await esperar(async () => (await pendentes()).length === 1, 5000)
+  const pend = await pendentes()
+  const contadorSemRede = await texto(page.getByTestId('enviados-hoje'))
+  check(
+    'sem internet: "Guardado no aparelho"; na escolha do serviço aparece só o que ainda não subiu ("Aguardando envio · 1": Poda de árvores, 2 un) e o contador do dia',
+    /Guardado no aparelho/.test(envioSemRede) && pend.length === 1 && pend[0].envio === 'aguardando' && /Poda de árvores/.test(pend[0].texto) && /2\s*un/.test(pend[0].texto) &&
+      /^Enviados hoje: 3 · 1 aguardando envio$/.test(contadorSemRede),
+    `${envioSemRede} · ${curto(pend)} · ${contadorSemRede}`
+  )
+  await temas(page, '20_producao_aguardando_envio')
+
+  // o que aguarda envio abre de novo; "Voltar ao início" cai na entrada sem deixar tela para o voltar do aparelho
+  await page.getByTestId('lancamento-pendente').click()
+  await page.waitForURL(new RegExp(`^${BASE}/producao/lancado/[^/,]+$`))
+  await lancada.waitFor()
+  const reaberto = await texto(page.getByTestId('o-que-foi-lancado'))
+  await page.getByTestId('voltar-para-o-inicio').click()
+  await page.waitForURL(`${BASE}/`)
+  await page.getByTestId('card-producao').waitFor()
+  const pilhaDepoisDoInicio = await posicaoNaPilha()
+  check(
+    'o lançamento que aguarda envio abre de novo pela lista; "Voltar ao início" cai na entrada e nenhuma tela de produção fica na pilha',
+    /Poda de árvores/.test(reaberto) && page.url() === `${BASE}/` && pilhaDepoisDoInicio === pilhaNaEntrada,
+    `${reaberto.slice(0, 60)} · pilha ${pilhaNaEntrada} → ${pilhaDepoisDoInicio}`
+  )
+  await page.getByTestId('card-producao').click()
+  await page.waitForURL(URL_PRODUCAO)
+  await page.getByTestId('producao-sem-tarefa').waitFor()
+
+  await ctx.setOffline(false)
+  await esperar(async () => (await pendentes()).length === 0, 60000)
+  await esperar(async () => /^Enviados hoje: 4$/.test(await texto(page.getByTestId('enviados-hoje'))), 30000)
+  await esperar(
+    async () => Number(sql(`select count(*) from acompanhamento_foto f join acompanhamento_producao p on p.id = f.producao_id where p.obra_id = '${cad.obra.id}' and p.demanda_item_id is null`)) === 2,
+    60000
+  )
+  const bp = sqlJson(`select coalesce(json_agg(json_build_object('servico', p.item_orcamentario_id, 'lado', p.lado, 'q', p.quantidade, 'equipe', p.equipe_id,
+      'fotos', (select count(*) from acompanhamento_foto f where f.producao_id = p.id)) order by p.created_at), '[]'::json)
+    from acompanhamento_producao p where p.obra_id = '${cad.obra.id}' and p.demanda_item_id is null`)
+  check(
+    'a rede volta: o que esperava sobe sozinho, a lista "Aguardando envio" some e o contador passa a "Enviados hoje: 4"; no banco, 3 roçadas e 1 poda da equipe, com as 2 fotos no primeiro lançamento',
+    (await pendentes()).length === 0 && bp.length === 4 && bp.every((x) => x.equipe === cad.equipe) &&
+      bp.filter((x) => x.servico === cad.sRoc).map((x) => `${x.lado}:${Number(x.q).toFixed(2)}`).join() === 'LD:0.20,LE:0.20,LE:0.25' &&
+      bp.filter((x) => x.servico === cad.sPoda).length === 1 && Number(bp.find((x) => x.servico === cad.sPoda).q) === 2 && bp[0].fotos === 2,
+    curto(bp, 500)
+  )
+
+  // voltar: da escolha do serviço, o voltar do aparelho cai na entrada
+  await page.goBack()
+  await page.waitForURL(`${BASE}/`)
+  const pilhaNoFim = await posicaoNaPilha()
+  check(
+    'da produção sem tarefa, o voltar do aparelho cai na entrada (nenhuma tela de câmera, de folha ou de lançamento ficou na pilha)',
+    page.url() === `${BASE}/` && pilhaNoFim === pilhaNaEntrada,
+    `pilha ${pilhaNaEntrada} → ${pilhaNoFim}`
   )
 
   check('nenhum erro de página', erros.length === 0, erros.slice(0, 3).join(' | '))

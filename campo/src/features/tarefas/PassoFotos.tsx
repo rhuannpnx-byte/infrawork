@@ -1,4 +1,4 @@
-import { Camera, Clock } from 'lucide-react'
+import { Camera, Check, Clock } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import type { SyncStatus } from '@/core/db/entities'
 import { contar } from '@/lib/texto'
@@ -58,15 +58,18 @@ export function PassoFotos({
               onClick={() => onAbrir(f)}
               disabled={!f.url}
               className="relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-md border border-border bg-bg-elevated"
-              aria-label={`Abrir a foto ${posicao}${naFila ? ' (aguardando envio)' : ''}`}
+              // a foto já enviada não fica no aparelho: no lugar da miniatura, o visto de enviada
+              aria-label={
+                f.url ? `Abrir a foto ${posicao}${naFila ? ' (aguardando envio)' : ''}` : `Foto ${posicao}: enviada`
+              }
               data-testid="miniatura-da-foto"
               data-envio={naFila ? 'aguardando' : 'enviado'}
             >
               {f.url ? (
                 <img src={f.url} alt="" className="h-full w-full object-cover" />
               ) : (
-                <span className="flex h-full w-full items-center justify-center text-2xs font-semibold uppercase text-on-surface-dim">
-                  Enviada
+                <span className="flex h-full w-full items-center justify-center bg-ok/15 text-ok" aria-hidden>
+                  <Check className="h-5 w-5" />
                 </span>
               )}
               {naFila && (

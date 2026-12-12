@@ -11,6 +11,7 @@ function navegador() {
   const ouvintes: Array<() => void> = []
   const voltas: Array<() => void> = []
   const micro: Array<() => void> = []
+  const tarde: Array<() => void> = []
   const win: JanelaDoHistorico = {
     history: {
       get state() {
@@ -32,19 +33,27 @@ function navegador() {
     addEventListener: (_t, f) => void ouvintes.push(f),
   }
   const depois = (f: () => void) => void micro.push(f)
+  const maisTarde = (f: () => void) => void tarde.push(f)
   const rodarMicro = () => {
     while (micro.length) micro.shift()!()
   }
   return {
     win,
     depois,
+    maisTarde,
     /** o que ficou para depois do ciclo, sem as voltas pendentes */
     rodarMicro,
     ciclo() {
       rodarMicro()
-      while (voltas.length) {
-        voltas.shift()!()
-        rodarMicro()
+      while (voltas.length || tarde.length) {
+        while (voltas.length) {
+          voltas.shift()!()
+          rodarMicro()
+        }
+        while (tarde.length) {
+          tarde.shift()!()
+          rodarMicro()
+        }
       }
     },
     /** o voltar do aparelho */
@@ -196,6 +205,61 @@ describe('histórico das folhas', () => {
     n.voltarDoAparelho()
     n.ciclo()
     expect(pedidos).toBe(1)
+    expect(n.indice).toBe(0)
+  })
+
+  it('sem folha aberta, quem pede a vez para navegar é atendido na hora', () => {
+    const n = navegador()
+    const h = criarHistoricoDasFolhas(n.win, n.depois, n.maisTarde)
+    h.quandoLivre(() => n.navegar('lancado'))
+    expect(n.estado.key).toBe('lancado')
+    expect(n.indice).toBe(1)
+  })
+
+  it('salvou na folha e vai para outra tela: navega depois de a entrada da folha sair, e ela não fica na pilha', () => {
+    const n = navegador()
+    const h = criarHistoricoDasFolhas(n.win, n.depois, n.maisTarde)
+    const a = folha(h)
+    h.quandoLivre(() => n.navegar('lancado'))
+    expect(n.estado.key).toBe('tela') // ainda em cima da entrada da folha
+    a.fecharPeloBotao()
+    n.ciclo()
+    expect(n.estado.key).toBe('lancado')
+    expect(n.estado.__folha).toBeUndefined()
+    expect(n.indice).toBe(1)
+    expect(n.tamanho).toBe(2)
+    n.voltarDoAparelho()
+    n.ciclo()
+    expect(n.estado.key).toBe('tela')
+    expect(n.indice).toBe(0)
+  })
+
+  it('com duas folhas, a vez só chega quando a última fecha', () => {
+    const n = navegador()
+    const h = criarHistoricoDasFolhas(n.win, n.depois, n.maisTarde)
+    const formulario = folha(h)
+    const aviso = folha(h)
+    let vezes = 0
+    h.quandoLivre(() => void vezes++)
+    aviso.fecharPeloBotao()
+    n.ciclo()
+    expect(vezes).toBe(0)
+    formulario.fecharPeloBotao()
+    n.ciclo()
+    expect(vezes).toBe(1)
+    expect(n.indice).toBe(0)
+  })
+
+  it('a folha fechada pelo voltar do aparelho também libera quem esperava', () => {
+    const n = navegador()
+    const h = criarHistoricoDasFolhas(n.win, n.depois, n.maisTarde)
+    const a = folha(h)
+    let vezes = 0
+    h.quandoLivre(() => void vezes++)
+    n.voltarDoAparelho()
+    n.ciclo()
+    expect(a.f.aberta).toBe(false)
+    expect(vezes).toBe(1)
     expect(n.indice).toBe(0)
   })
 })

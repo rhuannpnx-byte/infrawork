@@ -334,6 +334,7 @@ export function HomeRoute() {
               enabled={pronto && !producaoLancadaFora(catalogo)}
               motivo={pronto ? 'A produção desta obra é lançada no SIGA' : motivo}
               onClick={() => navigate('/producao', DA_ENTRADA)}
+              testId="card-producao"
             />
           )}
           {temObra && temDemandas && (

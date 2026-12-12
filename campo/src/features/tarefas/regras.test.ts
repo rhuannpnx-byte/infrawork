@@ -5,12 +5,16 @@ import {
   envioDaTarefa,
   inicioDoDia,
   ladosQueFaltam,
+  lancamentoRepetido,
   linhasDaProducao,
   oQueFaltaParaConcluir,
   passoAtual,
+  producaoQuePodeSair,
   resumoDosConcluidos,
+  resumoDosLancamentos,
   textoDosConcluidos,
   totalLancado,
+  type LancamentoComparavel,
   type ProducaoDoAparelho,
   type ProducaoDoServidor,
 } from './regras'
@@ -226,5 +230,109 @@ describe('inicioDoDia', () => {
   it('é a meia-noite de hoje no fuso do aparelho', () => {
     const agora = new Date(2026, 11, 12, 15, 30, 10)
     expect(new Date(inicioDoDia(agora)).getTime()).toBe(new Date(2026, 11, 12).getTime())
+  })
+})
+
+describe('produção sem tarefa', () => {
+  const base: LancamentoComparavel = {
+    id: 'novo',
+    dt: '2026-12-12',
+    servicoId: 's1',
+    equipeId: 'e1',
+    equipamentoId: null,
+    localId: 't1',
+    lado: 'LD',
+    posicaoInicioM: 100200,
+    posicaoFimM: 100900,
+    capturedAt: '2026-12-12T10:00:00.000Z',
+  }
+  const feito = (m: Partial<LancamentoComparavel>): LancamentoComparavel => ({
+    ...base,
+    id: 'a',
+    capturedAt: '2026-12-12T07:35:00.000Z',
+    syncStatus: 'SYNCED',
+    ...m,
+  })
+
+  it('o mesmo dia, serviço, equipe, lado e trecho é repetido, mesmo com outra quantidade', () => {
+    expect(lancamentoRepetido(base, [feito({})])?.id).toBe('a')
+    // ao metro: 100200,4 é o mesmo km
+    expect(lancamentoRepetido(base, [feito({ posicaoInicioM: 100200.4 })])?.id).toBe('a')
+  })
+
+  it('outro lado, outro trecho, outro dia, outra equipe ou outro trator não é repetido', () => {
+    expect(lancamentoRepetido(base, [feito({ lado: 'LE' })])).toBeNull()
+    expect(lancamentoRepetido(base, [feito({ posicaoFimM: 101500 })])).toBeNull()
+    expect(lancamentoRepetido(base, [feito({ dt: '2026-12-11' })])).toBeNull()
+    expect(lancamentoRepetido(base, [feito({ equipeId: 'e2' })])).toBeNull()
+    expect(lancamentoRepetido(base, [feito({ equipamentoId: 'tp1' })])).toBeNull()
+    expect(lancamentoRepetido(base, [feito({ servicoId: 's2' })])).toBeNull()
+    expect(lancamentoRepetido(base, [feito({ localId: 't2' })])).toBeNull()
+  })
+
+  it('o próprio lançamento reaberto, o recusado e o excluído não contam', () => {
+    expect(lancamentoRepetido(base, [feito({ id: 'novo' })])).toBeNull()
+    expect(lancamentoRepetido(base, [feito({ syncStatus: 'REJEITADA' })])).toBeNull()
+    expect(lancamentoRepetido(base, [feito({ excluir: true })])).toBeNull()
+  })
+
+  it('sem local nem km (serviço por quantidade), o mesmo serviço no dia é repetido; devolve o mais recente', () => {
+    const semLugar = { ...base, localId: null, lado: null, posicaoInicioM: null, posicaoFimM: null }
+    const r = lancamentoRepetido(semLugar, [
+      feito({ id: 'cedo', localId: null, lado: null, posicaoInicioM: null, posicaoFimM: null }),
+      feito({
+        id: 'tarde',
+        localId: null,
+        lado: null,
+        posicaoInicioM: null,
+        posicaoFimM: null,
+        capturedAt: '2026-12-12T09:10:00.000Z',
+      }),
+    ])
+    expect(r?.id).toBe('tarde')
+    // com km de um lado e sem km do outro não é o mesmo
+    expect(lancamentoRepetido(semLugar, [feito({ localId: null, lado: null })])).toBeNull()
+  })
+
+  it('contador: enviados hoje e aguardando; o recusado e o excluído ficam de fora', () => {
+    const hoje = '2026-12-12T03:00:00.000Z'
+    expect(
+      resumoDosLancamentos(
+        [
+          { capturedAt: '2026-12-12T08:00:00.000Z', syncStatus: 'SYNCED' },
+          { capturedAt: '2026-12-11T08:00:00.000Z', syncStatus: 'SYNCED' },
+          { capturedAt: '2026-12-12T09:00:00.000Z', syncStatus: 'PENDING' },
+          { capturedAt: '2026-12-11T09:00:00.000Z', syncStatus: 'FAILED' },
+          { capturedAt: '2026-12-12T09:30:00.000Z', syncStatus: 'REJEITADA' },
+          { capturedAt: '2026-12-12T09:40:00.000Z', syncStatus: 'PENDING', excluir: true },
+        ],
+        hoje,
+      ),
+    ).toEqual({ enviadosHoje: 1, aguardando: 2 })
+  })
+
+  it('limpeza: sai o enviado antigo sem nada que dependa dele', () => {
+    const linha = (id: string, dt: string, m: Record<string, unknown> = {}) => ({
+      id,
+      dt,
+      capturedAt: `${dt}T12:00:00.000Z`,
+      syncStatus: 'SYNCED' as const,
+      ...m,
+    })
+    const saem = producaoQuePodeSair(
+      [
+        linha('velho', '2026-11-20'),
+        linha('recente', '2026-12-05'),
+        linha('velho-na-fila', '2026-11-20', { syncStatus: 'FAILED' }),
+        linha('velho-com-foto', '2026-11-20'),
+        // dia antigo lançado há pouco ("ontem" não: um acerto de semanas atrás gravado agora)
+        linha('dia-velho-gravado-agora', '2026-11-20', { capturedAt: '2026-12-11T12:00:00.000Z' }),
+        linha('velho-excluindo', '2026-11-20', { excluir: true }),
+      ],
+      '2026-11-28',
+      '2026-11-28T03:00:00.000Z',
+      new Set(['velho-com-foto']),
+    )
+    expect(saem.map((l) => l.id)).toEqual(['velho'])
   })
 })

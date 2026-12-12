@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft, Check } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { cn } from '@/lib/cn'
@@ -30,6 +30,22 @@ export function TelaTarefa({
   /** o botão de concluir */
   rodape: ReactNode
 }) {
+  const rodapeRef = useRef<HTMLDivElement>(null)
+  // os avisos do app ("Enviado: 1 lançamento") sobem para cima do rodapé: não cobrem o botão que vem em seguida
+  useEffect(() => {
+    const el = rodapeRef.current
+    if (!el) return
+    const raiz = document.documentElement
+    const medir = () => raiz.style.setProperty('--rodape-da-tela', `${el.offsetHeight}px`)
+    medir()
+    const obs = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(medir)
+    obs?.observe(el)
+    return () => {
+      obs?.disconnect()
+      raiz.style.removeProperty('--rodape-da-tela')
+    }
+  }, [])
+
   return (
     <main
       className="grid h-svh grid-rows-[auto_1fr_auto] overflow-hidden bg-bg-base"
@@ -54,7 +70,7 @@ export function TelaTarefa({
         </div>
       </div>
 
-      <div className="border-t border-border bg-bg-base pt-3 pb-safe-plus-3 px-safe-4">
+      <div ref={rodapeRef} className="border-t border-border bg-bg-base pt-3 pb-safe-plus-3 px-safe-4">
         <div className="mx-auto w-full max-w-2xl">{rodape}</div>
       </div>
     </main>
