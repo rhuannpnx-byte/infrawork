@@ -20,6 +20,7 @@ import {
   semanaPadrao,
   type QualSemana,
 } from '@/features/programacao/regras'
+import { useSemanaDaProgramacao } from '@/features/programacao/semanaStore'
 import { useProgramacaoDaObra, useRenovarProgramacao } from '@/features/programacao/useProgramacao'
 import {
   inicioDoDia,
@@ -63,7 +64,10 @@ export function TrechosParaFazer() {
   const p = useProgramacaoDaObra(obraId, hoje)
   useRenovarProgramacao(obraId)
   const conclusoes = useTrechosConcluidos(obraId)
-  const [qual, setQual] = useState<QualSemana | null>(null)
+  // a semana escolhida vale enquanto o app está aberto (abrir um trecho e voltar não muda de semana); a entrada do
+  // app abre a lista já na semana que vem ("Próxima semana: 3 trechos")
+  const qual = useSemanaDaProgramacao((s) => (obraId ? (s.porObra[obraId] ?? null) : null))
+  const definirSemana = useSemanaDaProgramacao((s) => s.definir)
   const escolhida = qual ?? semanaPadrao(p.semanas)
   const semana = p.semanas[escolhida]
   const itens = trechosPorFazer(p.itensDe(semana), conclusoes)
@@ -254,7 +258,7 @@ export function TrechosParaFazer() {
               : 'Sem programação'
           }
           onPick={(x) => {
-            setQual(x.q)
+            definirSemana(obraId, x.q)
             setPicker(null)
           }}
           onDismiss={() => setPicker(null)}
@@ -281,7 +285,7 @@ export function TrechosParaFazer() {
   )
 }
 
-function CartaoDoTrecho({
+export function CartaoDoTrecho({
   item: i,
   semana,
   hoje,

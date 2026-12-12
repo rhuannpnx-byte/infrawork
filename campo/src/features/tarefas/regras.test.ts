@@ -11,6 +11,7 @@ import {
   oQueFaltaParaConcluir,
   passoAtual,
   producaoQuePodeSair,
+  lancamentosSemTarefa,
   resumoDosConcluidos,
   resumoDosLancamentos,
   textoDosConcluidos,
@@ -294,6 +295,16 @@ describe('produção sem tarefa', () => {
     expect(r?.id).toBe('tarde')
     // com km de um lado e sem km do outro não é o mesmo
     expect(lancamentoRepetido(semLugar, [feito({ localId: null, lado: null })])).toBeNull()
+  })
+
+  it('o lançamento da demanda e o do trecho programado não são produção sem tarefa', () => {
+    const fila = [
+      { id: 'solto' },
+      { id: 'da-demanda' },
+      { id: 'do-trecho', programacaoItemId: 'trecho-1' },
+      { id: 'outro-solto', programacaoItemId: null },
+    ]
+    expect(lancamentosSemTarefa(fila, new Set(['da-demanda'])).map((p) => p.id)).toEqual(['solto', 'outro-solto'])
   })
 
   it('contador: enviados hoje e aguardando; o recusado e o excluído ficam de fora', () => {

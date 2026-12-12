@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { ArrowLeft, Check } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
+import { useRodapeDaTela } from '@/features/common/useRodapeDaTela'
 import { cn } from '@/lib/cn'
 
 /**
@@ -32,19 +33,7 @@ export function TelaTarefa({
 }) {
   const rodapeRef = useRef<HTMLDivElement>(null)
   // os avisos do app ("Enviado: 1 lançamento") sobem para cima do rodapé: não cobrem o botão que vem em seguida
-  useEffect(() => {
-    const el = rodapeRef.current
-    if (!el) return
-    const raiz = document.documentElement
-    const medir = () => raiz.style.setProperty('--rodape-da-tela', `${el.offsetHeight}px`)
-    medir()
-    const obs = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(medir)
-    obs?.observe(el)
-    return () => {
-      obs?.disconnect()
-      raiz.style.removeProperty('--rodape-da-tela')
-    }
-  }, [])
+  useRodapeDaTela(rodapeRef)
 
   return (
     <main

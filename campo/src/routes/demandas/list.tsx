@@ -4,7 +4,6 @@ import { ArrowLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import { useCatalogo, useObra } from '@/core/db/daos'
-import type { OutDemanda } from '@/core/db/entities'
 import { quandoGuardado } from '@/core/offline/pacotes'
 import { sincronizarDemandas } from '@/core/sync/demandaListaSync'
 import { useSyncStatus } from '@/core/sync/useSyncStatus'
@@ -28,6 +27,7 @@ import {
   prazoRelativo,
   resumoDasDemandas,
   rotuloDoItem,
+  ultimaRecusaPorItem,
   type ItemNoAparelho,
 } from '@/features/demandas/regras'
 import { useAgora, useDemandasDaObra, useRenovarDemandas } from '@/features/demandas/useDemandas'
@@ -290,16 +290,7 @@ export function DemandasListRoute() {
   )
 }
 
-/** A recusa mais recente de cada item. */
-function ultimaRecusaPorItem(registros: OutDemanda[]): OutDemanda[] {
-  const por = new Map<string, OutDemanda>()
-  for (const r of registros)
-    if (r.syncStatus === 'REJEITADA' && (!por.has(r.itemId) || r.capturedAt > por.get(r.itemId)!.capturedAt))
-      por.set(r.itemId, r)
-  return [...por.values()]
-}
-
-function CartaoDoItem({
+export function CartaoDoItem({
   x,
   agora,
   tarefa,

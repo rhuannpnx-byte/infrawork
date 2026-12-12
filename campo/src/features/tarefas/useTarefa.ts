@@ -4,7 +4,13 @@ import { db } from '@/core/db/dexie'
 import type { OutFoto, OutProducao, OutProgramacao } from '@/core/db/entities'
 import type { DemandaItemDto } from '@/types/demandas'
 import type { ProducaoDoTrechoDto } from '@/types/programacao'
-import { inicioDoDia, linhasDaProducao, resumoDosLancamentos, type LinhaDeProducao } from './regras'
+import {
+  inicioDoDia,
+  lancamentosSemTarefa,
+  linhasDaProducao,
+  resumoDosLancamentos,
+  type LinhaDeProducao,
+} from './regras'
 
 export interface ProducaoDaTarefa {
   linhas: LinhaDeProducao[]
@@ -155,8 +161,8 @@ export interface LancamentosSemTarefa {
 }
 
 /**
- * Os lançamentos de produção da obra que não vieram de uma tarefa (os ligados a um item de demanda aparecem na tarefa
- * dele). O que já foi enviado não entra na lista: só no contador do dia.
+ * Os lançamentos de produção da obra que não vieram de uma tarefa (os ligados a um item de demanda ou gravados por um
+ * trecho programado aparecem na tarefa deles). O que já foi enviado não entra na lista: só no contador do dia.
  */
 export function useLancamentosSemTarefa(obraId: string | null | undefined): LancamentosSemTarefa | undefined {
   return useLiveQuery(async () => {
@@ -166,7 +172,7 @@ export function useLancamentosSemTarefa(obraId: string | null | undefined): Lanc
       db.out_demanda.where('obraId').equals(obraId).toArray(),
     ])
     const daTarefa = new Set(registros.map((r) => r.producaoAppUuid).filter((id): id is string => !!id))
-    const semTarefa = todos.filter((p) => !daTarefa.has(p.id))
+    const semTarefa = lancamentosSemTarefa(todos, daTarefa)
     return {
       pendentes: semTarefa
         .filter((p) => !p.excluir && p.syncStatus !== 'SYNCED')

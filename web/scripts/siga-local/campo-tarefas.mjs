@@ -3,8 +3,9 @@
 // VITE_SUPABASE_ANON_KEY do stack local) e o banco local. A conta que entra é a da equipe.
 //
 // O que prova:
-//   - a entrada não tem o cartão Fotos; a lista de demandas é só o que falta fazer ("Para fazer"), sem filtro quando
-//     não há o que escolher e sem os atendidos (fica o contador "Enviados hoje");
+//   - a entrada do app é a lista do que falta fazer ("Para fazer"), no lugar dos cartões Produção, Demandas,
+//     Programação e Fotos, sem campo de equipe quando não há o que escolher e sem os atendidos (fica o contador
+//     "Enviados hoje"); o botão "Lançar produção sem tarefa" fica no rodapé;
 //   - a tarefa é uma tela só, sem rolagem (medida em 360 × 640, com a foto do pedido, vários lançamentos, o lado que
 //     falta e várias fotos): o pedido em cima, 1 Produção, 2 Fotos e "Concluir", que diz o que falta;
 //   - a produção abre numa folha por cima da tarefa (o endereço não muda): o serviço, o km e os lados são os do item,
@@ -12,8 +13,8 @@
 //     enviado abre para corrigir ou excluir; o voltar do aparelho só fecha a folha;
 //   - a foto não pergunta nada ("Refazer" ou "Usar foto"), volta para a tarefa, e a tarefa aceita várias; a foto ainda
 //     não enviada pode ser excluída;
-//   - "Concluir" é um toque: a tela "Concluído" compartilha as fotos com o texto (Web Share) e volta para a lista, de
-//     onde a tarefa saiu;
+//   - "Concluir" é um toque: a tela "Concluído" compartilha as fotos com o texto (Web Share) e volta para a entrada,
+//     de onde a tarefa saiu;
 //   - uma tarefa inteira sem internet (produção, foto, concluir): fica "aguardando envio" e sobe quando a rede volta;
 //   - no banco: os itens atendidos pela conta da equipe, sem observação, com os lançamentos (com o lado) e as fotos da
 //     correção (no serviço do item) ligados; a lista do app deixa de trazer os atendidos (0113);
@@ -344,7 +345,7 @@ try {
   page.on('pageerror', (e) => erros.push(String(e).slice(0, 200)))
   page.on('dialog', (d) => d.accept())
   page.setDefaultTimeout(15000)
-  const URL_LISTA = `${BASE}/demandas`
+  const URL_LISTA = `${BASE}/`
   const URL_ITEM = `${BASE}/demandas/${cad.itens[1].id}`
   const URL_ITEM2 = `${BASE}/demandas/${cad.itens[2].id}`
   const URL_FOTO = `${BASE}/fotos/capture`
@@ -411,36 +412,32 @@ try {
     await page.getByTestId('tela-tarefa').waitFor()
   }
 
-  // ── entrada: sem o cartão Fotos ──
+  // ── entrada: a lista do que falta fazer, no lugar dos cartões ──
   await page.goto(`${BASE}/login`)
   await page.fill('#email', cad.login.email)
   await page.fill('#senha', cad.login.senha)
   await page.getByRole('button', { name: 'Entrar' }).click()
   await page.waitForURL(`${BASE}/`)
-  const cartao = page.getByTestId('card-demandas')
-  await cartao.waitFor({ timeout: 30000 })
+  const paraFazer = page.getByTestId('para-fazer')
+  await paraFazer.waitFor({ timeout: 30000 })
   await esperar(async () => (await page.getByTestId('situacao-sem-sinal').getAttribute('data-situacao')) === 'pronto', 30000)
-  await esperar(async () => /2 itens pendentes/.test(await texto(cartao)), 15000)
-  const inicio = await texto(page.locator('main'))
-  check(
-    'entrada: sem o cartão Fotos; Produção e Demandas (2 pendentes) continuam',
-    (await page.getByTestId('card-fotos').count()) === 0 && !/Fotos/.test(inicio) && /Produção/.test(inicio) && /2 itens pendentes/.test(await texto(cartao)),
-    inicio.slice(0, 220)
-  )
-  await temas(page, '01_entrada')
-
-  // ── a lista: só o que falta fazer, sem filtro quando não há o que escolher ──
-  await cartao.click()
-  await page.waitForURL(URL_LISTA)
+  await esperar(async () => /Para fazer · 2/i.test(await texto(paraFazer)), 15000)
   await page.locator('[data-testid=item-demanda]').first().waitFor()
-  const lista1 = await texto(page.locator('main'))
+  const inicio = await texto(page.locator('main'))
+  const botaoSemTarefa = page.getByTestId('lancar-sem-tarefa')
   check(
-    'lista: "Para fazer · 2", sem filtro (uma equipe, um tipo) e sem a seção dos atendidos',
-    /Para fazer · 2/i.test(lista1) && !/Atendidos nos últimos 7 dias/.test(lista1) &&
-      (await page.getByRole('button', { name: /^(Grupo \/ equipe|Equipe|Tipo)/ }).count()) === 0 && (await page.getByTestId('enviados-hoje').count()) === 0,
-    lista1.slice(0, 200)
+    'entrada: a lista "Para fazer · 2" no lugar dos cartões (nem Produção, nem Demandas, nem Programação, nem Fotos, nem Viagens)',
+    /Para fazer · 2/i.test(inicio) && (await page.locator('[data-testid^="card-"]').count()) === 0 && !/Viagens|Fotos|Serviços executados no dia/.test(inicio) &&
+      (await page.getByTestId('tarefa').count()) === 2,
+    inicio.slice(0, 260)
   )
-  await temas(page, '02_lista_para_fazer')
+  check(
+    'entrada: sem campo de equipe (a conta vê uma só), sem a seção dos atendidos, sem contador ainda; o botão "Lançar produção sem tarefa" no rodapé',
+    !/Atendidos nos últimos 7 dias/.test(inicio) && (await page.getByRole('button', { name: /^(Grupo \/ equipe|Equipe|Tipo)/ }).count()) === 0 &&
+      (await page.getByTestId('enviados-hoje').count()) === 0 && /^Lançar produção sem tarefa$/.test(await texto(botaoSemTarefa)) && (await botaoSemTarefa.isEnabled()),
+    await texto(botaoSemTarefa)
+  )
+  await temas(page, '01_entrada_para_fazer')
 
   // ── a tarefa: uma tela, os dois passos e "Concluir" dizendo o que falta ──
   await abrirItem(page, 1)
@@ -654,7 +651,7 @@ try {
   check(
     'um toque: sem folha de observação; a tela "Concluído" diz o envio e oferece compartilhar com as 3 fotos (sem "Copiar o texto")',
     /Concluído/i.test(concluido) && (await page.getByLabel('Observação').count()) === 0 && /^(Enviado\.|Enviando agora\.)$/.test(envio) &&
-      /Compartilhar com as 3 fotos/.test(concluido) && /Voltar para as demandas/.test(concluido) && !/Copiar o texto/.test(concluido),
+      /Compartilhar com as 3 fotos/.test(concluido) && /Voltar para as tarefas/.test(concluido) && !/Copiar o texto/.test(concluido),
     concluido.slice(0, 200)
   )
   await temas(page, '11_concluido')
@@ -674,7 +671,7 @@ try {
     'a tela "Concluído" fica de pé depois que o servidor recebe (a tarefa já saiu da lista) e passa a "Enviado."',
     (await tela.count()) === 1 && (await texto(page.getByTestId('envio-da-tarefa'))) === 'Enviado.'
   )
-  await tela.getByRole('button', { name: 'Voltar para as demandas' }).click()
+  await tela.getByRole('button', { name: 'Voltar para as tarefas' }).click()
   await page.waitForURL(URL_LISTA)
   await esperar(async () => /Para fazer · 1/i.test(await texto(page.locator('main'))), 15000)
   const lista2 = await texto(page.locator('main'))
@@ -711,13 +708,12 @@ try {
   // a tela abre lendo o aparelho ("Lendo…") antes de dizer que a tarefa saiu
   await esperar(async () => /saiu da lista/.test(await texto(page.getByTestId('tarefa-fora-da-lista'))), 10000)
   check('abrir de novo a tarefa concluída: "saiu da lista", com o caminho de volta', /saiu da lista/.test(await texto(page.getByTestId('tarefa-fora-da-lista'))))
-  await page.getByRole('button', { name: 'Voltar para as demandas' }).click()
+  await page.getByRole('button', { name: 'Voltar para as tarefas' }).click()
   await page.waitForURL(URL_LISTA)
   // o endereço aberto direto deixou a pilha do navegador torta: recomeça pela entrada, como a pessoa faz
   await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
-  await cartao.waitFor()
-  await cartao.click()
-  await page.waitForURL(URL_LISTA)
+  await paraFazer.waitFor()
+  const pilhaAntesDaTarefa2 = await page.evaluate(() => window.history.state?.idx ?? null)
 
   // ── a tarefa 2, inteira sem internet (contagem, sem lado) ──
   await ctx.setGeolocation(pontoNoKm('BR-452', 50.3))
@@ -744,7 +740,7 @@ try {
   await esperar(async () => /Compartilhar com a foto/.test(await texto(tela)), 8000)
   const envio2 = await texto(page.getByTestId('envio-da-tarefa'))
   await temas(page, '13_concluido_sem_internet')
-  await tela.getByRole('button', { name: 'Voltar para as demandas' }).click()
+  await tela.getByRole('button', { name: 'Voltar para as tarefas' }).click()
   await page.waitForURL(URL_LISTA)
   await esperar(async () => /Nada para fazer agora/.test(await texto(page.locator('main'))), 8000)
   const lista3 = await texto(page.locator('main'))
@@ -769,15 +765,13 @@ try {
     curto(b2)
   )
 
-  // ── voltar: da lista, o voltar do aparelho cai na entrada (nenhuma tela de produção ou de câmera ficou na pilha) ──
-  await page.goBack()
-  await page.waitForURL(`${BASE}/`)
-  await cartao.waitFor()
-  await esperar(async () => !/[12] ite(m|ns) pendente/.test(await texto(cartao)), 15000)
+  // ── voltar: a tarefa concluída devolve a pessoa à entrada (nenhuma tela de produção ou de câmera ficou na pilha) ──
+  const pilhaDepoisDaTarefa2 = await page.evaluate(() => window.history.state?.idx ?? null)
   check(
-    'da lista, o voltar do aparelho cai na entrada; o cartão Demandas não tem mais pendentes e não há cartão Fotos',
-    page.url() === `${BASE}/` && !/[12] ite(m|ns) pendente/.test(await texto(cartao)) && (await page.getByTestId('card-fotos').count()) === 0,
-    await texto(cartao)
+    'a tarefa concluída volta para a entrada, na mesma posição da pilha de antes de abrir; a lista está vazia e não há cartão Fotos',
+    page.url() === `${BASE}/` && pilhaDepoisDaTarefa2 === pilhaAntesDaTarefa2 && /Nada para fazer agora/.test(await texto(page.getByTestId('nada-para-fazer'))) &&
+      (await page.getByTestId('card-fotos').count()) === 0,
+    `pilha ${pilhaAntesDaTarefa2} → ${pilhaDepoisDaTarefa2}`
   )
 
   // ── produção sem tarefa: o serviço feito que não veio de uma demanda nem da programação ──
@@ -807,7 +801,7 @@ try {
   const posicaoNaPilha = () => page.evaluate(() => window.history.state?.idx ?? null)
   const pilhaNaEntrada = await posicaoNaPilha()
 
-  await page.getByTestId('card-producao').click()
+  await botaoSemTarefa.click()
   await page.waitForURL(URL_PRODUCAO)
   await page.getByTestId('producao-sem-tarefa').waitFor()
   await esperar(async () => (await page.getByTestId('servico-da-equipe').count()) === 2, 8000)
@@ -965,14 +959,14 @@ try {
   const reaberto = await texto(page.getByTestId('o-que-foi-lancado'))
   await page.getByTestId('voltar-para-o-inicio').click()
   await page.waitForURL(`${BASE}/`)
-  await page.getByTestId('card-producao').waitFor()
+  await botaoSemTarefa.waitFor()
   const pilhaDepoisDoInicio = await posicaoNaPilha()
   check(
     'o lançamento que aguarda envio abre de novo pela lista; "Voltar ao início" cai na entrada e nenhuma tela de produção fica na pilha',
     /Poda de árvores/.test(reaberto) && page.url() === `${BASE}/` && pilhaDepoisDoInicio === pilhaNaEntrada,
     `${reaberto.slice(0, 60)} · pilha ${pilhaNaEntrada} → ${pilhaDepoisDoInicio}`
   )
-  await page.getByTestId('card-producao').click()
+  await botaoSemTarefa.click()
   await page.waitForURL(URL_PRODUCAO)
   await page.getByTestId('producao-sem-tarefa').waitFor()
 
@@ -1003,6 +997,13 @@ try {
     page.url() === `${BASE}/` && pilhaNoFim === pilhaNaEntrada,
     `pilha ${pilhaNaEntrada} → ${pilhaNoFim}`
   )
+  await esperar(async () => /^Enviados hoje: 6$/.test(await texto(page.getByTestId('enviados-hoje'))), 15000).catch(() => undefined)
+  check(
+    'o contador da entrada soma o dia: 2 tarefas concluídas e 4 lançamentos sem tarefa ("Enviados hoje: 6")',
+    /^Enviados hoje: 6$/.test(await texto(page.getByTestId('enviados-hoje'))),
+    await texto(page.getByTestId('enviados-hoje'))
+  )
+  await temas(page, '21_entrada_no_fim_do_dia')
 
   check('nenhum erro de página', erros.length === 0, erros.slice(0, 3).join(' | '))
   check('axe: nenhum achado nas telas capturadas', achadosAxe.length === 0, achadosAxe.slice(0, 6).join(' | '))

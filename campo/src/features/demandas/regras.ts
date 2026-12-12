@@ -219,6 +219,17 @@ export function ordenarEncerrados<T extends { item: DemandaItemDto; atendidoEm: 
   return [...itens].sort((a, b) => (b.atendidoEm ?? '').localeCompare(a.atendidoEm ?? ''))
 }
 
+/** A recusa mais recente de cada item, entre os envios recusados pelo servidor. */
+export function ultimaRecusaPorItem<R extends Pick<OutDemanda, 'itemId' | 'syncStatus' | 'capturedAt'>>(
+  registros: readonly R[],
+): R[] {
+  const por = new Map<string, R>()
+  for (const r of registros)
+    if (r.syncStatus === 'REJEITADA' && (!por.has(r.itemId) || r.capturedAt > por.get(r.itemId)!.capturedAt))
+      por.set(r.itemId, r)
+  return [...por.values()]
+}
+
 export interface ResumoDasDemandas {
   pendentes: number
   vencidos: number

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import {
   CalendarRange,
@@ -10,6 +10,7 @@ import {
   LineChart,
   Loader2,
   LogOut,
+  Plus,
   Truck,
 } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
@@ -19,6 +20,7 @@ import { DadosNoAparelhoSheet } from '@/features/common/DadosNoAparelhoSheet'
 import { ContaSheet } from '@/features/auth/ContaSheet'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
+import { useRodapeDaTela } from '@/features/common/useRodapeDaTela'
 import { AndroidInstallButton } from '@/features/install/AndroidInstallButton'
 import {
   servicosPorModo,
@@ -38,6 +40,7 @@ import { cn } from '@/lib/cn'
 import { ModuleCard } from '@/features/common/ModuleCard'
 import { SeletorTema } from '@/features/common/SeletorTema'
 import { contar, listar, plural } from '@/lib/texto'
+import { hojeLocal } from '@/lib/datas'
 import { obraComOrganograma, producaoLancadaFora } from '@/lib/equipes'
 import { podeVerPainel } from '@/features/painel/papel'
 import { MarcaIcone } from '@/features/marca/MarcaVisual'
@@ -46,8 +49,9 @@ import { PARTE_DIARIA_NAO_LIGADA } from '@/features/parteDiariaSiga/avisos'
 import { resumoDasDemandas } from '@/features/demandas/regras'
 import { useAgora, useDemandasDaObra } from '@/features/demandas/useDemandas'
 import { useProgramacaoDaObra } from '@/features/programacao/useProgramacao'
-import { trechosPorFazer } from '@/features/tarefas/regras'
 import { useTrechosConcluidos } from '@/features/tarefas/useTarefa'
+import { ParaFazer } from '@/routes/entrada/ParaFazer'
+import { useEntradaDasTarefas } from '@/routes/entrada/useEntrada'
 import {
   chaveDoExecutor,
   nomeDoExecutor,
@@ -70,6 +74,10 @@ import {
  *     lugar de Viagens entra o Carreteiro (as viagens do caminhão, de terceiro ou próprio, vão para o SIGA) e aparece a Parte
  *     Diária (máquinas, veículos e equipamentos de pequeno porte, também gravada no SIGA)
  *  5. Tema (claro, escuro ou o do sistema)
+ *
+ * Na obra montada pelo organograma a entrada é a lista de tarefas: no lugar dos cartões Produção, Demandas e
+ * Programação entra "Para fazer" (os itens de demanda e os trechos da semana, pela ordem do prazo), e o rodapé ganha
+ * o botão "Lançar produção sem tarefa". Os outros módulos da obra ficam abaixo da lista, para quem tem acesso.
  */
 /** As telas abertas pela entrada sabem de onde vieram: a seta delas volta no histórico, sem empilhar a entrada. */
 const DA_ENTRADA = { state: { origem: '/' } }
@@ -92,6 +100,17 @@ export function HomeRoute() {
   const programacao = useProgramacaoDaObra(session?.obraAtualId)
   const trechosConcluidos = useTrechosConcluidos(session?.obraAtualId)
   const agora = useAgora(60_000)
+  // obra montada pelo organograma: a entrada é a lista do que falta fazer (demandas e programação juntas)
+  const obraDasTarefas = obraAtual && catalogo && obraComOrganograma(catalogo) ? obraAtual.id : null
+  const entrada = useEntradaDasTarefas({
+    obraId: obraDasTarefas,
+    demandas,
+    programacao,
+    conclusoes: trechosConcluidos,
+  })
+  // com o botão no rodapé, os avisos do app sobem para cima dele
+  const rodapeRef = useRef<HTMLElement>(null)
+  useRodapeDaTela(rodapeRef, !!obraDasTarefas)
   const [showPicker, setShowPicker] = useState(false)
   const [showDados, setShowDados] = useState(false)
   const [showConta, setShowConta] = useState(false)
@@ -190,8 +209,6 @@ export function HomeRoute() {
         (i) => chaveDoExecutor(i) === programacao.filtro.executor,
       )
     : null
-  // na obra montada pelo organograma a programação é a lista do que falta fazer: o cartão conta os trechos por fazer
-  const trechosAFazer = trechosPorFazer(itensDaSemana, trechosConcluidos).length
   // o que a obra precisa para trabalhar sem sinal, e o que já está guardado
   const prontidao = prontidaoDaObra({
     catalogo,
@@ -316,7 +333,20 @@ export function HomeRoute() {
             />
           )}
 
-        <div className="space-y-2">
+        {obraDasTarefas && (
+          <ParaFazer
+            obraId={obraDasTarefas}
+            entrada={entrada}
+            agora={agora}
+            hoje={hojeLocal()}
+            online={sync.online}
+            lancaProducao={!producaoLancadaFora(catalogo)}
+            filtrarProgramacao={(executor) => programacao.definirFiltro({ frente: null, executor })}
+          />
+        )}
+
+        {/* enquanto o catálogo da obra é lido do aparelho ainda não se sabe quais cartões ela tem */}
+        <div className="space-y-2" hidden={temObra && catalogo === undefined}>
           {podeVerPainel(session?.role) && (
             <ModuleCard
               icon={<LineChart className="h-5 w-5" strokeWidth={1.8} />}
@@ -329,7 +359,7 @@ export function HomeRoute() {
               testId="card-visao-estrategica"
             />
           )}
-          {!producaoOculta && (
+          {!obraDasTarefas && !producaoOculta && (
             <ModuleCard
               icon={<HardHat className="h-5 w-5" strokeWidth={1.8} />}
               title="Produção"
@@ -346,7 +376,7 @@ export function HomeRoute() {
               testId="card-producao"
             />
           )}
-          {temObra && temDemandas && (
+          {!obraDasTarefas && temObra && temDemandas && (
             <ModuleCard
               icon={<ClipboardCheck className="h-5 w-5" strokeWidth={1.8} />}
               title="Demandas"
@@ -369,18 +399,14 @@ export function HomeRoute() {
               testId="card-demandas"
             />
           )}
-          {temObra && programacao.tem && (
+          {!obraDasTarefas && temObra && programacao.tem && (
             <ModuleCard
               icon={<CalendarRange className="h-5 w-5" strokeWidth={1.8} />}
               title="Programação"
               subtitle={[
                 qualSemana === 'proxima' ? 'Próxima semana' : null,
                 executorFiltrado ? nomeDoExecutor(executorFiltrado) : null,
-                fotosDaTarefa
-                  ? trechosAFazer > 0
-                    ? contar(trechosAFazer, 'trecho para fazer', 'trechos para fazer')
-                    : 'Nada para fazer agora'
-                  : resumoTexto(resumoDaSemana(itensDaSemana)),
+                resumoTexto(resumoDaSemana(itensDaSemana)),
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -409,20 +435,23 @@ export function HomeRoute() {
               />
             )
           ) : (
-            <ModuleCard
-              icon={<Truck className="h-5 w-5" strokeWidth={1.8} />}
-              title="Viagens"
-              subtitle={
-                pronto && nViagens === 0
-                  ? 'Nenhum serviço da obra é lançado por viagens'
-                  : 'Ficha do caminhão e as viagens'
-              }
-              badge={outbox?.fichas ?? 0}
-              recusados={outbox?.recusadosFichas ?? 0}
-              enabled={pronto && nViagens > 0}
-              motivo={pronto ? 'Nenhum serviço da obra é lançado por viagens' : motivo}
-              onClick={() => navigate('/carreteiro', DA_ENTRADA)}
-            />
+            // na lista de tarefas, o cartão de Viagens só aparece na obra que lança por viagens
+            (!obraDasTarefas || nViagens > 0 || !!outbox?.fichas || !!outbox?.recusadosFichas) && (
+              <ModuleCard
+                icon={<Truck className="h-5 w-5" strokeWidth={1.8} />}
+                title="Viagens"
+                subtitle={
+                  pronto && nViagens === 0
+                    ? 'Nenhum serviço da obra é lançado por viagens'
+                    : 'Ficha do caminhão e as viagens'
+                }
+                badge={outbox?.fichas ?? 0}
+                recusados={outbox?.recusadosFichas ?? 0}
+                enabled={pronto && nViagens > 0}
+                motivo={pronto ? 'Nenhum serviço da obra é lançado por viagens' : motivo}
+                onClick={() => navigate('/carreteiro', DA_ENTRADA)}
+              />
+            )
           )}
           {obraDoSiga && !parteDiariaOculta && (
             <ModuleCard
@@ -458,7 +487,31 @@ export function HomeRoute() {
         <SeletorTema className="pt-1" />
       </div>
 
-      <footer className="sticky bottom-0 border-t border-border bg-bg-panel pb-safe pl-safe pr-safe">
+      <footer
+        ref={rodapeRef}
+        className="sticky bottom-0 border-t border-border bg-bg-panel pb-safe pl-safe pr-safe"
+      >
+        {obraDasTarefas && !producaoOculta && (
+          <div className="mx-auto w-full max-w-2xl px-4 pt-2">
+            <Button
+              variant="outline"
+              size="lg"
+              className="w-full"
+              disabled={producaoLancadaFora(catalogo)}
+              title={producaoLancadaFora(catalogo) ? 'A produção desta obra é lançada no SIGA' : undefined}
+              onClick={() => navigate('/producao', DA_ENTRADA)}
+              data-testid="lancar-sem-tarefa"
+            >
+              <Plus className="h-5 w-5" aria-hidden />
+              Lançar produção sem tarefa
+              {(outbox?.recusadosProducao ?? 0) > 0 && (
+                <span className="selo bg-bad/15 text-bad">
+                  {contar(outbox!.recusadosProducao, 'recusado', 'recusados')}
+                </span>
+              )}
+            </Button>
+          </div>
+        )}
         <div className="tabular mx-auto flex h-9 w-full max-w-2xl items-center justify-between px-4 text-2xs text-on-surface-muted">
           <span className="flex items-center gap-1.5">
             <span

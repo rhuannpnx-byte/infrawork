@@ -95,8 +95,14 @@ export function TarefaDaDemandaRoute() {
   const { online } = useSyncStatus()
   useRenovarDemandas(obraId)
   // a tarefa aberta pelo trecho programado que a atende volta para a programação; as outras, para as demandas
-  const voltar = useVoltarParaOrigem('/demandas', ['/programacao'])
-  const voltarRotulo = useOrigem() === '/programacao' ? 'Voltar para a programação' : 'Voltar para as demandas'
+  const voltar = useVoltarParaOrigem('/', ['/demandas', '/programacao'])
+  const origemDaTarefa = useOrigem()
+  const voltarRotulo =
+    origemDaTarefa === '/programacao'
+      ? 'Voltar para a programação'
+      : origemDaTarefa === '/demandas'
+        ? 'Voltar para as demandas'
+        : 'Voltar para as tarefas'
   const faltaId = useId()
   const [folha, setFolha] = useState<Folha>(null)
   const [concluida, setConcluida] = useState<Concluida | null>(null)

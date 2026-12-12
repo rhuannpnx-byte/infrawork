@@ -60,7 +60,7 @@ import { latLngDaPosicao } from '@/lib/eixoGps'
 import { paraProducao, producaoLancadaFora } from '@/lib/equipes'
 import { equipamentosDaObra, nomeDoLado, nomeNaFrente, servicosLancaveis } from '@/lib/frentes'
 import { linkDoMapa } from '@/lib/mapa'
-import { useVoltar, type Origem } from '@/lib/voltar'
+import { useOrigem, useVoltarParaOrigem, type Origem } from '@/lib/voltar'
 import type { LadoChave, ServicoDto } from '@/types/dtos'
 import type { ItemProgramadoDto } from '@/types/programacao'
 
@@ -93,7 +93,8 @@ export function TarefaDoTrechoRoute() {
   const p = useProgramacaoDaObra(obraId, hoje)
   useRenovarProgramacao(obraId)
   const { online } = useSyncStatus()
-  const voltar = useVoltar('/programacao')
+  const voltar = useVoltarParaOrigem('/', ['/programacao'])
+  const voltarRotulo = useOrigem() === '/programacao' ? 'Voltar para a programação' : 'Voltar para as tarefas'
   const faltaId = useId()
   const [folha, setFolha] = useState<Folha>(null)
   const [concluida, setConcluida] = useState<OutProgramacao | null>(null)
@@ -136,7 +137,7 @@ export function TarefaDoTrechoRoute() {
           carregarArquivos={() => arquivosDoTrecho(itemId, fechada.rotulo)}
           onSemCompartilhar={() => setFolha({ tipo: 'compartilhar' })}
           onVoltar={voltar}
-          voltarRotulo="Voltar para a programação"
+          voltarRotulo={voltarRotulo}
           onFechar={voltar}
         />
         {folha?.tipo === 'compartilhar' && (
@@ -176,7 +177,7 @@ export function TarefaDoTrechoRoute() {
           </p>
           {recusada && <Recusa registro={recusada} />}
           <Button variant="outline" className="w-full" onClick={voltar}>
-            Voltar para a programação
+            {voltarRotulo}
           </Button>
         </div>
       </main>

@@ -99,6 +99,18 @@ export function programadoHoje(
 
 const NOME_COMPLETO_DO_DIA = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo']
 
+/** O último dia da semana em que o item está programado (1 = segunda … 7 = domingo; sem dias, a semana toda). */
+function ultimoDiaProgramado(item: Pick<ItemProgramadoDto, 'dias'>): number {
+  const dias = item.dias.filter((x) => x >= 1 && x <= 7)
+  return dias.length ? Math.max(...dias) : 7
+}
+
+/** A data do último dia programado do trecho ("2026-12-11"): até quando ele está programado. */
+export const ultimoDiaDoTrecho = (
+  item: Pick<ItemProgramadoDto, 'dias'>,
+  semana: Pick<SemanaProgramadaDto, 'inicio'>,
+): string => somarDias(semana.inicio, ultimoDiaProgramado(item) - 1)
+
 export interface PrazoDoTrecho {
   /** "até sexta" */
   texto: string
@@ -114,8 +126,7 @@ export function prazoDoTrecho(
   semana: Pick<SemanaProgramadaDto, 'inicio'>,
   hoje: string,
 ): PrazoDoTrecho {
-  const dias = item.dias.filter((x) => x >= 1 && x <= 7)
-  const ultimo = dias.length ? Math.max(...dias) : 7
+  const ultimo = ultimoDiaProgramado(item)
   const dia = somarDias(semana.inicio, ultimo - 1)
   const nome = NOME_COMPLETO_DO_DIA[ultimo - 1]!
   if (dia === hoje) return { texto: 'até hoje', tom: 'hoje' }

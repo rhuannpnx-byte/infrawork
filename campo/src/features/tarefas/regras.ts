@@ -351,6 +351,17 @@ export function lancamentoRepetido<T extends LancamentoComparavel>(
   return iguais.reduce((a, b) => (b.capturedAt > a.capturedAt ? b : a))
 }
 
+/**
+ * Os lançamentos que não vieram de uma tarefa: nem ligados a um item de demanda (`daDemanda`, os ids ligados pelos
+ * atendimentos), nem gravados pela tarefa de um trecho programado. Esses aparecem na tarefa deles.
+ */
+export function lancamentosSemTarefa<T extends { id: string; programacaoItemId?: string | null }>(
+  lancamentos: readonly T[],
+  daDemanda: ReadonlySet<string>,
+): T[] {
+  return lancamentos.filter((p) => !daDemanda.has(p.id) && !p.programacaoItemId)
+}
+
 /** Um lançamento de produção na fila do aparelho, para o contador. */
 export interface LancamentoNoAparelho {
   capturedAt: string

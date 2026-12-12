@@ -1,9 +1,14 @@
 // O TRECHO PROGRAMADO como tarefa no app de campo, na obra de conserva montada pelo organograma, de ponta a ponta, no
 // build de produção com o service worker (vite preview na 5184, feito com VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY
-// do stack local) e o banco local (migração 0114). A conta que entra é a da equipe.
+// do stack local) e o banco local (migração 0114). A conta que entra é a da equipe; no fim, a do encarregado.
 //
 // O que prova:
-//   - a programação nasce com serviço e quantidade prevista; a entrada conta os trechos por fazer;
+//   - a programação nasce com serviço e quantidade prevista;
+//   - a entrada do app é a lista do que falta fazer: os trechos da semana e os itens de demanda juntos, pela ordem do
+//     prazo; o trecho que atende uma demanda não aparece em separado; a tarefa aberta por ela volta para ela; a semana
+//     que vem fica num atalho ("Próxima semana: 1 trecho") que abre a programação; o contador "Enviados hoje" soma o
+//     dia, e o lançamento de um trecho não conta como produção sem tarefa;
+//   - a conta do encarregado vê as tarefas das equipes dele, com o campo "Equipe" para ficar numa só (lembrado);
 //   - a lista é só o que falta fazer ("Para fazer"), só da equipe da conta, com o serviço, o lugar, o prazo e o avanço
 //     pela quantidade; o campo de semana só aparece porque as duas semanas têm trechos, e o de equipe não aparece;
 //   - o trecho que atende uma demanda abre a tarefa da demanda (uma tarefa só) e a seta volta para a programação;
@@ -19,7 +24,8 @@
 //   - no banco: os lançamentos e as fotos ligados ao trecho, o trecho concluído pela conta da equipe, e a programação
 //     que o app recebe sem os concluídos;
 //   - capturas em 390 px nos dois temas e o axe nelas.
-// Cria a empresa, a obra, o organograma, a conta da equipe, a demanda e a programação no banco local; apaga tudo no fim.
+// Cria a empresa, a obra, o organograma, as contas (da equipe e do encarregado), a demanda e a programação no banco
+// local; apaga tudo no fim.
 //
 //   npm --prefix ../campo run build   (com VITE_SUPABASE_URL=http://127.0.0.1:55321 e VITE_SUPABASE_ANON_KEY do local)
 //   SUPABASE_URL_LOCAL=http://127.0.0.1:55321 VITE_SUPABASE_ANON_KEY=… node scripts/siga-local/campo-trechos.mjs <pasta>
@@ -209,6 +215,12 @@ async function cadastrar() {
   cad.equipe = await rpc('conserva_equipe_salvar', { _obra_id: OC, _equipe: {
     nome: 'ROÇADA MANUAL 01', frente_id: tRoc, contrato_id: contrato.id, encarregado_id: enc.id, user_id: cad.apontador.id } })
   cad.equipeCap = await rpc('conserva_equipe_salvar', { _obra_id: OC, _equipe: { nome: 'CAPINA QUIMICA 01', frente_id: tCap, contrato_id: contrato.id, encarregado_id: enc.id } })
+  // a conta do encarregado vê as duas equipes: a entrada dela ganha o campo "Equipe"
+  const emailEnc = `encarregado.trechos.${STAMP}@e2e.local`
+  cad.contaDoEncarregado = await fn('create-usuario', { email: emailEnc, nome: 'José Encarregado', role: 'apontador', empresa_id: cad.empresa.id, password: senha })
+  sql(`update profiles set trocar_senha = false where id = '${cad.contaDoEncarregado.id}'`)
+  await q('encarregado', (t) => t.update({ user_id: cad.contaDoEncarregado.id }).eq('id', enc.id).select())
+  cad.loginEnc = { email: emailEnc, senha }
 
   // uma demanda da equipe: o trecho programado que a atende é a tarefa da demanda
   await rpc('demanda_tipos_salvar', { _obra_id: OC, _tipos: [{ nome: 'TRO', descricao: 'Termo de registro de ocorrência', prazo_horas: 72 }] })
@@ -466,22 +478,72 @@ try {
     await page.getByTestId('tela-tarefa').waitFor()
   }
 
-  // ── entrada: o cartão conta os trechos por fazer ──
+  // ── entrada: a lista do que falta fazer junta a programação e a demanda ──
   await page.goto(`${BASE}/login`)
   await page.fill('#email', cad.login.email)
   await page.fill('#senha', cad.login.senha)
   await page.getByRole('button', { name: 'Entrar' }).click()
   await page.waitForURL(`${BASE}/`)
-  const cartao = page.getByTestId('card-programacao')
-  await cartao.waitFor({ timeout: 30000 })
+  const paraFazer = page.getByTestId('para-fazer')
+  await paraFazer.waitFor({ timeout: 30000 })
   await esperar(async () => (await page.getByTestId('situacao-sem-sinal').getAttribute('data-situacao')) === 'pronto', 30000)
-  await esperar(async () => /3 trechos para fazer/.test(await texto(cartao)), 15000)
-  check('entrada: o cartão Programação conta os trechos por fazer da equipe (3), sem percentual', /3 trechos para fazer/.test(await texto(cartao)) && !/%/.test(await texto(cartao)), await texto(cartao))
-  await temas(page, '01_entrada')
+  await esperar(async () => /Para fazer · 3/i.test(await texto(paraFazer)), 15000)
+  const tarefasDaEntrada = (pg = page) =>
+    pg.getByTestId('tarefa').evaluateAll((els) =>
+      els.map((e) => ({ tipo: e.dataset.tipo, id: e.querySelector('[data-item]')?.dataset.item ?? null, texto: e.innerText.replace(/\s+/g, ' ').trim() }))
+    )
+  const posicaoNaPilha = () => page.evaluate(() => window.history.state?.idx ?? null)
+  const linkDaProxima = page.getByTestId('proxima-semana')
+  // a ordem é a do prazo: os trechos valem até o fim do domingo; o item do TRO, 72 h depois da chegada
+  const fimDoDomingo = Date.parse(`${somar(SEGUNDA, 6)}T23:59:59-03:00`)
+  const prazoDaDemanda = Number(sql(`select (extract(epoch from prazo_efetivo) * 1000)::bigint from vw_demanda_item where id = '${cad.itens[1].id}'`))
+  const ordemEsperada = prazoDaDemanda <= fimDoDomingo ? 'demanda,trecho,trecho' : 'trecho,trecho,demanda'
+  const e0 = await tarefasDaEntrada()
+  const inicio = await texto(page.locator('main'))
+  check(
+    'entrada: "Para fazer · 3" junta a programação e a demanda pela ordem do prazo (os 2 trechos da semana e o item do TRO); o trecho que atende a demanda não aparece em separado e o da outra equipe não vem',
+    e0.length === 3 && e0.map((t) => t.tipo).join() === ordemEsperada &&
+      [cad.trechos.roc.id, cad.trechos.poda.id, cad.itens[1].id].every((id) => e0.some((t) => t.id === id)) &&
+      !e0.some((t) => t.id === cad.trechos.demanda.id || t.id === cad.trechos.cap.id),
+    `${ordemEsperada} · ${curto(e0.map((t) => `${t.tipo}: ${t.texto.slice(0, 44)}`))}`
+  )
+  check(
+    'entrada: sem os cartões Produção, Demandas, Programação e Fotos e sem campo de equipe (a conta vê uma só); o atalho "Próxima semana (…): 1 trecho" e o botão "Lançar produção sem tarefa"',
+    (await page.locator('[data-testid^="card-"]').count()) === 0 && (await page.getByRole('button', { name: /^Equipe/ }).count()) === 0 &&
+      /^Próxima semana \(\d\d\/\d\d a \d\d\/\d\d\): 1 trecho$/.test(await texto(linkDaProxima)) && (await page.getByTestId('lancar-sem-tarefa').isEnabled()) &&
+      (await contador()) === '',
+    `${await texto(linkDaProxima)} · ${inicio.slice(0, 140)}`
+  )
+  await temas(page, '01_entrada_para_fazer')
 
-  // ── a lista: só o que falta fazer, só da equipe ──
-  await cartao.click()
+  // ── da entrada, o trecho abre a tarefa dele e a seta volta para a entrada ──
+  const pilhaNaEntrada = await posicaoNaPilha()
+  await page.locator(`[data-testid=trecho-programado][data-item="${cad.trechos.roc.id}"]`).click()
+  await page.waitForURL(URL_ROC)
+  await page.getByTestId('tela-tarefa').waitFor()
+  await seta(page).click()
+  await page.waitForURL(`${BASE}/`)
+  await paraFazer.waitFor()
+  check(
+    'da entrada, o trecho abre a tarefa dele e a seta volta para a entrada, sem deixar tela na pilha',
+    page.url() === `${BASE}/` && (await posicaoNaPilha()) === pilhaNaEntrada,
+    `pilha ${pilhaNaEntrada} → ${await posicaoNaPilha()}`
+  )
+
+  // ── a programação (as duas semanas): o atalho da entrada abre já na semana que vem ──
+  await linkDaProxima.click()
   await page.waitForURL(URL_PROG)
+  await esperar(async () => (await cartoes()).some((c) => c.id === cad.trechos.prox.id), 8000)
+  const naProxima = await cartoes()
+  check(
+    'o atalho da entrada abre a programação já na próxima semana: só o trecho dela, avisando que ainda não começou',
+    naProxima.length === 1 && naProxima[0].id === cad.trechos.prox.id && /ainda não começou/.test(await texto(page.getByTestId('semana-fora'))),
+    curto(naProxima)
+  )
+
+  // ── a lista da semana atual: só o que falta fazer, só da equipe ──
+  await escolher(page, /^Semana/, /Semana atual/)
+  await esperar(async () => (await cartoes()).length === 3, 8000)
   await page.getByTestId('trecho-programado').first().waitFor()
   const lista1 = await texto(page.locator('main'))
   const c1 = await cartoes()
@@ -699,7 +761,12 @@ try {
   await page.goto(URL_PODA)
   await tela.waitFor()
   check('o trecho já concluído neste aparelho abre na tela "Concluído"', /Concluído/.test(await texto(tela)) && (await page.getByTestId('lancar-producao').count()) === 0)
-  await tela.getByRole('button', { name: 'Voltar para a programação' }).click()
+  // aberto pelo endereço (sem tela de origem), o voltar leva à entrada do app; de lá, o atalho da semana que vem
+  await tela.getByRole('button', { name: 'Voltar para as tarefas' }).click()
+  await page.waitForURL(`${BASE}/`)
+  await paraFazer.waitFor()
+  check('a tarefa aberta pelo endereço, sem tela de origem, volta para a entrada ("Voltar para as tarefas")', page.url() === `${BASE}/`)
+  await linkDaProxima.click()
   await page.waitForURL(URL_PROG)
 
   // ── a próxima semana: aparece, mas ainda não lança ──
@@ -720,11 +787,74 @@ try {
   await seta(page).click()
   await page.waitForURL(URL_PROG)
 
-  // ── a entrada depois: o cartão conta o que sobrou ──
+  // ── a entrada depois: sobra a tarefa da demanda, e o contador soma os dois trechos concluídos ──
   await seta(page).click()
   await page.waitForURL(`${BASE}/`)
-  await esperar(async () => /1 trecho para fazer/.test(await texto(cartao)), 8000)
-  check('entrada depois: o cartão Programação conta o trecho que sobrou (o da demanda)', /1 trecho para fazer/.test(await texto(cartao)), await texto(cartao))
+  await esperar(async () => /Para fazer · 1/i.test(await texto(paraFazer)), 8000)
+  await esperar(async () => (await contador()) === 'Enviados hoje: 2', 15000)
+  const e1 = await tarefasDaEntrada()
+  check(
+    'entrada depois: "Para fazer · 1" (a tarefa da demanda, que o trecho programado atende) e o contador "Enviados hoje: 2": os lançamentos dos trechos não contam como produção sem tarefa',
+    e1.length === 1 && e1[0].tipo === 'demanda' && e1[0].id === cad.itens[1].id && (await contador()) === 'Enviados hoje: 2',
+    `${curto(e1.map((t) => t.texto.slice(0, 60)))} · ${await contador()}`
+  )
+  await temas(page, '14_entrada_depois')
+  const pilhaAntesDaDemanda = await posicaoNaPilha()
+  await page.locator(`[data-testid=item-demanda][data-item="${cad.itens[1].id}"]`).click()
+  await page.waitForURL(`${BASE}/demandas/${cad.itens[1].id}`)
+  await page.getByTestId('tela-tarefa').waitFor()
+  await seta(page).click()
+  await page.waitForURL(`${BASE}/`)
+  check(
+    'da entrada, a tarefa da demanda abre e a seta volta para a entrada, sem deixar tela na pilha',
+    page.url() === `${BASE}/` && (await posicaoNaPilha()) === pilhaAntesDaDemanda,
+    `pilha ${pilhaAntesDaDemanda} → ${await posicaoNaPilha()}`
+  )
+
+  // ── a conta do encarregado: as tarefas das equipes dele, com o campo "Equipe" ──
+  const ctxEnc = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    locale: 'pt-BR',
+    timezoneId: 'America/Sao_Paulo',
+    hasTouch: true,
+    serviceWorkers: 'allow'
+  })
+  const pEnc = await ctxEnc.newPage()
+  pEnc.on('pageerror', (e) => erros.push(String(e).slice(0, 200)))
+  pEnc.setDefaultTimeout(15000)
+  await pEnc.goto(`${BASE}/login`)
+  await pEnc.fill('#email', cad.loginEnc.email)
+  await pEnc.fill('#senha', cad.loginEnc.senha)
+  await pEnc.getByRole('button', { name: 'Entrar' }).click()
+  await pEnc.waitForURL(`${BASE}/`)
+  const listaEnc = pEnc.getByTestId('para-fazer')
+  await listaEnc.waitFor({ timeout: 30000 })
+  await esperar(async () => /Para fazer · 2/i.test(await texto(listaEnc)), 20000)
+  const campoEquipe = pEnc.getByRole('button', { name: /^Equipe/ })
+  const eEnc = await tarefasDaEntrada(pEnc)
+  check(
+    'conta do encarregado: a entrada traz as tarefas das duas equipes ("Para fazer · 2": a demanda da Roçada e o trecho da Capina, com o nome da equipe), e o campo "Equipe" em "Todas"',
+    eEnc.length === 2 && eEnc.some((t) => t.id === cad.itens[1].id) && eEnc.some((t) => t.id === cad.trechos.cap.id && /CAPINA QUIMICA 01/.test(t.texto)) &&
+      (await campoEquipe.count()) === 1 && /Todas/.test(await texto(campoEquipe)),
+    `${curto(eEnc.map((t) => t.texto.slice(0, 70)))} · ${(await campoEquipe.count()) ? await texto(campoEquipe) : 'sem o campo'}`
+  )
+  await temas(pEnc, '15_entrada_do_encarregado')
+  await escolher(pEnc, /^Equipe/, /CAPINA QUIMICA 01/)
+  await esperar(async () => /Para fazer \(filtrados\) · 1/i.test(await texto(listaEnc)), 5000)
+  const eCap = await tarefasDaEntrada(pEnc)
+  await pEnc.reload({ waitUntil: 'domcontentloaded' })
+  await listaEnc.waitFor({ timeout: 30000 })
+  await esperar(async () => /Para fazer \(filtrados\) · 1/i.test(await texto(listaEnc)), 15000)
+  check(
+    'o campo "Equipe" deixa a lista numa equipe só ("Para fazer (filtrados) · 1": o trecho da Capina química), e a escolha continua depois de o app ser aberto de novo',
+    eCap.length === 1 && eCap[0].id === cad.trechos.cap.id && /Para fazer \(filtrados\) · 1/i.test(await texto(listaEnc)) && /CAPINA QUIMICA 01/.test(await texto(campoEquipe)),
+    `${curto(eCap.map((t) => t.texto.slice(0, 60)))} · ${await texto(campoEquipe)}`
+  )
+  await escolher(pEnc, /^Equipe/, /^Todas/)
+  await esperar(async () => /Para fazer · 2/i.test(await texto(listaEnc)), 5000)
+  check('"Todas" volta a mostrar as tarefas das duas equipes', /Para fazer · 2/i.test(await texto(listaEnc)) && (await tarefasDaEntrada(pEnc)).length === 2)
+  await ctxEnc.close()
 
   // ── o que o app recebe do servidor, pela conta da equipe ──
   const daEquipe = createClient(URL_API, ANON, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -784,6 +914,10 @@ async function limpar() {
     if (cad.apontador) {
       await fn('delete-usuario', { id: cad.apontador.id })
       feito.push('conta da equipe')
+    }
+    if (cad.contaDoEncarregado) {
+      await fn('delete-usuario', { id: cad.contaDoEncarregado.id })
+      feito.push('conta do encarregado')
     }
     if (cad.empresa) {
       sql(`delete from empresa_capacidade where empresa_id = '${cad.empresa.id}'; delete from empresas where id = '${cad.empresa.id}'`)
