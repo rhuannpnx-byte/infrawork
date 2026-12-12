@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -20,7 +20,7 @@ import { useSyncStatus } from '@/core/sync/useSyncStatus'
 import { SeloEnvio, SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
 import { AtenderSheet } from '@/features/demandas/AtenderSheet'
 import { CompartilharSheet } from '@/features/demandas/CompartilharSheet'
-import { registrarAtendimento } from '@/features/demandas/demandaRepo'
+import { arquivosDaCorrecao, registrarAtendimento } from '@/features/demandas/demandaRepo'
 import { PrazoSelo } from '@/features/demandas/PrazoSelo'
 import { RecusaDemanda } from '@/features/demandas/RecusaDemanda'
 import {
@@ -44,13 +44,17 @@ import {
   useRenovarDemandas,
 } from '@/features/demandas/useDemandas'
 import { VisorDeFoto } from '@/features/demandas/VisorDeFoto'
+import { useProducaoStore } from '@/features/producao/producaoStore'
+import { Concluido } from '@/features/tarefas/Concluido'
+import { envioDaTarefa, oQueFaltaParaConcluir } from '@/features/tarefas/regras'
 import type { ContextoFoto } from '@/routes/fotos/capture'
 import { latLngDaPosicao } from '@/lib/eixoGps'
-import { encarregadoDaEquipe, producaoLancadaFora } from '@/lib/equipes'
+import { encarregadoDaEquipe, obraComOrganograma, producaoLancadaFora } from '@/lib/equipes'
 import { kmParaLer } from '@/lib/estaca'
 import { linkDoMapa } from '@/lib/mapa'
 import { cn } from '@/lib/cn'
 import { contar } from '@/lib/texto'
+import { useVoltar, type Origem } from '@/lib/voltar'
 import type { DemandaItemDto, FotoEvidenciaDto } from '@/types/demandas'
 
 /**
@@ -73,7 +77,9 @@ export function DemandaItemRoute() {
   const agora = useAgora()
   const { online } = useSyncStatus()
   useRenovarDemandas(obraId)
-  const [folha, setFolha] = useState<'atender' | 'compartilhar' | null>(null)
+  const [folha, setFolha] = useState<'atender' | 'compartilhar' | 'concluido' | null>(null)
+  const voltar = useVoltar('/demandas')
+  const faltaId = useId()
   const [erro, setErro] = useState<string | null>(null)
   const [gravando, setGravando] = useState(false)
 
@@ -81,8 +87,6 @@ export function DemandaItemRoute() {
 
   if (!authed) return <Navigate to="/login" replace />
   if (!obraId) return <Navigate to="/" replace />
-
-  const voltar = () => navigate('/demandas')
 
   if (!x) {
     const recusas = registros.filter((r) => r.itemId === itemId && r.syncStatus === 'REJEITADA')
@@ -127,6 +131,16 @@ export function DemandaItemRoute() {
     : lancaFora
       ? 'A produção desta obra é lançada no SIGA'
       : null
+  // Obra montada pelo organograma: concluir é um toque, sem observação, e pede uma produção lançada e uma foto.
+  const organograma = obraComOrganograma(catalogo)
+  const falta = organograma
+    ? oQueFaltaParaConcluir({
+        producoes: x.producoesLigadas,
+        fotos: x.fotosCorrecao.total,
+        lancaProducao: !lancaFora,
+      })
+    : null
+  const origem: Origem = { origem: `/demandas/${i.id}` }
 
   async function gravar(fn: () => Promise<unknown>) {
     setErro(null)
@@ -150,8 +164,9 @@ export function DemandaItemRoute() {
       state: {
         foto: {
           producaoId: null,
-          servicoId: null,
-          servicoNome: null,
+          // o serviço do item já vai na foto
+          servicoId: i.item_orcamentario_id ?? null,
+          servicoNome: i.servico_nome ?? null,
           encarregadoId: enc?.id ?? null,
           encarregadoNome: enc?.nome ?? null,
           equipeId: i.equipe_id,
@@ -161,14 +176,26 @@ export function DemandaItemRoute() {
           ladoNome: i.lado_rotulo,
           demanda: { itemId: i.id, linha: rotulo },
         } satisfies ContextoFoto,
+        ...origem,
       },
     })
   }
 
   function lancarProducao() {
     if (!obra) return
+    // a sessão deste item que ficou pela metade continua de onde parou: os lançamentos dela não se perdem
+    const rascunho = useProducaoStore.getState()
+    if (rascunho.demanda?.itemId === i.id && rascunho.obraId === obra.id && rascunho.itens.length > 0) {
+      navigate('/producao/session', { state: origem })
+      return
+    }
     abrirSessaoDaDemanda(obra, i, catalogo)
-    navigate('/producao/setup')
+    navigate('/producao/setup', { state: origem })
+  }
+
+  const concluir = async () => {
+    const ok = await gravar(() => registrarAtendimento(obraId, i, { situacao: 'atendido' }))
+    if (ok) setFolha('concluido')
   }
 
   return (
@@ -291,7 +318,7 @@ export function DemandaItemRoute() {
         {!cancelado && (
           <section className="space-y-2" aria-label="Ações">
             <h2 className="rotulo">Atendimento</h2>
-            {x.situacao === 'aberto' && (
+            {x.situacao === 'aberto' && !organograma && (
               <Button
                 variant="outline"
                 className="w-full gap-2"
@@ -325,7 +352,31 @@ export function DemandaItemRoute() {
 
       {!cancelado && (
         <div className="sticky bottom-0 border-t border-border bg-bg-base pt-4 pb-safe-plus-4 px-safe-4">
-          {aberto ? (
+          {aberto && organograma ? (
+            <>
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full gap-2"
+                onClick={() => void concluir()}
+                disabled={gravando || !!falta}
+                aria-describedby={falta ? faltaId : undefined}
+                data-testid="concluir-tarefa"
+              >
+                <CheckCircle2 className="h-5 w-5" aria-hidden />
+                Concluir
+              </Button>
+              {falta && (
+                <p
+                  id={faltaId}
+                  className="mt-2 text-center text-sm text-on-surface-dim"
+                  data-testid="falta-para-concluir"
+                >
+                  {falta}.
+                </p>
+              )}
+            </>
+          ) : aberto ? (
             <Button
               variant="primary"
               size="lg"
@@ -359,10 +410,23 @@ export function DemandaItemRoute() {
           }}
         />
       )}
+      {folha === 'concluido' && (
+        <Concluido
+          rotulo={rotulo}
+          envio={envioDaTarefa(x.aguardandoEnvio + x.fotosCorrecao.aguardandoEnvio, online)}
+          texto={textoParaCompartilhar(i, x.atendidoEm ?? new Date().toISOString(), kmCalculado)}
+          carregarArquivos={() => arquivosDaCorrecao(i)}
+          onSemCompartilhar={() => setFolha('compartilhar')}
+          onVoltar={voltar}
+          voltarRotulo="Voltar para as demandas"
+          onFechar={() => setFolha(null)}
+        />
+      )}
       {folha === 'compartilhar' && (
         <CompartilharSheet
           item={i}
           texto={textoParaCompartilhar(i, x.atendidoEm ?? new Date().toISOString(), kmCalculado)}
+          semCopiar={organograma}
           onDismiss={() => setFolha(null)}
         />
       )}

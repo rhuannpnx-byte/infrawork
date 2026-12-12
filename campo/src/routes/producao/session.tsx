@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
+import { useOrigem } from '@/lib/voltar'
 import { ArrowLeft, Camera, CloudRain, Plus, X } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated } from '@/core/auth/SessionStore'
@@ -57,6 +58,7 @@ const FORMA_CURTA: Record<ModoMedicao, string | null> = {
 export function ProducaoSessionRoute() {
   const authed = useIsAuthenticated()
   const navigate = useNavigate()
+  const origem = useOrigem()
 
   const store = useProducaoStore()
   const catalogo = useCatalogo(store.obraId)
@@ -112,10 +114,14 @@ export function ProducaoSessionRoute() {
       store.reset()
       // Volta pra lista (ou para o item da demanda, ou para a semana da programação); o usuário vê a sessão dele já
       // listada.
-      navigate(
-        demanda ? `/demandas/${demanda.itemId}` : daProgramacao ? '/programacao' : '/producao',
-        { replace: true },
-      )
+      const destino = demanda
+        ? `/demandas/${demanda.itemId}`
+        : daProgramacao
+          ? '/programacao'
+          : '/producao'
+      // aberta pela própria tela de destino: volta no histórico (não sobra tela repetida na pilha)
+      if (origem === destino) navigate(-1)
+      else navigate(destino, { replace: true })
     } catch (e) {
       setFinalizeError(
         e instanceof Error ? e.message : 'Não foi possível gravar a sessão. Tente de novo.',
@@ -126,18 +132,22 @@ export function ProducaoSessionRoute() {
   }
 
   const totalServicos = servicos.length
+  // A seta volta para a tela de onde a sessão foi aberta: o item da demanda, a semana da programação ou a lista.
+  // O rascunho fica guardado; quem volta ao item e toca em "Lançar a produção" continua de onde parou.
+  const telaDeOrigem = store.demanda
+    ? `/demandas/${store.demanda.itemId}`
+    : store.programacao
+      ? '/programacao'
+      : '/producao'
+  const voltar = () =>
+    origem === telaDeOrigem ? navigate(-1) : navigate(telaDeOrigem, { replace: true })
 
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
-      {/* Top bar — Voltar vai pra LISTA, não pro Setup. Setup é só pra criar nova. */}
+      {/* Top bar — Voltar vai para a tela de origem, não para o Setup. Setup é só para criar nova. */}
       <header className="sticky top-0 z-10 border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
         <div className="flex items-center gap-2 px-2 py-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => navigate('/producao')}
-            aria-label="Voltar"
-          >
+          <Button variant="ghost" size="icon" onClick={voltar} aria-label="Voltar">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">

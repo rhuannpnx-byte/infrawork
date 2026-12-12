@@ -31,6 +31,7 @@ import {
   useModoParteDiaria,
 } from '@/features/parteDiariaSiga/useParteDiariaSiga'
 import { contar, plural } from '@/lib/texto'
+import { useVoltar } from '@/lib/voltar'
 
 /**
  * Parte Diária (obra ligada ao SIGA): máquinas e veículos por horímetro e equipamentos de pequeno porte por período.
@@ -49,6 +50,7 @@ export function ParteDiariaSigaIndexRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()
+  const voltarParaAEntrada = useVoltar('/')
   const obraId = session?.obraAtualId ?? null
   const obra = useObra(obraId)
   const catalogoObra = useCatalogo(obraId)
@@ -162,7 +164,7 @@ export function ParteDiariaSigaIndexRoute() {
     <main className="flex min-h-svh flex-col bg-bg-base">
       <header className="sticky top-0 z-10 border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
         <div className="flex items-center gap-2 px-2 py-2">
-          <Button variant="ghost" size="icon" onClick={() => navigate('/')} aria-label="Voltar">
+          <Button variant="ghost" size="icon" onClick={voltarParaAEntrada} aria-label="Voltar">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">

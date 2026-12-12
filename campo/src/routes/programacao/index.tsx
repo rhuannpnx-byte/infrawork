@@ -35,6 +35,7 @@ import { hojeLocal } from '@/lib/datas'
 import { contar, plural } from '@/lib/texto'
 import type { CatCatalogo } from '@/core/db/entities'
 import type { ItemProgramadoDto, SemanaProgramadaDto } from '@/types/programacao'
+import { useVoltar } from '@/lib/voltar'
 
 const NOME_DA_SEMANA: Record<QualSemana, string> = { atual: 'Semana atual', proxima: 'Próxima semana' }
 
@@ -50,6 +51,7 @@ export function ProgramacaoRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()
+  const voltarParaAEntrada = useVoltar('/')
   const obraId = session?.obraAtualId ?? null
   const obra = useObra(obraId)
   const catalogo = useCatalogo(obraId)
@@ -104,14 +106,14 @@ export function ProgramacaoRoute() {
     )
       return
     abrirSessaoDaProgramacao(obra, semana, item, catalogo)
-    navigate('/producao/setup')
+    navigate('/producao/setup', { state: { origem: '/programacao' } })
   }
 
   return (
     <main className="flex min-h-svh flex-col bg-bg-base">
       <header className="sticky top-0 z-10 border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
         <div className="flex items-center gap-2 px-2 py-2">
-          <Button variant="ghost" size="icon" onClick={() => navigate('/')} aria-label="Voltar">
+          <Button variant="ghost" size="icon" onClick={voltarParaAEntrada} aria-label="Voltar">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">

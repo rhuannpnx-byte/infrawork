@@ -33,6 +33,7 @@ import {
 import { useAgora, useDemandasDaObra, useRenovarDemandas } from '@/features/demandas/useDemandas'
 import { cn } from '@/lib/cn'
 import { contar } from '@/lib/texto'
+import { useVoltar } from '@/lib/voltar'
 
 /**
  * Demandas do cliente: os itens pendentes da obra pelo prazo (o vencido em cima), com o tipo e o número, o que fazer,
@@ -45,6 +46,7 @@ export function DemandasListRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()
+  const voltarParaAEntrada = useVoltar('/')
   const obraId = session?.obraAtualId ?? null
   const obra = useObra(obraId)
   const { online } = useSyncStatus()
@@ -94,7 +96,7 @@ export function DemandasListRoute() {
     <main className="flex min-h-svh flex-col bg-bg-base">
       <header className="sticky top-0 z-10 border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
         <div className="flex items-center gap-2 px-2 py-2">
-          <Button variant="ghost" size="icon" onClick={() => navigate('/')} aria-label="Voltar">
+          <Button variant="ghost" size="icon" onClick={voltarParaAEntrada} aria-label="Voltar">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">
@@ -157,7 +159,7 @@ export function DemandasListRoute() {
                 <li key={x.recusa!.id}>
                   <Recusa
                     registro={x.recusa!}
-                    onAbrir={() => navigate(`/demandas/${x.item.id}`)}
+                    onAbrir={() => navigate(`/demandas/${x.item.id}`, { state: { origem: '/demandas' } })}
                   />
                 </li>
               ))}
@@ -186,7 +188,7 @@ export function DemandasListRoute() {
             <ul className="mt-2 space-y-2">
               {pendentes.map((x) => (
                 <li key={x.item.id}>
-                  <CartaoDoItem x={x} agora={agora} onClick={() => navigate(`/demandas/${x.item.id}`)} />
+                  <CartaoDoItem x={x} agora={agora} onClick={() => navigate(`/demandas/${x.item.id}`, { state: { origem: '/demandas' } })} />
                 </li>
               ))}
             </ul>
@@ -201,7 +203,7 @@ export function DemandasListRoute() {
             <ul className="mt-2 space-y-2">
               {encerrados.map((x) => (
                 <li key={x.item.id}>
-                  <CartaoDoItem x={x} agora={agora} onClick={() => navigate(`/demandas/${x.item.id}`)} />
+                  <CartaoDoItem x={x} agora={agora} onClick={() => navigate(`/demandas/${x.item.id}`, { state: { origem: '/demandas' } })} />
                 </li>
               ))}
             </ul>

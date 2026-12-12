@@ -11,6 +11,7 @@ import { excluirFicha } from '@/features/carreteiro/carreteiroRepo'
 import { totalDasViagens } from '@/features/carreteiro/totalViagens'
 import { formatBR } from '@/lib/datas'
 import { contar } from '@/lib/texto'
+import { useVoltar } from '@/lib/voltar'
 
 /**
  * Viagens: as fichas em andamento (rascunhos). A ficha gravada sai da tela; só volta a aparecer a que o servidor
@@ -21,6 +22,7 @@ export function CarreteiroIndexRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()
+  const voltarParaAEntrada = useVoltar('/')
   const obra = useObra(session?.obraAtualId)
   const fichas = useFichasDaObra(session?.obraAtualId)
 
@@ -61,7 +63,7 @@ export function CarreteiroIndexRoute() {
     <main className="flex min-h-svh flex-col bg-bg-base">
       <header className="sticky top-0 z-10 border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
         <div className="flex items-center gap-2 px-2 py-2">
-          <Button variant="ghost" size="icon" onClick={() => navigate('/')} aria-label="Voltar">
+          <Button variant="ghost" size="icon" onClick={voltarParaAEntrada} aria-label="Voltar">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">

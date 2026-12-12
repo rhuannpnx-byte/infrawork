@@ -1,6 +1,7 @@
 /**
- * Nova demanda (o pedido que chega por mensagem) ou edição de uma demanda: tipo, quem mandou, quando chegou, prazo e os
- * itens (equipe, serviço, local, km, um ou mais lados, elemento, ação, detalhe, prazo próprio e a foto de evidência).
+ * Nova demanda (o pedido que chega por mensagem) ou edição de uma demanda: tipo, quem mandou, quando chegou e os
+ * itens (equipe, serviço, local, km, um ou mais lados, elemento, ação, detalhe, prazo e a foto de evidência). O prazo
+ * é de cada item (o que importa é quando o item tem de estar atendido); o item novo já vem com o do anterior.
  * A demanda nova ganha o número da obra (AAAA-NNNN) ao ser criada. Na obra montada pelo organograma, cada item vai para
  * uma equipe e pede um serviço do pacote do tipo dela (o que ela lança no app); sem equipe, o item aguarda a atribuição
  * e não aparece no app. Grava por `demanda_salvar`, numa
@@ -42,7 +43,7 @@ import type {
 import { obraTemOrganograma, opcoesDeEquipe, type EquipeDaObra } from '../equipes-da-obra'
 import { descartarArquivos, subirArquivos } from '../fotos'
 import { carregarItens, numeroDaDemanda, useSalvarDemanda, type TipoDemandaComUso } from '../hooks'
-import { agoraCampoDataHora, paraCampoDataHora } from '../prazo'
+import { agoraCampoDataHora, dataHoraBR, paraCampoDataHora } from '../prazo'
 import { kmDoItem, type NumeracaoDoLocal } from '../resposta'
 import { AREA_TEXTO } from './AtenderDialog'
 
@@ -183,7 +184,6 @@ export function DemandaDialog({
       tipo_id: demanda?.tipo_id ?? ativos[0]?.id ?? '',
       origem: demanda?.origem ?? '',
       recebida: demanda ? paraCampoDataHora(demanda.recebida_em) : agoraCampoDataHora(),
-      prazo: demanda ? paraCampoDataHora(demanda.prazo_em) : '',
       descricao: demanda?.descricao ?? ''
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -318,9 +318,6 @@ export function DemandaDialog({
             ...(cab.tipo_id !== cab0.tipo_id ? { tipo_id: cab.tipo_id } : {}),
             ...(cab.origem !== cab0.origem ? { origem: cab.origem.trim() || null } : {}),
             ...(cab.recebida !== cab0.recebida ? { recebida_em: momentoLocal(cab.recebida) } : {}),
-            ...(cab.prazo !== cab0.prazo
-              ? { prazo_em: cab.prazo ? momentoLocal(cab.prazo) : null }
-              : {}),
             ...(cab.descricao !== cab0.descricao
               ? { descricao: cab.descricao.trim() || null }
               : {}),
@@ -330,7 +327,6 @@ export function DemandaDialog({
             tipo_id: cab.tipo_id,
             origem: cab.origem.trim() || null,
             recebida_em: momentoLocal(cab.recebida),
-            prazo_em: cab.prazo ? momentoLocal(cab.prazo) : null,
             descricao: cab.descricao.trim() || null,
             itens: itensEntrada
           }
@@ -365,8 +361,8 @@ export function DemandaDialog({
             {demanda ? `Demanda ${demanda.tipo_nome} ${demanda.numero}` : 'Nova demanda'}
           </DialogTitle>
           <DialogDescription>
-            O pedido do cliente com prazo. Sem prazo na demanda nem no item, vale a chegada mais o
-            prazo do tipo.
+            O pedido do cliente. O prazo é de cada item; sem ele, vale a chegada mais o prazo do
+            tipo.
             {demanda ? null : ' O número da demanda é dado ao criar (ano e sequência da obra).'}
           </DialogDescription>
         </DialogHeader>
@@ -402,13 +398,6 @@ export function DemandaDialog({
                 onChange={(e) => setCab({ ...cab, recebida: e.target.value })}
               />
             </Campo>
-            <Campo rotulo="Prazo da demanda" dica="Vazio: a chegada mais o prazo do tipo.">
-              <Input
-                type="datetime-local"
-                value={cab.prazo}
-                onChange={(e) => setCab({ ...cab, prazo: e.target.value })}
-              />
-            </Campo>
             <Campo rotulo="Descrição">
               <Input
                 value={cab.descricao}
@@ -439,7 +428,8 @@ export function DemandaDialog({
                       equipe_id: ultimo?.equipe_id ?? '',
                       frente_id: ultimo?.frente_id ?? '',
                       servico_id: ultimo?.servico_id ?? '',
-                      trecho_id: ultimo?.trecho_id ?? ''
+                      trecho_id: ultimo?.trecho_id ?? '',
+                      prazo: ultimo?.prazo ?? ''
                     })
                   ])
                 }}
@@ -471,6 +461,7 @@ export function DemandaDialog({
                 frentes={frentes}
                 servicos={servicos}
                 ocupado={ocupado}
+                prazoAntigo={demanda?.prazo_em ?? null}
                 aoMudar={(p) => mudar(i.chave, p)}
                 aoTirar={() =>
                   i.id
@@ -508,6 +499,7 @@ function ItemCampos({
   frentes,
   servicos,
   ocupado,
+  prazoAntigo,
   aoMudar,
   aoTirar
 }: {
@@ -519,6 +511,8 @@ function ItemCampos({
   frentes: TipoDoForm[]
   servicos: ServicoDoForm[]
   ocupado: boolean
+  /** demanda gravada quando o prazo ainda ficava nela: vale para o item sem prazo próprio */
+  prazoAntigo: string | null
   aoMudar: (p: Partial<ItemForm>) => void
   aoTirar: () => void
 }): ReactNode {
@@ -740,7 +734,14 @@ function ItemCampos({
             className={AREA_TEXTO}
           />
         </Campo>
-        <Campo rotulo="Prazo do item" dica="Vazio: o prazo da demanda.">
+        <Campo
+          rotulo="Prazo"
+          dica={
+            prazoAntigo
+              ? `Vazio: ${dataHoraBR(prazoAntigo)}, o prazo que estava na demanda.`
+              : 'Vazio: a chegada mais o prazo do tipo.'
+          }
+        >
           <Input
             type="datetime-local"
             value={i.prazo}

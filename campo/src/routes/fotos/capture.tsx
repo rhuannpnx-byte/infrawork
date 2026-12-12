@@ -49,7 +49,9 @@ import {
   apontaEncarregado,
   encarregadoDaEquipe,
   equipesDoEncarregado,
+  obraComOrganograma,
   temEquipesVinculadas,
+  tipoDaEquipe,
 } from '@/lib/equipes'
 import { saveFoto } from '@/features/fotos/fotoRepo'
 
@@ -98,8 +100,8 @@ export function FotosCaptureRoute() {
   const navigate = useNavigate()
   const obra = useObra(session?.obraAtualId)
   const contexto = (useLocation().state as { foto?: ContextoFoto } | null)?.foto ?? null
-  // a foto da correção volta para o item de demanda; as outras, para a lista de fotos
-  const voltar = () => (contexto?.demanda ? navigate(-1) : navigate('/fotos'))
+  // a foto aberta por outra tela (o item de demanda, o lançamento da sessão) volta para ela; a solta, para a lista
+  const voltar = () => (contexto ? navigate(-1) : navigate('/fotos'))
 
   const [mode, setMode] = useState<Mode>('live')
   const [rawBlob, setRawBlob] = useState<Blob | null>(null)
@@ -455,7 +457,6 @@ function FormMode({
   const [quando] = useState(() => dataFoto ?? new Date())
   const catalogo = useCatalogo(obraId)
   const eixos = useEixos(obraId)
-  const servicos = servicosLancaveis(catalogo)
   const encarregados = catalogo?.encarregados ?? []
   const todasEquipes = catalogo?.equipes ?? []
 
@@ -470,6 +471,23 @@ function FormMode({
   // obra que não aponta o encarregado: a foto pede só a equipe, e o encarregado vem dela
   const aponta = apontaEncarregado(catalogo)
   const equipes = aponta ? equipesDoEncarregado(todasEquipes, encarregadoId) : todasEquipes
+  // Obra montada pelo organograma: a lista de serviços é o pacote do tipo da equipe da foto (o que ela lança), não
+  // todos os serviços da obra. A conta de uma equipe só já entra com ela.
+  const organograma = obraComOrganograma(catalogo)
+  const equipeUnica = organograma && todasEquipes.length === 1 ? todasEquipes[0]! : null
+  useEffect(() => {
+    if (!equipeUnica || equipeId) return
+    setEquipeId(equipeUnica.id)
+    setEquipeNome(equipeUnica.nome)
+    if (!encarregadoId) {
+      const enc = encarregadoDaEquipe(catalogo, equipeUnica.id)
+      setEncarregadoId(enc?.id ?? null)
+      setEncarregadoNome(enc?.nome ?? null)
+    }
+    // só ao receber o catálogo: depois disso a equipe é a que a pessoa escolher
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [equipeUnica?.id])
+  const servicos = servicosLancaveis(catalogo, organograma ? tipoDaEquipe(catalogo, equipeId) : null)
   const [obs, setObs] = useState('')
 
   const [picker, setPicker] = useState<'servico' | 'encarregado' | 'equipe' | 'local' | null>(null)
@@ -884,6 +902,12 @@ function FormMode({
           onPick={(e) => {
             setEquipeId(e.id)
             setEquipeNome(e.nome)
+            // o serviço escolhido que a equipe nova não lança sai da foto
+            const tipo = organograma ? tipoDaEquipe(catalogo, e.id) : null
+            if (tipo && servicoId && !tipo.servicos.includes(servicoId)) {
+              setServicoId(null)
+              setServicoNome(null)
+            }
             if (!aponta) {
               const enc = encarregadoDaEquipe(catalogo, e.id)
               setEncarregadoId(enc?.id ?? null)

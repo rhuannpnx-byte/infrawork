@@ -4066,9 +4066,11 @@ const med = { obra: obraMed.id }
     const [eqRm] = await q('obra_equipamento', (t) => t.select('id').eq('obra_id', OM).eq('equipe_id', rm.id).limit(1))
     const [dt] = await q('obra_demanda_tipo', (t) => t.insert({ obra_id: OM, nome: `TRO-${STAMP}` }).select('id'))
     const [dem] = await q('demanda', (t) => t.insert({ obra_id: OM, tipo_id: dt.id, numero: `ORG-${STAMP}` }).select('id'))
+    // o item atribuído a uma equipe leva um serviço do pacote do tipo dela (0110)
+    const [pacCq] = await q('obra_frente_servico', (t) => t.select('item_orcamentario_id').eq('frente_id', cq.frente_id).limit(1))
     const [itRm, itCq] = await q('demanda_item', (t) => t.insert([
-      { demanda_id: dem.id, obra_id: OM, ordem: 1, equipe_id: rm.id },
-      { demanda_id: dem.id, obra_id: OM, ordem: 2, equipe_id: cq.id }
+      { demanda_id: dem.id, obra_id: OM, ordem: 1, equipe_id: rm.id, item_orcamentario_id: med.sMec },
+      { demanda_id: dem.id, obra_id: OM, ordem: 2, equipe_id: cq.id, item_orcamentario_id: pacCq.item_orcamentario_id }
     ]).select('id, ordem').order('ordem'))
     const seg = new Date(); seg.setDate(seg.getDate() - ((seg.getDay() + 6) % 7))
     const [sem] = await q('programacao_semana', (t) => t.select('id').eq('obra_id', OM).eq('inicio', iso(seg)))
@@ -4132,7 +4134,7 @@ const med = { obra: obraMed.id }
     // 0105: rotinas pela equipe. O tipo da equipe vira a frente da demanda e da programação; no organograma a equipe
     // basta (mesmo no tipo que lança por equipamento); "Trazer o que faltou" absorve o trecho sem lançamento da semana
     // anterior, por lado, sem repetir
-    const [itTipo] = await q('demanda_item', (t) => t.insert({ demanda_id: dem.id, obra_id: OM, ordem: 3, equipe_id: cq.id }).select('frente_id'))
+    const [itTipo] = await q('demanda_item', (t) => t.insert({ demanda_id: dem.id, obra_id: OM, ordem: 3, equipe_id: cq.id, item_orcamentario_id: pacCq.item_orcamentario_id }).select('frente_id'))
     const salvaEq = await sb.rpc('programacao_salvar', { _obra_id: OM, _dados: { inicio: iso(seg).split('-').reverse().join('/'), itens: [{ equipe_id: rm.id, trecho_id: med.trecho, lados: ['LD'], posicao_inicio_m: 2000, posicao_fim_m: 2500, obs: `org-${STAMP}` }] } })
     const [piEq] = await q('programacao_item', (t) => t.select('id, frente_id, equipe_id, equipamento_id').eq('semana_id', semId).eq('posicao_inicio_m', 2000))
     const segAnt = new Date(seg); segAnt.setDate(segAnt.getDate() - 7)
@@ -4271,6 +4273,11 @@ const med = { obra: obraMed.id }
       )
       await q('demanda', (t) => t.delete().eq('tipo_id', dtA.id).select('id'))
       await q('obra_demanda_tipo', (t) => t.delete().eq('id', dtA.id).select('id'))
+
+      // 0112: uma demanda atribuída a uma equipe fica na obra até a exclusão (seção 9). A exclusão desfaz o serviço do
+      // item em cascata, e a regra "item com equipe leva o serviço" não pode barrá-la
+      const [dtFica] = await q('obra_demanda_tipo', (t) => t.insert({ obra_id: OM, nome: `FICA-${STAMP}` }).select('id'))
+      await rpc('demanda_salvar', { _obra_id: OM, _dados: { tipo_id: dtFica.id, itens: [itemOk] } })
     }
   }
 
@@ -5133,6 +5140,8 @@ const med = { obra: obraMed.id }
 // ── 9. Excluir obra inteira: as travas de exclusão (aditivo aplicado, linha de base, cadeia) não impedem ────────
 const recDireto = await sb.from('recurso').delete().eq('obra_id', obraTr.id)
 check('fora da exclusão da obra, recurso usado em composição continua protegido', !!recDireto.error, recDireto.error?.message?.slice(0, 90))
+const atribuidos = await q('demanda_item', (t) => t.select('id').eq('obra_id', obraMed.id).not('equipe_id', 'is', null).not('item_orcamentario_id', 'is', null))
+check('a obra do organograma chega à exclusão com item de demanda atribuído a uma equipe, com serviço (0112)', atribuidos.length >= 1, String(atribuidos.length))
 for (const o of [obraRev, obraTr, obraCampo, obraInd, obraCons, obraProg, obraDia, obraMed]) {
   const del = await fn('delete-obra', { obra_id: o.id })
   const resto = await q('obras', (t) => t.select('id').eq('id', o.id))

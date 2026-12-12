@@ -73,6 +73,8 @@ const somar = (dia, n) => {
 }
 const isodow = (dia) => new Date(`${dia}T00:00:00Z`).getUTCDay() || 7
 const SEGUNDA = somar(HOJE, 1 - isodow(HOJE))
+/** Um dia da semana que não é hoje (sábado; no sábado, a sexta): o item programado só nele não ganha o selo de hoje. */
+const OUTRO_DIA = isodow(HOJE) === 6 ? { n: 5, nome: 'sex' } : { n: 6, nome: 'sáb' }
 const PROXIMA = somar(SEGUNDA, 7)
 
 // ── o build e o servidor do app ─────────────────────────────────────────────────────────────────────────────────
@@ -219,7 +221,7 @@ async function cadastrar() {
         { frente_id: R, equipamento_id: cad.equipamentos['TP 03'], trecho_id: br.id, lados: ['LD', 'LE'], km_inicial: 380, km_final: 372,
           dias: [], interdicao: 'Acostamento', obs: 'Começar pelo lado Sul' },
         { frente_id: R, equipamento_id: cad.equipamentos['TP 01'], trecho_id: br.id, lados: ['LD'], km_inicial: 360, km_final: 364,
-          dias: [6], interdicao: 'Sem interdição' },
+          dias: [OUTRO_DIA.n], interdicao: 'Sem interdição' },
         { frente_id: D, equipe_id: cad.equipes['Drenagem 1'], demanda_item_id: cad.itemDemanda, trecho_id: br.id, lados: ['LE'],
           km_inicial: 300, km_final: 302, dias: [1, 2, 3, 4, 5], interdicao: 'Faixa' }
       ]
@@ -250,6 +252,8 @@ async function cadastrar() {
   const senha = `Campo-${STAMP}-123`
   cad.apontador = await fn('create-usuario', { email, nome: 'Apontador da Programação', role: 'apontador', empresa_id: cad.empresa.id, password: senha })
   await fn('grant-obra-permissao', { obra_id: OC, user_id: cad.apontador.id })
+  // a conta nasce com senha provisória (0092): a de teste entra direto, sem a tela de definir a senha
+  sql(`update profiles set trocar_senha = false where id = '${cad.apontador.id}'`)
   cad.login = { email, senha }
 
   // antes de o app entrar: o TP 03 já roçou 1,6 km do lado Sul hoje (lançado por outro aparelho)
@@ -384,7 +388,7 @@ try {
     (await item(page, i1).getByTestId('executado-do-item').getAttribute('data-percentual')) === '10', c1.match(/\d+% · [^·]+/)?.[0])
   const c2 = await texto(item(page, i2))
   const c3 = await texto(item(page, i3))
-  check('item 2: o TP 01 só no sábado (sem o selo de hoje), um lado', /^TP 01/.test(c2) && /km 360 → 364/.test(c2) && /Sul · sáb/.test(c2) &&
+  check(`item 2: o TP 01 só num dia que não é hoje (${OUTRO_DIA.nome}), sem o selo de hoje, um lado`, /^TP 01/.test(c2) && /km 360 → 364/.test(c2) && c2.includes(`Sul · ${OUTRO_DIA.nome}`) &&
     (await item(page, i2).getAttribute('data-hoje')) == null, c2.slice(0, 160))
   check('item 3: a equipe da drenagem, seg a sex, e a demanda ligada (tipo e número)', /^Drenagem 1/.test(c3) && /Norte · seg a sex/.test(c3) &&
     new RegExp(`Demanda TRO ${NUMERO}`).test(c3) && /0% · 0 de 2 km/.test(c3), c3.slice(0, 220))

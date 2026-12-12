@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { historicoDasFolhas } from './folhaHistorico'
 
 // Folhas abertas, da mais antiga para a de cima (o seletor abre por cima do formulário).
 const pilha: symbol[] = []
@@ -9,10 +10,14 @@ const FOCAVEIS =
 /**
  * Folha que sobe de baixo (seletor, formulário). O Esc fecha só a de cima, o Tab fica dentro dela e o foco volta
  * para onde estava ao fechar. O foco vai para a própria folha (não para um campo: no celular abriria o teclado).
+ *
+ * O voltar do aparelho também fecha a folha de cima (`folhaHistorico`). `historico: false` é para a tela cheia em
+ * que o voltar deve sair da tela de baixo (a de "Concluído"): ela não ganha entrada no histórico.
  */
 export function useFolha<T extends HTMLElement = HTMLDivElement>(
   aberta: boolean,
   aoFechar: () => void,
+  { historico = true }: { historico?: boolean } = {},
 ) {
   const ref = useRef<T>(null)
   const fechar = useRef(aoFechar)
@@ -24,6 +29,7 @@ export function useFolha<T extends HTMLElement = HTMLDivElement>(
     pilha.push(id)
     const anterior = document.activeElement instanceof HTMLElement ? document.activeElement : null
     ref.current?.focus({ preventScroll: true })
+    const soltar = historico ? historicoDasFolhas()?.abrir(() => fechar.current()) : undefined
 
     function onKey(e: KeyboardEvent) {
       if (pilha[pilha.length - 1] !== id) return
@@ -58,11 +64,12 @@ export function useFolha<T extends HTMLElement = HTMLDivElement>(
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
+      soltar?.()
       const i = pilha.indexOf(id)
       if (i !== -1) pilha.splice(i, 1)
       if (anterior && document.contains(anterior)) anterior.focus({ preventScroll: true })
     }
-  }, [aberta])
+  }, [aberta, historico])
 
   return ref
 }

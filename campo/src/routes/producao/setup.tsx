@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Navigate, useNavigate } from 'react-router-dom'
+import { useOrigem } from '@/lib/voltar'
 import { AlertCircle, ArrowLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useSession, useIsAuthenticated } from '@/core/auth/SessionStore'
@@ -53,6 +54,7 @@ export function ProducaoSetupRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()
+  const origem = useOrigem()
   const store = useProducaoStore()
   const obra = useObra(session?.obraAtualId)
   const catalogo = useCatalogo(store.obraId)
@@ -197,7 +199,7 @@ export function ProducaoSetupRoute() {
           equipamentoId: existente.equipamentoId,
         }),
       )
-      navigate('/producao/session')
+      navigate('/producao/session', { replace: true, state: { origem } })
     } catch (e) {
       window.alert(
         e instanceof Error ? e.message : 'Não foi possível abrir a sessão. Tente de novo.',
@@ -219,7 +221,7 @@ export function ProducaoSetupRoute() {
     // obra comum: a sessão não leva frente nem equipamento (um rascunho de outra tela não pode deixar)
     if (!comFrentes && (store.frenteId || store.equipamentoId)) store.setFrente(null, null)
     if (!porEquipamento && store.equipamentoId) store.setEquipamento(null, null)
-    navigate('/producao/session')
+    navigate('/producao/session', { replace: true, state: { origem } })
   }
 
   const nServicos = (f: FrenteDto) => servicosLancaveis(catalogo, f).length
@@ -231,13 +233,15 @@ export function ProducaoSetupRoute() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() =>
-              store.demanda
-                ? navigate(`/demandas/${store.demanda.itemId}`)
+            onClick={() => {
+              const destino = store.demanda
+                ? `/demandas/${store.demanda.itemId}`
                 : store.programacao
-                  ? navigate('/programacao')
-                  : navigate('/producao')
-            }
+                  ? '/programacao'
+                  : '/producao'
+              if (origem === destino) navigate(-1)
+              else navigate(destino, { replace: true })
+            }}
             aria-label="Voltar"
           >
             <ArrowLeft className="h-5 w-5" />

@@ -10,15 +10,18 @@ import { comoCompartilhar } from './regras'
 /**
  * Compartilhar o atendimento com o cliente (hoje pelo WhatsApp): a foto da correção e o texto do item, pelo
  * compartilhamento do próprio aparelho (Web Share). O aparelho que não compartilha arquivo manda só o texto, e a foto
- * fica para baixar e anexar; o que não compartilha nada copia o texto.
+ * fica para baixar e anexar; o que não compartilha nada copia o texto. Com `semCopiar` (obra montada pelo
+ * organograma) o "Copiar o texto" só aparece no aparelho que não compartilha nada.
  */
 export function CompartilharSheet({
   item,
   texto,
+  semCopiar = false,
   onDismiss,
 }: {
   item: DemandaItemDto
   texto: string
+  semCopiar?: boolean
   onDismiss: () => void
 }) {
   const folhaRef = useFolha<HTMLDivElement>(true, onDismiss)
@@ -50,7 +53,11 @@ export function CompartilharSheet({
       else await navigator.share({ text: texto })
     } catch (e) {
       if (e instanceof Error && e.name === 'AbortError') return
-      setAviso('O aparelho não conseguiu compartilhar. Copie o texto e baixe a foto.')
+      setAviso(
+        semCopiar
+          ? 'O aparelho não conseguiu compartilhar. Tente de novo.'
+          : 'O aparelho não conseguiu compartilhar. Copie o texto e baixe a foto.',
+      )
     }
   }
 
@@ -169,10 +176,12 @@ export function CompartilharSheet({
                 : 'Compartilhar o texto'}
             </Button>
           )}
-          <Button variant="outline" size="lg" className="w-full gap-2" onClick={() => void copiar()}>
-            <Copy className="h-5 w-5" aria-hidden />
-            Copiar o texto
-          </Button>
+          {(!semCopiar || modo === 'nenhum') && (
+            <Button variant="outline" size="lg" className="w-full gap-2" onClick={() => void copiar()}>
+              <Copy className="h-5 w-5" aria-hidden />
+              Copiar o texto
+            </Button>
+          )}
         </div>
       </div>
     </div>

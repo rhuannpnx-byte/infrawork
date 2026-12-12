@@ -35,6 +35,7 @@ import {
 import { useFichasPropriasNoServidor } from '@/features/carreteiroSiga/useFichasPropriasNoServidor'
 import { cn } from '@/lib/cn'
 import { contar } from '@/lib/texto'
+import { useVoltar } from '@/lib/voltar'
 
 const NAO_LIGADO = 'O Carreteiro desta obra ainda não está ligado'
 
@@ -57,6 +58,7 @@ export function CarreteiroSigaIndexRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()
+  const voltarParaAEntrada = useVoltar('/')
   const obraId = session?.obraAtualId ?? null
   const obra = useObra(obraId)
   const catalogoObra = useCatalogo(obraId)
@@ -164,7 +166,7 @@ export function CarreteiroSigaIndexRoute() {
     <main className="flex min-h-svh flex-col bg-bg-base">
       <header className="sticky top-0 z-10 border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
         <div className="flex items-center gap-2 px-2 py-2">
-          <Button variant="ghost" size="icon" onClick={() => navigate('/')} aria-label="Voltar">
+          <Button variant="ghost" size="icon" onClick={voltarParaAEntrada} aria-label="Voltar">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">

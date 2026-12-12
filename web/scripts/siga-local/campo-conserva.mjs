@@ -206,6 +206,8 @@ async function cadastrar() {
   const senha = `Campo-${STAMP}-123`
   cad.apontador = await fn('create-usuario', { email, nome: 'Apontador da Conserva', role: 'apontador', empresa_id: cad.empresa.id, password: senha })
   await fn('grant-obra-permissao', { obra_id: OC, user_id: cad.apontador.id })
+  // a conta nasce com senha provisória (0092): a de teste entra direto, sem a tela de definir a senha
+  sql(`update profiles set trocar_senha = false where id = '${cad.apontador.id}'`)
   cad.login = { email, senha }
 }
 

@@ -222,8 +222,8 @@ export function TipoDemandaDialog({
             {tipo ? `Tipo de demanda ${tipo.nome}` : 'Novo tipo de demanda'}
           </DialogTitle>
           <DialogDescription>
-            O prazo padrão conta da chegada da demanda; o prazo da demanda ou do item, quando
-            informado, vale antes.
+            O prazo padrão conta da chegada da demanda; o prazo do item, quando informado, vale
+            antes.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">

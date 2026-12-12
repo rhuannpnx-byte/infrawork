@@ -3,13 +3,15 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Camera, CheckCircle2, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
-import { useFotosDaObra, useObra } from '@/core/db/daos'
+import { useCatalogo, useFotosDaObra, useObra } from '@/core/db/daos'
 import { SeloEnvio, SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
 import { triggerForegroundSync } from '@/core/sync/foregroundSync'
 import { deleteFoto } from '@/features/fotos/fotoRepo'
 import type { OutFoto } from '@/core/db/entities'
 import { cn } from '@/lib/cn'
+import { obraComOrganograma } from '@/lib/equipes'
 import { contar, plural } from '@/lib/texto'
+import { useVoltar } from '@/lib/voltar'
 
 /**
  * Lista de fotos que ainda não foram enviadas. As enviadas ficam no InfraWork Web (Acompanhamento › Fotos); aqui
@@ -20,8 +22,11 @@ export function FotosListRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()
+  const voltarParaAEntrada = useVoltar('/')
 
   const obra = useObra(session?.obraAtualId)
+  // obra montada pelo organograma: a foto nasce da tarefa ou do lançamento, e esta tela só mostra a fila de envio
+  const soFila = obraComOrganograma(useCatalogo(session?.obraAtualId))
   const feed = useFotosDaObra(session?.obraAtualId)
   const pending = feed?.pending
   const syncedCount = feed?.syncedCount ?? 0
@@ -37,7 +42,7 @@ export function FotosListRoute() {
     <main className="flex min-h-svh flex-col bg-bg-base">
       <header className="sticky top-0 z-10 border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
         <div className="flex items-center gap-1 px-2 py-2">
-          <Button variant="ghost" size="icon" onClick={() => navigate('/')} aria-label="Voltar">
+          <Button variant="ghost" size="icon" onClick={voltarParaAEntrada} aria-label="Voltar">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">
@@ -64,7 +69,7 @@ export function FotosListRoute() {
             <Loader2 className="h-4 w-4 animate-spin" /> Carregando…
           </div>
         ) : pending.length === 0 ? (
-          <EmptyState syncedCount={syncedCount} />
+          <EmptyState syncedCount={syncedCount} soFila={soFila} />
         ) : (
           <>
             <ul className="space-y-2">
@@ -85,28 +90,34 @@ export function FotosListRoute() {
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={() => navigate('/fotos/capture')}
-        className="fixed bottom-6 right-4 z-20 inline-flex min-h-[56px] items-center gap-2 rounded-md bg-accent px-5 font-semibold text-accent-fg shadow-flutuante hover:bg-accent-dark active:bg-accent-dark"
-      >
-        <Camera className="h-6 w-6" aria-hidden />
-        Tirar foto
-      </button>
+      {!soFila && (
+        <button
+          type="button"
+          onClick={() => navigate('/fotos/capture')}
+          className="fixed bottom-6 right-4 z-20 inline-flex min-h-[56px] items-center gap-2 rounded-md bg-accent px-5 font-semibold text-accent-fg shadow-flutuante hover:bg-accent-dark active:bg-accent-dark"
+        >
+          <Camera className="h-6 w-6" aria-hidden />
+          Tirar foto
+        </button>
+      )}
     </main>
   )
 }
 
-function EmptyState({ syncedCount }: { syncedCount: number }) {
+function EmptyState({ syncedCount, soFila }: { syncedCount: number; soFila: boolean }) {
   return (
     <div className="flex min-h-[60svh] items-center justify-center">
       <div className="max-w-xs text-center">
         <CheckCircle2 className="mx-auto h-12 w-12 text-ok" aria-hidden />
         <p className="mt-4 font-medium text-on-surface">Nenhuma foto a enviar</p>
         <p className="mt-2 text-sm text-on-surface-dim">
-          {syncedCount > 0
-            ? `${contar(syncedCount, 'foto', 'fotos')} já no sistema web. Toque em "Tirar foto" para registrar a próxima.`
-            : 'Toque em "Tirar foto" para registrar a primeira foto da obra.'}
+          {soFila
+            ? syncedCount > 0
+              ? `${contar(syncedCount, 'foto', 'fotos')} já no sistema web.`
+              : 'As fotos são tiradas na demanda ou no lançamento de produção.'
+            : syncedCount > 0
+              ? `${contar(syncedCount, 'foto', 'fotos')} já no sistema web. Toque em "Tirar foto" para registrar a próxima.`
+              : 'Toque em "Tirar foto" para registrar a primeira foto da obra.'}
         </p>
       </div>
     </div>

@@ -13,6 +13,7 @@ import { formatBR } from '@/lib/datas'
 import { contar, plural } from '@/lib/texto'
 import { useProducaoStore } from '@/features/producao/producaoStore'
 import { loadSessionItensAsDrafts } from '@/features/producao/producaoRepo'
+import { useVoltar } from '@/lib/voltar'
 
 /**
  * Ponto de entrada do fluxo de Produção. Lista APENAS sessões com itens
@@ -33,6 +34,7 @@ export function ProducaoListRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
   const navigate = useNavigate()
+  const voltarParaAEntrada = useVoltar('/')
   const obra = useObra(session?.obraAtualId)
   const catalogo = useCatalogo(session?.obraAtualId)
 
@@ -59,11 +61,11 @@ export function ProducaoListRoute() {
     // CRÍTICO: limpa o rascunho em memória antes de navegar — sem isso, os itens
     // da sessão anterior aparecem "somados" na nova sessão.
     useProducaoStore.getState().reset()
-    navigate('/producao/setup')
+    navigate('/producao/setup', { state: { origem: '/producao' } })
   }
 
   function handleContinuarRascunho() {
-    navigate('/producao/session')
+    navigate('/producao/session', { state: { origem: '/producao' } })
   }
 
   function handleDescartarRascunho() {
@@ -97,7 +99,7 @@ export function ProducaoListRoute() {
       store.setEquipe(s.equipeId, s.equipeNome)
       store.setDt(s.dt)
       store.setItens(drafts)
-      navigate('/producao/session')
+      navigate('/producao/session', { state: { origem: '/producao' } })
     } catch (e) {
       console.error('[producao/list] abrirSessao falhou:', e)
       window.alert(
@@ -114,7 +116,7 @@ export function ProducaoListRoute() {
     <main className="flex min-h-svh flex-col bg-bg-base">
       <header className="sticky top-0 z-10 border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
         <div className="flex items-center gap-2 px-2 py-2">
-          <Button variant="ghost" size="icon" onClick={() => navigate('/')} aria-label="Voltar">
+          <Button variant="ghost" size="icon" onClick={voltarParaAEntrada} aria-label="Voltar">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div className="min-w-0 flex-1">

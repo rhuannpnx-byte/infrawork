@@ -38,7 +38,7 @@ import { cn } from '@/lib/cn'
 import { ModuleCard } from '@/features/common/ModuleCard'
 import { SeletorTema } from '@/features/common/SeletorTema'
 import { contar, listar, plural } from '@/lib/texto'
-import { producaoLancadaFora } from '@/lib/equipes'
+import { obraComOrganograma, producaoLancadaFora } from '@/lib/equipes'
 import { podeVerPainel } from '@/features/painel/papel'
 import { MarcaIcone } from '@/features/marca/MarcaVisual'
 import { useNomeDoSistema } from '@/lib/marca/useMarca'
@@ -69,6 +69,9 @@ import {
  *     Diária (máquinas, veículos e equipamentos de pequeno porte, também gravada no SIGA)
  *  5. Tema (claro, escuro ou o do sistema)
  */
+/** As telas abertas pela entrada sabem de onde vieram: a seta delas volta no histórico, sem empilhar a entrada. */
+const DA_ENTRADA = { state: { origem: '/' } }
+
 export function HomeRoute() {
   const authed = useIsAuthenticated()
   const session = useSession()
@@ -165,6 +168,10 @@ export function HomeRoute() {
     pronto && !carreteiroLigado && !outbox?.carreteiroSiga && !outbox?.recusadosCarreteiroSiga
   const parteDiariaOculta =
     pronto && !parteDiariaLigada && !outbox?.parteDiariaSiga && !outbox?.recusadosParteDiariaSiga
+  // Obra montada pelo organograma: toda foto nasce de uma tarefa ou de um lançamento, e o cartão Fotos sai da
+  // entrada. Ele volta, como "Fotos a enviar", só enquanto houver foto esperando a internet.
+  const fotosDaTarefa = pronto && obraComOrganograma(catalogo)
+  const fotosOcultas = fotosDaTarefa && !outbox?.fotos
   // demandas do cliente: o cartão só aparece na obra que tem tipos de demanda ou itens
   const listaDemandas = demandas.lista
   const temDemandas =
@@ -326,7 +333,7 @@ export function HomeRoute() {
               recusados={outbox?.recusadosProducao ?? 0}
               enabled={pronto && !producaoLancadaFora(catalogo)}
               motivo={pronto ? 'A produção desta obra é lançada no SIGA' : motivo}
-              onClick={() => navigate('/producao')}
+              onClick={() => navigate('/producao', DA_ENTRADA)}
             />
           )}
           {temObra && temDemandas && (
@@ -348,7 +355,7 @@ export function HomeRoute() {
                     : null
               }
               enabled
-              onClick={() => navigate('/demandas')}
+              onClick={() => navigate('/demandas', DA_ENTRADA)}
               testId="card-demandas"
             />
           )}
@@ -365,7 +372,7 @@ export function HomeRoute() {
                 .join(' · ')}
               badge={0}
               enabled
-              onClick={() => navigate('/programacao')}
+              onClick={() => navigate('/programacao', DA_ENTRADA)}
               testId="card-programacao"
             />
           )}
@@ -383,7 +390,7 @@ export function HomeRoute() {
                 recusados={outbox?.recusadosCarreteiroSiga ?? 0}
                 enabled={pronto && carreteiroLigado}
                 motivo={pronto ? carreteiroDesligado : motivo}
-                onClick={() => navigate('/carreteiro-siga')}
+                onClick={() => navigate('/carreteiro-siga', DA_ENTRADA)}
                 testId="card-carreteiro-siga"
               />
             )
@@ -400,7 +407,7 @@ export function HomeRoute() {
               recusados={outbox?.recusadosFichas ?? 0}
               enabled={pronto && nViagens > 0}
               motivo={pronto ? 'Nenhum serviço da obra é lançado por viagens' : motivo}
-              onClick={() => navigate('/carreteiro')}
+              onClick={() => navigate('/carreteiro', DA_ENTRADA)}
             />
           )}
           {obraDoSiga && !parteDiariaOculta && (
@@ -416,19 +423,22 @@ export function HomeRoute() {
               recusados={outbox?.recusadosParteDiariaSiga ?? 0}
               enabled={pronto && parteDiariaLigada}
               motivo={pronto ? PARTE_DIARIA_NAO_LIGADA : motivo}
-              onClick={() => navigate('/parte-diaria-siga')}
+              onClick={() => navigate('/parte-diaria-siga', DA_ENTRADA)}
               testId="card-parte-diaria-siga"
             />
           )}
-          <ModuleCard
-            icon={<Camera className="h-5 w-5" strokeWidth={1.8} />}
-            title="Fotos"
-            subtitle="Com local e marca d'água"
-            badge={outbox?.fotos ?? 0}
-            enabled={pronto}
-            motivo={motivo}
-            onClick={() => navigate('/fotos')}
-          />
+          {!fotosOcultas && (
+            <ModuleCard
+              icon={<Camera className="h-5 w-5" strokeWidth={1.8} />}
+              title={fotosDaTarefa ? 'Fotos a enviar' : 'Fotos'}
+              subtitle={fotosDaTarefa ? 'Esperando a internet' : "Com local e marca d'água"}
+              badge={outbox?.fotos ?? 0}
+              enabled={pronto}
+              motivo={motivo}
+              onClick={() => navigate('/fotos', DA_ENTRADA)}
+              testId="card-fotos"
+            />
+          )}
         </div>
 
         <SeletorTema className="pt-1" />
