@@ -47,6 +47,8 @@ export interface ProducaoLigadaDto {
   servico_nome: string | null
   quantidade: number | null
   unidade: string | null
+  /** o lado do lançamento (servidor a partir da 0113): o item com vários lados mostra o que falta */
+  lado?: LadoChave | null
 }
 
 export interface DemandaItemDto {

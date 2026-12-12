@@ -13,6 +13,7 @@ import { TEXTO_DO_ENVIO, type EnvioDaTarefa } from './regras'
 export function Concluido({
   rotulo,
   envio,
+  recusa,
   texto,
   carregarArquivos,
   onSemCompartilhar,
@@ -22,6 +23,8 @@ export function Concluido({
 }: {
   rotulo: string
   envio: EnvioDaTarefa
+  /** o motivo, quando o servidor recusou a conclusão */
+  recusa?: string | null
   /** o texto que acompanha as fotos */
   texto: string
   carregarArquivos: () => Promise<File[]>
@@ -82,9 +85,15 @@ export function Concluido({
           Concluído
         </h2>
         <p className="tabular text-base text-on-surface">{rotulo}</p>
-        <p role="status" className="text-sm text-on-surface-dim" data-testid="envio-da-tarefa">
-          {TEXTO_DO_ENVIO[envio]}
-        </p>
+        {recusa ? (
+          <p role="alert" className="rounded-md bg-bad/10 px-3 py-2 text-sm text-bad" data-testid="recusa-da-tarefa">
+            O servidor não aceitou: {recusa}
+          </p>
+        ) : (
+          <p role="status" className="text-sm text-on-surface-dim" data-testid="envio-da-tarefa">
+            {TEXTO_DO_ENVIO[envio]}
+          </p>
+        )}
         {aviso && (
           <p role="alert" className="text-sm text-bad">
             {aviso}

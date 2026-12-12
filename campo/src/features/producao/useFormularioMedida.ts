@@ -49,6 +49,8 @@ export function useFormularioMedida({
   initial,
   base,
   kmPorLado = null,
+  ladosPermitidos = null,
+  ladosFeitos = null,
 }: {
   servico: ServicoDto
   locais: LocalDto[]
@@ -57,6 +59,10 @@ export function useFormularioMedida({
   base: ApontamentoDraft
   /** o km inicial sugerido em cada lado (item da programação com mais de um lado) */
   kmPorLado?: Partial<Record<LadoChave, string>> | null
+  /** só estes lados são oferecidos (os da tarefa); o local que não tem nenhum deles oferece todos os seus */
+  ladosPermitidos?: readonly LadoChave[] | null
+  /** os lados que já têm lançamento na tarefa */
+  ladosFeitos?: readonly LadoChave[] | null
 }) {
   const modo = modoDoServico(servico)
   const campos = CAMPOS_DA_MEDIDA[modo]
@@ -86,7 +92,7 @@ export function useFormularioMedida({
   const limpar = (...k: (keyof ErrosMedida)[]) =>
     setErros((e) => (k.some((x) => e[x]) ? { ...e, ...Object.fromEntries(k.map((x) => [x, undefined])) } : e))
 
-  const lados = ladosDoLocal(local)
+  const lados = ladosOferecidos(ladosDoLocal(local), ladosPermitidos)
   // roçada manual: largura de cada lado na mesma passada (só no lançamento novo e com o local que tem lados)
   const tresLados =
     !initial && frente?.layout === 'area_tres_lados' && modo === 'extensao_largura' && lados.length > 0
@@ -116,7 +122,8 @@ export function useFormularioMedida({
     setGpsIni(null)
     setGpsFim(null)
     const novo = elegiveis.find((l) => l.id === id)
-    if (lado && !ladosDoLocal(novo).some((x) => x.chave === lado)) setLado(null)
+    if (lado && !ladosOferecidos(ladosDoLocal(novo), ladosPermitidos).some((x) => x.chave === lado))
+      setLado(null)
     setLarguras({})
     limpar('local', 'kmIni', 'kmFim', 'km', 'lado')
   }
@@ -238,6 +245,7 @@ export function useFormularioMedida({
     setLado,
     escolherLado,
     lados,
+    ladosFeitos: ladosFeitos ?? [],
     faixa,
     setFaixa,
     largura,
@@ -266,3 +274,13 @@ export function useFormularioMedida({
 }
 
 export type FormularioMedida = ReturnType<typeof useFormularioMedida>
+
+/** Os lados do local que a folha oferece: os da tarefa, quando o local tem algum deles; senão, todos os do local. */
+export function ladosOferecidos<T extends { chave: LadoChave }>(
+  doLocal: T[],
+  permitidos: readonly LadoChave[] | null | undefined,
+): T[] {
+  if (!permitidos?.length) return doLocal
+  const so = doLocal.filter((l) => permitidos.includes(l.chave))
+  return so.length ? so : doLocal
+}

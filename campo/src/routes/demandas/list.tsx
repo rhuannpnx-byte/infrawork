@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
-import { useObra } from '@/core/db/daos'
+import { useCatalogo, useObra } from '@/core/db/daos'
 import type { OutDemanda } from '@/core/db/entities'
 import { quandoGuardado } from '@/core/offline/pacotes'
 import { sincronizarDemandas } from '@/core/sync/demandaListaSync'
@@ -31,7 +31,14 @@ import {
   type ItemNoAparelho,
 } from '@/features/demandas/regras'
 import { useAgora, useDemandasDaObra, useRenovarDemandas } from '@/features/demandas/useDemandas'
+import {
+  inicioDoDia,
+  oQueFaltaParaConcluir,
+  resumoDosConcluidos,
+  textoDosConcluidos,
+} from '@/features/tarefas/regras'
 import { cn } from '@/lib/cn'
+import { obraComOrganograma, producaoLancadaFora } from '@/lib/equipes'
 import { contar } from '@/lib/texto'
 import { useVoltar } from '@/lib/voltar'
 
@@ -41,6 +48,9 @@ import { useVoltar } from '@/lib/voltar'
  * os cancelados dos últimos 7 dias. O que foi feito no aparelho e ainda não chegou ao servidor aparece na hora, com o
  * selo do envio; o envio recusado aparece em cima, com o motivo. Funciona sem internet (a lista e as fotos de
  * evidência ficam no aparelho).
+ *
+ * Na obra montada pelo organograma a lista é só o que falta fazer: o que foi concluído sai dela e vira o contador
+ * "Enviados hoje"; o filtro só aparece quando há o que escolher (a conta de uma equipe só não vê nenhum).
  */
 export function DemandasListRoute() {
   const authed = useIsAuthenticated()
@@ -49,6 +59,8 @@ export function DemandasListRoute() {
   const voltarParaAEntrada = useVoltar('/')
   const obraId = session?.obraAtualId ?? null
   const obra = useObra(obraId)
+  const catalogo = useCatalogo(obraId)
+  const organograma = obraComOrganograma(catalogo)
   const { online } = useSyncStatus()
   const { lista, itens, registros, lendo } = useDemandasDaObra(obraId)
   const agora = useAgora()
@@ -76,6 +88,11 @@ export function DemandasListRoute() {
   const tipos = lista?.tipos ?? []
   const nomeTipo = tipos.find((t) => t.id === filtros.tipo)?.nome ?? null
   const nomeGrupo = grupos.find((g) => g.valor === filtros.grupo)?.nome ?? null
+  // o filtro com uma opção só não ajuda ninguém (fica à vista quando já está em uso, para poder limpar)
+  const filtraGrupo = !organograma || grupos.length > 1 || !!filtros.grupo
+  const filtraTipo = !organograma || tipos.length > 1 || !!filtros.tipo
+  const concluidos = organograma ? textoDosConcluidos(resumoDosConcluidos(registros, inicioDoDia())) : null
+  const lancaProducao = !producaoLancadaFora(catalogo)
 
   if (!authed) return <Navigate to="/login" replace />
   if (!obraId) return <Navigate to="/" replace />
@@ -134,20 +151,26 @@ export function DemandasListRoute() {
               : 'A lista ainda não foi baixada. Conecte-se à internet uma vez.'}
         </p>
 
-        <div className="grid grid-cols-2 gap-3">
-          <PickerField
-            label="Grupo / equipe"
-            value={nomeGrupo ?? 'Todos'}
-            onClick={() => setPicker('grupo')}
-            opcional={!filtros.grupo}
-          />
-          <PickerField
-            label="Tipo"
-            value={nomeTipo ?? 'Todos'}
-            onClick={() => setPicker('tipo')}
-            opcional={!filtros.tipo}
-          />
-        </div>
+        {(filtraGrupo || filtraTipo) && (
+          <div className={cn('grid gap-3', filtraGrupo && filtraTipo && 'grid-cols-2')}>
+            {filtraGrupo && (
+              <PickerField
+                label={organograma ? 'Equipe' : 'Grupo / equipe'}
+                value={nomeGrupo ?? (organograma ? 'Todas' : 'Todos')}
+                onClick={() => setPicker('grupo')}
+                opcional={!filtros.grupo}
+              />
+            )}
+            {filtraTipo && (
+              <PickerField
+                label="Tipo"
+                value={nomeTipo ?? 'Todos'}
+                onClick={() => setPicker('tipo')}
+                opcional={!filtros.tipo}
+              />
+            )}
+          </div>
+        )}
 
         {(recusados.length > 0 || recusasFora.length > 0) && (
           <section aria-labelledby="recusados">
@@ -174,7 +197,8 @@ export function DemandasListRoute() {
 
         <section aria-labelledby="pendentes">
           <h2 id="pendentes" className="rotulo">
-            Pendentes{filtros.grupo || filtros.tipo ? ' (filtrados)' : ''} · {pendentes.length}
+            {organograma ? 'Para fazer' : 'Pendentes'}
+            {filtros.grupo || filtros.tipo ? ' (filtrados)' : ''} · {pendentes.length}
           </h2>
           {pendentes.length === 0 ? (
             <p className="mt-2 text-sm text-on-surface-dim">
@@ -182,20 +206,33 @@ export function DemandasListRoute() {
                 ? 'Lendo…'
                 : filtros.grupo || filtros.tipo
                   ? 'Nenhum item pendente com estes filtros.'
-                  : 'Nenhum item pendente. Bom trabalho.'}
+                  : organograma
+                    ? 'Nada para fazer agora.'
+                    : 'Nenhum item pendente. Bom trabalho.'}
             </p>
           ) : (
             <ul className="mt-2 space-y-2">
               {pendentes.map((x) => (
                 <li key={x.item.id}>
-                  <CartaoDoItem x={x} agora={agora} onClick={() => navigate(`/demandas/${x.item.id}`, { state: { origem: '/demandas' } })} />
+                  <CartaoDoItem
+                    x={x}
+                    agora={agora}
+                    tarefa={organograma ? { lancaProducao } : null}
+                    onClick={() => navigate(`/demandas/${x.item.id}`, { state: { origem: '/demandas' } })}
+                  />
                 </li>
               ))}
             </ul>
           )}
         </section>
 
-        {encerrados.length > 0 && (
+        {concluidos && (
+          <p className="tabular border-t border-border pt-3 text-sm text-on-surface-dim" data-testid="enviados-hoje">
+            {concluidos}
+          </p>
+        )}
+
+        {!organograma && encerrados.length > 0 && (
           <section aria-labelledby="encerrados">
             <h2 id="encerrados" className="rotulo">
               Atendidos nos últimos 7 dias · {encerrados.length}
@@ -214,8 +251,11 @@ export function DemandasListRoute() {
       {picker === 'grupo' && (
         <PickerSheet
           open
-          title="Grupo / equipe"
-          items={[{ valor: null as string | null, nome: 'Todos', n: itens.length }, ...grupos]}
+          title={organograma ? 'Equipe' : 'Grupo / equipe'}
+          items={[
+            { valor: null as string | null, nome: organograma ? 'Todas' : 'Todos', n: itens.length },
+            ...grupos,
+          ]}
           label={(g) => g.nome}
           sublabel={(g) => contar(g.n, 'item', 'itens')}
           onPick={(g) => {
@@ -259,9 +299,28 @@ function ultimaRecusaPorItem(registros: OutDemanda[]): OutDemanda[] {
   return [...por.values()]
 }
 
-function CartaoDoItem({ x, agora, onClick }: { x: ItemNoAparelho; agora: number; onClick: () => void }) {
+function CartaoDoItem({
+  x,
+  agora,
+  tarefa,
+  onClick,
+}: {
+  x: ItemNoAparelho
+  agora: number
+  /** obra montada pelo organograma: o cartão diz o que falta na tarefa já começada, em vez da situação */
+  tarefa?: { lancaProducao: boolean } | null
+  onClick: () => void
+}) {
   const i = x.item
   const aberto = pendente(x.situacao)
+  const comecada = !!tarefa && (x.producoesLigadas > 0 || x.fotosCorrecao.total > 0)
+  const falta = comecada
+    ? oQueFaltaParaConcluir({
+        producoes: x.producoesLigadas,
+        fotos: x.fotosCorrecao.total,
+        lancaProducao: tarefa.lancaProducao,
+      })
+    : null
   const prazo = prazoRelativo(i.prazo_em, agora)
   const grupo = grupoDoItem(i)
   return (
@@ -300,8 +359,13 @@ function CartaoDoItem({ x, agora, onClick }: { x: ItemNoAparelho; agora: number;
           </p>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          {x.situacao === 'em_atendimento' && (
+          {x.situacao === 'em_atendimento' && !tarefa && (
             <span className="selo bg-info/15 text-info">{NOME_DA_SITUACAO.em_atendimento}</span>
+          )}
+          {comecada && (
+            <span className={cn('selo', falta ? 'bg-info/15 text-info' : 'bg-ok/15 text-ok')} data-testid="andamento">
+              {falta ?? 'Pronto para concluir'}
+            </span>
           )}
           {!aberto && x.atendidoEm && (
             <span className="tabular text-xs text-on-surface-dim">
@@ -309,7 +373,7 @@ function CartaoDoItem({ x, agora, onClick }: { x: ItemNoAparelho; agora: number;
             </span>
           )}
           {x.aguardandoEnvio > 0 && <SeloEnvio status="PENDING" />}
-          {x.fotosCorrecao.total > 0 && (
+          {x.fotosCorrecao.total > 0 && !tarefa && (
             <span className="text-xs text-on-surface-dim">
               {contar(x.fotosCorrecao.total, 'foto', 'fotos')} da correção
             </span>

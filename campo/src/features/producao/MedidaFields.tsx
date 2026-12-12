@@ -156,7 +156,10 @@ export function MedidaFields({
         servico.pede_lado && (
           <Escolha
             rotulo="Lado *"
-            opcoes={f.lados.map((l) => ({ valor: l.chave, nome: l.nome }))}
+            opcoes={f.lados.map((l) => ({
+              valor: l.chave,
+              nome: f.ladosFeitos.includes(l.chave) ? `${l.nome} · feito` : l.nome,
+            }))}
             valor={f.lado}
             onChange={(v) => f.escolherLado(v as LadoChave)}
             erro={erros.lado}
@@ -332,8 +335,8 @@ export function QuantidadeCalculada({ f, servico }: { f: FormularioMedida; servi
   )
 }
 
-/** Escolha de uma opção em botões (lado, faixa): um grupo de rádio que cabe no polegar. */
-function Escolha({
+/** Escolha de uma opção em botões (lado, faixa, dia, trator): um grupo de rádio que cabe no polegar. */
+export function Escolha({
   rotulo,
   opcoes,
   valor,

@@ -3,18 +3,20 @@
 // VITE_SUPABASE_ANON_KEY do stack local) e o banco local. A conta que entra é a da equipe.
 //
 // O que prova:
-//   - a entrada não tem o cartão Fotos (toda foto nasce de uma tarefa ou de uma produção);
-//   - o item de demanda: não há "Iniciar atendimento" nem folha de observação; "Concluir" fica travado e diz o que
-//     falta ("Falta lançar a produção e tirar a foto"), e libera com uma produção lançada e uma foto;
-//   - voltar: do preparo e da sessão de produção abertos pelo item, a seta volta para o item (não para a lista de
-//     produção), e o voltar do aparelho, dali, cai na lista de demandas e depois na entrada, sem tela repetida; com
-//     uma folha aberta (lista de serviços, formulário, compartilhar), o voltar do aparelho só fecha a folha;
-//   - os serviços da produção e da foto são só os do pacote do tipo da equipe; a foto tirada pelo item já vem com o
-//     serviço dele;
-//   - "Concluir" é um toque: a tela "Concluído" diz se já foi enviado, compartilha a foto com o texto (Web Share) e
-//     volta para as demandas; não há "Copiar o texto";
-//   - no banco: o item atendido pela conta da equipe, sem observação, com o lançamento e a foto da correção (no
-//     serviço do item) ligados;
+//   - a entrada não tem o cartão Fotos; a lista de demandas é só o que falta fazer ("Para fazer"), sem filtro quando
+//     não há o que escolher e sem os atendidos (fica o contador "Enviados hoje");
+//   - a tarefa é uma tela só, sem rolagem (medida em 360 × 640, com a foto do pedido, vários lançamentos, o lado que
+//     falta e várias fotos): o pedido em cima, 1 Produção, 2 Fotos e "Concluir", que diz o que falta;
+//   - a produção abre numa folha por cima da tarefa (o endereço não muda): o serviço, o km e os lados são os do item,
+//     já no lado que falta; "Salvar produção" lança e fecha. Vários lançamentos na mesma tarefa; o que ainda não foi
+//     enviado abre para corrigir ou excluir; o voltar do aparelho só fecha a folha;
+//   - a foto não pergunta nada ("Refazer" ou "Usar foto"), volta para a tarefa, e a tarefa aceita várias; a foto ainda
+//     não enviada pode ser excluída;
+//   - "Concluir" é um toque: a tela "Concluído" compartilha as fotos com o texto (Web Share) e volta para a lista, de
+//     onde a tarefa saiu;
+//   - uma tarefa inteira sem internet (produção, foto, concluir): fica "aguardando envio" e sobe quando a rede volta;
+//   - no banco: os itens atendidos pela conta da equipe, sem observação, com os lançamentos (com o lado) e as fotos da
+//     correção (no serviço do item) ligados; a lista do app deixa de trazer os atendidos (0113);
 //   - capturas em 390 px nos dois temas e o axe nelas.
 // Cria a empresa, a obra, o organograma, a conta da equipe e a demanda no banco local; apaga tudo no fim.
 //
@@ -206,7 +208,7 @@ async function cadastrar(page) {
   if (error) throw new Error(`upload da evidência: ${error.message}`)
   cad.arquivos.push(key)
 
-  // a demanda: 2 itens da equipe, cada um com o seu serviço; o 2º vale para os dois lados
+  // a demanda: 2 itens da equipe, cada um com o seu serviço; o 1º pede a roçada nos dois lados da pista
   cad.demanda = await rpc('demanda_salvar', {
     _obra_id: OC,
     _dados: {
@@ -215,9 +217,9 @@ async function cadastrar(page) {
       descricao: 'Vegetação',
       origem: 'Fiscal',
       itens: [
-        { ordem: 1, equipe_id: cad.equipe, item_orcamentario_id: cad.sRoc, trecho_id: br.id, lados: ['LD'], km_inicial: 100.2, km_final: 100.9,
+        { ordem: 1, equipe_id: cad.equipe, item_orcamentario_id: cad.sRoc, trecho_id: br.id, lados: ['LD', 'LE'], km_inicial: 100.2, km_final: 100.9,
           elemento: 'VEGETAÇÃO ALTA', acao: 'ROÇAR', evidencias: [{ storage_key: key, mime: 'image/jpeg', size_bytes: corpo.length, width: 1200, height: 900 }] },
-        { ordem: 2, equipe_id: cad.equipe, item_orcamentario_id: cad.sPoda, trecho_id: br.id, lados: ['LD', 'LE'], km_inicial: 50.3,
+        { ordem: 2, equipe_id: cad.equipe, item_orcamentario_id: cad.sPoda, trecho_id: br.id, lados: ['LD'], km_inicial: 50.3,
           elemento: 'ÁRVORE', acao: 'PODAR' }
       ]
     }
@@ -288,7 +290,7 @@ async function esperar(cond, ms = 20000, passo = 250) {
 async function abrirItem(page, ordem) {
   await page.locator(`[data-testid=item-demanda][data-item="${cad.itens[ordem].id}"]`).click()
   await page.waitForURL(`${BASE}/demandas/${cad.itens[ordem].id}`)
-  await page.getByTestId('situacao-do-atendimento').waitFor()
+  await page.getByTestId('tela-tarefa').waitFor()
 }
 const semFolha = (page) => esperar(async () => (await page.getByRole('dialog').count()) === 0, 4000)
 const seta = (page) => page.getByRole('button', { name: 'Voltar', exact: true }).first()
@@ -330,8 +332,70 @@ try {
   page.setDefaultTimeout(15000)
   const URL_LISTA = `${BASE}/demandas`
   const URL_ITEM = `${BASE}/demandas/${cad.itens[1].id}`
-  const URL_SESSAO = `${BASE}/producao/session`
+  const URL_ITEM2 = `${BASE}/demandas/${cad.itens[2].id}`
   const URL_FOTO = `${BASE}/fotos/capture`
+  const GRANDE = { width: 390, height: 844 }
+  const PEQUENO = { width: 360, height: 640 }
+
+  const concluir = page.getByTestId('concluir-tarefa')
+  const falta = async () => ((await page.getByTestId('falta-para-concluir').count()) ? await texto(page.getByTestId('falta-para-concluir')) : '')
+  const linhas = () =>
+    page.getByTestId('passo-producao').getByTestId('linha-de-producao').evaluateAll((els) => els.map((e) => ({ lado: e.dataset.lado, envio: e.dataset.envio, texto: e.innerText.replace(/\s+/g, ' ').trim() })))
+  const ladosQueFaltam = () => page.getByTestId('lado-que-falta').evaluateAll((els) => els.map((e) => e.dataset.lado))
+  const miniaturas = () => page.getByTestId('miniatura-da-foto').count()
+  const fotosEnviadas = () => page.getByTestId('miniatura-da-foto').evaluateAll((els) => els.every((e) => e.dataset.envio === 'enviado'))
+  const passo = async (id) => ({ atual: await page.getByTestId(id).getAttribute('data-atual'), feito: await page.getByTestId(id).getAttribute('data-feito') })
+  /** A tela da tarefa cabe na janela: a página não rola, o miolo não rola e "Concluir" está à vista. */
+  const medir = () =>
+    page.evaluate(() => {
+      const corpo = document.querySelector('[data-testid=corpo-da-tarefa]')
+      const botao = document.querySelector('[data-testid=concluir-tarefa]')?.getBoundingClientRect()
+      // texto cortado com reticências: o que não coube na largura
+      const cortado = (el) => !!el && el.scrollWidth > el.clientWidth + 1
+      return {
+        tituloCortado: cortado(document.querySelector('[data-testid=tela-tarefa] h1')),
+        fotoCortado: cortado(document.querySelector('[data-testid=tirar-foto] span')),
+        janela: [window.innerWidth, window.innerHeight],
+        pagina: document.documentElement.scrollHeight,
+        corpo: corpo ? [corpo.scrollHeight, corpo.clientHeight] : null,
+        concluirAte: botao ? Math.round(botao.bottom) : null
+      }
+    })
+  const cabe = (m) =>
+    m.pagina <= m.janela[1] && !!m.corpo && m.corpo[0] <= m.corpo[1] && m.concluirAte != null && m.concluirAte <= m.janela[1] &&
+    !m.tituloCortado && !m.fotoCortado
+  async function noCelularPequeno(nome) {
+    await page.setViewportSize(PEQUENO)
+    await page.waitForTimeout(300)
+    const m = await medir()
+    await page.screenshot({ path: `${S}/${nome}_360x640.png` })
+    await page.setViewportSize(GRANDE)
+    await page.waitForTimeout(200)
+    return m
+  }
+  /** Abre a folha da produção pela tarefa (o endereço não muda). */
+  async function abrirFolhaDaProducao() {
+    await page.getByTestId('lancar-producao').click()
+    await page.getByTestId('salvar-lancamento').waitFor()
+    await page.waitForTimeout(300)
+  }
+  const salvarProducao = async () => {
+    await page.getByTestId('salvar-lancamento').click()
+    await semFolha(page)
+  }
+  /** Tira uma foto pela tarefa: a câmera, a conferência sem perguntas e de volta à tarefa. */
+  async function fotografar(urlDaTarefa, { capturar = null } = {}) {
+    await page.getByTestId('tirar-foto').click()
+    await page.waitForURL(URL_FOTO)
+    await page.getByRole('button', { name: 'Tirar foto', exact: true }).click({ timeout: 30000 })
+    await page.getByTestId('foto-direta').waitFor()
+    await page.getByAltText("Foto com marca d'água").waitFor({ timeout: 30000 })
+    await esperar(async () => !(await page.getByTestId('usar-foto').isDisabled()), 15000)
+    if (capturar) await capturar()
+    await page.getByTestId('usar-foto').click()
+    await page.waitForURL(urlDaTarefa)
+    await page.getByTestId('tela-tarefa').waitFor()
+  }
 
   // ── entrada: sem o cartão Fotos ──
   await page.goto(`${BASE}/login`)
@@ -351,209 +415,356 @@ try {
   )
   await temas(page, '01_entrada')
 
-  // ── o item: sem "Iniciar atendimento"; "Concluir" diz o que falta ──
+  // ── a lista: só o que falta fazer, sem filtro quando não há o que escolher ──
   await cartao.click()
   await page.waitForURL(URL_LISTA)
-  await abrirItem(page, 1)
-  const concluir = page.getByTestId('concluir-tarefa')
-  const falta = async () => ((await page.getByTestId('falta-para-concluir').count()) ? await texto(page.getByTestId('falta-para-concluir')) : '')
+  await page.locator('[data-testid=item-demanda]').first().waitFor()
+  const lista1 = await texto(page.locator('main'))
   check(
-    'item: não há "Iniciar atendimento" nem "Marcar como atendido"; "Concluir" travado diz o que falta',
-    (await page.getByRole('button', { name: 'Iniciar atendimento' }).count()) === 0 &&
-      (await page.getByRole('button', { name: 'Marcar como atendido' }).count()) === 0 &&
-      (await concluir.isDisabled()) && (await falta()) === 'Falta lançar a produção e tirar a foto.',
-    await falta()
+    'lista: "Para fazer · 2", sem filtro (uma equipe, um tipo) e sem a seção dos atendidos',
+    /Para fazer · 2/i.test(lista1) && !/Atendidos nos últimos 7 dias/.test(lista1) &&
+      (await page.getByRole('button', { name: /^(Grupo \/ equipe|Equipe|Tipo)/ }).count()) === 0 && (await page.getByTestId('enviados-hoje').count()) === 0,
+    lista1.slice(0, 200)
   )
-  await temas(page, '02_item_o_que_falta')
+  await temas(page, '02_lista_para_fazer')
 
-  // ── voltar no meio da produção: sempre para o item ──
-  await page.getByRole('button', { name: 'Lançar a produção' }).click()
-  await page.waitForURL(`${BASE}/producao/setup`)
-  await seta(page).click()
-  await page.waitForURL(URL_ITEM)
-  await page.getByRole('button', { name: 'Lançar a produção' }).click()
-  await page.waitForURL(`${BASE}/producao/setup`)
-  const preparo = await texto(page.locator('main'))
-  await page.getByRole('button', { name: 'Continuar' }).click()
-  await page.waitForURL(URL_SESSAO)
-  // a sessão aberta pelo item já abre o formulário do serviço dele, com o km e o lado do item
-  await page.getByLabel('Km inicial *', { exact: true }).waitFor()
+  // ── a tarefa: uma tela, os dois passos e "Concluir" dizendo o que falta ──
+  await abrirItem(page, 1)
+  await page.getByTestId('foto-evidencia').waitFor({ timeout: 20000 })
+  const tarefa0 = await texto(page.getByTestId('tela-tarefa'))
+  const mapa = page.getByTestId('abrir-no-mapa')
+  const ponto = { lat: Number(await mapa.getAttribute('data-lat')), lng: Number(await mapa.getAttribute('data-lng')) }
+  const esperado = pontoNoKm('BR-452', 100.2)
+  const longe = metros(ponto, { lat: esperado.latitude, lng: esperado.longitude })
+  check(
+    'tarefa: o pedido (foto, o que fazer, onde, mapa no km do item), 1 Produção em destaque, 2 Fotos e "Concluir" travado dizendo o que falta; nada de "Iniciar atendimento", "Marcar como atendido" ou situação',
+    /ROÇAR/i.test(await texto(page.getByTestId('o-que-fazer'))) && /BR-452/.test(await texto(page.getByTestId('onde-fica'))) && longe < 150 &&
+      (await passo('passo-producao')).atual === 'sim' && (await passo('passo-fotos')).atual === 'nao' &&
+      (await concluir.isDisabled()) && (await falta()) === 'Falta lançar a produção e tirar a foto.' &&
+      !/Iniciar atendimento|Marcar como atendido|Fotografar a correção|Situação|Em atendimento/i.test(tarefa0) &&
+      (await ladosQueFaltam()).join() === 'LD,LE',
+    `${Math.round(longe)} m · ${tarefa0.slice(0, 260)}`
+  )
+  await temas(page, '03_tarefa_o_que_falta')
+  const m0 = await noCelularPequeno('03_tarefa_o_que_falta')
+  check('sem rolagem em 360 × 640: a tarefa por começar cabe na tela', cabe(m0), curto(m0))
+
+  // ── detalhes: a folha por cima; o voltar do aparelho só fecha a folha ──
+  await page.getByTestId('abrir-detalhes').click()
+  await page.getByTestId('detalhes-da-tarefa').waitFor()
+  await page.waitForTimeout(300)
+  const detalhes = await texto(page.getByTestId('detalhes-da-tarefa'))
+  await temas(page, '04_detalhes')
+  await page.goBack()
+  await semFolha(page)
+  check(
+    'detalhes: o pedido inteiro (prazo, de quem veio, serviço) numa folha por cima; o voltar do aparelho fecha a folha e fica na tarefa',
+    /Prazo/.test(detalhes) && /Fiscal/.test(detalhes) && /Roçada manual/.test(detalhes) && page.url() === URL_ITEM && (await page.getByRole('dialog').count()) === 0,
+    detalhes.slice(0, 200)
+  )
+
+  // ── a produção: folha por cima da tarefa, com o que o item já sabe ──
+  await abrirFolhaDaProducao()
   const form = {
+    url: page.url(),
+    titulo: (await texto(folha(page))).slice(0, 60),
     kmIni: await page.getByLabel('Km inicial *', { exact: true }).inputValue(),
     kmFim: await page.getByLabel('Km final *', { exact: true }).inputValue(),
-    leste: await folha(page).getByRole('radio', { name: 'Leste' }).getAttribute('aria-checked')
+    lados: await folha(page).getByRole('radiogroup', { name: 'Lado *' }).getByRole('radio').allInnerTexts(),
+    leste: await folha(page).getByRole('radio', { name: 'Leste' }).getAttribute('aria-checked'),
+    dias: await folha(page).getByRole('radiogroup', { name: 'Dia' }).getByRole('radio').allInnerTexts(),
+    hoje: await folha(page).getByRole('radio', { name: 'Hoje' }).getAttribute('aria-checked'),
+    semSessao: (await page.getByRole('button', { name: /Adicionar serviço|Finalizar sessão|Continuar/ }).count()) === 0
   }
-  await page.waitForTimeout(300)
-  await page.goBack()
-  await semFolha(page)
   check(
-    'a sessão do item abre o formulário do serviço dele com o km e o lado; o voltar do aparelho fecha o formulário e fica na sessão',
-    form.kmIni === '100+200' && form.kmFim === '100+900' && form.leste === 'true' && (await page.getByRole('dialog').count()) === 0 && page.url() === URL_SESSAO,
+    'produção: a folha abre por cima da tarefa (o endereço não muda) com o serviço do item, o km dele, só os lados dele (já no que falta) e o dia de hoje',
+    form.url === URL_ITEM && /Roçada manual/.test(form.titulo) && form.kmIni === '100+200' && form.kmFim === '100+900' &&
+      form.lados.join('|') === 'Leste|Oeste' && form.leste === 'true' && form.dias.length === 2 && form.dias[0] === 'Hoje' && /^Ontem/.test(form.dias[1]) && form.hoje === 'true' && form.semSessao,
     curto(form)
   )
-  await seta(page).click()
-  await page.waitForURL(URL_ITEM)
-  await page.getByTestId('situacao-do-atendimento').waitFor()
+  await temas(page, '05_folha_da_producao')
   await page.goBack()
-  await page.waitForURL(URL_LISTA)
-  await page.goBack()
-  await page.waitForURL(`${BASE}/`)
-  check(
-    'voltar: do preparo e da sessão de produção (sem lançar) a seta cai no item; o voltar do aparelho, dali, cai na lista e depois na entrada',
-    page.url() === `${BASE}/` && /ROÇADA MANUAL 01/i.test(preparo) && new RegExp(`TRO ${NUMERO} · item 1`, 'i').test(preparo),
-    preparo.slice(0, 200)
-  )
-  await cartao.click()
-  await page.waitForURL(URL_LISTA)
-  await seta(page).click()
-  await page.waitForURL(`${BASE}/`)
-  const pilha = await page.evaluate(() => window.history.length)
-  await cartao.click()
-  await page.waitForURL(URL_LISTA)
-  check('a seta da lista volta no histórico: abrir a lista de novo não empilha telas', (await page.evaluate(() => window.history.length)) === pilha, `${pilha}`)
+  await semFolha(page)
+  check('o voltar do aparelho fecha a folha da produção e fica na tarefa, sem lançar nada', page.url() === URL_ITEM && (await linhas()).length === 0 && (await page.getByTestId('tela-tarefa').count()) === 1)
 
-  // ── a produção pelo item: serviços do pacote, o voltar do aparelho fecha as folhas ──
-  await abrirItem(page, 1)
-  await page.getByRole('button', { name: 'Lançar a produção' }).click()
-  await page.waitForURL(`${BASE}/producao/setup`)
-  await page.getByRole('button', { name: 'Continuar' }).click()
-  await page.waitForURL(URL_SESSAO)
-  await page.getByLabel('Km inicial *', { exact: true }).waitFor()
-  await folha(page).getByRole('button', { name: 'Fechar' }).first().click()
-  await semFolha(page)
-  await page.getByRole('button', { name: /Adicionar serviço/ }).click()
-  await folha(page).waitFor()
-  await page.waitForTimeout(300)
-  const servicosDaSessao = await texto(folha(page))
-  await page.goBack()
-  await semFolha(page)
-  check(
-    'produção: a lista de serviços é o pacote do tipo da equipe; o voltar do aparelho fecha a lista e fica na sessão',
-    /Roçada manual/.test(servicosDaSessao) && /Poda de árvores/.test(servicosDaSessao) && !/Capina química/.test(servicosDaSessao) &&
-      (await page.getByRole('dialog').count()) === 0 && page.url() === URL_SESSAO,
-    servicosDaSessao.slice(0, 160)
-  )
-  await page.getByRole('button', { name: /Adicionar serviço/ }).click()
-  await folha(page).getByRole('button', { name: /Roçada manual/ }).click()
+  await abrirFolhaDaProducao()
   await page.getByLabel('Largura (m) *').fill('4')
-  await folha(page).getByRole('button', { name: 'Adicionar lançamento' }).click()
-  await page.getByRole('button', { name: /Finalizar sessão \(1\)/ }).click()
-  await page.waitForURL(URL_ITEM)
-  await page.getByTestId('producoes-ligadas').waitFor()
+  await salvarProducao()
+  await esperar(async () => (await linhas()).length === 1, 5000)
+  const l1 = await linhas()
   check(
-    'ao finalizar volta ao item com o lançamento ligado; agora falta só a foto',
-    /1 lançamento de produção ligado/.test(await texto(page.getByTestId('producoes-ligadas'))) && (await concluir.isDisabled()) && (await falta()) === 'Falta tirar a foto.',
-    await falta()
+    'salvar lança e volta para a tarefa: uma linha (Leste · 0,28 ha), "Oeste" falta lançar, a produção com o visto e a vez da foto',
+    page.url() === URL_ITEM && l1.length === 1 && l1[0].lado === 'LD' && /Leste/.test(l1[0].texto) && /0,28\s*ha/.test(l1[0].texto) &&
+      (await ladosQueFaltam()).join() === 'LE' && (await passo('passo-producao')).feito === 'sim' && (await passo('passo-fotos')).atual === 'sim' &&
+      (await falta()) === 'Falta tirar a foto.',
+    `${curto(l1)} · ${await falta()}`
   )
-  await page.goBack()
-  await page.waitForURL(URL_LISTA)
-  check('depois de lançar, o voltar do aparelho cai na lista de demandas (nenhuma tela de produção fica na pilha)', page.url() === URL_LISTA)
-  await abrirItem(page, 1)
+  const fila1 = await guardado(page, ['out_producao', 'out_demanda'])
+  check(
+    'no aparelho: o lançamento foi direto para a fila de envio, ligado ao item (sem sessão de produção)',
+    fila1.out_producao.length === 1 && fila1.out_demanda.some((r) => r.itemId === cad.itens[1].id && r.producaoAppUuid === fila1.out_producao[0].id),
+    curto({ p: fila1.out_producao.length, d: fila1.out_demanda.map((r) => r.situacao) })
+  )
 
-  // ── a foto pelo item: a seta volta para o item; o serviço já vem; a lista é o pacote da equipe ──
-  await page.getByRole('button', { name: 'Fotografar a correção' }).first().click()
+  // o segundo lado: a folha já abre nele e marca o que está feito
+  await abrirFolhaDaProducao()
+  const form2 = {
+    lados: await folha(page).getByRole('radiogroup', { name: 'Lado *' }).getByRole('radio').allInnerTexts(),
+    oeste: await folha(page).getByRole('radio', { name: 'Oeste' }).getAttribute('aria-checked')
+  }
+  await page.getByLabel('Largura (m) *').fill('4')
+  await salvarProducao()
+  await esperar(async () => (await linhas()).length === 2, 5000)
+  check(
+    'mais de uma produção na mesma tarefa: a folha abre no lado que falta ("Leste · feito"), e com os dois lados lançados nada mais falta',
+    form2.lados.join('|') === 'Leste · feito|Oeste' && form2.oeste === 'true' && (await linhas()).map((l) => l.lado).join() === 'LD,LE' && (await ladosQueFaltam()).length === 0,
+    `${curto(form2)} · ${curto(await linhas())}`
+  )
+  await esperar(async () => (await linhas()).every((l) => l.envio === 'enviado'), 30000)
+  check(
+    'com internet os lançamentos sobem sozinhos: as linhas passam a "Enviado" e não abrem mais para corrigir',
+    (await linhas()).every((l) => l.envio === 'enviado') && (await page.getByTestId('passo-producao').locator('button[data-testid=linha-de-producao]').count()) === 0,
+    curto(await linhas())
+  )
+
+  // ── a foto: sem perguntas; a seta da câmera volta para a tarefa ──
+  await page.getByTestId('tirar-foto').click()
   await page.waitForURL(URL_FOTO)
   await seta(page).click()
   await page.waitForURL(URL_ITEM)
-  await page.getByRole('button', { name: 'Fotografar a correção' }).first().click()
-  await page.waitForURL(URL_FOTO)
+  await page.getByTestId('tela-tarefa').waitFor()
   await ctx.setGeolocation(pontoNoKm('BR-452', 100.3))
-  await page.waitForTimeout(3500)
-  await page.getByRole('button', { name: 'Tirar foto', exact: true }).click()
-  await page.getByAltText("Foto com marca d'água").waitFor({ timeout: 30000 })
-  await page.waitForTimeout(900)
-  const campoServico = page.getByRole('button', { name: /^Serviço/ }).first()
-  const servicoDaFoto = await texto(campoServico)
-  await campoServico.click()
-  await folha(page).waitFor()
+  let conferencia = null
+  await fotografar(URL_ITEM, {
+    capturar: async () => {
+      conferencia = {
+        texto: await texto(page.getByTestId('foto-direta')),
+        campos: await page.getByRole('button', { name: /^(Serviço|Equipe|Local|Encarregado)/ }).count(),
+        obs: await page.getByLabel('Observações').count()
+      }
+      await temas(page, '06_foto_sem_perguntas', { axe: false })
+    }
+  })
+  await esperar(async () => (await miniaturas()) === 1, 5000)
+  check(
+    'foto: a conferência não pergunta nada (sem serviço, equipe, local ou observação), só "Refazer" e "Usar foto"; volta para a tarefa com a miniatura',
+    conferencia?.campos === 0 && conferencia.obs === 0 && /Refazer/.test(conferencia.texto) && /Usar foto/.test(conferencia.texto) &&
+      new RegExp(`TRO ${NUMERO} · item 1`).test(conferencia.texto) && (await miniaturas()) === 1 && (await passo('passo-fotos')).feito === 'sim',
+    curto(conferencia)
+  )
+  await fotografar(URL_ITEM)
+  await esperar(async () => (await miniaturas()) === 2, 5000)
+  const liberou = await esperar(async () => !(await concluir.isDisabled()), 8000)
+  check('mais de uma foto na mesma tarefa; com a produção e a foto, "Concluir" libera e não sobra aviso', (await miniaturas()) === 2 && liberou && (await falta()) === '')
+  await temas(page, '07_tarefa_pronta')
+
+  // ── sem internet: mais lançamentos e fotos; o que não foi enviado abre para corrigir e pode ser excluído ──
+  await esperar(fotosEnviadas, 30000)
+  await ctx.setOffline(true)
+  await page.waitForTimeout(400)
+  await abrirFolhaDaProducao()
+  await folha(page).getByRole('radio', { name: /^Leste/ }).click()
+  await page.getByLabel('Km final *', { exact: true }).fill('100+500')
+  await page.getByLabel('Largura (m) *').fill('4')
+  await salvarProducao()
+  await abrirFolhaDaProducao()
+  await folha(page).getByRole('radio', { name: /^Oeste/ }).click()
+  await page.getByLabel('Km final *', { exact: true }).fill('100+400')
+  await page.getByLabel('Largura (m) *').fill('4')
+  await salvarProducao()
+  await fotografar(URL_ITEM)
+  await fotografar(URL_ITEM)
+  await esperar(async () => (await page.getByTestId('fotos-a-mais').count()) === 1, 5000)
+  const cheia = await texto(page.getByTestId('tela-tarefa'))
+  check(
+    'tela cheia: 4 lançamentos viram o total com "Ver todos" e os dois últimos (aguardando); 4 fotos viram 2 miniaturas e "+2", com o botão "Outra foto" inteiro',
+    /4 lançamentos · 0,76\s*ha/.test(cheia) && /Ver todos/.test(cheia) && (await linhas()).length === 2 && (await linhas()).every((l) => l.envio === 'aguardando') &&
+      (await miniaturas()) === 2 && /\+2/.test(await texto(page.getByTestId('fotos-a-mais'))) && /4 fotos/.test(await texto(page.getByTestId('passo-fotos'))),
+    cheia.slice(0, 300)
+  )
+  await temas(page, '08_tarefa_cheia')
+  const m1 = await noCelularPequeno('08_tarefa_cheia')
+  check('sem rolagem em 360 × 640: a tarefa cheia (foto do pedido, 4 lançamentos, 4 fotos) cabe na tela', cabe(m1), curto(m1))
+
+  await page.getByTestId('ver-todos-os-lancamentos').click()
+  await page.getByTestId('lancamentos-da-tarefa').waitFor()
   await page.waitForTimeout(300)
-  const servicosDaFoto = await texto(folha(page))
+  const todos = await page.getByTestId('lancamentos-da-tarefa').getByTestId('linha-de-producao').count()
+  await temas(page, '09_todos_os_lancamentos')
   await page.goBack()
   await semFolha(page)
+  // corrige o 3º (ainda no aparelho) e exclui o 4º
+  await page.getByRole('button', { name: /^Leste.*corrigir$/ }).click()
+  await page.getByTestId('salvar-lancamento').waitFor()
+  await page.waitForTimeout(300)
+  const larguraAntes = await page.getByLabel('Largura (m) *').inputValue()
+  await page.getByLabel('Largura (m) *').fill('5')
+  await salvarProducao()
+  await esperar(async () => (await linhas()).some((l) => /0,15\s*ha/.test(l.texto)), 5000)
+  const corrigido = await linhas()
+  await page.getByRole('button', { name: /^Oeste.*corrigir$/ }).click()
+  await page.getByTestId('salvar-lancamento').waitFor()
+  await folha(page).getByRole('button', { name: 'Excluir lançamento' }).click()
+  await semFolha(page)
+  await esperar(async () => !/Ver todos/.test(await texto(page.getByTestId('passo-producao'))), 5000)
+  const depoisDeExcluir = await linhas()
   check(
-    'foto: o serviço do item já vem escolhido; a lista de serviços é o pacote da equipe; o voltar do aparelho fecha a lista e a foto continua na tela',
-    /Roçada manual/.test(servicoDaFoto) && /Roçada manual/.test(servicosDaFoto) && /Poda de árvores/.test(servicosDaFoto) && !/Capina química/.test(servicosDaFoto) &&
-      page.url() === URL_FOTO && (await page.getByAltText("Foto com marca d'água").count()) === 1,
-    `${servicoDaFoto} · ${servicosDaFoto.slice(0, 120)}`
+    'o lançamento ainda não enviado abre para corrigir (0,12 → 0,15 ha) e pode ser excluído; "Ver todos" lista os 4; o voltar do aparelho fecha a lista',
+    todos === 4 && larguraAntes === '4' && corrigido.some((l) => l.lado === 'LD' && /0,15\s*ha/.test(l.texto)) &&
+      depoisDeExcluir.length === 3 && depoisDeExcluir.filter((l) => l.envio === 'aguardando').length === 1,
+    `${todos} · ${curto(corrigido)} · ${curto(depoisDeExcluir)}`
   )
-  await temas(page, '03_foto_com_o_servico', { axe: false })
-  await page.getByRole('button', { name: 'Salvar foto' }).click()
-  await page.waitForURL(URL_ITEM)
-  await page.getByTestId('situacao-do-atendimento').waitFor()
+  // a foto ainda não enviada pode ser excluída
+  await page.getByTestId('miniatura-da-foto').last().click()
+  await folha(page).waitFor()
+  await page.waitForTimeout(300)
+  await temas(page, '10_foto_aberta', { axe: false })
+  await folha(page).getByRole('button', { name: 'Excluir esta foto' }).click()
+  await semFolha(page)
+  await esperar(async () => /3 fotos/.test(await texto(page.getByTestId('passo-fotos'))), 5000)
+  check(
+    'a foto ainda não enviada abre em tela cheia e pode ser excluída: ficam 3',
+    (await miniaturas()) === 2 && /\+1/.test(await texto(page.getByTestId('fotos-a-mais'))) && /3 fotos/.test(await texto(page.getByTestId('passo-fotos')))
+  )
+  await ctx.setOffline(false)
+  await esperar(async () => (await linhas()).every((l) => l.envio === 'enviado'), 30000)
+  await esperar(fotosEnviadas, 30000)
 
   // ── concluir em um toque ──
-  const liberou = await esperar(async () => !(await concluir.isDisabled()), 8000)
-  check('com a produção e a foto, "Concluir" libera e não sobra aviso do que falta', liberou && (await falta()) === '')
-  await temas(page, '04_item_pronto')
   await concluir.click()
   const tela = page.getByTestId('tarefa-concluida')
   await tela.waitFor()
-  await esperar(async () => /Compartilhar com a foto/.test(await texto(tela)), 8000)
+  await esperar(async () => /Compartilhar com as 3 fotos/.test(await texto(tela)), 8000)
   const concluido = await texto(tela)
   const envio = await texto(page.getByTestId('envio-da-tarefa'))
   check(
-    'um toque: sem folha de observação; a tela "Concluído" diz o envio e oferece compartilhar com a foto (sem "Copiar o texto")',
+    'um toque: sem folha de observação; a tela "Concluído" diz o envio e oferece compartilhar com as 3 fotos (sem "Copiar o texto")',
     /Concluído/i.test(concluido) && (await page.getByLabel('Observação').count()) === 0 && /^(Enviado\.|Enviando agora\.)$/.test(envio) &&
-      /Compartilhar com a foto/.test(concluido) && /Voltar para as demandas/.test(concluido) && !/Copiar o texto/.test(concluido),
+      /Compartilhar com as 3 fotos/.test(concluido) && /Voltar para as demandas/.test(concluido) && !/Copiar o texto/.test(concluido),
     concluido.slice(0, 200)
   )
-  await temas(page, '05_concluido')
-  await tela.getByRole('button', { name: /^Compartilhar com a foto/ }).click()
+  await temas(page, '11_concluido')
+  await tela.getByRole('button', { name: /^Compartilhar com as 3 fotos/ }).click()
   await esperar(async () => !!(await page.evaluate(() => window.__compartilhado ?? null)), 5000)
   const compartilhado = await page.evaluate(() => window.__compartilhado ?? null)
   check(
-    'compartilhar (Web Share): a foto da correção (JPEG) e o texto do item',
-    compartilhado?.arquivos?.length === 1 && compartilhado.arquivos[0].tipo === 'image/jpeg' && compartilhado.arquivos[0].tamanho > 10000 &&
-      new RegExp(`^TRO ${NUMERO} · item 1 · BR-452 km 100,2 a 100,9 Leste · `).test(compartilhado.texto ?? ''),
+    'compartilhar (Web Share): as 3 fotos da correção (JPEG) e o texto do item',
+    compartilhado?.arquivos?.length === 3 && compartilhado.arquivos.every((a) => a.tipo === 'image/jpeg' && a.tamanho > 10000) &&
+      new RegExp(`^TRO ${NUMERO} · item 1 · BR-452 km 100,2 a 100,9 `).test(compartilhado.texto ?? ''),
     curto(compartilhado)
+  )
+  // a tela "Concluído" continua de pé depois que o servidor recebe e a tarefa sai da lista
+  await esperar(async () => sql(`select situacao from demanda_item where id = '${cad.itens[1].id}'`) === 'atendido', 30000)
+  await esperar(async () => (await texto(page.getByTestId('envio-da-tarefa'))) === 'Enviado.', 15000)
+  check(
+    'a tela "Concluído" fica de pé depois que o servidor recebe (a tarefa já saiu da lista) e passa a "Enviado."',
+    (await tela.count()) === 1 && (await texto(page.getByTestId('envio-da-tarefa'))) === 'Enviado.'
   )
   await tela.getByRole('button', { name: 'Voltar para as demandas' }).click()
   await page.waitForURL(URL_LISTA)
-  await page.goBack()
-  await page.waitForURL(`${BASE}/`)
-  check('"Voltar para as demandas" cai na lista; o voltar do aparelho, dali, cai na entrada', page.url() === `${BASE}/`)
+  await esperar(async () => /Para fazer · 1/i.test(await texto(page.locator('main'))), 15000)
+  const lista2 = await texto(page.locator('main'))
+  check(
+    'a tarefa concluída sai da lista: "Para fazer · 1" e o contador "Enviados hoje: 1"',
+    /Para fazer · 1/i.test(lista2) && (await page.locator(`[data-testid=item-demanda][data-item="${cad.itens[1].id}"]`).count()) === 0 &&
+      /^Enviados hoje: 1$/.test(await texto(page.getByTestId('enviados-hoje'))) && !/Atendido/.test(lista2),
+    lista2.slice(0, 220)
+  )
+  await temas(page, '12_lista_com_enviados')
 
   // ── no banco ──
-  await esperar(async () => sql(`select situacao from demanda_item where id = '${cad.itens[1].id}'`) === 'atendido', 30000)
-  await esperar(async () => Number(sql(`select count(*) from acompanhamento_foto where demanda_item_id = '${cad.itens[1].id}' and papel = 'correcao'`)) === 1, 30000)
+  await esperar(async () => Number(sql(`select count(*) from acompanhamento_foto where demanda_item_id = '${cad.itens[1].id}' and papel = 'correcao'`)) === 3, 30000)
   const b = sqlJson(`select json_build_object('situacao', i.situacao, 'obs', i.obs_atendimento, 'por', i.atendido_por,
-      'producoes', (select count(*) from acompanhamento_producao p where p.demanda_item_id = i.id),
+      'producoes', (select coalesce(json_agg(json_build_object('lado', p.lado, 'q', p.quantidade, 'equipe', p.equipe_id, 'servico', p.item_orcamentario_id) order by p.created_at), '[]'::json)
+                      from acompanhamento_producao p where p.demanda_item_id = i.id),
       'fotos', (select coalesce(json_agg(f.item_orcamentario_id), '[]'::json) from acompanhamento_foto f where f.demanda_item_id = i.id and f.papel = 'correcao'))
     from demanda_item i where i.id = '${cad.itens[1].id}'`)
   check(
-    'no banco: o item atendido pela conta da equipe, sem observação, com 1 lançamento e a foto da correção no serviço do item',
-    b.situacao === 'atendido' && !b.obs && b.por === cad.apontador.id && b.producoes === 1 && b.fotos.length === 1 && b.fotos[0] === cad.sRoc,
+    'no banco: o item atendido pela conta da equipe, sem observação, com 3 lançamentos (Leste 0,28, Oeste 0,28, Leste 0,15) da equipe no serviço do item e 3 fotos da correção no serviço do item',
+    b.situacao === 'atendido' && !b.obs && b.por === cad.apontador.id && b.producoes.length === 3 &&
+      b.producoes.map((x) => `${x.lado}:${Number(x.q).toFixed(2)}`).join() === 'LD:0.28,LE:0.28,LD:0.15' &&
+      b.producoes.every((x) => x.equipe === cad.equipe && x.servico === cad.sRoc) && b.fotos.length === 3 && b.fotos.every((x) => x === cad.sRoc),
     curto(b)
   )
-
-  // ── o item atendido: compartilhar de novo, sem "Copiar o texto"; o voltar do aparelho fecha a folha ──
+  const listaDoApp = (await guardado(page, ['cat_demandas'])).cat_demandas[0]
+  check(
+    'a lista que o servidor manda ao app tem só o que falta fazer (0113): o item atendido não vem mais',
+    listaDoApp?.itens?.length === 1 && listaDoApp.itens[0].id === cad.itens[2].id,
+    curto(listaDoApp?.itens?.map((i) => i.situacao))
+  )
+  await page.goto(URL_ITEM, { waitUntil: 'domcontentloaded' })
+  await page.getByTestId('tarefa-fora-da-lista').waitFor()
+  // a tela abre lendo o aparelho ("Lendo…") antes de dizer que a tarefa saiu
+  await esperar(async () => /saiu da lista/.test(await texto(page.getByTestId('tarefa-fora-da-lista'))), 10000)
+  check('abrir de novo a tarefa concluída: "saiu da lista", com o caminho de volta', /saiu da lista/.test(await texto(page.getByTestId('tarefa-fora-da-lista'))))
+  await page.getByRole('button', { name: 'Voltar para as demandas' }).click()
+  await page.waitForURL(URL_LISTA)
+  // o endereço aberto direto deixou a pilha do navegador torta: recomeça pela entrada, como a pessoa faz
+  await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
   await cartao.waitFor()
   await cartao.click()
   await page.waitForURL(URL_LISTA)
-  await abrirItem(page, 1)
-  await page.getByRole('button', { name: 'Compartilhar', exact: true }).click()
-  await folha(page).waitFor()
-  await esperar(async () => /Compartilhar com a foto/.test(await texto(folha(page))), 8000)
-  const folhaComp = await texto(folha(page))
-  await page.goBack()
-  await semFolha(page)
+
+  // ── a tarefa 2, inteira sem internet (contagem, sem lado) ──
+  await ctx.setGeolocation(pontoNoKm('BR-452', 50.3))
+  await page.locator('[data-testid=item-demanda]').first().waitFor()
+  await ctx.setOffline(true)
+  await page.waitForTimeout(400)
+  await abrirItem(page, 2)
+  const tarefa2 = await texto(page.getByTestId('tela-tarefa'))
   check(
-    'item atendido: a folha de compartilhar não tem "Copiar o texto"; o voltar do aparelho fecha a folha e fica no item',
-    /Compartilhar com a foto/.test(folhaComp) && !/Copiar o texto/.test(folhaComp) && (await page.getByRole('dialog').count()) === 0 && page.url() === URL_ITEM,
-    folhaComp.slice(0, 160)
+    'tarefa 2 (contagem, sem foto do pedido): não há lado para faltar; "Concluir" travado com o que falta',
+    (await ladosQueFaltam()).length === 0 && (await page.getByTestId('foto-evidencia').count()) === 0 && /PODAR/i.test(tarefa2) &&
+      (await concluir.isDisabled()) && (await falta()) === 'Falta lançar a produção e tirar a foto.',
+    tarefa2.slice(0, 200)
+  )
+  await abrirFolhaDaProducao()
+  await page.getByLabel('Quantidade (un) *').fill('3')
+  await salvarProducao()
+  await esperar(async () => (await linhas()).length === 1, 5000)
+  await fotografar(URL_ITEM2)
+  await esperar(async () => !(await concluir.isDisabled()), 8000)
+  const l2 = await linhas()
+  await concluir.click()
+  await tela.waitFor()
+  await esperar(async () => /Compartilhar com a foto/.test(await texto(tela)), 8000)
+  const envio2 = await texto(page.getByTestId('envio-da-tarefa'))
+  await temas(page, '13_concluido_sem_internet')
+  await tela.getByRole('button', { name: 'Voltar para as demandas' }).click()
+  await page.waitForURL(URL_LISTA)
+  await esperar(async () => /Nada para fazer agora/.test(await texto(page.locator('main'))), 8000)
+  const lista3 = await texto(page.locator('main'))
+  check(
+    'sem internet, a tarefa inteira: produção (3 un, aguardando), foto e concluir; "Guardado no aparelho"; a tarefa sai da lista e o contador diz "1 aguardando envio"',
+    l2.length === 1 && /3\s*un/.test(l2[0].texto) && l2[0].envio === 'aguardando' && /Guardado no aparelho/.test(envio2) &&
+      /Para fazer · 0/i.test(lista3) && /Nada para fazer agora/.test(lista3) && /^Enviados hoje: 1 · 1 aguardando envio$/.test(await texto(page.getByTestId('enviados-hoje'))),
+    `${curto(l2)} · ${envio2} · ${lista3.slice(0, 160)}`
+  )
+  await temas(page, '14_lista_aguardando_envio')
+  await ctx.setOffline(false)
+  await esperar(async () => sql(`select situacao from demanda_item where id = '${cad.itens[2].id}'`) === 'atendido', 60000)
+  await esperar(async () => /^Enviados hoje: 2$/.test(await texto(page.getByTestId('enviados-hoje'))), 30000)
+  const b2 = sqlJson(`select json_build_object('situacao', i.situacao, 'por', i.atendido_por,
+      'producoes', (select coalesce(json_agg(p.quantidade), '[]'::json) from acompanhamento_producao p where p.demanda_item_id = i.id),
+      'fotos', (select count(*) from acompanhamento_foto f where f.demanda_item_id = i.id and f.papel = 'correcao'))
+    from demanda_item i where i.id = '${cad.itens[2].id}'`)
+  check(
+    'a rede volta: a produção, a foto e a conclusão sobem sozinhas (item atendido, 3 un, 1 foto) e o contador passa a "Enviados hoje: 2"',
+    b2.situacao === 'atendido' && b2.por === cad.apontador.id && b2.producoes.length === 1 && Number(b2.producoes[0]) === 3 && b2.fotos === 1 &&
+      /^Enviados hoje: 2$/.test(await texto(page.getByTestId('enviados-hoje'))),
+    curto(b2)
   )
 
-  // ── o item 2 (dois lados, outro serviço): "Concluir" travado até lançar e fotografar ──
-  await seta(page).click()
-  await page.waitForURL(URL_LISTA)
-  await abrirItem(page, 2)
-  check('item 2: "Concluir" travado com o que falta', (await concluir.isDisabled()) && (await falta()) === 'Falta lançar a produção e tirar a foto.', await falta())
-
-  // ── a entrada continua sem o cartão Fotos depois de enviar ──
-  await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
+  // ── voltar: da lista, o voltar do aparelho cai na entrada (nenhuma tela de produção ou de câmera ficou na pilha) ──
+  await page.goBack()
+  await page.waitForURL(`${BASE}/`)
   await cartao.waitFor()
-  await esperar(async () => /1 item pendente/.test(await texto(cartao)), 15000)
-  check('entrada depois do envio: 1 item pendente e nenhum cartão Fotos', /1 item pendente/.test(await texto(cartao)) && (await page.getByTestId('card-fotos').count()) === 0, await texto(cartao))
+  await esperar(async () => !/[12] ite(m|ns) pendente/.test(await texto(cartao)), 15000)
+  check(
+    'da lista, o voltar do aparelho cai na entrada; o cartão Demandas não tem mais pendentes e não há cartão Fotos',
+    page.url() === `${BASE}/` && !/[12] ite(m|ns) pendente/.test(await texto(cartao)) && (await page.getByTestId('card-fotos').count()) === 0,
+    await texto(cartao)
+  )
 
   check('nenhum erro de página', erros.length === 0, erros.slice(0, 3).join(' | '))
   check('axe: nenhum achado nas telas capturadas', achadosAxe.length === 0, achadosAxe.slice(0, 6).join(' | '))

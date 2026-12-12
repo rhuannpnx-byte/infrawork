@@ -92,6 +92,11 @@ export interface ContextoFoto {
   ladoNome?: string | null
   /** o item de demanda que a foto responde e a linha dele na marca d'água */
   demanda?: { itemId: string; linha: string } | null
+  /**
+   * A foto de uma tarefa: o serviço, a equipe e o local são os da tarefa, então a conferência não pergunta nada —
+   * mostra a foto com a marca d'água e só "Refazer" ou "Usar foto".
+   */
+  direta?: boolean
 }
 
 export function FotosCaptureRoute() {
@@ -596,7 +601,8 @@ function FormMode({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const canSave = stampedBlob != null && !saving && !rendering && !erroKm
+  const direta = contexto?.direta === true
+  const canSave = stampedBlob != null && !saving && !rendering && (direta || !erroKm)
 
   async function handleSave() {
     if (!stampedBlob || !dims) return
@@ -637,6 +643,59 @@ function FormMode({
     } finally {
       setSaving(false)
     }
+  }
+
+  // A foto de uma tarefa: nada a preencher. A foto com a marca d'água ocupa a tela e embaixo ficam as duas saídas.
+  if (direta) {
+    return (
+      <main className="grid h-svh grid-rows-[auto_1fr_auto] overflow-hidden bg-bg-base" data-testid="foto-direta">
+        <header className="border-b border-border bg-bg-base pt-safe pl-safe pr-safe">
+          <div className="px-4 py-3">
+            <h1 className="text-lg font-semibold text-on-surface">Ficou boa?</h1>
+            {linhaDemanda && (
+              <p className="tabular truncate text-xs text-on-surface-dim" data-testid="linha-demanda">
+                {linhaDemanda}
+              </p>
+            )}
+          </div>
+        </header>
+        <div className="relative flex min-h-0 items-center justify-center overflow-hidden bg-black">
+          {stampedUrl ? (
+            <img src={stampedUrl} alt="Foto com marca d'água" className="h-full w-full object-contain" />
+          ) : error && !rendering ? (
+            <p className="px-6 text-center text-sm text-white">Foto sem marca d'água</p>
+          ) : (
+            <div className="flex flex-col items-center gap-2 text-sm text-white">
+              <Loader2 className="h-6 w-6 animate-spin" aria-hidden />
+              <span>Preparando a foto…</span>
+            </div>
+          )}
+        </div>
+        <div className="border-t border-border bg-bg-base pt-3 pb-safe-plus-3 px-safe-4">
+          {error && (
+            <p role="alert" className="mb-2 break-words text-sm text-bad">
+              {erroAoSalvar ? 'A foto não foi salva' : 'A foto não pôde ser preparada'}: {error}
+            </p>
+          )}
+          <div className="flex gap-3">
+            <Button variant="outline" size="lg" onClick={onRetake} className="flex-1 gap-2">
+              <RotateCcw className="h-5 w-5" aria-hidden />
+              Refazer
+            </Button>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={!canSave}
+              onClick={handleSave}
+              className="flex-1"
+              data-testid="usar-foto"
+            >
+              {saving ? 'Salvando…' : rendering ? 'Preparando…' : 'Usar foto'}
+            </Button>
+          </div>
+        </div>
+      </main>
+    )
   }
 
   return (

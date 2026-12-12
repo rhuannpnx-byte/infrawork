@@ -38,6 +38,17 @@ interface Props {
   /** um lançamento, ou um por lado (roçada manual em três lados) */
   onSave: (drafts: ApontamentoDraft[]) => void
   onDismiss: () => void
+  // ── a folha aberta pela tela da tarefa (obra montada pelo organograma) ──
+  /** o texto do botão de gravar ("Salvar produção"); sem ele, "Adicionar lançamento" ou "Atualizar lançamento" */
+  rotuloSalvar?: string
+  /** o que vem antes dos campos (o dia e o trator do lançamento, o motivo da recusa) */
+  topo?: ReactNode
+  /** o lançamento reaberto pode ser excluído por aqui */
+  onExcluir?: () => void
+  /** só estes lados são oferecidos (os da tarefa) */
+  ladosPermitidos?: readonly LadoChave[] | null
+  /** os lados que já têm lançamento na tarefa (a opção ganha "feito") */
+  ladosFeitos?: readonly LadoChave[] | null
 }
 
 type Erros = Partial<Record<'qtd' | 'material' | 'local' | 'estIni' | 'estFim', string>>
@@ -96,6 +107,9 @@ function Folha({
   rodape,
   children,
   folhaRef,
+  rotuloSalvar,
+  topo,
+  onExcluir,
 }: {
   servico: ServicoDto
   frente?: FrenteDto | null
@@ -106,6 +120,9 @@ function Folha({
   rodape?: ReactNode
   children: ReactNode
   folhaRef: React.RefObject<HTMLFormElement>
+  rotuloSalvar?: string
+  topo?: ReactNode
+  onExcluir?: () => void
 }) {
   const tituloId = useId()
   return (
@@ -148,20 +165,42 @@ function Folha({
           </Button>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">{children}</div>
+        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+          {topo}
+          {children}
+        </div>
 
         <div className="border-t border-border p-4 pb-safe-plus-4">
           {rodape}
-          <Button type="submit" variant="primary" size="lg" className="w-full">
-            {editando ? 'Atualizar lançamento' : 'Adicionar lançamento'}
+          <Button type="submit" variant="primary" size="lg" className="w-full" data-testid="salvar-lancamento">
+            {rotuloSalvar ?? (editando ? 'Atualizar lançamento' : 'Adicionar lançamento')}
           </Button>
+          {editando && onExcluir && (
+            <Button type="button" variant="ghost" className="mt-2 w-full text-bad" onClick={onExcluir}>
+              Excluir lançamento
+            </Button>
+          )}
         </div>
       </form>
     </div>
   )
 }
 
-function FormularioMedida({ servico, locais, initial, frente, eixos, sugestao, onSave, onDismiss }: Props) {
+function FormularioMedida({
+  servico,
+  locais,
+  initial,
+  frente,
+  eixos,
+  sugestao,
+  onSave,
+  onDismiss,
+  rotuloSalvar,
+  topo,
+  onExcluir,
+  ladosPermitidos,
+  ladosFeitos,
+}: Props) {
   const [base] = useState(() => initial ?? novoComSugestao(servico, sugestao))
   const f = useFormularioMedida({
     servico,
@@ -170,6 +209,8 @@ function FormularioMedida({ servico, locais, initial, frente, eixos, sugestao, o
     initial,
     base,
     kmPorLado: initial ? null : (sugestao?.kmPorLado ?? null),
+    ladosPermitidos: ladosPermitidos ?? null,
+    ladosFeitos: ladosFeitos ?? null,
   })
   const folhaRef = useFolha<HTMLFormElement>(true, onDismiss)
 
@@ -198,13 +239,27 @@ function FormularioMedida({ servico, locais, initial, frente, eixos, sugestao, o
       onSubmit={salvar}
       folhaRef={folhaRef}
       rodape={<QuantidadeCalculada f={f} servico={servico} />}
+      rotuloSalvar={rotuloSalvar}
+      topo={topo}
+      onExcluir={onExcluir}
     >
       <MedidaFields f={f} servico={servico} eixos={eixos ?? []} />
     </Folha>
   )
 }
 
-function FormularioQuantidade({ servico, locais, initial, frente, sugestao, onSave, onDismiss }: Props) {
+function FormularioQuantidade({
+  servico,
+  locais,
+  initial,
+  frente,
+  sugestao,
+  onSave,
+  onDismiss,
+  rotuloSalvar,
+  topo,
+  onExcluir,
+}: Props) {
   const base = initial ?? novoComSugestao(servico, sugestao)
   const [qtd, setQtd] = useState(base.qtd != null ? String(base.qtd) : '')
   const [materialQtd, setMaterialQtd] = useState(
@@ -276,6 +331,9 @@ function FormularioQuantidade({ servico, locais, initial, frente, sugestao, onSa
         onDismiss={onDismiss}
         onSubmit={salvar}
         folhaRef={folhaRef}
+        rotuloSalvar={rotuloSalvar}
+        topo={topo}
+        onExcluir={onExcluir}
       >
         <NumericField
           label={`Quantidade executada (${servico.unidade ?? '—'}) *`}

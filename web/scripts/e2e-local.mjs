@@ -4238,6 +4238,23 @@ const med = { obra: obraMed.id }
         JSON.stringify({ n4: n4?.numero, iv4, antesApp, semServico: motivo(atribuiSemServico).slice(0, 60), atribui: motivo(atribui).slice(0, 60), depoisApp, tiraAberto: motivo(tiraAberto).slice(0, 60), tiradoApp, emAt: motivo(tiraEmAtendimento).slice(0, 60) })
       )
 
+      // 0113: no organograma o app recebe só o que falta fazer (o atendido sai da lista da equipe) e cada lançamento
+      // ligado ao item leva o lado, para o app dizer o que falta no item que pede o serviço em mais de um lado
+      const pu113 = crypto.randomUUID()
+      const sync113 = await rpc('campo_sync_producao', { _registros: [{ app_uuid: pu113, obra_id: OM, data: iso(ontem), item_orcamentario_id: med.sMec, equipe_id: rm.id, trecho_id: med.trecho, posicao_inicio_m: 9500, posicao_fim_m: 9700, medida: { lado: 'LE', largura_m: 4, equipamento_id: eqRm.id } }] })
+      const liga113 = await rpc('campo_sync_demanda', { _registros: [{ app_uuid: crypto.randomUUID(), obra_id: OM, item_id: iv4?.id, situacao: 'em_atendimento', producao_app_uuid: pu113 }] })
+      const antes113 = ((await sb.rpc('campo_demandas', { _obra_id: OM })).data?.itens ?? []).find((x) => x.id === iv4?.id)
+      const fim113 = await rpc('campo_sync_demanda', { _registros: [{ app_uuid: crypto.randomUUID(), obra_id: OM, item_id: iv4?.id, situacao: 'atendido', atendido_em: new Date().toISOString() }] })
+      const depois113 = (await sb.rpc('campo_demandas', { _obra_id: OM })).data?.itens ?? []
+      const [sit113] = await q('demanda_item', (t) => t.select('situacao').eq('id', iv4?.id))
+      check(
+        'app no organograma (0113): o lançamento ligado ao item volta com o lado; o item atendido sai da lista do app (fica só o que falta fazer)',
+        sync113?.aceitos?.length === 1 && liga113?.aceitos?.length === 1 && antes113?.producoes?.length === 1 && antes113.producoes[0].app_uuid === pu113 && antes113.producoes[0].lado === 'LE' &&
+          fim113?.aceitos?.length === 1 && sit113?.situacao === 'atendido' && !depois113.some((x) => x.id === iv4?.id) && depois113.every((x) => ['aberto', 'em_atendimento'].includes(x.situacao)),
+        JSON.stringify({ sync: sync113?.rejeitados ?? sync113, liga: liga113?.rejeitados ?? liga113, antes: antes113?.producoes, fim: fim113?.rejeitados ?? fim113, sit: sit113, depois: depois113.map((x) => x.situacao) })
+      )
+      await q('acompanhamento_producao', (t) => t.delete().eq('app_uuid', pu113).select('id'))
+
       const loteOrg = (itens, numero = `IMP-${STAMP}`) => ({ demandas: [{ tipo: nomeTipo, numero, itens }] })
       const itemImp = { trecho_id: med.trecho, km_inicial: 104, lados: ['LD', 'CC'], equipe_id: cq.id, item_orcamentario_id: svCq.item_orcamentario_id, elemento: 'MATO', acao: 'CAPINAR' }
       const impOrg = await rpc('demandas_importar', { _obra_id: OM, _lote: loteOrg([itemImp]) })

@@ -17,10 +17,13 @@ export function VisorDeFoto({
   url,
   titulo,
   onFechar,
+  acao,
 }: {
   url: string
   titulo: string
   onFechar: () => void
+  /** um botão embaixo da foto (excluir a que ainda não foi enviada) */
+  acao?: { rotulo: string; onClick: () => void } | null
 }) {
   const ref = useFolha<HTMLDivElement>(true, onFechar)
   const caixa = useRef<HTMLDivElement>(null)
@@ -124,6 +127,17 @@ export function VisorDeFoto({
           />
         </div>
       </div>
+      {acao && (
+        <div className="bg-black pt-2 pb-safe-plus-3 px-safe-4">
+          <button
+            type="button"
+            onClick={acao.onClick}
+            className="flex min-h-touch w-full items-center justify-center rounded-md border border-white/40 px-4 text-sm font-semibold text-white hover:bg-white/10"
+          >
+            {acao.rotulo}
+          </button>
+        </div>
+      )}
     </div>,
     document.body,
   )

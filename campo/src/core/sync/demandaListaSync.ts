@@ -3,6 +3,7 @@ import { catalogEndpoints, syncEndpoints } from '@/core/api/endpoints'
 import { ApiError } from '@/core/api/fetchClient'
 import { sessionStore } from '@/core/auth/SessionStore'
 import type { CatDemandas } from '@/core/db/entities'
+import { limparEnviadosDasTarefas } from '@/features/tarefas/limpeza'
 import type { DemandaItemDto } from '@/types/demandas'
 
 /**
@@ -80,6 +81,8 @@ async function conferir(obraId: string): Promise<boolean> {
     })
   }
   await limparEnviadosAntigos(obraId)
+  // obra montada pelo organograma: o que foi enviado das tarefas encerradas sai do aparelho
+  await limparEnviadosDasTarefas(obraId).catch((e) => console.warn('[demandas] limpeza dos enviados:', e))
   // as fotos de evidência em segundo plano (a tela já tem a lista)
   void baixarEvidencias().catch((e) => console.warn('[demandas] fotos de evidência:', e))
   return mudou

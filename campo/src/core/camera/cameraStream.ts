@@ -40,6 +40,22 @@ export async function openRearCamera(): Promise<CameraStream> {
   }
 }
 
+/** Espera o `<video>` ter imagem (as dimensões do quadro), por até `ms`. */
+function esperarImagem(video: HTMLVideoElement, ms = 4000): Promise<void> {
+  if (video.videoWidth && video.videoHeight) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    const fim = () => {
+      clearTimeout(limite)
+      video.removeEventListener('loadeddata', fim)
+      video.removeEventListener('resize', fim)
+      resolve()
+    }
+    const limite = setTimeout(fim, ms)
+    video.addEventListener('loadeddata', fim)
+    video.addEventListener('resize', fim)
+  })
+}
+
 /**
  * Captura um frame do `<video>` em JPEG. Width/height vêm do videoWidth real
  * (não do tamanho exibido), garantindo resolução nativa.
@@ -48,9 +64,11 @@ export async function captureFrameFromVideo(
   video: HTMLVideoElement,
   quality = 0.92,
 ): Promise<Blob> {
+  // o toque veio antes de a câmera mostrar a imagem (acabou de abrir): espera um pouco em vez de falhar
+  await esperarImagem(video)
   const w = video.videoWidth
   const h = video.videoHeight
-  if (!w || !h) throw new Error('Vídeo ainda não carregou metadata')
+  if (!w || !h) throw new Error('A câmera ainda está abrindo. Toque de novo em instantes.')
 
   const canvas = document.createElement('canvas')
   canvas.width = w

@@ -4,6 +4,22 @@ import type { OutProducao } from '@/core/db/entities'
 import type { ServicoDto } from '@/types/dtos'
 import { modoDoServico, servicosLancaveis } from '@/lib/frentes'
 import type { ApontamentoDraft, ProducaoSessionState } from './producaoStore'
+
+/** Quem lança: o que a sessão de produção (ou a tarefa) sabe e o lançamento leva. */
+export type QuemLanca = Pick<
+  ProducaoSessionState,
+  | 'obraId'
+  | 'obraCodigo'
+  | 'dt'
+  | 'frenteId'
+  | 'frenteNome'
+  | 'equipamentoId'
+  | 'equipamentoApelido'
+  | 'equipeId'
+  | 'equipeNome'
+  | 'encarregadoId'
+  | 'encarregadoNome'
+>
 import { pushProducaoOutbox, type PushSummary } from '@/core/sync/producaoSync'
 import { triggerForegroundSync } from '@/core/sync/foregroundSync'
 
@@ -65,9 +81,17 @@ export async function loadSessionItensAsDrafts(args: {
   )
   const cat = await db.cat_catalogo.get(args.obraId)
   const porId = new Map(servicosLancaveis(cat).map((s) => [s.id, s]))
-  return rows.map((r) => ({
+  return rows.map((r) => rascunhoDoRegistro(r, porId.get(r.servicoId)))
+}
+
+/**
+ * Um lançamento da fila de volta como rascunho, com o mesmo id (gravar de novo atualiza, não duplica). Sem o serviço
+ * no catálogo, ele é remontado com o que o lançamento guardou.
+ */
+export function rascunhoDoRegistro(r: OutProducao, servico?: ServicoDto | null): ApontamentoDraft {
+  return {
     id: r.id,
-    servico: porId.get(r.servicoId) ?? servicoDoRegistro(r),
+    servico: servico ?? servicoDoRegistro(r),
     qtd: r.quantidade,
     localId: r.localId,
     localNome: r.localNome,
@@ -87,7 +111,7 @@ export async function loadSessionItensAsDrafts(args: {
     gps: r.gps ?? null,
     syncStatus: r.syncStatus,
     failureReason: r.failureReason ?? null,
-  }))
+  }
 }
 
 /** O que muda o lançamento no servidor. */
@@ -158,9 +182,13 @@ function servicoDoRegistro(r: OutProducao): ServicoDto {
   }
 }
 
-function paraEntidade(
+/**
+ * O lançamento como vai para a fila. Quem lança (a obra, o dia, a frente, o equipamento, a equipe e o encarregado) vem
+ * da sessão de produção ou, na tarefa do organograma, da equipe da tarefa (`features/tarefas/lancar.ts`).
+ */
+export function paraEntidade(
   d: ApontamentoDraft,
-  s: ProducaoSessionState,
+  s: QuemLanca,
   cadastradorNome: string,
   capturedAt: string,
 ): OutProducao {

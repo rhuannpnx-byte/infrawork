@@ -38,3 +38,199 @@ export const TEXTO_DO_ENVIO: Record<EnvioDaTarefa, string> = {
   enviando: 'Enviando agora.',
   guardado: 'Guardado no aparelho. Vai sozinho quando tiver internet.',
 }
+
+// ─── os passos ────────────────────────────────────────────────────────────────
+
+/** O passo em que a tarefa está: o próximo a fazer fica em destaque na tela. */
+export type PassoDaTarefa = 'producao' | 'fotos' | 'concluir'
+
+export function passoAtual(f: FeitoNaTarefa): PassoDaTarefa {
+  if (f.lancaProducao && f.producoes === 0) return 'producao'
+  if (f.fotos === 0) return 'fotos'
+  return 'concluir'
+}
+
+// ─── a produção da tarefa ─────────────────────────────────────────────────────
+
+type Lado = 'LD' | 'CC' | 'LE'
+
+/** O lançamento como o servidor devolve na tarefa. */
+export interface ProducaoDoServidor {
+  id: string
+  app_uuid: string | null
+  data: string
+  quantidade: number | null
+  unidade: string | null
+  lado?: Lado | null
+}
+
+/** O lançamento como está na fila do aparelho (o que a linha mostra). */
+export interface ProducaoDoAparelho {
+  id: string
+  dt: string
+  quantidade: number
+  unidade: string | null
+  lado?: Lado | null
+  equipamentoApelido?: string | null
+  capturedAt: string
+  syncStatus: 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
+  failureReason?: string | null
+  excluir?: boolean
+}
+
+export type EnvioDaLinha = 'enviado' | 'aguardando' | 'recusado'
+
+/** Uma linha do passo "Produção": um lançamento ligado à tarefa. */
+export interface LinhaDeProducao {
+  /** o id do lançamento no aparelho (app_uuid); o que só existe no servidor usa o id de lá */
+  id: string
+  lado: Lado | null
+  dia: string
+  quantidade: number | null
+  unidade: string | null
+  equipamento: string | null
+  envio: EnvioDaLinha
+  /** por que o servidor recusou */
+  motivo: string | null
+  /** ainda dá para abrir e corrigir (ou excluir) no aparelho: só o que não foi enviado */
+  editavel: boolean
+}
+
+/**
+ * Os lançamentos da tarefa, do mais antigo para o mais novo: os que o servidor já tem e os que estão na fila do
+ * aparelho (cada um uma vez; o do aparelho que o servidor já devolveu conta como enviado).
+ */
+export function linhasDaProducao(
+  doServidor: ProducaoDoServidor[],
+  doAparelho: ProducaoDoAparelho[],
+): LinhaDeProducao[] {
+  const noAparelho = new Map(doAparelho.filter((p) => !p.excluir).map((p) => [p.id, p]))
+  const linhas: (LinhaDeProducao & { ordem: string })[] = []
+  for (const s of doServidor) {
+    const a = s.app_uuid ? noAparelho.get(s.app_uuid) : undefined
+    if (a) noAparelho.delete(a.id)
+    linhas.push({
+      id: s.app_uuid ?? s.id,
+      lado: s.lado ?? a?.lado ?? null,
+      dia: s.data,
+      quantidade: s.quantidade,
+      unidade: s.unidade,
+      equipamento: a?.equipamentoApelido ?? null,
+      envio: 'enviado',
+      motivo: null,
+      editavel: false,
+      ordem: `0|${s.data}|${a?.capturedAt ?? ''}|${s.id}`,
+    })
+  }
+  for (const a of noAparelho.values()) {
+    const recusado = a.syncStatus === 'REJEITADA'
+    const enviado = a.syncStatus === 'SYNCED'
+    linhas.push({
+      id: a.id,
+      lado: a.lado ?? null,
+      dia: a.dt,
+      quantidade: a.quantidade,
+      unidade: a.unidade,
+      equipamento: a.equipamentoApelido ?? null,
+      envio: enviado ? 'enviado' : recusado ? 'recusado' : 'aguardando',
+      motivo: recusado ? (a.failureReason ?? 'Recusado pelo servidor') : null,
+      editavel: !enviado && a.syncStatus !== 'SYNCING',
+      ordem: `1|${a.capturedAt}|${a.id}`,
+    })
+  }
+  return linhas.sort((x, y) => x.ordem.localeCompare(y.ordem)).map(({ ordem: _ordem, ...l }) => l)
+}
+
+/**
+ * Os lados da tarefa que ainda não têm lançamento (a tarefa que pede o serviço nos dois lados da pista é uma só). O
+ * lançamento recusado não conta como feito. Sem lados na tarefa, nada falta.
+ */
+export function ladosQueFaltam<L extends Lado>(
+  ladosDaTarefa: readonly L[] | null | undefined,
+  linhas: Pick<LinhaDeProducao, 'lado' | 'envio'>[],
+): L[] {
+  if (!ladosDaTarefa || ladosDaTarefa.length < 2) return []
+  const feitos = new Set(linhas.filter((l) => l.envio !== 'recusado').map((l) => l.lado))
+  return ladosDaTarefa.filter((l) => !feitos.has(l))
+}
+
+/** A soma das quantidades lançadas (o recusado fica de fora); null quando nenhuma linha tem quantidade. */
+export function totalLancado(linhas: Pick<LinhaDeProducao, 'quantidade' | 'envio'>[]): number | null {
+  const validas = linhas.filter((l) => l.envio !== 'recusado' && l.quantidade != null)
+  return validas.length ? validas.reduce((s, l) => s + (l.quantidade ?? 0), 0) : null
+}
+
+/** Quantas linhas cabem no passo sem a tela rolar; acima disso, o passo mostra o resumo e a última. */
+export const LINHAS_NO_PASSO = 3
+
+// ─── o que já saiu da lista ───────────────────────────────────────────────────
+
+/** Um "concluir" gravado no aparelho. */
+export interface ConclusaoNoAparelho {
+  itemId: string
+  situacao: string
+  capturedAt: string
+  syncStatus: 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
+}
+
+/**
+ * O contador que fica no lugar das tarefas concluídas (elas saem da lista): quantas foram enviadas hoje e quantas
+ * ainda esperam a internet. Conta tarefas, não envios (a mesma tarefa tem vários registros).
+ */
+export function resumoDosConcluidos(
+  registros: ConclusaoNoAparelho[],
+  inicioDeHoje: string,
+): { enviadosHoje: number; aguardando: number } {
+  const enviados = new Set<string>()
+  const aguardando = new Set<string>()
+  for (const r of registros) {
+    if (r.situacao !== 'atendido' || r.syncStatus === 'REJEITADA') continue
+    if (r.syncStatus === 'SYNCED') {
+      if (r.capturedAt >= inicioDeHoje) enviados.add(r.itemId)
+    } else aguardando.add(r.itemId)
+  }
+  for (const id of aguardando) enviados.delete(id)
+  return { enviadosHoje: enviados.size, aguardando: aguardando.size }
+}
+
+/** "Enviados hoje: 5 · 1 aguardando envio" (null quando não há o que dizer). */
+export function textoDosConcluidos(r: { enviadosHoje: number; aguardando: number }): string | null {
+  const partes = [
+    r.enviadosHoje > 0 ? `Enviados hoje: ${r.enviadosHoje}` : null,
+    r.aguardando > 0 ? `${r.aguardando} aguardando envio` : null,
+  ].filter((x): x is string => !!x)
+  return partes.length ? partes.join(' · ') : null
+}
+
+// ─── limpeza do aparelho ──────────────────────────────────────────────────────
+
+export interface EnviadoNoAparelho {
+  id: string
+  capturedAt: string
+  syncStatus: 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'REJEITADA'
+  lastSyncAttempt?: number | null
+}
+
+/**
+ * O que já pode sair do aparelho: foi enviado, é de antes de hoje (o de hoje ainda conta no "Enviados hoje") e a lista
+ * guardada foi pedida depois do envio (ela já mostra o que o servidor gravou). O que ainda espera a internet, ou foi
+ * recusado, nunca sai.
+ */
+export function enviadosQuePodemSair<T extends EnviadoNoAparelho>(
+  linhas: T[],
+  inicioDeHoje: string,
+  listaPedidaEm: number,
+): T[] {
+  return linhas.filter(
+    (l) =>
+      l.syncStatus === 'SYNCED' &&
+      l.capturedAt < inicioDeHoje &&
+      l.lastSyncAttempt != null &&
+      l.lastSyncAttempt < listaPedidaEm,
+  )
+}
+
+/** O começo do dia de hoje no fuso do aparelho, como texto ISO (para comparar com `capturedAt`). */
+export function inicioDoDia(agora: Date = new Date()): string {
+  return new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()).toISOString()
+}
