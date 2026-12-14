@@ -2,11 +2,12 @@
  * A planilha das ordens de serviço (Fila das equipes › Exportar): a aba "Todas as equipes", uma linha por tarefa com
  * o local, o km, o lado, o prazo (data de verdade, para ordenar e filtrar) e as quantidades do trecho, com filtro; e
  * uma aba por equipe, pronta para imprimir (A4 em pé, uma página de largura, cabeçalho da tabela repetido), com a
- * coluna "Feito" e a "Observação" em branco para o campo.
+ * coluna "Feito" e a "Observação" em branco para o campo. Na identidade da empresa dona da obra: a logo (ou o ícone)
+ * no canto do cabeçalho e a cor dela no rótulo e na linha de destaque.
  */
 import type ExcelJS from 'exceljs'
 import { XLSX_MIME } from '@/lib/files/download'
-import { iconeDosDocumentosEmBytes } from '@/lib/marca/documentos'
+import { argbDaCor, caberNaCaixa, imagemEmBytes } from '@/lib/marca/documento-imagem'
 import { nomeDoSistema } from '@/lib/marca/local'
 import {
   emitidaTexto,
@@ -23,7 +24,54 @@ const COR_APOIO = 'FF6B6B6B'
 const COR_CABECALHO = 'FFF2F2F0'
 const COR_LINHA = 'FFD0D0CC'
 const COR_VENCIDA = 'FFC00000'
+/** o destaque padrão do sistema (sem a marca da empresa) */
 const COR_CARIMBO = 'FF1F4E99'
+
+/** A logo já na planilha: o id e o tamanho em pixels. */
+interface LogoNaPlanilha {
+  id: number
+  largura: number
+  altura: number
+}
+
+/** Largura da coluna do Excel (em caracteres) em pixels, como o Excel desenha com a fonte padrão. */
+const pxDaColuna = (w: number): number => Math.trunc(w * 7 + 5)
+
+/** A posição fracionária (índice da coluna ou linha + fração) de um ponto em pixels. */
+function posicaoNaGrade(px: number, tamanhos: readonly number[]): number {
+  let i = 0
+  let resto = Math.max(0, px)
+  while (i < tamanhos.length - 1 && resto >= tamanhos[i]!) {
+    resto -= tamanhos[i]!
+    i++
+  }
+  return i + resto / tamanhos[i]!
+}
+
+/**
+ * A logo encostada à direita da última coluna e centrada na altura das primeiras linhas, sem deformar.
+ * `colunas` são as larguras (caracteres) de todas as colunas até a última; `linhas`, as alturas (pontos) do topo.
+ */
+function porLogo(
+  ws: ExcelJS.Worksheet,
+  logo: LogoNaPlanilha,
+  colunas: readonly number[],
+  linhas: readonly number[],
+  maxLargura: number
+): void {
+  const pxCol = colunas.map(pxDaColuna)
+  const pxLin = linhas.map((pt) => (pt * 4) / 3)
+  const alturaTopo = pxLin.reduce((a, b) => a + b, 0)
+  const t = caberNaCaixa(logo.largura, logo.altura, maxLargura, alturaTopo - 10)
+  const direita = pxCol.reduce((a, b) => a + b, 0) - 4
+  ws.addImage(logo.id, {
+    tl: {
+      col: posicaoNaGrade(direita - t.largura, pxCol),
+      row: posicaoNaGrade((alturaTopo - t.altura) / 2, pxLin)
+    } as ExcelJS.Anchor,
+    ext: { width: t.largura, height: t.altura }
+  })
+}
 
 const fina = { style: 'thin' as const, color: { argb: COR_LINHA } }
 const BORDA: Partial<ExcelJS.Borders> = { top: fina, left: fina, bottom: fina, right: fina }
@@ -57,7 +105,9 @@ function cabecalhoDaTabela(row: ExcelJS.Row): void {
 function abaTodas(
   wb: ExcelJS.Workbook,
   ordens: readonly OrdemDaEquipe[],
-  cab: CabecalhoOrdens
+  cab: CabecalhoOrdens,
+  logo: LogoNaPlanilha | null,
+  destaque: string
 ): void {
   const ws = wb.addWorksheet('Todas as equipes', {
     views: [{ state: 'frozen', ySplit: 4 }],
@@ -91,8 +141,20 @@ function abaTodas(
     { titulo: 'Encarregado', largura: 18 }
   ]
   colunas.forEach((c, i) => (ws.getColumn(i + 1).width = c.largura))
+  ws.getRow(1).height = 24
+  ws.getRow(2).height = 18
   ws.getCell(1, 1).value = 'Ordens de serviço · Todas as equipes'
-  ws.getCell(1, 1).font = { name: FONTE, bold: true, size: 14, color: { argb: COR_TINTA } }
+  ws.getCell(1, 1).font = { name: FONTE, bold: true, size: 14, color: { argb: destaque } }
+  ws.getCell(1, 1).alignment = { vertical: 'middle' }
+  ws.getCell(2, 1).alignment = { vertical: 'middle' }
+  if (logo)
+    porLogo(
+      ws,
+      logo,
+      colunas.map((c) => c.largura),
+      [24, 18],
+      220
+    )
   ws.getCell(2, 1).value = [
     obraTexto(cab),
     `Emitida ${emitidaTexto(cab.emitidaEm)}`,
@@ -156,7 +218,8 @@ function abaDaEquipe(
   o: OrdemDaEquipe,
   cab: CabecalhoOrdens,
   usados: Set<string>,
-  logoId: number | null
+  logo: LogoNaPlanilha | null,
+  destaque: string
 ): void {
   const ws = wb.addWorksheet(nomeDaAba(o.equipe, usados), {
     views: [{ showGridLines: false }],
@@ -174,16 +237,13 @@ function abaDaEquipe(
       oddFooter: `&L&8${o.equipe.replace(/&/g, '&&')}&R&8Página &P de &N`
     }
   })
-  // logotipo na coluna A (estreita): o título começa na B
+  // o título na C; a obra, a emissão e a semana alinhadas à direita na E; a logo da empresa no canto (F e G)
   const larguras = [6, 6, 36, 28, 17, 7, 26]
   larguras.forEach((w, i) => (ws.getColumn(i + 1).width = w))
   ws.getRow(1).height = 15
   ws.getRow(2).height = 24
-  if (logoId != null)
-    ws.addImage(logoId, {
-      tl: { col: 0.15, row: 0.2 } as ExcelJS.Anchor,
-      ext: { width: 46, height: 46 }
-    })
+  ws.getRow(3).height = 15
+  if (logo) porLogo(ws, logo, larguras, [15, 24, 15], 200)
   const texto = (
     linha: number,
     valor: string,
@@ -196,22 +256,22 @@ function abaDaEquipe(
     c.font = { name: FONTE, ...fonte }
     c.alignment = { vertical: 'middle', horizontal: alinhar }
   }
-  texto(1, 'ORDEM DE SERVIÇO', { bold: true, size: 9, color: { argb: COR_CARIMBO } }, 3)
+  texto(1, 'ORDEM DE SERVIÇO', { bold: true, size: 9, color: { argb: destaque } }, 3)
   texto(2, o.equipe, { bold: true, size: 16, color: { argb: COR_TINTA } }, 3)
   const quem = [o.tipoEquipe, o.encarregado ? `Encarregado: ${o.encarregado}` : null]
     .filter(Boolean)
     .join(' · ')
   if (quem) texto(3, quem, { size: 10, color: { argb: COR_APOIO } }, 3)
-  texto(1, obraTexto(cab), { bold: true, size: 10, color: { argb: COR_TINTA } }, 7, 'right')
+  texto(1, obraTexto(cab), { bold: true, size: 10, color: { argb: COR_TINTA } }, 5, 'right')
   texto(
     2,
     `Emitida ${emitidaTexto(cab.emitidaEm)}`,
     { size: 9, color: { argb: COR_APOIO } },
-    7,
+    5,
     'right'
   )
   const semana = semanaTexto(cab)
-  if (semana) texto(3, semana, { size: 9, color: { argb: COR_APOIO } }, 7, 'right')
+  if (semana) texto(3, semana, { size: 9, color: { argb: COR_APOIO } }, 5, 'right')
   texto(4, `${resumoDaOrdem(o)}   ·   Faça na ordem: é a mesma do app.`, {
     size: 9,
     color: { argb: o.vencidas ? COR_VENCIDA : COR_APOIO },
@@ -219,7 +279,7 @@ function abaDaEquipe(
   })
   ws.getRow(4).height = 18
   for (let c = 1; c <= 7; c++)
-    ws.getCell(4, c).border = { bottom: { style: 'medium', color: { argb: COR_CARIMBO } } }
+    ws.getCell(4, c).border = { bottom: { style: 'medium', color: { argb: destaque } } }
 
   const hr = ws.getRow(6)
   ;['Nº', '', 'O que fazer', 'Onde', 'Prazo', 'Feito', 'Observação'].forEach(
@@ -327,18 +387,21 @@ export async function gerarXlsxOrdens(
 ): Promise<Blob> {
   const { default: Excel } = await import('exceljs')
   const wb = new Excel.Workbook()
-  wb.creator = nomeDoSistema()
+  wb.creator = cab.marca?.nome ?? nomeDoSistema()
   wb.created = new Date(cab.emitidaEm)
-  let logoId: number | null = null
-  try {
-    const buf = await iconeDosDocumentosEmBytes()
-    if (buf) logoId = wb.addImage({ buffer: buf, extension: 'png' })
-  } catch {
-    logoId = null
-  }
-  if (ordens.length > 1) abaTodas(wb, ordens, cab)
+  const destaque = cab.marca ? argbDaCor(cab.marca.acentoHex) : COR_CARIMBO
+  // a logo da empresa (sem ela, o ícone)
+  const img = imagemEmBytes(cab.marca?.logo ?? cab.marca?.icone)
+  const logo: LogoNaPlanilha | null = img
+    ? {
+        id: wb.addImage({ buffer: img.bytes, extension: img.extensao }),
+        largura: img.largura,
+        altura: img.altura
+      }
+    : null
+  if (ordens.length > 1) abaTodas(wb, ordens, cab, logo, destaque)
   const usados = new Set<string>(['todas as equipes'])
-  for (const o of ordens) abaDaEquipe(wb, o, cab, usados, logoId)
+  for (const o of ordens) abaDaEquipe(wb, o, cab, usados, logo, destaque)
   const buf = await wb.xlsx.writeBuffer()
   return new Blob([buf], { type: XLSX_MIME })
 }

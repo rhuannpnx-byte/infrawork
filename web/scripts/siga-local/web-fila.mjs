@@ -14,7 +14,8 @@
 //   - "Ordem pelo prazo" desfaz a ordem dada;
 //   - sem erro de página nem resposta com erro da API; axe sem achados nos dois temas;
 //   - as ordens de serviço: o PDF (uma folha por equipe, na ordem da fila, a vencida marcada) e o Excel (a aba de
-//     todas e uma por equipe), do filtro e de uma equipe pelo menu dela;
+//     todas e uma por equipe), do filtro e de uma equipe pelo menu dela, na identidade da empresa da obra (a logo, a
+//     cor de destaque e o nome dela, do Layout);
 //   - nas Demandas, o filtro "Atendidas" mostra só os itens atendidos no dia escolhido;
 //   - capturas em 1440 × 900 nos dois temas.
 // Apaga tudo no fim (E2E_MANTER=1 mantém a obra para olhar à mão).
@@ -45,6 +46,9 @@ mkdirSync(S, { recursive: true })
 const WEB = fileURLToPath(new URL('../../', import.meta.url))
 const STAMP = Date.now().toString(36)
 const ROTA = '/planejamento/rotinas/fila'
+const NOME_EMPRESA = 'Construtora Exemplo'
+const COR_EMPRESA = '#0f766e'
+const COR_PADRAO_EXCEL = 'FF1F4E99'
 
 let falhas = 0
 const check = (nome, cond, info = '') => {
@@ -106,6 +110,21 @@ async function q(tabela, montar) {
   if (error) throw new Error(`${tabela}: ${error.message}`)
   return data
 }
+async function subir(bucket, chave, bytes, tipo) {
+  const { error } = await sb.storage.from(bucket).upload(chave, new Blob([bytes], { type: tipo }), { contentType: tipo, upsert: true })
+  if (error) throw new Error(`upload ${bucket}/${chave}: ${error.message}`)
+  return chave
+}
+/** A logo de teste da empresa, desenhada no navegador (fundo transparente). */
+async function desenharLogo(browser) {
+  const p = await browser.newPage({ viewport: { width: 800, height: 220 } })
+  await p.setContent(`<html><body style="margin:0"><div style="width:800px;height:220px;display:flex;align-items:center;gap:28px;font:700 74px Arial;color:${COR_EMPRESA}">
+    <div style="width:150px;height:150px;border-radius:22px;background:${COR_EMPRESA};color:white;display:flex;align-items:center;justify-content:center;font-size:72px">CE</div>
+    <div style="line-height:1">Construtora<br/><span style="font-weight:400;color:#334155">Exemplo</span></div></div></body></html>`)
+  const b = await p.screenshot({ type: 'png', omitBackground: true })
+  await p.close()
+  return b
+}
 
 const diaSP = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d)
 const somar = (dia, n) => {
@@ -121,10 +140,24 @@ const SEGUNDA = somar(HOJE, 1 - isodow(HOJE))
 if (isodow(HOJE) > 3) throw new Error('a ordem esperada conta com os prazos de segunda a quarta: rode no começo da semana')
 const ate = (h) => new Date(AGORA + h * H).toISOString()
 
-const cad = { empresa: null, obra: null }
-async function cadastrar() {
+const cad = { empresa: null, obra: null, marca: null }
+async function cadastrar(browser) {
   cad.empresa = await fn('create-empresa', { nome: `Fila Web E2E ${STAMP}` })
   await q('empresa_capacidade', (t) => t.upsert({ empresa_id: cad.empresa.id, chave: 'conserva', valor: true }).select())
+  // o layout da empresa (como a página Layout grava): a logo e a cor
+  const versao = `v${STAMP}`
+  cad.marca = `${cad.empresa.id}/${versao}`
+  await subir('marca', `${cad.marca}/logo.png`, await desenharLogo(browser), 'image/png')
+  await rpc('marca_salvar', {
+    _empresa_id: cad.empresa.id,
+    _nome: NOME_EMPRESA,
+    _nome_curto: 'Exemplo',
+    _cor: COR_EMPRESA,
+    _versao: versao,
+    _logo: true,
+    _logo_escuro: false,
+    _icone: false
+  })
   cad.obra = await fn('create-obra', { empresa_id: cad.empresa.id, nome: `Conserva com fila (teste ${STAMP})`, codigo: `FILA-${STAMP}` })
   const OC = cad.obra.id
   await rpc('obra_definir_modalidade', { _obra_id: OC, _modalidade: 'conserva' })
@@ -226,7 +259,7 @@ const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms))
 const browser = await chromium.launch()
 let page = null
 try {
-  await cadastrar()
+  await cadastrar(browser)
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })
   // o PDF sai pela impressão do navegador (um iframe com o HTML): guarda o HTML para conferir e desenhar
   await ctx.addInitScript(() => {
@@ -402,6 +435,12 @@ try {
       vencidas: s.querySelectorAll('.selo').length
     }))
   )
+  const marcaPdf = await folha.evaluate(() => ({
+    logos: [...document.querySelectorAll('img.logo')].map((i) => `${i.getAttribute('alt')}|${i.naturalWidth > 0}`),
+    destaque: getComputedStyle(document.querySelector('.cab')).borderBottomColor,
+    rotulo: getComputedStyle(document.querySelector('.rotulo')).color,
+    rodape: document.querySelector('.rodape')?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+  }))
   const rm1Pdf = secoes.find((x) => x.equipe === 'ROÇADA MANUAL 01')
   check(
     'o PDF das ordens tem uma folha por equipe com tarefa, na ordem da fila, e marca a vencida',
@@ -409,6 +448,13 @@ try {
       secoes.reduce((n, x) => n + x.vencidas, 0) === 1 &&
       secoes.find((x) => x.equipe === 'ROÇADA MANUAL 02')?.vencidas === 1,
     curto({ temPdf, tamanho: html.length, secoes }, 500)
+  )
+  check(
+    'o PDF das ordens na identidade da empresa da obra: a logo dela em cada folha, a cor dela no destaque e o nome no rodapé',
+    marcaPdf.logos.length === 3 && marcaPdf.logos.every((l) => l === `${NOME_EMPRESA}|true`) &&
+      marcaPdf.destaque === marcaPdf.rotulo && !/rgb\(31, 78, 153\)/.test(marcaPdf.destaque) &&
+      marcaPdf.rodape.includes(NOME_EMPRESA),
+    curto(marcaPdf, 400)
   )
   await folha.pdf({ path: `${S}/04_ordens_de_servico.pdf`, preferCSSPageSize: true, printBackground: true })
   await folha.screenshot({ path: `${S}/04_ordens_de_servico_pdf.png`, fullPage: true })
@@ -430,6 +476,14 @@ try {
       linhasTodas === 8 && !!abaTodas?.autoFilter && abaRm1?.getCell(7, 1).value === 1 &&
       /^Ordens de serviço FILA-/.test(todas.nome),
     curto({ abas, linhasTodas, nome: todas.nome }, 300)
+  )
+  const corDe = (ws, l, c) => ws?.getCell(l, c).font?.color?.argb ?? null
+  const corRm1 = corDe(abaRm1, 1, 3)
+  check(
+    'o Excel na identidade da empresa: a logo em cada aba e a cor dela nos títulos, no lugar do azul padrão',
+    todas.wb.creator === NOME_EMPRESA && todas.wb.worksheets.every((w) => w.getImages().length === 1) &&
+      !!corRm1 && corRm1 !== COR_PADRAO_EXCEL && corDe(abaTodas, 1, 1) === corRm1,
+    curto({ criador: todas.wb.creator, imagens: todas.wb.worksheets.map((w) => w.getImages().length), corRm1, corTodas: corDe(abaTodas, 1, 1) })
   )
 
   const regiaoRm2 = page.getByRole('region', { name: 'ROÇADA MANUAL 02' })
@@ -518,9 +572,16 @@ async function limpar() {
       await fn('delete-obra', { obra_id: cad.obra.id })
       feito.push('obra (demandas, programação e fila)')
     }
+    if (cad.marca) {
+      const { data: arquivos } = await sb.storage.from('marca').list(cad.marca)
+      if (arquivos?.length) await sb.storage.from('marca').remove(arquivos.map((a) => `${cad.marca}/${a.name}`))
+      feito.push('arquivos da marca')
+    }
     if (cad.empresa) {
-      sql(`delete from empresa_capacidade where empresa_id = '${cad.empresa.id}'; delete from empresas where id = '${cad.empresa.id}'`)
-      feito.push('empresa')
+      sql(
+        `delete from empresa_marca where empresa_id = '${cad.empresa.id}'; delete from empresa_capacidade where empresa_id = '${cad.empresa.id}'; delete from empresas where id = '${cad.empresa.id}'`
+      )
+      feito.push('empresa e layout')
     }
     console.log(`limpeza: ${feito.join(', ') || 'nada a apagar'}`)
   } catch (e) {

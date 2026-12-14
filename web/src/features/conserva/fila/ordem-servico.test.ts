@@ -1,6 +1,6 @@
 /** A ordem de serviço das equipes: o texto de cada linha, o PDF (uma folha por equipe) e a planilha lida de volta. */
 import ExcelJS from 'exceljs'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { filasDasEquipes, type DemandaDaFila, type TrechoDaFila } from './ordem'
 import {
   diasTexto,
@@ -13,11 +13,6 @@ import {
 } from './ordem-servico'
 import { montarHtmlOrdens } from './ordem-servico-pdf'
 import { gerarXlsxOrdens, nomeDaAba } from './ordem-servico-xlsx'
-
-vi.mock('@/lib/marca/documentos', () => ({
-  iconeDosDocumentos: () => Promise.resolve(null),
-  iconeDosDocumentosEmBytes: () => Promise.resolve(null)
-}))
 
 const SEMANA = '2026-12-14' // segunda
 const EMITIDA = Date.parse('2026-12-16T13:00:00Z') // qua 16/12 10:00 em Brasília
@@ -63,6 +58,26 @@ const CAB: CabecalhoOrdens = {
   obra: { codigo: '6.509', nome: 'Conserva teste' },
   semanaInicio: SEMANA,
   emitidaEm: EMITIDA
+}
+
+/** Um PNG só com o cabeçalho (largura × altura): basta para o tamanho e para a planilha guardar a imagem. */
+function pngFalso(largura: number, altura: number): string {
+  const b = new Uint8Array(33)
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+  new DataView(b.buffer).setUint32(16, largura)
+  new DataView(b.buffer).setUint32(20, altura)
+  return `data:image/png;base64,${btoa(String.fromCharCode(...b))}`
+}
+
+const CAB_MARCA: CabecalhoOrdens = {
+  ...CAB,
+  marca: {
+    nome: 'Construtora Exemplo',
+    logo: pngFalso(800, 200),
+    icone: null,
+    acento: 'oklch(51.1% 0.086 186.4)',
+    acentoHex: '#0f766e'
+  }
 }
 
 function exemplo(): ReturnType<typeof ordensDasEquipes> {
@@ -248,6 +263,31 @@ describe('ordem de serviço: PDF e planilha', () => {
     const wb2 = new ExcelJS.Workbook()
     await wb2.xlsx.load(await so.arrayBuffer())
     expect(wb2.worksheets.map((w) => w.name)).toEqual(['Poda 01'])
+  })
+
+  it('na identidade da empresa da obra: a logo, a cor de destaque e o nome no rodapé', async () => {
+    const html = montarHtmlOrdens(exemplo(), CAB_MARCA, 'Ordens')
+    expect(html).toContain('alt="Construtora Exemplo"')
+    expect(html).toContain('border-bottom: 2px solid oklch(51.1% 0.086 186.4)')
+    expect(html).toContain('ordem da Fila das equipes · Construtora Exemplo · emitida')
+    // sem a marca: o destaque padrão e nenhuma logo
+    expect(montarHtmlOrdens(exemplo(), CAB, 'Ordens')).not.toContain('class="marca"')
+
+    const blob = await gerarXlsxOrdens(exemplo(), CAB_MARCA)
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(await blob.arrayBuffer())
+    expect(wb.creator).toBe('Construtora Exemplo')
+    const e1 = wb.getWorksheet('Roçada manual 01')!
+    expect(e1.getCell(1, 3).font.color?.argb).toBe('FF0F766E')
+    expect(e1.getCell(4, 3).border.bottom?.color?.argb).toBe('FF0F766E')
+    expect(e1.getCell(1, 5).value).toBe('6.509 — Conserva teste')
+    const [logo] = e1.getImages()
+    expect(logo).toBeTruthy()
+    // a logo cabe sem deformar (4 : 1) e encosta à direita, nas colunas F e G
+    expect(logo!.range.tl.nativeCol).toBeGreaterThanOrEqual(5)
+    const todas = wb.getWorksheet('Todas as equipes')!
+    expect(todas.getImages()).toHaveLength(1)
+    expect(todas.getCell(1, 1).font.color?.argb).toBe('FF0F766E')
   })
 
   it('o nome da aba respeita o limite do Excel e não repete', () => {

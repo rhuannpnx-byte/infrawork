@@ -2,7 +2,8 @@
  * O PDF das ordens de serviço (Fila das equipes › Exportar): uma folha A4 em pé por equipe, com as tarefas na ordem
  * da fila, o que fazer em destaque, onde (local, km e lado), o prazo em dia e hora (o vencido marcado), a caixa de
  * "Feito" e espaço para a observação à mão; no fim, o recebimento. Lista longa continua na folha seguinte com o
- * cabeçalho da tabela. Abre pela impressão do navegador (`printHtmlToPdf`).
+ * cabeçalho da tabela. Na identidade da empresa dona da obra (logo, nome e cor). Abre pela impressão do navegador
+ * (`printHtmlToPdf`).
  */
 import { nomeDoSistema } from '@/lib/marca/local'
 import { esc } from '../diario/pdf'
@@ -16,7 +17,7 @@ import {
   type OrdemDaEquipe
 } from './ordem-servico'
 
-/** As cores do papel (não seguem o tema da tela): as mesmas do PDF do diário. */
+/** As cores do papel (não seguem o tema da tela): as mesmas do PDF do diário; o destaque é o da empresa. */
 const C = {
   tinta: 'oklch(24% 0.01 90)',
   texto: 'oklch(34% 0.01 90)',
@@ -28,7 +29,7 @@ const C = {
   vencida: 'oklch(48% 0.17 25)'
 } as const
 
-const CSS = `
+const css = (destaque: string): string => `
   @page { size: A4 portrait; margin: 10mm 10mm 12mm; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -36,10 +37,13 @@ const CSS = `
     -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .quebra { break-before: page; page-break-before: always; }
   .cab { display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm;
-    border-bottom: 2px solid ${C.carimbo}; padding-bottom: 3mm; margin-bottom: 2.5mm; }
+    border-bottom: 2px solid ${destaque}; padding-bottom: 3mm; margin-bottom: 2.5mm; }
   .cab-esq { display: flex; align-items: center; gap: 3.5mm; min-width: 0; }
-  .logo { height: 12mm; width: 12mm; object-fit: contain; }
-  .rotulo { font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: ${C.carimbo}; }
+  .logo { max-height: 12mm; max-width: 44mm; object-fit: contain; display: block; }
+  .icone { height: 11mm; width: 11mm; object-fit: contain; display: block; }
+  .empresa { font-size: 10.5pt; font-weight: 700; color: ${C.tinta}; max-width: 40mm; }
+  .marca { display: flex; align-items: center; gap: 2mm; padding-right: 3.5mm; border-right: 1px solid ${C.linha}; }
+  .rotulo { font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: ${destaque}; }
   .equipe { font-size: 16pt; font-weight: 700; color: ${C.tinta}; letter-spacing: -0.01em; line-height: 1.15; }
   .sub { font-size: 8.5pt; color: ${C.apoio}; margin-top: 0.4mm; }
   .cab-dir { text-align: right; flex-shrink: 0; }
@@ -101,7 +105,12 @@ function linha(l: LinhaOrdem): string {
 }
 
 function folha(o: OrdemDaEquipe, cab: CabecalhoOrdens, primeira: boolean): string {
-  const logo = cab.logo ? `<img class="logo" src="${esc(cab.logo)}" alt=""/>` : ''
+  const m = cab.marca
+  const marca = !m
+    ? ''
+    : m.logo
+      ? `<div class="marca"><img class="logo" src="${esc(m.logo)}" alt="${esc(m.nome)}"/></div>`
+      : `<div class="marca">${m.icone ? `<img class="icone" src="${esc(m.icone)}" alt=""/>` : ''}<div class="empresa">${esc(m.nome)}</div></div>`
   const quem = [o.tipoEquipe, o.encarregado ? `Encarregado: ${o.encarregado}` : null]
     .filter(Boolean)
     .join(' · ')
@@ -118,7 +127,7 @@ function folha(o: OrdemDaEquipe, cab: CabecalhoOrdens, primeira: boolean): strin
     .join(' · ')
   return `<section class="${primeira ? '' : 'quebra'}">
     <header class="cab">
-      <div class="cab-esq">${logo}<div>
+      <div class="cab-esq">${marca}<div>
         <div class="rotulo">Ordem de serviço</div>
         <div class="equipe">${esc(o.equipe)}</div>
         ${quem ? `<div class="sub">${esc(quem)}</div>` : ''}
@@ -139,7 +148,7 @@ function folha(o: OrdemDaEquipe, cab: CabecalhoOrdens, primeira: boolean): strin
       <div><div class="linha-ass"></div><div class="ass-t">Data</div></div>
       <div><div class="linha-ass"></div><div class="ass-t">Devolvido em</div></div>
     </div>
-    <footer class="rodape">${esc(`${o.equipe} · ${obraTexto(cab)} · ordem da Fila das equipes · gerado pelo ${nomeDoSistema()} em ${emitidaTexto(cab.emitidaEm)}`)}</footer>
+    <footer class="rodape">${esc(`${o.equipe} · ${obraTexto(cab)} · ordem da Fila das equipes · ${cab.marca?.nome ?? nomeDoSistema()} · emitida ${emitidaTexto(cab.emitidaEm)}`)}</footer>
   </section>`
 }
 
@@ -150,5 +159,5 @@ export function montarHtmlOrdens(
   titulo: string
 ): string {
   const corpo = ordens.map((o, i) => folha(o, cab, i === 0)).join('')
-  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><title>${esc(titulo)}</title><style>${CSS}</style></head><body>${corpo}</body></html>`
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><title>${esc(titulo)}</title><style>${css(cab.marca?.acento ?? C.carimbo)}</style></head><body>${corpo}</body></html>`
 }

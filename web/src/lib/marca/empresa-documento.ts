@@ -1,12 +1,12 @@
 /**
- * A identidade visual de uma empresa para documento impresso (PDF): o nome, a logo (ou o ícone, sem logo) e a cor
+ * A identidade visual de uma empresa para documento impresso (PDF e planilha): o nome, a logo (ou o ícone, sem logo) e a cor
  * de destaque já ajustada para ler sobre o papel. Vem do Layout da empresa dona da obra (`empresa_marca`, 0097), não
  * da marca de quem está usando: o administrador geral que exporta pela obra de um cliente gera o documento do cliente.
  * Sem layout cadastrado, vale o padrão do sistema.
  */
 import iconePadrao from '@/assets/infrawork-icon.png'
 import { supabase } from '@/lib/supabase/client'
-import { ACENTO_PADRAO, oklchCss, tonsDaMarca } from './cores'
+import { ACENTO_PADRAO, oklchCss, oklchParaHex, tonsDaMarca } from './cores'
 import { comoDataUrl, NOME_PADRAO, pastaDaMarca } from './local'
 
 export interface MarcaDoDocumento {
@@ -18,6 +18,8 @@ export interface MarcaDoDocumento {
   icone: string | null
   /** cor de destaque no papel, em oklch() */
   acento: string
+  /** a mesma cor em '#rrggbb' (planilha do Excel) */
+  acentoHex: string
 }
 
 interface LinhaMarca {
@@ -32,9 +34,12 @@ const URL_SUPABASE = import.meta.env.VITE_SUPABASE_URL as string
 const imagem = (url: string): Promise<string | null> => comoDataUrl(url).catch(() => null)
 
 /** A cor de destaque no papel: o acento do tema claro (contraste conferido sobre fundo claro). */
-export function acentoNoPapel(cor: string | null | undefined): string {
+export function acentoNoPapel(
+  cor: string | null | undefined
+): Pick<MarcaDoDocumento, 'acento' | 'acentoHex'> {
   const tons = cor ? tonsDaMarca(cor) : null
-  return oklchCss(tons?.claro.accent ?? ACENTO_PADRAO)
+  const o = tons?.claro.accent ?? ACENTO_PADRAO
+  return { acento: oklchCss(o), acentoHex: oklchParaHex(o) }
 }
 
 export async function marcaDoDocumento(
@@ -54,7 +59,7 @@ export async function marcaDoDocumento(
       nome: NOME_PADRAO,
       logo: null,
       icone: await imagem(iconePadrao),
-      acento: acentoNoPapel(null)
+      ...acentoNoPapel(null)
     }
   const pasta = pastaDaMarca(URL_SUPABASE, empresaId, linha.versao)
   const logo = linha.logo ? await imagem(`${pasta}/logo.png`) : null
@@ -62,6 +67,6 @@ export async function marcaDoDocumento(
     nome: linha.nome,
     logo,
     icone: logo ? null : await imagem(`${pasta}/icone-512.png`),
-    acento: acentoNoPapel(linha.cor)
+    ...acentoNoPapel(linha.cor)
   }
 }

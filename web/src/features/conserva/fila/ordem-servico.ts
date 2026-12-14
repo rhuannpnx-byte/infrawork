@@ -4,6 +4,7 @@
  * o que já venceu na hora da emissão vem marcado. Do trecho programado vão os dias e a quantidade prevista e feita.
  * Regras puras: o PDF (`ordem-servico-pdf.ts`) e a planilha (`ordem-servico-xlsx.ts`) só desenham.
  */
+import type { MarcaDoDocumento } from '@/lib/marca/empresa-documento'
 import { dataNoNome, rotuloSemana } from '../programacao/semana'
 import {
   oQueDaTarefa,
@@ -62,8 +63,8 @@ export interface CabecalhoOrdens {
   semanaInicio: string | null
   /** quando foi emitida (ms) */
   emitidaEm: number
-  /** o ícone em data URL (PDF) */
-  logo?: string | null
+  /** a identidade da empresa dona da obra (logo, nome e cor); sem ela, o padrão do sistema */
+  marca?: MarcaDoDocumento | null
 }
 
 export interface EquipeDaOrdem {

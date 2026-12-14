@@ -18,7 +18,7 @@ import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { usePermissao } from '@/hooks/usePermissao'
 import { downloadBlob } from '@/lib/files/download'
 import { hojeLocalISO } from '@/lib/format/local-date'
-import { iconeDosDocumentos } from '@/lib/marca/documentos'
+import { marcaDoDocumento } from '@/lib/marca/empresa-documento'
 import { printHtmlToPdf } from '@/lib/print/print-html'
 import { contar } from '@/lib/rotulos'
 import { useFrentes } from '../../hooks'
@@ -124,15 +124,14 @@ export function PaginaFila(): ReactNode {
       const cab: CabecalhoOrdens = {
         obra: { codigo: obra?.codigo ?? null, nome: obra?.nome ?? '' },
         semanaInicio: semana?.inicio ?? null,
-        emitidaEm
+        emitidaEm,
+        // a identidade da empresa dona da obra (Gerencial › Layout)
+        marca: await marcaDoDocumento(obra?.empresa_id)
       }
       const nome = nomeDoArquivo(ordens, cab)
       if (formato === 'pdf') {
-        const [{ montarHtmlOrdens }, logo] = await Promise.all([
-          import('../ordem-servico-pdf'),
-          iconeDosDocumentos()
-        ])
-        await printHtmlToPdf(montarHtmlOrdens(ordens, { ...cab, logo }, nome), nome)
+        const { montarHtmlOrdens } = await import('../ordem-servico-pdf')
+        await printHtmlToPdf(montarHtmlOrdens(ordens, cab, nome), nome)
       } else {
         const { gerarXlsxOrdens } = await import('../ordem-servico-xlsx')
         downloadBlob(await gerarXlsxOrdens(ordens, cab), `${nome}.xlsx`)

@@ -88,7 +88,8 @@ const MARCA = {
   nome: 'Construtora Exemplo',
   logo: 'data:image/png;base64,AAAA',
   icone: null,
-  acento: 'oklch(45% 0.15 30)'
+  acento: 'oklch(45% 0.15 30)',
+  acentoHex: '#a0442c'
 }
 
 const doc = (itens: ReturnType<typeof itemDoAtendimento>[]): DocumentoAtendimento => ({
