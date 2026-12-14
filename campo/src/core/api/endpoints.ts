@@ -6,6 +6,8 @@ import type {
   FichaDto,
   FotoMetaDto,
   ObraDto,
+  PosicaoConfigDto,
+  PosicaoRegistroDto,
   ProducaoBatchResponse,
   ProducaoRegistroDto,
 } from '@/types/dtos'
@@ -291,6 +293,9 @@ export const catalogEndpoints = {
       { _obra_id: obraId, _versao: versao },
       PRAZO_LEITURA,
     ),
+  /** Se a obra registra a posição do aparelho desta conta, e com que intervalo e distância (migração 0115). */
+  posicaoConfig: (obraId: string) =>
+    rpc<PosicaoConfigDto>('campo_posicao_config', { _obra_id: obraId }, PRAZO_LEITURA),
 }
 
 export const syncEndpoints = {
@@ -330,6 +335,10 @@ export const syncEndpoints = {
   /** O "concluir" dos trechos programados (idempotente pelo app_uuid; a produção e as fotos do trecho vão antes). */
   trechosConcluidos: (registros: ProgramacaoRegistroDto[]) =>
     rpc<ProducaoBatchResponse>('campo_sync_programacao', { _registros: registros }, PRAZO_ENVIO),
+
+  /** As posições do aparelho (idempotente pelo app_uuid; lote de até 500). */
+  posicoes: (registros: PosicaoRegistroDto[]) =>
+    rpc<ProducaoBatchResponse>('campo_sync_posicoes', { _registros: registros }, PRAZO_ENVIO),
 
   /**
    * O arquivo de uma foto do bucket (a evidência que o cliente mandou, guardada para abrir sem sinal; a correção de

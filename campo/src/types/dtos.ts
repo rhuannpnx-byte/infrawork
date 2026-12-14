@@ -466,3 +466,24 @@ export interface PainelDto {
     por: string | null
   }[]
 }
+
+/** Uma posição do aparelho para `campo_sync_posicoes` (migração 0115). */
+export interface PosicaoRegistroDto {
+  app_uuid: string
+  obra_id: string
+  aparelho_id: string
+  /** a hora da leitura do GPS, em ms */
+  em: number
+  lat: number
+  lng: number
+  precisao_m?: number
+  velocidade_ms?: number
+  rumo?: number
+}
+
+/** `campo_posicao_config`: se a obra registra a posição do aparelho desta conta, e de quanto em quanto. */
+export interface PosicaoConfigDto {
+  ligado: boolean
+  intervalo_s: number
+  distancia_m: number
+}

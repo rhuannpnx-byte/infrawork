@@ -31,6 +31,12 @@ export const CAPACIDADES = {
     descricao:
       'Os diários de obra aprovados no sistema podem ser enviados ao sistema externo de diário de obra (diariodeobra.app), com o token da empresa guardado no servidor. O diário em si vale para todas as empresas.',
     padrao: false
+  },
+  posicao_aparelhos: {
+    rotulo: 'Posição dos aparelhos',
+    descricao:
+      'Nas obras de conserva, o app de campo registra a posição do aparelho enquanto está aberto (a cada minuto ou a cada 100 m; sem rede, guarda e envia depois) e o Acompanhamento ganha a página Posições, com as equipes, as demandas e a programação no mapa e na linha do tempo.',
+    padrao: false
   }
 } as const satisfies Record<string, DefinicaoCapacidade>
 

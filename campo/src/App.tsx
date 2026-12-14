@@ -40,6 +40,7 @@ import { ReauthBanner } from '@/features/auth/ReauthBanner'
 import { NovaVersaoBanner } from '@/features/common/NovaVersaoBanner'
 import { ligarRenovacaoDeToken } from '@/core/auth/authBridge'
 import { useForegroundSyncListeners } from '@/core/sync/foregroundSync'
+import { usePosicaoDoAparelho } from '@/core/location/posicaoColetor'
 import { requestPersistentStorage } from '@/core/platform/persistStorage'
 import { initPhotoStorage } from '@/core/storage'
 import { initCameraProvider } from '@/core/camera'
@@ -137,6 +138,9 @@ export function App() {
   // Foreground sync ativo enquanto autenticado (Chrome+iOS).
   // No Chrome também temos Background Sync via SW; iOS depende disso aqui.
   useForegroundSyncListeners(authed)
+
+  // A posição do aparelho, só na obra que registra a posição dos aparelhos (sem tela: nada aparece no app).
+  usePosicaoDoAparelho(authed, session?.userId, session?.obraAtualId)
 
   // Auto-save das fichas em andamento, as de viagens e as do Carreteiro do SIGA, e das partes diárias do SIGA (várias
   // em paralelo, sobrevivem a recarregar o app), e o relógio da sessão acompanhando a renovação de token do Supabase.

@@ -125,6 +125,8 @@ export const LEGIVEIS: string[] = [
 
 /** Tabelas/views fora da `consultar`, com o motivo. */
 export const NAO_LEGIVEIS: Record<string, string> = {
+  campo_posicao:
+    'posição dos aparelhos do app de campo (milhares de pontos por dia): fechada para leitura direta; a página Posições lê por posicoes_mapa',
   demanda_item_registro:
     'controle interno do envio do app (só app_uuid e item): não tem leitura para o usuário',
   estoque_ativo:
@@ -144,6 +146,8 @@ export const NAO_LEGIVEIS: Record<string, string> = {
 
 /** Tabelas que nenhuma ferramenta grava, com o motivo. */
 export const TABELAS_IGNORADAS: Record<string, string> = {
+  campo_posicao:
+    'posição dos aparelhos: só o app de campo grava, por campo_sync_posicoes (a IA não informa posição de aparelho)',
   demanda_item_registro:
     'controle interno do envio do app (app_uuid já aplicado): só campo_sync_demanda grava; o atendimento passa pela ferramenta demandas',
   fleethub_config: 'credencial da FleetHub: só pela tela do web (nunca passa pela IA)',
@@ -389,7 +393,15 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   campo_sync_programacao:
     'API do app de campo: a equipe conclui o trecho programado pelo app (idempotente); a IA não conclui pela equipe',
   diario_administracao_salvar:
-    'PENDENTE da atualização do MCP desta rodada (composição do diário): vai para a ferramenta do diário'
+    'PENDENTE da atualização do MCP desta rodada (composição do diário): vai para a ferramenta do diário',
+  fn_obra_registra_posicao:
+    'interna: a obra de conserva da empresa com a posição dos aparelhos ligada; usada pelas funções da posição',
+  campo_posicao_config:
+    'API do app de campo: diz ao app se a obra registra a posição do aparelho e de quanto em quanto tempo',
+  campo_sync_posicoes:
+    'API do app de campo: o aparelho envia as posições guardadas (idempotente); a IA não informa posição de aparelho',
+  posicoes_mapa:
+    'PENDENTE da atualização do MCP desta rodada (posição dos aparelhos): a leitura das posições, das demandas e da programação do período vai para uma ferramenta da conserva'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */

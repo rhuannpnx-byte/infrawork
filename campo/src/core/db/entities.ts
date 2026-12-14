@@ -355,6 +355,26 @@ export interface OutProgramacao {
   retryCount?: number
 }
 
+// ─── Posição do aparelho (obra que registra a posição dos aparelhos) ──────────────────────────────────────────
+
+/**
+ * Uma posição do aparelho esperando o envio (`campo_sync_posicoes`). Sai da fila assim que o servidor responde,
+ * aceita ou recusada (ninguém corrige uma posição): a tabela só tem o que ainda não subiu.
+ */
+export interface OutPosicao {
+  id: string // uuid (vira app_uuid)
+  userId: string
+  obraId: string
+  aparelhoId: string
+  /** a hora da leitura do GPS, em ms */
+  em: number
+  lat: number
+  lng: number
+  precisaoM: number | null
+  velocidadeMs: number | null
+  rumo: number | null
+}
+
 // ─── Carreteiro do SIGA (obra ligada ao SIGA) ─────────────────────────────────────────────────────────────────
 
 /** Motivo de uma recusa do servidor, guardado para mostrar na lista e destacar o campo ao reabrir a ficha. */

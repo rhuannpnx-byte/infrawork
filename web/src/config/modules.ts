@@ -421,6 +421,17 @@ export const MODULES: ModuleConfig[] = [
             modalidade: ['conserva']
           },
           {
+            // o mapa com os aparelhos das equipes, as demandas e a programação, agora ou na linha do tempo; só com a
+            // posição dos aparelhos ligada para a empresa
+            icon: 'locate-fixed',
+            label: 'Posições',
+            route: '/acompanhamento/conserva/posicoes',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'posicao_aparelhos',
+            modalidade: ['conserva']
+          },
+          {
             icon: 'tractor',
             label: 'Lançamentos',
             route: '/acompanhamento/conserva',

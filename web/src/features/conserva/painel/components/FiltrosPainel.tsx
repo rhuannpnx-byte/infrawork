@@ -133,34 +133,41 @@ function GrupoMarcar({
   )
 }
 
-/** O botão que abre o filtro e as etiquetas dos ativos. */
+/**
+ * O botão que abre o filtro e as etiquetas dos ativos. Outra tela da conserva usa o mesmo filtro com os seus atalhos
+ * de período, o seu título e a sua regra de período (o erro aparece no campo "De"); grupo sem opção não aparece.
+ */
 export function FiltrosPainel({
   filtro,
   aoMudar,
   opcoes,
-  hoje
+  hoje,
+  atalhos: atalhosDaTela,
+  titulo = 'Filtros do dashboard',
+  erroDoPeriodo,
+  chaveLargura = 'painel-conserva-filtros'
 }: {
   filtro: FiltroPainel
   aoMudar: (f: FiltroPainel) => void
   opcoes: OpcoesFiltro
   hoje: string
+  atalhos?: { rotulo: string; de: string; ate: string }[]
+  titulo?: string
+  erroDoPeriodo?: string
+  chaveLargura?: string
 }): ReactNode {
   const [aberto, setAberto] = useState(false)
   const ativos = ORDEM.reduce((n, g) => n + filtro[g].length, 0)
-  const atalhos = atalhosPeriodo(hoje)
+  const atalhos = atalhosDaTela ?? atalhosPeriodo(hoje)
   const atalho = atalhos.find((a) => a.de === filtro.de && a.ate === filtro.ate)
   const periodoTxt = atalho?.rotulo ?? `${dataBR(filtro.de)} a ${dataBR(filtro.ate)}`
   const rotuloDe = (g: GrupoFiltro, v: string): string =>
     opcoes[g].find((o) => o.valor === v)?.rotulo ?? '—'
-  const erroPeriodo = filtro.de > filtro.ate ? 'O começo vem antes do fim.' : undefined
+  const erroPeriodo = filtro.de > filtro.ate ? 'O começo vem antes do fim.' : erroDoPeriodo
 
   return (
     <>
-      <div
-        className="flex flex-wrap items-center gap-2"
-        role="group"
-        aria-label="Filtros do dashboard"
-      >
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={titulo}>
         <Button
           size="sm"
           variant={ativos ? 'default' : 'secondary'}
@@ -202,9 +209,9 @@ export function FiltrosPainel({
         ) : null}
       </div>
 
-      <Sheet open={aberto} onOpenChange={setAberto} chaveLargura="painel-conserva-filtros">
+      <Sheet open={aberto} onOpenChange={setAberto} chaveLargura={chaveLargura}>
         <SheetHeader>
-          <SheetTitle>Filtros do dashboard</SheetTitle>
+          <SheetTitle>{titulo}</SheetTitle>
         </SheetHeader>
         <SheetBody className="space-y-5">
           <fieldset className="space-y-2">

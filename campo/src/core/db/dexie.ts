@@ -16,6 +16,7 @@ import type {
   OutFicha,
   OutFoto,
   OutParteDiariaSiga,
+  OutPosicao,
   OutProducao,
   OutProgramacao,
   PacoteEstado,
@@ -50,6 +51,7 @@ class CampoDatabase extends Dexie {
   cat_programacao!: EntityTable<CatProgramacao, 'obraId'>
   cat_estoque!: EntityTable<CatEstoque, 'obraId'>
   out_programacao!: EntityTable<OutProgramacao, 'id'>
+  out_posicao!: EntityTable<OutPosicao, 'id'>
 
   constructor() {
     super('infrawork_campo')
@@ -125,6 +127,11 @@ class CampoDatabase extends Dexie {
       out_producao: '&id, syncStatus, obraId, capturedAt, [obraId+dt], programacaoItemId',
       out_foto: '&id, syncStatus, obraId, capturedAt, producaoId, demandaItemId, programacaoItemId',
       out_programacao: '&id, syncStatus, obraId, itemId, capturedAt',
+    })
+    // v13 — a posição do aparelho (migração 0115 do web): a fila das posições esperando o envio, lida pela conta e
+    // pela hora. Tabela nova: as outras filas não são tocadas.
+    this.version(13).stores({
+      out_posicao: '&id, [userId+em], em',
     })
   }
 }

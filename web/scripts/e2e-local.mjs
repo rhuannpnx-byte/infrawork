@@ -4333,6 +4333,86 @@ const med = { obra: obraMed.id }
     await q('programacao_item', (t) => t.delete().eq('semana_id', semId).eq('obra_id', OM).select('id'))
     await q('demanda', (t) => t.delete().eq('id', dem.id).select('id'))
     await q('obra_demanda_tipo', (t) => t.delete().eq('id', dt.id).select('id'))
+    // 0115: a posição dos aparelhos. Só com a capacidade da empresa e na obra de conserva; só a conta de campo
+    // (apontador) registra; o envio é idempotente; a página Posições lê por posicoes_mapa (o escritório da obra, até 31
+    // dias); a tabela é fechada para leitura e gravação direta
+    {
+      const motivoP = (r) => r.error?.message ?? 'passou'
+      const capPos = (valor) => q('empresa_capacidade', (t) => t.upsert({ empresa_id: empresa.id, chave: 'posicao_aparelhos', valor }).select())
+      await q('equipe', (t) => t.update({ user_id: apt.id }).eq('id', rm.id).select('id'))
+      await fn('grant-obra-permissao', { obra_id: obraId, user_id: apt.id })
+      const aparelho = crypto.randomUUID()
+      const agora = Date.now()
+      const pos = (extra = {}) => ({ app_uuid: crypto.randomUUID(), obra_id: OM, aparelho_id: aparelho, em: agora - 60_000, lat: -16.7, lng: -49.305, precisao_m: 8, ...extra })
+      const enviarPos = async (c, regs) => {
+        const r = await c.rpc('campo_sync_posicoes', { _registros: regs })
+        return r.error ? { erro: r.error.message } : r.data
+      }
+      const cfg = async (c, obra = OM) => {
+        const r = await c.rpc('campo_posicao_config', { _obra_id: obra })
+        return r.error ? { erro: r.error.message } : r.data
+      }
+      const de = new Date(agora - 3_600_000).toISOString()
+      const ate = new Date(agora + 60_000).toISOString()
+      const mapa = (c, extra = {}) => c.rpc('posicoes_mapa', { _obra_id: OM, _de: de, _ate: ate, ...extra })
+
+      await capPos(false)
+      const cfgDesligada = await cfg(u.apt.c)
+      const semCap = await enviarPos(u.apt.c, [pos()])
+      const mapaSemCap = await mapa(u.admA.c)
+      await capPos(true)
+      const cfgApt = await cfg(u.apt.c)
+      const cfgAdm = await cfg(u.admA.c)
+      const cfgObraComum = await cfg(u.apt.c, obraId)
+      const p1 = pos({ em: agora - 120_000 })
+      const p2 = pos({ em: agora - 60_000, lat: -16.701 })
+      const aceitas = await enviarPos(u.apt.c, [p1, p2])
+      const repetida = await enviarPos(u.apt.c, [p1])
+      const ruins = await enviarPos(u.apt.c, [pos({ lat: 95 }), pos({ em: agora + 3_600_000 }), { app_uuid: 'x', obra_id: OM }, pos({ obra_id: obraId })])
+      const doAdm = await enviarPos(u.admA.c, [pos()])
+      const deB = await enviarPos(u.admB.c, [pos()])
+      const anonEnvio = await novoCliente().rpc('campo_sync_posicoes', { _registros: [pos()] })
+      const lerDireto = await u.admA.c.from('campo_posicao').select('id').limit(1)
+      const gravarDireto = await u.apt.c.from('campo_posicao').insert({ ...pos(), user_id: apt.id, registrado_em: new Date().toISOString() }).select('id')
+      const mAdm = await mapa(u.admA.c)
+      const mApt = await mapa(u.apt.c)
+      const mCli = await mapa(u.cli.c)
+      const mB = await mapa(u.admB.c)
+      const mAnon = await mapa(novoCliente())
+      const mLongo = await mapa(u.admA.c, { _de: new Date(agora - 40 * 86_400_000).toISOString() })
+      const mVazio = await mapa(u.admA.c, { _de: ate })
+      const interna = await u.admA.c.rpc('fn_obra_registra_posicao', { _obra_id: OM })
+      const meu = (mAdm.data?.aparelhos ?? []).find((a) => a.id === `${apt.id}:${aparelho}`)
+      const demRm = (mAdm.data?.demandas ?? []).find((d) => d.id === itRm.id)
+      check(
+        'posição dos aparelhos: sem a capacidade da empresa o app não coleta, o envio é recusado e a página não abre; com ela, a conta de campo coleta (1 min ou 100 m) na obra de conserva e só nela',
+        cfgDesligada?.ligado === false && semCap?.aceitos?.length === 0 && /não registra a posição/.test(semCap?.rejeitados?.[0]?.motivo ?? '') &&
+          /não registra a posição/.test(motivoP(mapaSemCap)) &&
+          cfgApt?.ligado === true && cfgApt?.intervalo_s === 60 && cfgApt?.distancia_m === 100 && cfgAdm?.ligado === false && cfgObraComum?.ligado === false,
+        JSON.stringify({ cfgDesligada, semCap, mapaSemCap: motivoP(mapaSemCap), cfgApt, cfgAdm, cfgObraComum })
+      )
+      check(
+        'posição dos aparelhos: o envio grava pela conta e pelo aparelho, com a equipe do login; repetir não duplica; posição inválida, vencida ou de obra que não registra é recusada; conta de escritório, outra empresa e sem login não registram; a tabela é fechada',
+        aceitas?.aceitos?.length === 2 && repetida?.aceitos?.length === 1 &&
+          ruins?.aceitos?.length === 0 && (ruins?.rejeitados ?? []).map((r) => r.motivo).join('|') === 'Posição inválida|Posição fora do prazo de envio|Posição inválida|A obra não registra a posição dos aparelhos' &&
+          /Só a conta de campo/.test(doAdm?.rejeitados?.[0]?.motivo ?? '') && /Só a conta de campo/.test(deB?.rejeitados?.[0]?.motivo ?? '') &&
+          !!anonEnvio.error && !!lerDireto.error && !!gravarDireto.error &&
+          meu?.tipo === 'equipe' && meu?.equipe_id === rm.id && meu?.nome === 'ROÇADA MECANIZADA 01' && meu?.pontos?.length === 2 &&
+          Number(meu?.ultima?.[1]) === -16.701 && meu.pontos[0][0] < meu.pontos[1][0],
+        JSON.stringify({ aceitas, repetida, ruins: ruins?.rejeitados?.map((r) => r.motivo) ?? ruins, doAdm, deB, anon: anonEnvio.error?.code ?? 'passou', lerDireto: lerDireto.error?.code ?? 'leu', gravarDireto: gravarDireto.error?.code ?? 'gravou', meu })
+      )
+      check(
+        'página Posições: o escritório da obra lê os aparelhos, as demandas e a programação do período (até 31 dias); a conta de campo, o cliente, outra empresa e sem login não leem; a função interna fica fechada',
+        !mAdm.error && Array.isArray(mAdm.data?.programacao) && demRm?.equipe_id === rm.id && Number(mAdm.data?.passo_s) === 0 &&
+          /Sem permissão para ver as posições/.test(motivoP(mApt)) && /Sem permissão para ver as posições/.test(motivoP(mCli)) &&
+          /Sem permissão para ver as posições/.test(motivoP(mB)) && !!mAnon.error && /31 dias/.test(motivoP(mLongo)) &&
+          /começo e o fim/.test(motivoP(mVazio)) && !!interna.error,
+        JSON.stringify({ mAdm: motivoP(mAdm), demRm: !!demRm, mApt: motivoP(mApt), mCli: motivoP(mCli), mB: motivoP(mB), mAnon: mAnon.error?.code ?? 'passou', mLongo: motivoP(mLongo), mVazio: motivoP(mVazio), interna: interna.error?.code ?? 'passou' })
+      )
+      await capPos(false)
+      await fn('revoke-obra-permissao', { obra_id: obraId, user_id: apt.id })
+      await q('equipe', (t) => t.update({ user_id: null }).eq('id', rm.id).select('id'))
+    }
     await fn('revoke-obra-permissao', { obra_id: OM, user_id: apt.id })
     const internas = await Promise.all(['fn_login_equipes', 'fn_login_garante_acesso'].map((f) => u.eng.c.rpc(f, f === 'fn_login_equipes' ? { _obra_id: OM } : { _obra_id: OM, _user_id: eng.id })))
     check('app pelo organograma: as funções do login são internas', internas.every((r) => !!r.error), internas.map((r) => r.error?.code ?? 'passou').join(' / '))
