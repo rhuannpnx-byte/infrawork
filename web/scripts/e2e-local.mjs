@@ -4102,6 +4102,37 @@ const med = { obra: obraMed.id }
       JSON.stringify({ acesso: acesso.length, login: catE?.login, eq: catE?.equipes?.map((e) => e.id === rm.id), fr: catE?.frentes?.length, dem: demE?.itens?.length, prog: progE.length, god: catGod?.equipes?.length })
     )
 
+    // 0116: a fila das equipes. Quem planeja a obra dá a ordem das tarefas de cada equipe (equipe_tarefas_ordenar, a
+    // lista inteira de uma vez); o app recebe a posição em campo_demandas e campo_programacao. Item de outra equipe é
+    // recusado; a tabela é só leitura; lista vazia volta à ordem do prazo.
+    {
+      const ordenar = (c, equipe, tarefas) => c.rpc('equipe_tarefas_ordenar', { _obra_id: OM, _equipe_id: equipe, _tarefas: tarefas })
+      const msg = (r) => r.error?.message ?? 'passou'
+      const okRm = await ordenar(u.admA.c, rm.id, [{ tipo: 'demanda', id: itRm.id }])
+      const okCq = await ordenar(u.admA.c, cq.id, [{ tipo: 'programacao', id: pis[1].id }, { tipo: 'demanda', id: itCq.id }])
+      const errada = await ordenar(u.admA.c, rm.id, [{ tipo: 'demanda', id: itCq.id }])
+      const tipoRuim = await ordenar(u.admA.c, rm.id, [{ tipo: 'outro', id: itRm.id }])
+      const semEquipe = await ordenar(u.admA.c, crypto.randomUUID(), [])
+      const recusas = [await ordenar(u.apt.c, rm.id, []), await ordenar(u.cli.c, rm.id, []), await ordenar(u.admB.c, rm.id, []), await ordenar(novoCliente(), rm.id, [])]
+      const direto = await u.admA.c.from('equipe_tarefa_prioridade').insert({ obra_id: OM, equipe_id: rm.id, demanda_item_id: itRm.id, posicao: 9 }).select('id')
+      const lidas = await u.admA.c.from('equipe_tarefa_prioridade').select('equipe_id, demanda_item_id, programacao_item_id, posicao').eq('obra_id', OM)
+      const lidasB = await u.admB.c.from('equipe_tarefa_prioridade').select('id').eq('obra_id', OM)
+      const demF = (await u.apt.c.rpc('campo_demandas', { _obra_id: OM })).data
+      const progF = itensDaSemana(await u.admA.c.rpc('campo_programacao', { _obra_id: OM }))
+      const prioDem = demF?.itens?.find((i) => i.id === itRm.id)?.prioridade
+      const prioProg = progF.find((i) => i.id === pis[1].id)?.prioridade
+      const limpa = await ordenar(u.admA.c, cq.id, [])
+      const depois = await q('equipe_tarefa_prioridade', (t) => t.select('id').eq('equipe_id', cq.id))
+      check(
+        'fila das equipes: quem planeja dá a ordem de cada equipe e o app recebe a posição; item de outra equipe, tipo inválido e equipe de fora são recusados; a conta de campo, o cliente, outra empresa e sem login não ordenam; a tabela é só leitura; lista vazia volta ao prazo',
+        okRm.data === 1 && okCq.data === 2 && /não é mais desta equipe/.test(msg(errada)) && msg(tipoRuim) !== 'passou' && msg(semEquipe) !== 'passou' &&
+          recusas.every((r) => !!r.error) && !!direto.error && (lidas.data ?? []).length === 3 && (lidasB.data ?? []).length === 0 &&
+          prioDem === 1 && prioProg === 1 && limpa.data === 0 && depois.length === 0,
+        JSON.stringify({ okRm: okRm.data ?? msg(okRm), okCq: okCq.data ?? msg(okCq), errada: msg(errada), tipoRuim: msg(tipoRuim), semEquipe: msg(semEquipe), recusas: recusas.map(msg), direto: direto.error?.code ?? 'gravou', lidas: lidas.data?.length, lidasB: lidasB.data?.length, prioDem, prioProg, limpa: limpa.data ?? msg(limpa), depois: depois.length })
+      )
+      await q('equipe_tarefa_prioridade', (t) => t.delete().eq('obra_id', OM).select('id'))
+    }
+
     const regApp = (medida) => ({ app_uuid: crypto.randomUUID(), obra_id: OM, data: iso(ontem), item_orcamentario_id: med.sMec, trecho_id: med.trecho, posicao_inicio_m: 9500, posicao_fim_m: 9700, medida: { lado: 'LD', largura_m: 4, ...medida } })
     const okReg = regApp({ equipamento_id: eqRm.id })
     const syncE = (await u.apt.c.rpc('campo_sync_producao', { _registros: [okReg] })).data

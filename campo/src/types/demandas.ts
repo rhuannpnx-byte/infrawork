@@ -64,6 +64,8 @@ export interface DemandaItemDto {
   recebida_em: string
   /** o prazo efetivo do item; null = sem prazo */
   prazo_em: string | null
+  /** a posição na fila da equipe dada pelo escritório (Fila das equipes, 0116); null/ausente = pelo prazo */
+  prioridade?: number | null
   ordem: number
   /** a quem foi endereçado, como veio ("Equipe Roçada") */
   grupo: string | null

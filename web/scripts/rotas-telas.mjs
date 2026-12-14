@@ -53,6 +53,7 @@ export const ROTAS = [
   '/acompanhamento/conserva',
   '/planejamento/rotinas/demandas',
   '/planejamento/rotinas/programacao',
+  '/planejamento/rotinas/fila',
   '/acompanhamento/conserva/diario',
   '/acompanhamento/conserva/painel',
   '/acompanhamento/conserva/posicoes',

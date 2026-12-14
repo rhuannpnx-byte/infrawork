@@ -264,6 +264,15 @@ export const MODULES: ModuleConfig[] = [
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
             requer: 'conserva',
             modalidade: ['conserva']
+          },
+          {
+            icon: 'list-ordered',
+            label: 'Fila das equipes',
+            route: '/planejamento/rotinas/fila',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'conserva',
+            modalidade: ['conserva']
           }
         ]
       },

@@ -30,6 +30,7 @@ export const LEGIVEIS: string[] = [
   'encarregado',
   'equipe',
   'equipe_fiscal',
+  'equipe_tarefa_prioridade',
   'fleet_obra',
   'fleet_sync_execucao',
   'frota_veiculo',
@@ -168,7 +169,9 @@ export const TABELAS_IGNORADAS: Record<string, string> = {
   obra_frente_recurso:
     'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
   obra_diario_administracao:
-    'PENDENTE da atualização do MCP desta rodada (composição do diário): vai para a ferramenta do diário'
+    'PENDENTE da atualização do MCP desta rodada (composição do diário): vai para a ferramenta do diário',
+  equipe_tarefa_prioridade:
+    'PENDENTE da atualização do MCP desta rodada (fila das equipes): a ordem da fila vai para a ferramenta da programação, por equipe_tarefas_ordenar'
 }
 
 /** RPCs que as ferramentas acionam por outro caminho (Edge Function ou módulo do web), com o caminho. */
@@ -401,7 +404,9 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   campo_sync_posicoes:
     'API do app de campo: o aparelho envia as posições guardadas (idempotente); a IA não informa posição de aparelho',
   posicoes_mapa:
-    'PENDENTE da atualização do MCP desta rodada (posição dos aparelhos): a leitura das posições, das demandas e da programação do período vai para uma ferramenta da conserva'
+    'PENDENTE da atualização do MCP desta rodada (posição dos aparelhos): a leitura das posições, das demandas e da programação do período vai para uma ferramenta da conserva',
+  equipe_tarefas_ordenar:
+    'PENDENTE da atualização do MCP desta rodada (fila das equipes): a ordem das tarefas de uma equipe no app vai para a ferramenta da programação'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */

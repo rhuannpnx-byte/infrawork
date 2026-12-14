@@ -93,6 +93,8 @@ export interface ItemProgramadoDto {
   obs: string | null
   /** o item de demanda do cliente que este item vai atender */
   demanda: DemandaDoItemDto | null
+  /** a posição na fila da equipe dada pelo escritório (Fila das equipes, 0116); null/ausente = pelo prazo */
+  prioridade?: number | null
   executado: ExecutadoDoItemDto
   // ── serviço e quantidade (0114). Ausentes na programação guardada antes: o trecho vale como "sem serviço" ──
   servico?: ServicoDoItemDto | null

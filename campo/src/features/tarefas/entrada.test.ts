@@ -106,6 +106,20 @@ describe('tarefasDaEntrada', () => {
     const lista = tarefasDaEntrada([demanda('ruim', 'ontem'), demanda('boa', '2026-12-08T10:00:00')], [], SEMANA)
     expect(ids(lista)).toEqual(['boa', 'ruim'])
   })
+
+  it('a ordem dada pelo escritório vem primeiro; o que não tem posição vem depois, pelo prazo', () => {
+    const lista = tarefasDaEntrada(
+      [
+        demanda('d-vencida', '2026-12-01T08:00:00'),
+        demanda('d-segunda', '2026-12-12T10:00:00', { prioridade: 2 }),
+        demanda('d-quinta', '2026-12-10T12:00:00'),
+        demanda('d-posicao-ruim', '2026-12-09T12:00:00', { prioridade: 0 }),
+      ],
+      [trecho('t-primeiro', [], { prioridade: 1 }), trecho('t-terca', [1, 2], { prioridade: null })],
+      SEMANA,
+    )
+    expect(ids(lista)).toEqual(['t-primeiro', 'd-segunda', 'd-vencida', 't-terca', 'd-posicao-ruim', 'd-quinta'])
+  })
 })
 
 describe('equipes da entrada', () => {
