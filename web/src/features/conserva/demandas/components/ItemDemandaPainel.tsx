@@ -1,11 +1,11 @@
 /**
  * Painel lateral de um item de demanda: situação e prazo, onde (local, km, lado e o mapa), o quê, a quem foi
  * atribuído, as fotos de evidência e de correção, os lançamentos que atenderam e as ações (iniciar, atender,
- * cancelar, reabrir, editar, copiar a resposta, excluir).
+ * cancelar, reabrir, editar, gerar o PDF do atendimento, excluir).
  */
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Copy, Link2Off, MoreHorizontal, Pencil, Play, Upload } from 'lucide-react'
+import { FileDown, Link2Off, MoreHorizontal, Pencil, Play, Upload } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dropdown, DropdownItem, DropdownSeparator } from '@/components/ui/dropdown'
@@ -30,7 +30,7 @@ import {
   useSalvarDemanda
 } from '../hooks'
 import { dataHoraBR, pendente } from '../prazo'
-import { kmDoItem, ladoDoItem, textoResposta, type NumeracaoDoLocal } from '../resposta'
+import { kmDoItem, ladoDoItem, type NumeracaoDoLocal } from '../resposta'
 import { AtenderDialog } from './AtenderDialog'
 import { servicosDoItem } from '@/lib/xlsx/demandas/montar'
 import type { ServicoDoForm, TipoDoForm } from './DemandaDialog'
@@ -74,7 +74,7 @@ export function ItemDemandaPainel({
   onClose
 }: {
   item: DemandaItemVista
-  obra: { id: string; empresa_id: string }
+  obra: { id: string; empresa_id: string; codigo: string; nome: string }
   trechos: ObraTrecho[]
   locais: NumeracaoDoLocal[]
   equipes: EquipeDaObra[]
@@ -132,13 +132,17 @@ export function ItemDemandaPainel({
     }
   }
 
-  const copiar = async (): Promise<void> => {
-    const texto = textoResposta(item, locais)
+  // o documento do atendimento, na identidade visual da empresa da obra
+  const [gerando, setGerando] = useState<string | null>(null)
+  const gerarPdf = async (): Promise<void> => {
+    setGerando('Preparando…')
     try {
-      await navigator.clipboard.writeText(texto)
-      toast.success('Resposta copiada.')
-    } catch {
-      toast.error(`Não foi possível copiar. Texto: ${texto}`)
+      const { gerarPdfAtendimento } = await import('../gerar-atendimento')
+      await gerarPdfAtendimento({ obra, itens: [item], trechos, locais, aoAvancar: setGerando })
+    } catch (e) {
+      toast.error(`Não foi possível gerar o PDF. ${(e as Error).message}`)
+    } finally {
+      setGerando(null)
     }
   }
 
@@ -527,8 +531,14 @@ export function ItemDemandaPainel({
           </Bloco>
         </SheetBody>
         <SheetFooter className="flex-wrap justify-between">
-          <Button size="sm" variant="secondary" onClick={() => void copiar()}>
-            <Copy size={12} /> Copiar resposta
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!!gerando}
+            title={gerando ? 'O PDF está sendo preparado' : undefined}
+            onClick={() => void gerarPdf()}
+          >
+            <FileDown size={12} /> {gerando ?? 'PDF do atendimento'}
           </Button>
           <div className="flex flex-wrap items-center gap-2">
             {item.situacao === 'aberto' ? (

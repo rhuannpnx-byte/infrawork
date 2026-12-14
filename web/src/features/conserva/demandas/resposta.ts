@@ -1,13 +1,12 @@
 /**
- * A resposta de um item: o texto para colar na mensagem ao cliente e o item no formato da planilha de resposta
- * (km pela numeração do local, o sentido como veio, as fotos em bytes).
+ * A resposta de um item: o km e o lado como a tela mostra e o item no formato da planilha de resposta (km pela
+ * numeração do local, o sentido como veio, as fotos em bytes).
  */
 import { kmDaPosicao, type NumeracaoLocal } from '@/lib/xlsx/conserva/layouts'
 import { textoDoKmDemanda } from '@/lib/xlsx/demandas/colunas'
 import type { FotoResposta, ItemResposta } from '@/lib/xlsx/demandas/exportar'
-import { rotuloDemandaItemSituacao, rotuloLado } from '@/lib/rotulos'
+import { rotuloLado } from '@/lib/rotulos'
 import type { DemandaItemVista } from '@/types/demandas'
-import { dataHoraBR } from './prazo'
 
 export type ItemParaResposta = Pick<
   DemandaItemVista,
@@ -77,25 +76,6 @@ export function ladoDoItem(
   if (temLado && i.lado_rotulo) return i.lado_rotulo
   if (i.lado) return rotuloLado(i.lado)
   return i.lado_texto
-}
-
-/**
- * "TRO 23112026 · item 1 · BR-452 km 187,9 Oeste · PLACA — REMOVER · atendido em 29/10/2026 10:30" (o que falta
- * sai; pendente diz a situação).
- */
-export function textoResposta(i: ItemParaResposta, locais: readonly NumeracaoDoLocal[]): string {
-  const km = kmDoItem(i, locais).texto
-  const onde = [i.trecho_nome ?? i.local_texto, km ? `km ${km}` : null, ladoDoItem(i)]
-    .filter(Boolean)
-    .join(' ')
-  const oque = [i.elemento, i.acao].filter(Boolean).join(' — ')
-  const situacao =
-    i.situacao === 'atendido'
-      ? `atendido em ${dataHoraBR(i.atendido_em)}`
-      : rotuloDemandaItemSituacao(i.situacao).toLowerCase()
-  return [`${i.tipo_nome} ${i.numero}`, `item ${i.ordem}`, onde || null, oque || null, situacao]
-    .filter(Boolean)
-    .join(' · ')
 }
 
 /** O item no formato da planilha de resposta. */

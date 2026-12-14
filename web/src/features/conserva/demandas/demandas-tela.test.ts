@@ -1,4 +1,4 @@
-/** Prazo na tela (contagem, estado, indicadores) e a resposta do item (texto para colar e km na ordem do pedido). */
+/** Prazo na tela (contagem, estado, indicadores) e a resposta do item (km na ordem do pedido, formato da planilha). */
 import { describe, expect, it } from 'vitest'
 import {
   atendidoNoPeriodo,
@@ -10,7 +10,7 @@ import {
   paraCampoDataHora,
   prazoBR
 } from './prazo'
-import { itemParaResposta, kmDoItem, textoResposta, type ItemParaResposta } from './resposta'
+import { itemParaResposta, kmDoItem, type ItemParaResposta } from './resposta'
 
 const AGORA = Date.parse('2026-11-10T15:00:00Z') // 10/11/2026 12:00 em Brasília
 
@@ -138,27 +138,6 @@ describe('resposta do item', () => {
       fim: null,
       texto: '82'
     })
-  })
-
-  it('texto para colar: tipo, número, item, local, km, lado, o quê e o atendimento', () => {
-    expect(
-      textoResposta(item({ situacao: 'atendido', atendido_em: '2026-10-29T13:30:00Z' }), LOCAIS)
-    ).toBe(
-      'TRO 22712026 · item 2 · BR-452 km 187,9 a 187,8 Oeste · VEGETAÇÃO ALTA — ROÇAR · atendido em 29/10/2026 10:30'
-    )
-    expect(
-      textoResposta(
-        item({
-          trecho_id: null,
-          trecho_nome: null,
-          lado: null,
-          lado_texto: 'NÃO CONSTA',
-          km_texto: '82',
-          acao: null
-        }),
-        LOCAIS
-      )
-    ).toBe('TRO 22712026 · item 2 · BR 452 km 82 NÃO CONSTA · VEGETAÇÃO ALTA · aberto')
   })
 
   it('item no formato da planilha: o grupo como veio, o sentido como veio, o km do pedido', () => {

@@ -2,7 +2,7 @@
  * Painel de prazos das demandas do cliente: os indicadores (pendentes, vencidos, vencendo em 6 h, atendidos no prazo,
  * fora do prazo e sem foto), as demandas na ordem do prazo com os itens (expandir), os filtros (tipo, situação,
  * grupo ou equipe, período de recebimento, dia do atendimento, número), o painel do item e as ações: nova demanda, importar a planilha
- * do fiscal, exportar a resposta, editar, desfazer a importação e excluir.
+ * do fiscal, exportar a resposta, o PDF do atendimento, editar, desfazer a importação e excluir.
  */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -151,7 +151,9 @@ export function PainelDemandas(): ReactNode {
       })),
     [trechos]
   )
-  const obraRef = obra ? { id: obra.id, empresa_id: obra.empresa_id } : null
+  const obraRef = obra
+    ? { id: obra.id, empresa_id: obra.empresa_id, codigo: obra.codigo, nome: obra.nome }
+    : null
 
   // ── filtros ──
   const listaItens = useMemo(() => itens.data ?? [], [itens.data])
@@ -282,6 +284,27 @@ export function PainelDemandas(): ReactNode {
       )
     } catch (e) {
       toast.error(`Não foi possível gerar a resposta. ${(e as Error).message}`)
+    } finally {
+      setExportando(null)
+    }
+  }
+
+  // o PDF do atendimento da demanda inteira: uma folha de resumo e uma por item
+  const pdfDaDemanda = async (d: DemandaResumo): Promise<void> => {
+    const its = listaItens.filter((i) => i.demanda_id === d.id)
+    if (!obraRef || !its.length) return
+    setExportando('Preparando o PDF…')
+    try {
+      const { gerarPdfAtendimento } = await import('../gerar-atendimento')
+      await gerarPdfAtendimento({
+        obra: obraRef,
+        itens: its,
+        trechos,
+        locais,
+        aoAvancar: setExportando
+      })
+    } catch (e) {
+      toast.error(`Não foi possível gerar o PDF. ${(e as Error).message}`)
     } finally {
       setExportando(null)
     }
@@ -686,6 +709,14 @@ export function PainelDemandas(): ReactNode {
                                 </IconButton>
                               }
                             >
+                              <DropdownItem
+                                disabled={!!exportando}
+                                title={exportando ? 'Aguarde o documento em preparo' : undefined}
+                                onClick={() => void pdfDaDemanda(d)}
+                              >
+                                PDF do atendimento
+                              </DropdownItem>
+                              <DropdownSeparator />
                               <DropdownItem
                                 disabled={!podePlanejar}
                                 title={motivoPlanejar}
