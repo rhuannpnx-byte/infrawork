@@ -1,7 +1,7 @@
 /**
  * Painel de prazos das demandas do cliente: os indicadores (pendentes, vencidos, vencendo em 6 h, atendidos no prazo,
  * fora do prazo e sem foto), as demandas na ordem do prazo com os itens (expandir), os filtros (tipo, situação,
- * grupo ou equipe, período de recebimento, número), o painel do item e as ações: nova demanda, importar a planilha
+ * grupo ou equipe, período de recebimento, dia do atendimento, número), o painel do item e as ações: nova demanda, importar a planilha
  * do fiscal, exportar a resposta, editar, desfazer a importação e excluir.
  */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -46,7 +46,7 @@ import {
   useTiposDemanda,
   type PeriodoRecebimento
 } from '../hooks'
-import { dataHoraBR, estadoPrazo, indicadores, pendente } from '../prazo'
+import { atendidoNoPeriodo, dataHoraBR, estadoPrazo, indicadores, pendente } from '../prazo'
 import { kmDoItem, ladoDoItem } from '../resposta'
 import { AtenderDialog } from './AtenderDialog'
 import { DemandaDialog, type LocalDoForm } from './DemandaDialog'
@@ -102,6 +102,8 @@ export function PainelDemandas(): ReactNode {
     : 'Só quem planeja a obra cadastra e importa demandas'
   const agora = useAgora()
   const [periodo, setPeriodo] = useState<PeriodoRecebimento>({ de: null, ate: null })
+  // o dia (ou período) em que o item foi atendido: filtra na tela, entre as demandas carregadas
+  const [atendidas, setAtendidas] = useState<PeriodoRecebimento>({ de: null, ate: null })
   const [tipoId, setTipoId] = useState<string | null>(null)
   const [situacao, setSituacao] = useState<FiltroSituacao | null>('pendentes')
   const [grupo, setGrupo] = useState<string | null>(null)
@@ -166,15 +168,19 @@ export function PainelDemandas(): ReactNode {
     return organograma ? [{ valor: SEM_EQUIPE, rotulo: 'Sem equipe (aguardando)' }, ...ops] : ops
   }, [listaItens, organograma])
   const numeroBusca = busca.trim().toLowerCase()
+  const filtraAtendidas = !!(atendidas.de || atendidas.ate)
   const itensFiltrados = useMemo(
     () =>
       listaItens.filter(
         (i) =>
           (!tipoId || i.tipo_id === tipoId) &&
           (!grupo || (grupo === SEM_EQUIPE ? !i.equipe_id : chaveGrupo(i).includes(grupo))) &&
-          (!numeroBusca || i.numero.toLowerCase().includes(numeroBusca))
+          (!numeroBusca || i.numero.toLowerCase().includes(numeroBusca)) &&
+          (!filtraAtendidas ||
+            (i.situacao === 'atendido' &&
+              atendidoNoPeriodo(i.atendido_em, atendidas.de, atendidas.ate)))
       ),
-    [listaItens, tipoId, grupo, numeroBusca]
+    [listaItens, tipoId, grupo, numeroBusca, filtraAtendidas, atendidas.de, atendidas.ate]
   )
   const itensPorDemanda = useMemo(() => {
     const m = new Map<string, DemandaItemVista[]>()
@@ -190,7 +196,7 @@ export function PainelDemandas(): ReactNode {
     const ds = (demandas.data ?? []).filter((d) => {
       if (tipoId && d.tipo_id !== tipoId) return false
       if (numeroBusca && !d.numero.toLowerCase().includes(numeroBusca)) return false
-      if (grupo && !itensPorDemanda.has(d.id)) return false
+      if ((grupo || filtraAtendidas) && !itensPorDemanda.has(d.id)) return false
       const its = itensPorDemanda.get(d.id) ?? []
       switch (situacao) {
         case 'pendentes':
@@ -217,7 +223,7 @@ export function PainelDemandas(): ReactNode {
         )
       return b.recebida_em.localeCompare(a.recebida_em)
     })
-  }, [demandas.data, tipoId, numeroBusca, grupo, situacao, itensPorDemanda, agora])
+  }, [demandas.data, tipoId, numeroBusca, grupo, filtraAtendidas, situacao, itensPorDemanda, agora])
   const ind = useMemo(() => indicadores(itensFiltrados, agora), [itensFiltrados, agora])
   // itens ainda não distribuídos: sem equipe, não aparecem no app
   const aguardandoEquipe = organograma
@@ -242,13 +248,20 @@ export function PainelDemandas(): ReactNode {
       return n
     })
   const limpar =
-    tipoId || situacao !== 'pendentes' || grupo || busca || periodo.de || periodo.ate
+    tipoId ||
+    situacao !== 'pendentes' ||
+    grupo ||
+    busca ||
+    periodo.de ||
+    periodo.ate ||
+    filtraAtendidas
       ? () => {
           setTipoId(null)
           setSituacao('pendentes')
           setGrupo(null)
           setBusca('')
           setPeriodo({ de: null, ate: null })
+          setAtendidas({ de: null, ate: null })
         }
       : null
 
@@ -418,6 +431,18 @@ export function PainelDemandas(): ReactNode {
             to={periodo.ate}
             onChange={(de, ate) => setPeriodo({ de, ate })}
             placeholder="Todo o período"
+          />
+        </Filtro>
+        <Filtro rotulo="Atendidas">
+          <DateRangePopover
+            from={atendidas.de}
+            to={atendidas.ate}
+            onChange={(de, ate) => {
+              setAtendidas({ de, ate })
+              // "Pendentes" esconderia as demandas que o dia escolhido concluiu
+              if ((de || ate) && situacao === 'pendentes') setSituacao(null)
+            }}
+            placeholder="Qualquer dia"
           />
         </Filtro>
         <Input
@@ -842,6 +867,11 @@ function ItensDaDemanda({
               </td>
               <td className="px-2 py-1.5">
                 <SeloItem situacao={i.situacao} />
+                {i.situacao === 'atendido' && i.atendido_em ? (
+                  <span className="block text-xs text-text-muted tabular">
+                    {dataHoraBR(i.atendido_em)}
+                  </span>
+                ) : null}
               </td>
               <td className="whitespace-nowrap px-2 py-1.5 text-xs text-text-muted">
                 <span

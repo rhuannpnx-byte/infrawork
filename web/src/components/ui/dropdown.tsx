@@ -219,7 +219,7 @@ export function DropdownSeparator(): ReactNode {
 
 export function DropdownLabel({ children }: { children: ReactNode }): ReactNode {
   return (
-    <div className="px-2 pt-1.5 pb-1 text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim">
+    <div className="px-2 pt-1.5 pb-1 text-2xs font-semibold uppercase tracking-[0.08em] text-text-muted">
       {children}
     </div>
   )

@@ -117,5 +117,19 @@ export function paraCampoDataHora(iso: string | null | undefined): string {
   return m ? `${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}` : ''
 }
 
+/**
+ * Se o momento do atendimento cai no período de dias 'AAAA-MM-DD' (inclusive, no horário de Brasília). Ponta vazia não
+ * limita; sem momento, não cai.
+ */
+export function atendidoNoPeriodo(
+  atendidoEm: string | null | undefined,
+  de: string | null,
+  ate: string | null
+): boolean {
+  const dia = paraCampoDataHora(atendidoEm).slice(0, 10)
+  if (!dia) return false
+  return (!de || dia >= de) && (!ate || dia <= ate)
+}
+
 /** 'AAAA-MM-DDTHH:MM' agora, no horário de Brasília. */
 export const agoraCampoDataHora = (): string => paraCampoDataHora(new Date().toISOString())

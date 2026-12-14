@@ -1,6 +1,7 @@
 /** Prazo na tela (contagem, estado, indicadores) e a resposta do item (texto para colar e km na ordem do pedido). */
 import { describe, expect, it } from 'vitest'
 import {
+  atendidoNoPeriodo,
   contagemRegressiva,
   dataHoraBR,
   duracao,
@@ -52,6 +53,18 @@ const LOCAIS = [
 ]
 
 describe('prazo na tela', () => {
+  it('atendido no período: o dia vale no horário de Brasília e as pontas vazias não limitam', () => {
+    // 15/12 01:30 UTC = 14/12 22:30 em Brasília
+    expect(atendidoNoPeriodo('2026-12-15T01:30:00Z', '2026-12-14', '2026-12-14')).toBe(true)
+    expect(atendidoNoPeriodo('2026-12-15T03:30:00Z', '2026-12-14', '2026-12-14')).toBe(false)
+    expect(atendidoNoPeriodo('2026-12-14T03:00:00Z', '2026-12-14', '2026-12-14')).toBe(true)
+    expect(atendidoNoPeriodo('2026-12-14T02:59:00Z', '2026-12-14', '2026-12-14')).toBe(false)
+    expect(atendidoNoPeriodo('2026-12-20T12:00:00Z', '2026-12-14', null)).toBe(true)
+    expect(atendidoNoPeriodo('2026-12-10T12:00:00Z', null, '2026-12-14')).toBe(true)
+    expect(atendidoNoPeriodo('2026-12-10T12:00:00Z', '2026-12-14', null)).toBe(false)
+    expect(atendidoNoPeriodo(null, '2026-12-14', '2026-12-14')).toBe(false)
+  })
+
   it('estado do prazo: vencido, vencendo em 6 h, no prazo, sem prazo, atendido no prazo e fora', () => {
     expect(estadoPrazo(item({ prazo_efetivo: '2026-11-10T14:00:00Z' }), AGORA)).toBe('vencido')
     expect(estadoPrazo(item({ prazo_efetivo: '2026-11-10T20:00:00Z' }), AGORA)).toBe('vencendo')

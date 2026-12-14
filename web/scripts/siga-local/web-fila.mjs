@@ -13,6 +13,9 @@
 //   - o item que a equipe conclui sai da fila; o item que chega depois de dada a ordem entra no fim, marcado "Nova";
 //   - "Ordem pelo prazo" desfaz a ordem dada;
 //   - sem erro de página nem resposta com erro da API; axe sem achados nos dois temas;
+//   - as ordens de serviço: o PDF (uma folha por equipe, na ordem da fila, a vencida marcada) e o Excel (a aba de
+//     todas e uma por equipe), do filtro e de uma equipe pelo menu dela;
+//   - nas Demandas, o filtro "Atendidas" mostra só os itens atendidos no dia escolhido;
 //   - capturas em 1440 × 900 nos dois temas.
 // Apaga tudo no fim (E2E_MANTER=1 mantém a obra para olhar à mão).
 //
@@ -28,6 +31,7 @@ const require = createRequire(new URL('../../package.json', import.meta.url))
 const { chromium } = require('playwright')
 const { createClient } = require('@supabase/supabase-js')
 const { AxeBuilder } = require('@axe-core/playwright')
+const ExcelJS = require('exceljs')
 
 const [S = 'capturas-fila-web'] = process.argv.slice(2)
 const URL_API = process.env.SUPABASE_URL_LOCAL ?? 'http://127.0.0.1:56421'
@@ -224,6 +228,14 @@ let page = null
 try {
   await cadastrar()
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })
+  // o PDF sai pela impressão do navegador (um iframe com o HTML): guarda o HTML para conferir e desenhar
+  await ctx.addInitScript(() => {
+    window.__ordens = []
+    new MutationObserver((ms) => {
+      for (const m of ms)
+        for (const n of m.addedNodes) if (n.tagName === 'IFRAME' && n.srcdoc) window.__ordens.push(n.srcdoc)
+    }).observe(document, { childList: true, subtree: true })
+  })
   page = await ctx.newPage()
   const erros = []
   const respostasRuins = []
@@ -361,6 +373,112 @@ try {
     curto(rm1Prazo)
   )
   void novo
+
+  // ── as ordens de serviço ──
+  const lerXlsx = async (download) => {
+    const destino = `${S}/${download.suggestedFilename()}`
+    await download.saveAs(destino)
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.readFile(destino)
+    return { nome: download.suggestedFilename(), wb }
+  }
+  const menuOrdens = page.getByRole('button', { name: /Ordens de serviço/ })
+  await menuOrdens.click()
+  await dormir(500) // o menu entra com animação: o axe mede o contraste depois dela
+  await rodarAxe(page, 'fila com o menu das ordens de serviço')
+  await page.getByRole('menuitem', { name: /PDF para imprimir/ }).click()
+  const temPdf = await esperar(async () => (await page.evaluate(() => window.__ordens.length)) > 0, 10000)
+  const html = temPdf ? await page.evaluate(() => window.__ordens.at(-1)) : ''
+  const folha = await ctx.newPage()
+  await folha.setViewportSize({ width: 794, height: 1123 })
+  await folha.setContent(html, { waitUntil: 'load' })
+  const secoes = await folha.locator('section').evaluateAll((ss) =>
+    ss.map((s) => ({
+      equipe: s.querySelector('.equipe')?.textContent ?? '',
+      tarefas: [...s.querySelectorAll('tbody tr')].map((tr) => {
+        const t = tr.querySelector('.tarefa')?.textContent ?? ''
+        return /Programação/.test(t) ? 'prog' : (t.match(/TRO (\S+) · item (\d+)/) ?? []).slice(1).join('/')
+      }),
+      vencidas: s.querySelectorAll('.selo').length
+    }))
+  )
+  const rm1Pdf = secoes.find((x) => x.equipe === 'ROÇADA MANUAL 01')
+  check(
+    'o PDF das ordens tem uma folha por equipe com tarefa, na ordem da fila, e marca a vencida',
+    secoes.length === 3 && curto(rm1Pdf?.tarefas) === curto(rm1Prazo) &&
+      secoes.reduce((n, x) => n + x.vencidas, 0) === 1 &&
+      secoes.find((x) => x.equipe === 'ROÇADA MANUAL 02')?.vencidas === 1,
+    curto({ temPdf, tamanho: html.length, secoes }, 500)
+  )
+  await folha.pdf({ path: `${S}/04_ordens_de_servico.pdf`, preferCSSPageSize: true, printBackground: true })
+  await folha.screenshot({ path: `${S}/04_ordens_de_servico_pdf.png`, fullPage: true })
+  await folha.close()
+
+  await menuOrdens.click()
+  const [baixou] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: /Planilha do Excel/ }).click()
+  ])
+  const todas = await lerXlsx(baixou)
+  const abas = todas.wb.worksheets.map((w) => w.name)
+  const abaTodas = todas.wb.getWorksheet('Todas as equipes')
+  const linhasTodas = abaTodas ? abaTodas.rowCount - 4 : 0
+  const abaRm1 = todas.wb.getWorksheet('ROÇADA MANUAL 01')
+  check(
+    'o Excel tem a aba de todas (8 tarefas, com filtro) e uma aba por equipe, a da roçada 01 na ordem da fila',
+    abas[0] === 'Todas as equipes' && curto([...abas].sort()) === curto(['CAPINA QUIMICA 01', 'ROÇADA MANUAL 01', 'ROÇADA MANUAL 02', 'Todas as equipes']) &&
+      linhasTodas === 8 && !!abaTodas?.autoFilter && abaRm1?.getCell(7, 1).value === 1 &&
+      /^Ordens de serviço FILA-/.test(todas.nome),
+    curto({ abas, linhasTodas, nome: todas.nome }, 300)
+  )
+
+  const regiaoRm2 = page.getByRole('region', { name: 'ROÇADA MANUAL 02' })
+  await regiaoRm2.getByRole('button', { name: 'Exportar a ordem de serviço de ROÇADA MANUAL 02' }).click()
+  const [baixouUma] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: /Planilha do Excel/ }).click()
+  ])
+  const uma = await lerXlsx(baixouUma)
+  check(
+    'pelo menu da equipe sai só a ordem dela (uma aba, o nome do arquivo com a equipe)',
+    curto(uma.wb.worksheets.map((w) => w.name)) === curto(['ROÇADA MANUAL 02']) &&
+      /^Ordem de serviço ROÇADA MANUAL 02 /.test(uma.nome),
+    curto({ abas: uma.wb.worksheets.map((w) => w.name), nome: uma.nome })
+  )
+
+  // ── Demandas: o filtro "Atendidas" ──
+  await page.goto(`${BASE}/planejamento/rotinas/demandas`)
+  const filtroAtendidas = page
+    .getByRole('group', { name: 'Filtros' })
+    .locator('label', { hasText: 'Atendidas' })
+    .getByRole('button')
+    .first()
+  await filtroAtendidas.waitFor({ timeout: 30000 })
+  await dormir(600)
+  const escolherDia = async (dia) => {
+    const botaoDia = page.getByRole('button', { name: String(Number(dia.slice(8, 10))), exact: true })
+    await botaoDia.last().click()
+    await botaoDia.last().click()
+  }
+  await filtroAtendidas.click()
+  await escolherDia(HOJE)
+  await dormir(500)
+  const situacaoTodas = (await page.getByRole('button', { name: 'Situação: Todas' }).count()) === 1
+  const linhasDemandas = await page.locator('tbody > tr').allInnerTexts()
+  const temA = linhasDemandas.some((t) => t.includes(cad.num.a))
+  const semBC = !linhasDemandas.some((t) => t.includes(cad.num.b) || t.includes(cad.num.c))
+  // a mais urgente começa aberta: os itens da A que aparecem são só os atendidos hoje (1 e 4)
+  const tabelaItens = page.locator('table', { has: page.getByRole('columnheader', { name: 'A quem' }) })
+  const itensA = (await tabelaItens.count()) ? await tabelaItens.last().locator(':scope > tbody > tr').allInnerTexts() : []
+  const ordensA = itensA.map((t) => t.trim().split(/\s+/)[0])
+  const hojeBR = `${HOJE.slice(8, 10)}/${HOJE.slice(5, 7)}/${HOJE.slice(0, 4)}`
+  check(
+    'Demandas: "Atendidas" no dia de hoje mostra só a demanda com item atendido hoje, só com esses itens, e passa a Situação para Todas',
+    temA && semBC && curto(ordensA) === curto(['1', '4']) && itensA.every((t) => t.includes(hojeBR)) && situacaoTodas,
+    curto({ temA, semBC, ordensA, situacaoTodas, itensA }, 500)
+  )
+  await page.screenshot({ path: `${S}/05_demandas_atendidas_escuro.png` })
+  await rodarAxe(page, 'demandas filtradas por dia de atendimento (escuro)')
 
   check('nenhum erro de página', erros.length === 0, erros.slice(0, 3).join(' | '))
   check('nenhuma resposta com erro da API', respostasRuins.length === 0, respostasRuins.slice(0, 4).join(' | '))

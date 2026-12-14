@@ -1,6 +1,7 @@
 /**
  * A fila de uma equipe: as tarefas por fazer na ordem em que aparecem no app. Quem pode planejar arrasta a linha (ou
- * usa as setas na alça) para mudar a ordem; a nova ordem vai para o app da equipe na próxima atualização dele.
+ * usa as setas na alça) para mudar a ordem; a nova ordem vai para o app da equipe na próxima atualização dele. O menu
+ * de exportar gera a ordem de serviço da equipe (PDF ou Excel).
  */
 import {
   useEffect,
@@ -10,9 +11,10 @@ import {
   type KeyboardEvent,
   type ReactNode
 } from 'react'
-import { GripVertical } from 'lucide-react'
+import { Download, GripVertical } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Dropdown, DropdownItem, DropdownLabel } from '@/components/ui/dropdown'
 import { IconButton } from '@/components/ui/IconButton'
 import { Secao } from '@/components/ui/secao'
 import { contar } from '@/lib/rotulos'
@@ -26,6 +28,8 @@ import {
   tituloDaTarefa,
   type TarefaDaFila
 } from '../ordem'
+
+export type FormatoOrdem = 'pdf' | 'xlsx'
 
 const TOM_PRAZO = {
   normal: 'text-text-muted',
@@ -43,7 +47,9 @@ export function FilaDaEquipe({
   podeOrdenar,
   motivo,
   aoOrdenar,
-  aoAnunciar
+  aoAnunciar,
+  aoExportar,
+  exportando = false
 }: {
   nome: string
   nota: string | null
@@ -56,6 +62,10 @@ export function FilaDaEquipe({
   aoOrdenar: (fila: TarefaDaFila[]) => void
   /** texto para o leitor de tela depois de mover */
   aoAnunciar: (texto: string) => void
+  /** gera a ordem de serviço desta equipe */
+  aoExportar?: (formato: FormatoOrdem) => void
+  /** uma exportação está em andamento */
+  exportando?: boolean
 }): ReactNode {
   const [arrastando, setArrastando] = useState<number | null>(null)
   const [alvo, setAlvo] = useState<number | null>(null)
@@ -145,6 +155,26 @@ export function FilaDaEquipe({
             >
               Ordem pelo prazo
             </Button>
+          ) : null}
+          {aoExportar && fila.length ? (
+            <Dropdown
+              align="end"
+              trigger={
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  disabled={exportando}
+                  aria-label={`Exportar a ordem de serviço de ${nome}`}
+                  title={exportando ? 'Gerando a ordem de serviço…' : 'Exportar a ordem de serviço'}
+                >
+                  <Download size={14} />
+                </IconButton>
+              }
+            >
+              <DropdownLabel>Ordem de serviço</DropdownLabel>
+              <DropdownItem onClick={() => aoExportar('pdf')}>PDF para imprimir</DropdownItem>
+              <DropdownItem onClick={() => aoExportar('xlsx')}>Planilha do Excel</DropdownItem>
+            </Dropdown>
           ) : null}
         </>
       }

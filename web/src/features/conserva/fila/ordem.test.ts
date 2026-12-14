@@ -27,6 +27,7 @@ const demanda = (x: Partial<DemandaDaFila> & { id: string }): DemandaDaFila => (
   servico_nome: 'Poda de árvores',
   elemento: null,
   acao: null,
+  detalhe: null,
   trecho_nome: 'BR-060',
   local_texto: null,
   km_texto: '249,7',
@@ -46,6 +47,10 @@ const trecho = (x: Partial<TrechoDaFila> & { id: string }): TrechoDaFila => ({
   avanco_percentual: 0,
   concluido: false,
   demanda_item_id: null,
+  quantidade_prevista: null,
+  quantidade_executada: null,
+  servico_unidade: null,
+  obs: null,
   ...x
 })
 

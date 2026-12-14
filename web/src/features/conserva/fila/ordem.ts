@@ -25,6 +25,7 @@ export type DemandaDaFila = Pick<
   | 'servico_nome'
   | 'elemento'
   | 'acao'
+  | 'detalhe'
   | 'trecho_nome'
   | 'local_texto'
   | 'km_texto'
@@ -46,6 +47,10 @@ export type TrechoDaFila = Pick<
   | 'avanco_percentual'
   | 'concluido'
   | 'demanda_item_id'
+  | 'quantidade_prevista'
+  | 'quantidade_executada'
+  | 'servico_unidade'
+  | 'obs'
 >
 
 /** A posição gravada de uma tarefa na fila da equipe. */
@@ -194,8 +199,12 @@ export function oQueDaTarefa(t: TarefaDaFila): string {
   return d.servico_nome ?? ([d.elemento, d.acao].filter(Boolean).join(' – ') || 'Sem serviço')
 }
 
-/** Onde: o local, o km e os lados ("BR-060 · km 252,7 · Norte"). */
-export function ondeDaTarefa(t: TarefaDaFila): string {
+/** Onde, em partes: o local, o km ("km 393,6 → 385") e os lados. */
+export function partesDoOnde(t: TarefaDaFila): {
+  local: string | null
+  km: string | null
+  lado: string | null
+} {
   if (t.tipo === 'programacao') {
     const i = t.trecho
     const km =
@@ -204,16 +213,20 @@ export function ondeDaTarefa(t: TarefaDaFila): string {
         : i.km_final == null || i.km_final === i.km_inicial
           ? `km ${fmtKm(i.km_inicial)}`
           : `km ${fmtKm(i.km_inicial)} → ${fmtKm(i.km_final)}`
-    return [i.trecho_nome, km, i.lados_texto].filter(Boolean).join(' · ')
+    return { local: i.trecho_nome || null, km, lado: i.lados_texto || null }
   }
   const d = t.demanda
-  return [
-    d.trecho_nome ?? d.local_texto,
-    d.km_texto ? `km ${d.km_texto}` : null,
-    d.lado_rotulo ?? d.lado_texto
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  return {
+    local: d.trecho_nome ?? d.local_texto ?? null,
+    km: d.km_texto ? `km ${d.km_texto}` : null,
+    lado: d.lado_rotulo ?? d.lado_texto ?? null
+  }
+}
+
+/** Onde: o local, o km e os lados ("BR-060 · km 252,7 · Norte"). */
+export function ondeDaTarefa(t: TarefaDaFila): string {
+  const o = partesDoOnde(t)
+  return [o.local, o.km, o.lado].filter(Boolean).join(' · ')
 }
 
 export type TomPrazo = 'normal' | 'atencao' | 'vencido'

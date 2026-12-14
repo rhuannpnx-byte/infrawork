@@ -21,7 +21,7 @@ export interface DadosFila {
 }
 
 const CAMPOS_DEMANDA =
-  'id, equipe_id, situacao, tipo_nome, numero, ordem, prazo_efetivo, servico_nome, elemento, acao, trecho_nome, local_texto, km_texto, lado_rotulo, lado_texto'
+  'id, equipe_id, situacao, tipo_nome, numero, ordem, prazo_efetivo, servico_nome, elemento, acao, detalhe, trecho_nome, local_texto, km_texto, lado_rotulo, lado_texto'
 
 export function useDadosFila(
   obraId: string | null | undefined,
