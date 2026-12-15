@@ -180,6 +180,8 @@ No [[Novo preço]] de uma mão de obra com preço por hora ou por mês, escolha 
 | Valor por hora | custo mensal ÷ (horas normais + horas extras) |
 
 Por exemplo: salário de R$ 2.800,00, 220 horas normais, 20 horas a 50%, 8 horas a 100% e encargos de 85% dão custo mensal de R$ 6.263,09 e valor por hora de R$ 25,2544 (248 horas pagas no mês). O preço gravado é o valor por hora; se a unidade do recurso for mês, é o custo mensal. A conta fica no histórico de preços, na coluna **Origem**, e o próximo preço já abre com ela preenchida, para ajustar só o que mudou. Para digitar o preço pronto, escolha **Digitar o valor**.
+
+Para atualizar muitas mãos de obra de uma vez, a planilha de importação de recursos tem as mesmas colunas: salário, horas normais, horas extras a 50% e a 100% e encargos. Veja o capítulo *Modelos de planilha*.
 :::nota
 Mudar o preço de um recurso muda o custo de todas as composições que o usam e o total dos custos indiretos em composição mês a mês que o têm como insumo.
 :::
@@ -330,7 +332,7 @@ Um **aditivo** muda a planilha de venda do contrato: altera quantidades, exclui 
 2. Monte o aditivo com os botões:
    - [[Alterar quantidade]]: escolha a receita e digite a nova quantidade;
    - [[Excluir item]]: escolha a receita a retirar;
-   - [[Incluir item novo]]: informe código, descrição, unidade, quantidade, preço e, se quiser, o serviço.
+   - [[Incluir item novo]]: informe código, descrição, unidade, quantidade, preço e, se quiser, o **Código do órgão** (SICRO, SINAPI) e o serviço. Ao aplicar o aditivo, o item entra na planilha orçamentária com esse código.
 3. Confira a tabela e o total **Variação da venda com o aditivo**.
 4. Clique em [[Aplicar aditivo]].
 

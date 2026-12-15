@@ -108,6 +108,13 @@ Arquivo **modelo-recursos.xlsx**, aba **Recursos**.
 | Observação | Fonte da cotação, fornecedor. |
 | Operador (código) | Só em Equipamento, opcional: o código da mão de obra que opera o equipamento. A mão de obra pode estar numa linha abaixo, na mesma planilha. |
 | Operadores por equipamento | Quantos operadores vão por máquina, de mais de 0 a 99. Em branco, 1. |
+| Salário (R$/mês) | Só em Mão de obra com unidade h ou mês, opcional: com o salário, o preço é calculado como em **Calcular pelo salário** e substitui o **Preço unitário**. |
+| Horas normais por mês | Em branco, 220. |
+| Horas extras a 50% por mês | Em branco, 0. |
+| Horas extras a 100% por mês | Em branco, 0. |
+| Encargos (%) | Obrigatório quando há salário. Ex.: 85 para 85%. |
+
+Com o salário preenchido, a prévia mostra o preço calculado e, na coluna **Pelo salário**, o salário e os encargos usados. Se a linha também tiver um **Preço unitário** diferente, ela avisa que ele foi trocado pelo calculado. A conta fica no histórico de preços do recurso, como quando o preço é calculado pela tela. Salário numa linha que não é mão de obra, ou com unidade diferente de hora e mês, é recusado.
 
 Opções: **Atualizar nome, unidade e código dos recursos que já existem** e **O preço informado vira o preço vigente**. O preço anterior fica no histórico do recurso.
 
