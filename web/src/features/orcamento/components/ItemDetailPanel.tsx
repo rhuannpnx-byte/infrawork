@@ -10,6 +10,7 @@ import { Campo } from '@/components/ui/campo'
 import { Segmentado } from '@/components/ui/segmentado'
 import { Carregando, ErroConsulta } from '@/components/ui/estado'
 import { fmtBRL, fmtBRL4, fmtPct2, fmtQtd, parseBR } from '@/lib/money'
+import { margemComTaxas } from '@/lib/orcamento/taxas'
 import { contar } from '@/lib/rotulos'
 import { formatNumber } from '@/lib/format'
 import {
@@ -369,10 +370,13 @@ function GeralTab({
   const vendaTotal = Number(item.venda_total_calc ?? 0)
   // mesma conta do banco: desconta a taxa vigente cadastrada em Taxas
   const { data: lucrObra } = useLucratividade(previa ? obraId : null)
-  const aliquota = lucrObra?.aliquota_total_perc ?? 0
+  const aliquotas = {
+    venda: lucrObra?.aliquota_total_perc ?? 0,
+    custo: lucrObra?.aliquota_custo_perc ?? 0
+  }
   const lucroExib = previa
     ? vendaTotal > 0 && custoTotalExib > 0
-      ? (vendaTotal - custoTotalExib - vendaTotal * aliquota) / vendaTotal
+      ? margemComTaxas(vendaTotal, custoTotalExib, aliquotas)
       : null
     : item.lucratividade_perc_calc
 

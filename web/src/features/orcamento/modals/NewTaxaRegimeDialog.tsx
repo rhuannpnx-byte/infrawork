@@ -1,4 +1,5 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -11,10 +12,20 @@ import {
 } from '@/components/ui/dialog'
 import { Campo } from '@/components/ui/campo'
 import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/ui/IconButton'
 import { useCreateTaxa, useUpdateTaxa } from '../hooks/taxas'
 import type { TaxaRegime } from '@/types/orcamento'
-import { fmtPct2, parseBR } from '@/lib/money'
+import { parseBR } from '@/lib/money'
+import { numeroParaCampo } from '@/lib/mascara/numero'
+import {
+  componentesDaTaxa,
+  descreverAliquotas,
+  somarComponentes,
+  type BaseTaxa,
+  type ComponenteTaxa
+} from '@/lib/orcamento/taxas'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
 
 interface Props {
@@ -25,76 +36,90 @@ interface Props {
   taxa?: TaxaRegime | null
 }
 
-type CampoKey =
-  'iss_perc' | 'pis_perc' | 'cofins_perc' | 'csll_perc' | 'irpj_perc' | 'cprb_perc' | 'outros_perc'
-
-interface CampoPerc {
-  key: CampoKey
-  label: string
-  hint?: string
+/** Uma linha do formulário: o percentual fica como texto do campo (em %, "5,08"). */
+interface Linha {
+  chave: number
+  nome: string
+  perc: string
+  base: BaseTaxa
 }
 
-/**
- * Defaults baseados em regime padrão de construção civil em obra de
- * governo (Lucro Real com desoneração). Strings já em BR (vírgula decimal).
- */
-const DEFAULTS: Record<CampoKey, string> = {
-  iss_perc: '5',
-  pis_perc: '0,65',
-  cofins_perc: '3',
-  csll_perc: '1,08',
-  irpj_perc: '1,2',
-  cprb_perc: '4,5',
-  outros_perc: '0'
-}
+const MAX_COMPONENTES = 30
 
-const CAMPOS: CampoPerc[] = [
-  { key: 'iss_perc', label: 'ISS', hint: 'Varia de 2% a 5% conforme o município.' },
-  { key: 'pis_perc', label: 'PIS' },
-  { key: 'cofins_perc', label: 'COFINS' },
-  { key: 'csll_perc', label: 'CSLL', hint: 'Lucro presumido da construção.' },
-  { key: 'irpj_perc', label: 'IRPJ', hint: 'Lucro presumido da construção.' },
-  { key: 'cprb_perc', label: 'CPRB', hint: 'Desoneração da folha.' },
-  { key: 'outros_perc', label: 'Outros', hint: 'Demais taxas sobre a receita.' }
+/** Chave de cada linha na lista (só precisa ser única enquanto o diálogo vive). */
+let proximaChave = 0
+const nova = (l: Omit<Linha, 'chave'>): Linha => ({ ...l, chave: proximaChave++ })
+
+/** Ponto de partida de uma taxa nova: impostos usuais de obra pública, todos sobre a venda. */
+const PADRAO: Array<Omit<Linha, 'chave'>> = [
+  { nome: 'ISS', perc: '5', base: 'venda' },
+  { nome: 'PIS', perc: '0,65', base: 'venda' },
+  { nome: 'COFINS', perc: '3', base: 'venda' },
+  { nome: 'CSLL', perc: '1,08', base: 'venda' },
+  { nome: 'IRPJ', perc: '1,2', base: 'venda' },
+  { nome: 'CPRB', perc: '4,5', base: 'venda' }
 ]
 
-/**
- * Lê uma string em formato BR ("5,08" ou "5.08" ou "5") e devolve o número
- * como percentual (5,08 = 5.08, NÃO 0.0508). Aceita até 2 casas decimais —
- * casas extras são truncadas via Math.round(× 100) / 100.
- */
-function parsePerc(s: string): number {
+/** Texto do campo (em %) para a fração gravada, com 4 casas (2 do percentual). */
+function fracaoDoCampo(s: string): number {
   if (!s || s.trim() === '') return 0
   const n = parseBR(s).toNumber()
-  if (!Number.isFinite(n)) return 0
-  return Math.round(n * 100) / 100
+  return Number.isFinite(n) ? Math.round(n * 100) / 10000 : 0
 }
 
-/** Fração gravada (0,0508) no formato do campo em % ("5,08"). */
-const percDoBanco = (v: number | null | undefined): string =>
-  String(Math.round(Number(v ?? 0) * 10000) / 100).replace('.', ',')
+const paraComponentes = (linhas: readonly Linha[]): ComponenteTaxa[] =>
+  linhas.map((l) => ({ nome: l.nome.trim(), perc: fracaoDoCampo(l.perc), base: l.base }))
+
+interface ErroLinha {
+  campo: 'nome' | 'perc'
+  msg: string
+}
+
+/** O erro de cada linha (nome vazio, longo ou repetido na mesma base; percentual acima de 100%). */
+function errosDasLinhas(linhas: readonly Linha[]): Array<ErroLinha | null> {
+  const vistos = new Map<string, number>()
+  return linhas.map((l, i) => {
+    const nome = l.nome.trim()
+    if (!nome) return { campo: 'nome', msg: 'Informe o nome do componente.' }
+    if (nome.length > 60) return { campo: 'nome', msg: 'Use até 60 caracteres.' }
+    const chave = `${nome.toLocaleLowerCase('pt-BR')}|${l.base}`
+    const antes = vistos.get(chave)
+    if (antes !== undefined)
+      return {
+        campo: 'nome',
+        msg: `Repete o componente ${antes + 1} sobre ${l.base === 'venda' ? 'a venda' : 'o custo'}.`
+      }
+    vistos.set(chave, i)
+    if (fracaoDoCampo(l.perc) > 1) return { campo: 'perc', msg: 'No máximo 100%.' }
+    return null
+  })
+}
 
 export function NewTaxaRegimeDialog({ open, onOpenChange, obraId, taxa }: Props): ReactNode {
   const create = useCreateTaxa()
   const update = useUpdateTaxa()
   const editando = !!taxa
   const salvando = create.isPending || update.isPending
+
   const nomeInicial = taxa?.nome ?? 'Padrão'
-  const percsIniciais = (): Record<CampoKey, string> =>
+  const linhasIniciais = (): Linha[] =>
     taxa
-      ? (Object.fromEntries(CAMPOS.map((c) => [c.key, percDoBanco(taxa[c.key])])) as Record<
-          CampoKey,
-          string
-        >)
-      : { ...DEFAULTS }
+      ? componentesDaTaxa(taxa).map((c) =>
+          nova({ nome: c.nome, perc: numeroParaCampo(c.perc * 100, 2), base: c.base })
+        )
+      : PADRAO.map(nova)
   const [nome, setNome] = useState(nomeInicial)
-  const [percs, setPercs] = useState<Record<CampoKey, string>>(percsIniciais)
+  const [linhas, setLinhas] = useState<Linha[]>(linhasIniciais)
+  const [inicial, setInicial] = useState(() => JSON.stringify(paraComponentes(linhas)))
   const [error, setError] = useState<string | null>(null)
   const [tentou, setTentou] = useState(false)
+  const listaRef = useRef<HTMLDivElement>(null)
 
   const reset = (): void => {
+    const l = linhasIniciais()
     setNome(nomeInicial)
-    setPercs(percsIniciais())
+    setLinhas(l)
+    setInicial(JSON.stringify(paraComponentes(l)))
     setError(null)
     setTentou(false)
   }
@@ -104,34 +129,40 @@ export function NewTaxaRegimeDialog({ open, onOpenChange, obraId, taxa }: Props)
     onOpenChange(o)
   }
 
+  const componentes = useMemo(() => paraComponentes(linhas), [linhas])
+  const totais = somarComponentes(componentes)
+  const erros = useMemo(() => errosDasLinhas(linhas), [linhas])
   const erroNome = nome.trim().length < 2 ? 'Informe o nome do conjunto de taxas.' : undefined
+  const sujo = nome !== nomeInicial || JSON.stringify(componentes) !== inicial
 
-  // Total como fração (0..1) — soma dos campos / 100
-  const total = CAMPOS.reduce((acc, c) => acc + parsePerc(percs[c.key]) / 100, 0)
+  const mudarLinha = (chave: number, mudanca: Partial<Omit<Linha, 'chave'>>): void =>
+    setLinhas((ls) => ls.map((l) => (l.chave === chave ? { ...l, ...mudanca } : l)))
+
+  const incluir = (): void => {
+    setLinhas((ls) => [...ls, nova({ nome: '', perc: '', base: 'venda' })])
+    requestAnimationFrame(() => {
+      const nomes = listaRef.current?.querySelectorAll<HTMLInputElement>('[data-nome-componente]')
+      nomes?.[nomes.length - 1]?.focus()
+    })
+  }
+
+  const remover = (chave: number): void => setLinhas((ls) => ls.filter((l) => l.chave !== chave))
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault()
     setError(null)
-    if (erroNome) {
+    if (erroNome || erros.some(Boolean)) {
       setTentou(true)
       const form = e.currentTarget
       requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
       return
     }
     try {
-      const valores = {
-        nome: nome.trim(),
-        iss_perc: parsePerc(percs.iss_perc) / 100,
-        pis_perc: parsePerc(percs.pis_perc) / 100,
-        cofins_perc: parsePerc(percs.cofins_perc) / 100,
-        csll_perc: parsePerc(percs.csll_perc) / 100,
-        irpj_perc: parsePerc(percs.irpj_perc) / 100,
-        cprb_perc: parsePerc(percs.cprb_perc) / 100,
-        outros_perc: parsePerc(percs.outros_perc) / 100
-      }
-      if (taxa) await update.mutateAsync({ id: taxa.id, ...valores })
-      else await create.mutateAsync({ obra_id: obraId, ...valores })
-      toast.success(`Taxa "${nome}" ${editando ? 'atualizada' : 'criada'} (${fmtPct2(total)}).`)
+      if (taxa) await update.mutateAsync({ id: taxa.id, nome, componentes })
+      else await create.mutateAsync({ obra_id: obraId, nome, componentes })
+      toast.success(
+        `Taxa "${nome.trim()}" ${editando ? 'atualizada' : 'criada'} (${descreverAliquotas(totais)}).`
+      )
       reset()
       onOpenChange(false)
     } catch (err) {
@@ -141,29 +172,23 @@ export function NewTaxaRegimeDialog({ open, onOpenChange, obraId, taxa }: Props)
     }
   }
 
-  /**
-   * Sanitiza o input mantendo só dígitos + um único separador (vírgula ou
-   * ponto, normalizado pra vírgula) e até 2 casas decimais. Permite
-   * estados intermediários como "5," ou "5,0".
-   */
-  const setPerc = (key: CampoKey, raw: string): void => {
-    let s = raw.replace(/[^\d.,]/g, '').replace(/\./g, ',')
-    // Mantém só a primeira vírgula
-    const i = s.indexOf(',')
-    if (i >= 0) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/,/g, '')
-    // Limita a 2 casas decimais
-    if (i >= 0 && s.length - i - 1 > 2) s = s.slice(0, i + 3)
-    setPercs((p) => ({ ...p, [key]: s }))
-  }
+  const noLimite = linhas.length >= MAX_COMPONENTES
 
   return (
-    <Dialog open={open} onOpenChange={aoMudar} size="lg" disableDismiss={salvando}>
+    <Dialog
+      open={open}
+      onOpenChange={aoMudar}
+      size="lg"
+      disableDismiss={salvando}
+      sujo={sujo}
+      rotuloSujo="a taxa"
+    >
       <form onSubmit={onSubmit} noValidate>
         <DialogHeader>
           <DialogTitle>{editando ? 'Editar taxa' : 'Nova taxa'}</DialogTitle>
           <DialogDescription>
-            Conjunto de impostos sobre a receita. O total é descontado da venda no cálculo do lucro:
-            lucro = venda − custo − venda × total.
+            Cada componente incide sobre a venda (impostos como ISS, PIS e COFINS) ou sobre o custo
+            (administração central, por exemplo). Lucro = venda − custo − taxas.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
@@ -175,31 +200,119 @@ export function NewTaxaRegimeDialog({ open, onOpenChange, obraId, taxa }: Props)
               onChange={(e) => setNome(e.target.value)}
               autoComplete="off"
               data-foco-inicial=""
-              placeholder="Ex.: Padrão, Lucro real 2026"
+              placeholder="Ex.: Padrão, Lucro presumido 2027"
             />
           </Campo>
 
-          <div className="grid grid-cols-2 gap-3">
-            {CAMPOS.map((c) => (
-              <Campo key={c.key} rotulo={`${c.label} (%)`} dica={c.hint}>
-                <Input
-                  mascara="decimal"
-                  casas={2}
-                  value={percs[c.key]}
-                  onChange={(e) => setPerc(c.key, e.target.value)}
-                  autoComplete="off"
-                  placeholder="0,00"
-                  className="tabular text-right"
-                />
-              </Campo>
-            ))}
-          </div>
+          <fieldset className="space-y-1.5">
+            <legend className="mb-1.5 text-sm font-medium text-text">Componentes</legend>
+            <div
+              className="grid grid-cols-[minmax(0,1fr)_6.5rem_8rem_2rem] gap-x-2 px-0.5 text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim"
+              aria-hidden
+            >
+              <span>Componente</span>
+              <span className="text-right">%</span>
+              <span>Incide sobre</span>
+              <span />
+            </div>
+            <div ref={listaRef} className="space-y-1.5">
+              {linhas.map((l, i) => {
+                const erro = tentou ? erros[i] : null
+                const idErro = `taxa-componente-erro-${l.chave}`
+                const rotulo = l.nome.trim() || `componente ${i + 1}`
+                return (
+                  <div key={l.chave}>
+                    <div className="grid grid-cols-[minmax(0,1fr)_6.5rem_8rem_2rem] items-center gap-x-2">
+                      <Input
+                        value={l.nome}
+                        onChange={(e) => mudarLinha(l.chave, { nome: e.target.value })}
+                        autoComplete="off"
+                        placeholder="Ex.: ISS"
+                        maxLength={60}
+                        data-nome-componente=""
+                        aria-label={`Nome do componente ${i + 1}`}
+                        aria-invalid={erro?.campo === 'nome' ? true : undefined}
+                        aria-describedby={erro?.campo === 'nome' ? idErro : undefined}
+                      />
+                      <Input
+                        mascara="decimal"
+                        casas={2}
+                        casasMin={2}
+                        value={l.perc}
+                        onChange={(e) => mudarLinha(l.chave, { perc: e.target.value })}
+                        autoComplete="off"
+                        placeholder="0,00"
+                        className="tabular text-right"
+                        aria-label={`Percentual de ${rotulo}`}
+                        aria-invalid={erro?.campo === 'perc' ? true : undefined}
+                        aria-describedby={erro?.campo === 'perc' ? idErro : undefined}
+                      />
+                      <Select
+                        value={l.base}
+                        onChange={(e) => mudarLinha(l.chave, { base: e.target.value as BaseTaxa })}
+                        aria-label={`Base de ${rotulo}`}
+                      >
+                        <option value="venda">Venda</option>
+                        <option value="custo">Custo</option>
+                      </Select>
+                      <IconButton
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => remover(l.chave)}
+                        aria-label={`Remover ${rotulo}`}
+                        title="Remover"
+                      >
+                        <Trash2 size={12} aria-hidden />
+                      </IconButton>
+                    </div>
+                    {erro ? (
+                      <p id={idErro} className="mt-0.5 text-xs text-danger">
+                        {erro.msg}
+                      </p>
+                    ) : null}
+                  </div>
+                )
+              })}
+              {linhas.length === 0 ? (
+                <p className="text-sm text-text-muted">
+                  Sem componentes, a taxa não desconta nada do lucro.
+                </p>
+              ) : null}
+            </div>
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={incluir}
+                disabled={noLimite}
+                title={noLimite ? `No máximo ${MAX_COMPONENTES} componentes.` : undefined}
+              >
+                <Plus size={12} aria-hidden /> Componente
+              </Button>
+              {noLimite ? (
+                <span className="ml-2 text-xs text-text-muted">
+                  No máximo {MAX_COMPONENTES} componentes.
+                </span>
+              ) : null}
+            </div>
+          </fieldset>
 
-          <div className="flex items-baseline justify-between border-t border-border pt-2">
+          <div
+            className="flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-2"
+            aria-live="polite"
+          >
             <span className="text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim">
-              Total descontado da receita
+              Total descontado
             </span>
-            <span className="tabular text-md font-semibold text-text">{fmtPct2(total)}</span>
+            <span className="tabular text-sm text-text">
+              Sobre a venda <strong className="font-semibold">{pct(totais.venda)}</strong>
+              <span className="mx-1.5 text-text-dim" aria-hidden>
+                ·
+              </span>
+              Sobre o custo <strong className="font-semibold">{pct(totais.custo)}</strong>
+            </span>
           </div>
         </DialogBody>
         <DialogFooter>
@@ -219,3 +332,6 @@ export function NewTaxaRegimeDialog({ open, onOpenChange, obraId, taxa }: Props)
     </Dialog>
   )
 }
+
+const pct = (f: number): string =>
+  `${(f * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`

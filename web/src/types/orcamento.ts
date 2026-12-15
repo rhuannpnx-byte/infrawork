@@ -87,17 +87,21 @@ export interface ServicoCpuLink {
 }
 
 /**
- * Conjunto de taxas (impostos sobre receita) aplicado como deflator no
- * cálculo de lucro. Antes chamado "Encargos Sociais"; mantém o nome de
- * tabela `encargos_sociais_regime` por compatibilidade de FKs.
+ * Conjunto de taxas descontado no cálculo do lucro. Antes chamado "Encargos Sociais"; mantém o nome de tabela
+ * `encargos_sociais_regime` por compatibilidade de FKs.
  *
- * total_perc_calc é a soma de iss + pis + cofins + csll + irpj + cprb + outros.
- * Lucro = Venda - Custo - Venda × total_perc_calc.
+ * Os componentes são livres, cada um sobre a venda ou sobre o custo (0119). total_perc_calc soma os de venda e
+ * total_custo_perc_calc os de custo. Lucro = Venda − Custo − (Venda × total_perc_calc + Custo ×
+ * total_custo_perc_calc), a conta de `lib/orcamento/taxas` e de `public.taxas_valor`.
  */
 export interface TaxaRegime {
   id: string
   obra_id: string
   nome: string
+  /** Componentes livres [{nome, perc (fração), base: venda|custo}] (0119); as colunas *_perc são da versão antiga. */
+  componentes: { nome: string; perc: number; base: 'venda' | 'custo' }[] | null
+  /** Soma dos componentes sobre o custo (fração). */
+  total_custo_perc_calc: number
   iss_perc: number
   pis_perc: number
   cofins_perc: number
@@ -339,7 +343,11 @@ export interface LucratividadeResumo {
   /** Indireto lançado no catálogo sem ligação com a planilha: só informativo, não entra no custo nem no lucro. */
   custo_indireto_standalone: number
   custo_indireto_vinculado: number
+  /** Alíquota da taxa vigente sobre a venda (fração). */
   aliquota_total_perc: number
+  /** Alíquota da taxa vigente sobre o custo (fração). */
+  aliquota_custo_perc: number
+  /** Taxas: venda × alíquota sobre a venda + custo × alíquota sobre o custo. */
   impostos: number
   lucro_liquido: number
   margem_perc: number | null

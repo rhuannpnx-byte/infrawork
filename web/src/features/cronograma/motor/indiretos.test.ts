@@ -91,6 +91,28 @@ describe('indireto em parcelas', () => {
     expect(desmob.dias_uteis).toBe(5)
   })
 
+  it('taxas da parcela: faturamento × parte da venda + custo da janela × parte do custo', () => {
+    const cfg = {
+      distribuicao: 'parcela' as const,
+      parcela_percentual: 0.5,
+      parcela_ancora: 'inicio' as const,
+      parcela_dias: 10,
+      aplica_taxas: true,
+      taxa_percentual: 0.1
+    }
+    const comCusto = (taxaCusto: number): PlanoEntrada => {
+      const p = plano([indireta('m', { ...cfg, taxa_custo_percentual: taxaCusto })])
+      p.tarefas[0] = { ...p.tarefas[0], custo_unitario_item: 800 } as TarefaEntrada
+      return p
+    }
+    const [so] = calcularIndiretos(comCusto(0), diretas, cal)
+    const [ambas] = calcularIndiretos(comCusto(0.05), diretas, cal)
+    // fração do tempo da direta dentro da parcela, tirada do faturamento (1000 de venda na direta)
+    const frac = (so.custo_taxas / 0.1 - 60_000) / 1000
+    expect(frac).toBeGreaterThan(0)
+    expect(ambas.custo_taxas).toBeCloseTo(so.custo_taxas + (800 * frac + 50_000) * 0.05, 1)
+  })
+
   it('custo e receita são o percentual do valor total orçado do item', () => {
     expect([mob.custo_total, mob.receita_total]).toEqual([50_000, 60_000])
     expect([desmob.custo_total, desmob.receita_total]).toEqual([50_000, 60_000])
@@ -355,6 +377,18 @@ describe('indireto mês a mês (analítico)', () => {
     expect(r.custo_taxas).toBeCloseTo((1000 * fracBarra + 120_000) * 0.1, 1)
   })
 
+  it('regime com parte sobre o custo: cobra também o custo das diretas na barra + o do indireto', () => {
+    const [r] = calcularIndiretos(
+      planoA([
+        analitica({ aplica_taxas: true, taxa_percentual: 0.1, taxa_custo_percentual: 0.04 })
+      ]),
+      diretasA,
+      cal
+    )
+    // a direta d1 não tem custo unitário: a parte sobre o custo vem só do custo do próprio indireto
+    expect(r.custo_taxas).toBeCloseTo((1000 * fracBarra + 120_000) * 0.1 + r.custo_total * 0.04, 1)
+  })
+
   it('grade vazia: sem barra, custo zero e aviso', () => {
     const [r] = calcularIndiretos(planoA([analitica({}, { meses: 3, insumos: [] })]), diretasA, cal)
     expect([r.custo_total, r.receita_total, r.periodos, r.fim - r.inicio]).toEqual([0, 0, 0, 0])
@@ -420,7 +454,10 @@ describe('indireto mês a mês (analítico)', () => {
     }
     const e = {
       plano: { inicio: '2026-10-15', is_baseline: true },
-      tarefas: [{ id: 'd1', tipo_no: 'tarefa', quantidade: 1, venda_unitaria: 1000 }, analitica({}, g)]
+      tarefas: [
+        { id: 'd1', tipo_no: 'tarefa', quantidade: 1, venda_unitaria: 1000 },
+        analitica({}, g)
+      ]
     } as PlanoEntrada
     const fimPlan = seg('2027-04-14T15:00:00')
     const fimPrev = seg('2027-05-06T15:00:00')

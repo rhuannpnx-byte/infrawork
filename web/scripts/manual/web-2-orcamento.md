@@ -136,7 +136,7 @@ A página **Lucratividade** mostra o resultado previsto da obra: **Venda total**
 
 ![Resultado previsto por etapa](lucratividade.jpg)
 
-O lucro líquido é a venda menos o custo dos serviços da planilha e menos os impostos da taxa em vigor; é o mesmo resultado do rodapé da planilha orçamentária. O **Custo indireto** é só o indireto ligado a um serviço da planilha: o lançado em **Orçamento › Indireto** sem essa ligação não entra no resultado, e o cartão avisa quanto ficou de fora.
+O lucro líquido é a venda menos o custo dos serviços da planilha e menos as taxas da taxa em vigor (a parte sobre a venda e a parte sobre o custo); é o mesmo resultado do rodapé da planilha orçamentária. O **Custo indireto** é só o indireto ligado a um serviço da planilha: o lançado em **Orçamento › Indireto** sem essa ligação não entra no resultado, e o cartão avisa quanto ficou de fora.
 
 ## Recursos
 
@@ -283,15 +283,23 @@ Quando o serviço da planilha tem o custo vindo de um indireto em composição m
 
 ## Taxas
 
-Em **Orçamento › Taxas** ficam os impostos sobre a receita: ISS, PIS, COFINS, CSLL, IRPJ, CPRB e outros.
+Em **Orçamento › Taxas** fica o que é descontado do lucro além do custo. A taxa é uma lista de componentes, e cada componente tem nome, percentual e a base sobre a qual incide:
 
-![Taxas da obra](taxas.jpg)
+- **Venda:** os impostos sobre o faturamento, como ISS, PIS, COFINS, CSLL, IRPJ e CPRB;
+- **Custo:** o que se cobra sobre o custo da planilha, como a administração central.
 
-1. Clique em [[Nova taxa]].
-2. Confira os percentuais sugeridos e ajuste-os aos da sua empresa. O **Total descontado da receita** aparece abaixo.
-3. Clique em [[Criar taxa]].
+O desconto é a venda × o total dos componentes sobre a venda, mais o custo × o total dos componentes sobre o custo. Com uma taxa de 10% sobre a venda e 4% sobre o custo, numa obra com venda de R$ 1.000.000,00 e custo de R$ 700.000,00, as taxas somam R$ 128.000,00 e o lucro fica em R$ 172.000,00.
 
-Vale uma única taxa por vez, a que estiver **Ativa**. Para corrigir o nome ou os percentuais de uma taxa, clique no lápis da linha, altere e clique em [[Salvar alterações]]. O outro botão da linha desativa ou reativa a taxa. Sem taxa ativa, a planilha avisa que o lucro está sem os impostos. A página de taxas não aparece para o apoio.
+![Taxa com componentes sobre a venda e sobre o custo](taxas.jpg)
+
+1. Clique em [[Nova taxa]]. A lista já vem com os impostos usuais de obra pública, todos sobre a venda.
+2. Ajuste os percentuais aos da sua empresa. Para incluir um componente, clique em [[Componente]]; para tirar, clique na lixeira da linha. Em **Incide sobre**, escolha **Venda** ou **Custo**.
+3. Confira o **Total descontado**, com a parte sobre a venda e a parte sobre o custo.
+4. Clique em [[Criar taxa]].
+
+O mesmo nome não pode aparecer duas vezes sobre a mesma base, e nenhum componente passa de 100%; o erro aparece na linha. A tabela mostra os componentes de cada taxa e os totais **Sobre a venda** e **Sobre o custo**.
+
+Vale uma única taxa por vez, a que estiver **Ativa**; se houver mais de uma ativa, vale a criada por último. Para corrigir o nome ou os componentes de uma taxa, clique no lápis da linha, altere e clique em [[Salvar alterações]]. O outro botão da linha desativa ou reativa a taxa. Sem taxa ativa, a planilha avisa que o lucro está sem as taxas. A página de taxas não aparece para o apoio.
 
 ## Aditivos
 

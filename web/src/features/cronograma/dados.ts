@@ -8,6 +8,7 @@
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
 import { hojeLocalISO } from '@/lib/format/local-date'
+import type { AliquotasTaxa } from '@/lib/orcamento/taxas'
 import type { ControleEntrada } from './motor/controle'
 import { fetchTemplateAtual } from '@/features/planejamento/hooks/trechos'
 import type {
@@ -333,13 +334,20 @@ export async function carregarPlanoEntrada(planejamentoId: string): Promise<Plan
         .filter((x): x is string => typeof x === 'string')
     )
   ]
-  const taxaPct = new Map<string, number>()
+  const taxaPct = new Map<string, AliquotasTaxa>()
   if (regimes.length) {
     const rs = await todos(() =>
-      c.from('encargos_sociais_regime').select('id, total_perc_calc').in('id', regimes).order('id')
+      c
+        .from('encargos_sociais_regime')
+        .select('id, total_perc_calc, total_custo_perc_calc')
+        .in('id', regimes)
+        .order('id')
     )
     for (const r of rs as Record<string, unknown>[])
-      taxaPct.set(r.id as string, n(r.total_perc_calc))
+      taxaPct.set(r.id as string, {
+        venda: n(r.total_perc_calc),
+        custo: n(r.total_custo_perc_calc)
+      })
   }
 
   const nomesEquipe = (nomeadas as Record<string, unknown>[]).filter((q) => q.is_sistema !== true)
@@ -363,7 +371,11 @@ export async function carregarPlanoEntrada(planejamentoId: string): Promise<Plan
             aplica_taxas: cfg.aplica_taxas === true,
             taxa_percentual:
               typeof cfg.taxa_regime_id === 'string'
-                ? (taxaPct.get(cfg.taxa_regime_id) ?? null)
+                ? (taxaPct.get(cfg.taxa_regime_id)?.venda ?? null)
+                : null,
+            taxa_custo_percentual:
+              typeof cfg.taxa_regime_id === 'string'
+                ? (taxaPct.get(cfg.taxa_regime_id)?.custo ?? null)
                 : null,
             taxa_regime_id: typeof cfg.taxa_regime_id === 'string' ? cfg.taxa_regime_id : null,
             distribuicao:

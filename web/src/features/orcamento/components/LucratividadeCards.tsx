@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
 import { fmtBRL, fmtPct2 } from '@/lib/money'
+import { descreverAliquotas } from '@/lib/orcamento/taxas'
 import type { LucratividadeResumo } from '@/types/orcamento'
 
 interface Props {
@@ -25,8 +26,10 @@ export function LucratividadeCards({ data }: Props): ReactNode {
             : ''}
         </span>
       </Indicador>
-      <Indicador rotulo="Impostos" valor={fmtBRL(data.impostos)} tamanho="sm">
-        <span>{fmtPct2(data.aliquota_total_perc)} sobre a venda</span>
+      <Indicador rotulo="Taxas" valor={fmtBRL(data.impostos)} tamanho="sm">
+        <span>
+          {descreverAliquotas({ venda: data.aliquota_total_perc, custo: data.aliquota_custo_perc })}
+        </span>
       </Indicador>
       <Indicador
         rotulo="Lucro líquido"

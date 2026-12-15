@@ -12,6 +12,8 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { useTaxas } from '@/features/orcamento/hooks/taxas'
 import { cn } from '@/lib/utils'
+import { aliquotasDaTaxa, descreverAliquotas } from '@/lib/orcamento/taxas'
+import type { TaxaRegime } from '@/types/orcamento'
 import { Caixa, Campo, Secao } from './campos'
 import { PARCELAS_PADRAO, type FormIndireto, type ParcelaForm } from './indireto-form'
 
@@ -335,7 +337,7 @@ function Taxas({
   valor: FormIndireto
   set: (p: Partial<FormIndireto>) => void
   ro: boolean
-  regimes: { id: string; nome: string; total_perc_calc: number | string | null }[]
+  regimes: TaxaRegime[]
 }): ReactNode {
   return (
     <Secao titulo="Taxas">
@@ -344,7 +346,7 @@ function Taxas({
         desabilitado={ro}
         onMudar={(v) => set({ aplicaTaxas: v, regimeId: v ? valor.regimeId : '' })}
       >
-        Aplicar taxas (regime) sobre o faturamento como custo
+        Aplicar taxas (regime) sobre o faturamento e o custo da janela como custo
       </Caixa>
       {valor.aplicaTaxas ? (
         <Campo rotulo="Regime de taxas" className="max-w-sm">
@@ -356,7 +358,7 @@ function Taxas({
             <option value="">— escolher —</option>
             {regimes.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.nome} ({(Number(r.total_perc_calc) * 100).toFixed(2).replace('.', ',')} %)
+                {r.nome} ({descreverAliquotas(aliquotasDaTaxa(r))})
               </option>
             ))}
           </Select>

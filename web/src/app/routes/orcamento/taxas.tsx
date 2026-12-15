@@ -17,6 +17,13 @@ import { useTaxas, useToggleAtivoTaxa, useTaxaVigente } from '@/features/orcamen
 import { NewTaxaRegimeDialog } from '@/features/orcamento/modals/NewTaxaRegimeDialog'
 import { fmtBRL, fmtPct2 } from '@/lib/money'
 import { dataBR } from '@/lib/format/local-date'
+import {
+  aliquotasDaTaxa,
+  componentesDaTaxa,
+  descreverAliquotas,
+  lucroComTaxas,
+  valorDasTaxas
+} from '@/lib/orcamento/taxas'
 import type { TaxaRegime } from '@/types/orcamento'
 
 export function TaxasPage(): ReactNode {
@@ -27,16 +34,25 @@ export function TaxasPage(): ReactNode {
   )
 }
 
-const colunaPerc = (
-  chave: keyof TaxaRegime & string,
+const colunaTotal = (
+  chave: 'total_perc_calc' | 'total_custo_perc_calc',
   rotulo: string
 ): ColumnDef<TaxaRegime, unknown> => ({
-  accessorKey: chave,
+  accessorFn: (t) => Number(t[chave] ?? 0),
+  id: chave,
   header: rotulo,
-  cell: (info) => <span className="text-text-muted">{fmtPct2(info.getValue() as number)}</span>,
+  cell: (info) => (
+    <span className="font-semibold text-text">{fmtPct2(info.getValue() as number)}</span>
+  ),
   meta: { label: rotulo, align: 'right' },
-  size: 80
+  size: 110
 })
+
+/** "ISS 5,00% · PIS 0,65% · Adm. central 4,00% (custo)". */
+const textoComponentes = (t: TaxaRegime): string =>
+  componentesDaTaxa(t)
+    .map((c) => `${c.nome} ${fmtPct2(c.perc)}${c.base === 'custo' ? ' (custo)' : ''}`)
+    .join(' · ') || 'Sem componentes'
 
 function TaxasInner(): ReactNode {
   const scope = useCurrentScope()
@@ -54,9 +70,9 @@ function TaxasInner(): ReactNode {
   // Totais da obra para mostrar o lucro real no rodapé
   const totalRaizVenda = (plan?.tree ?? []).reduce((acc, n) => acc + n.venda_total_calc, 0)
   const totalRaizCusto = (plan?.tree ?? []).reduce((acc, n) => acc + n.custo_total_calc, 0)
-  const taxa = Number(taxaVigente?.total_perc_calc ?? 0)
-  const impostos = totalRaizVenda * taxa
-  const lucro = totalRaizVenda - totalRaizCusto - impostos
+  const aliquotas = aliquotasDaTaxa(taxaVigente)
+  const impostos = valorDasTaxas(totalRaizVenda, totalRaizCusto, aliquotas)
+  const lucro = lucroComTaxas(totalRaizVenda, totalRaizCusto, aliquotas)
   const margemLiquida = totalRaizVenda > 0 ? lucro / totalRaizVenda : null
 
   const columns = useMemo<ColumnDef<TaxaRegime, unknown>[]>(
@@ -67,22 +83,15 @@ function TaxasInner(): ReactNode {
         cell: (info) => <span className="text-text font-medium">{String(info.getValue())}</span>,
         meta: { label: 'Nome' }
       },
-      colunaPerc('iss_perc', 'ISS'),
-      colunaPerc('pis_perc', 'PIS'),
-      colunaPerc('cofins_perc', 'COFINS'),
-      colunaPerc('csll_perc', 'CSLL'),
-      colunaPerc('irpj_perc', 'IRPJ'),
-      colunaPerc('cprb_perc', 'CPRB'),
-      colunaPerc('outros_perc', 'Outros'),
       {
-        accessorKey: 'total_perc_calc',
-        header: 'Total',
-        cell: (info) => (
-          <span className="font-semibold text-text">{fmtPct2(info.getValue() as number)}</span>
-        ),
-        meta: { label: 'Total', align: 'right' },
-        size: 90
+        id: 'componentes',
+        accessorFn: textoComponentes,
+        header: 'Componentes',
+        cell: (info) => <span className="text-text-muted">{String(info.getValue())}</span>,
+        meta: { label: 'Componentes' }
       },
+      colunaTotal('total_perc_calc', 'Sobre a venda'),
+      colunaTotal('total_custo_perc_calc', 'Sobre o custo'),
       {
         accessorKey: 'vigencia_inicio',
         header: 'Vigência',
@@ -156,7 +165,7 @@ function TaxasInner(): ReactNode {
     <div className="flex flex-col h-full">
       <PageHeader
         title="Taxas"
-        subtitle="Impostos sobre a receita, descontados no cálculo do lucro"
+        subtitle="Impostos e encargos sobre a venda ou sobre o custo, descontados no cálculo do lucro"
         actions={botaoNovo}
       />
       {error ? (
@@ -171,8 +180,8 @@ function TaxasInner(): ReactNode {
             title="Nenhuma taxa cadastrada"
             description={
               podeEditar
-                ? 'Cadastre a taxa com os impostos da obra (ISS, PIS, COFINS, CSLL, IRPJ, CPRB e outros) para o lucro sair já descontado.'
-                : 'Esta obra ainda não tem taxa de impostos cadastrada. Sem ela, o lucro aparece sem desconto de impostos.'
+                ? 'Cadastre a taxa com os componentes da obra (ISS, PIS, COFINS sobre a venda; administração central sobre o custo, por exemplo) para o lucro sair já descontado.'
+                : 'Esta obra ainda não tem taxa cadastrada. Sem ela, o lucro aparece sem desconto de impostos.'
             }
             action={botaoNovo}
           />
@@ -189,7 +198,7 @@ function TaxasInner(): ReactNode {
         />
       )}
 
-      {/* Rodapé: aplica a taxa em vigor sobre a venda total da obra para mostrar o lucro real */}
+      {/* Rodapé: aplica a taxa em vigor sobre a venda e o custo da obra para mostrar o lucro real */}
       {taxas.length > 0 ? (
         <FaixaIndicadores
           rotulo="Resultado com a taxa em vigor"
@@ -197,7 +206,7 @@ function TaxasInner(): ReactNode {
         >
           <Indicador
             rotulo="Taxa em vigor"
-            valor={taxaVigente ? fmtPct2(taxa) : '—'}
+            valor={taxaVigente ? descreverAliquotas(aliquotas) : '—'}
             tamanho="sm"
             tom={taxaVigente ? 'neutro' : 'warn'}
           >
@@ -215,7 +224,7 @@ function TaxasInner(): ReactNode {
             tamanho="sm"
             carregando={!plan}
           />
-          <Indicador rotulo="Impostos" valor={fmtBRL(impostos)} tamanho="sm" carregando={!plan} />
+          <Indicador rotulo="Taxas" valor={fmtBRL(impostos)} tamanho="sm" carregando={!plan} />
           <Indicador
             rotulo="Lucro"
             valor={fmtBRL(lucro)}

@@ -214,7 +214,10 @@ function mapaPrecosDiretas(
   return m
 }
 
-/** Taxa efetiva de imposto derivada do planejamento (Σ custo_taxas / Σ receita). */
+/**
+ * Taxa efetiva derivada do planejamento (Σ custo_taxas / Σ receita). As taxas das tarefas de indireto já trazem a
+ * parte sobre a venda e a parte sobre o custo do regime; aqui elas viram uma proporção da receita para projetar.
+ */
 export function taxaEfetivaImposto(tarefas: PlanejamentoTarefaCompleta[]): number {
   let receita = 0
   let taxas = 0

@@ -7,7 +7,8 @@ import { compararCodigo } from '@/lib/ordenar-codigo'
 import { eq, ler } from './banco'
 
 export const REGRA_LUCRO =
-  'Lucro = venda − custo da planilha − impostos. O custo da planilha é o custo dos serviços (agrupadores) e já ' +
+  'Lucro = venda − custo da planilha − taxas, com taxas = venda × % sobre a venda + custo da planilha × % sobre o ' +
+  'custo (da taxa vigente). O custo da planilha é o custo dos serviços (agrupadores) e já ' +
   'inclui o indireto ligado a um serviço (agrupador com indireto_id). O indireto lançado sem ligação com a planilha ' +
   'não entra no custo nem no lucro: não some nem subtraia esse valor, ele só aparece como aviso.'
 

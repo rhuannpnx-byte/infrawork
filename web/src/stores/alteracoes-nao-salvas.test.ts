@@ -26,6 +26,10 @@ describe('alterações não salvas', () => {
     expect(m.juntarRotulos(['a composição'])).toBe('a composição')
     expect(m.juntarRotulos(['a composição', 'o diário'])).toBe('a composição e o diário')
     expect(m.juntarRotulos(['a', 'b', 'c'])).toBe('a, b e c')
+    expect(m.emRotulos(['a composição', 'o diário', 'as permissões'])).toBe(
+      'na composição, no diário e nas permissões'
+    )
+    expect(m.emRotulos(['este formulário'])).toBe('neste formulário')
   })
 
   it('sem nada pendente não pergunta', async () => {
@@ -51,7 +55,7 @@ describe('alterações não salvas', () => {
     confirmar.mockResolvedValueOnce(true)
     expect(await m.podeDescartarTudo()).toBe(true)
     const pergunta = confirmar.mock.calls[0][0] as { description: string }
-    expect(pergunta.description).toContain('a composição e o diário')
+    expect(pergunta.description).toContain('não salvas na composição e no diário')
     expect(m.abaLiberada('aba2')).toBe(true)
   })
 })

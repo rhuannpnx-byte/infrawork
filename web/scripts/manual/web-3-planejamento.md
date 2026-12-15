@@ -260,7 +260,7 @@ Na aba **Manual**, os custos indiretos do orçamento aparecem na lista com o sel
 
 Os dias são contados na janela dos serviços diretos: "primeiros 30" começa no início da primeira tarefa direta, e "últimos 30" termina no fim da última. As parcelas de um item somam no máximo 100%, e o mesmo item não pode ser contínuo e parcelado ao mesmo tempo.
 
-No contínuo, a **Receita** segue a mesma lógica do custo ou o ritmo do faturamento dos serviços diretos. Em qualquer distribuição, a opção **Aplicar taxas (regime) sobre o faturamento como custo** desconta os impostos da taxa escolhida.
+No contínuo, a **Receita** segue a mesma lógica do custo ou o ritmo do faturamento dos serviços diretos. Em qualquer distribuição, a opção **Aplicar taxas (regime) sobre o faturamento e o custo da janela como custo** cobra a taxa escolhida: a parte sobre a venda incide no faturamento da janela da tarefa, e a parte sobre o custo, no custo dos serviços dessa janela somado ao do próprio indireto.
 
 Depois de criada, a tarefa de indireto tem a aba **Indireto** nas propriedades, com os mesmos campos.
 

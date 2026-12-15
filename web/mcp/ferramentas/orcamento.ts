@@ -23,6 +23,8 @@ interface Consolidado {
   custo_indireto_vinculado: number | null
   custo_indireto_standalone: number | null
   aliquota_total_perc: number | null
+  /** 0119: parte da taxa vigente sobre o custo */
+  aliquota_custo_perc: number | null
   impostos: number | null
   lucro_liquido: number | null
   lucratividade_perc: number | null
@@ -459,7 +461,8 @@ export const orcamentoResumo = ferramenta({
     'Resultado da obra, o mesmo da página Lucratividade e do rodapé da planilha orçamentária. Use esta ' +
     'ferramenta para lucro e margem, sem refazer a conta. acao: ler | recalcular (força o recálculo de custos do ' +
     'orçamento). ler devolve: venda; custo_da_planilha (custo dos serviços, já com o indireto ligado a um ' +
-    'serviço), separado em custo_direto e indireto_ligado_a_planilha; impostos (taxa vigente); lucro = venda − ' +
+    'serviço), separado em custo_direto e indireto_ligado_a_planilha; impostos = as taxas da taxa vigente ' +
+    '(venda × aliquota_impostos_perc + custo_da_planilha × aliquota_sobre_custo_perc); lucro = venda − ' +
     'custo_da_planilha − impostos; margem_perc; e indireto_sem_ligacao, o indireto lançado sem ligação com a ' +
     'planilha, que NÃO entra no custo nem no lucro (só aviso: não some nem subtraia).',
   entrada: { acao: z.enum(['ler', 'recalcular']).optional(), obra_id: OBRA },
@@ -483,6 +486,7 @@ export const orcamentoResumo = ferramenta({
       custo_direto: reais(c.custo_direto_real),
       indireto_ligado_a_planilha: reais(c.custo_indireto_vinculado),
       aliquota_impostos_perc: Math.round(Number(c.aliquota_total_perc ?? 0) * 1e6) / 1e4,
+      aliquota_sobre_custo_perc: Math.round(Number(c.aliquota_custo_perc ?? 0) * 1e6) / 1e4,
       impostos: reais(c.impostos),
       lucro: reais(c.lucro_liquido),
       margem_perc:

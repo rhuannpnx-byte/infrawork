@@ -73,7 +73,11 @@ o vínculo e os lançamentos de lá).
 - **Cadeia viva**: o custo de cada serviço do orçamento vem ao vivo da composição; mudar preço de recurso ou
   composição recalcula o orçamento no banco.
 - **Lucro da obra** (o mesmo na página Lucratividade, no rodapé da planilha e no relatório): lucro = venda − custo
-  da planilha − impostos da taxa vigente. O custo da planilha é o custo dos serviços (agrupadores) e já inclui o
+  da planilha − taxas da taxa vigente. A taxa tem componentes livres, cada um sobre a venda (impostos) ou sobre o
+  custo (administração central, por exemplo): taxas = venda × Σ% sobre a venda + custo da planilha × Σ% sobre o
+  custo (ferramenta **taxas**; vale a ativa com a vigência incluindo hoje e o início mais recente). O mesmo regime,
+  escolhido numa tarefa de indireto do cronograma, cobra o faturamento e o custo da janela da tarefa. O custo da
+  planilha é o custo dos serviços (agrupadores) e já inclui o
   indireto ligado a um serviço (agrupador com indireto_id). **Só entra o indireto ligado à planilha**: o item de
   indireto sem ligação é só cadastro, não entra no custo nem no lucro; não some nem subtraia esse valor (nem quando
   ler indireto_item ou a vw_orcamento_consolidado pelo consultar). Para lucro e margem use **orcamento_resumo**

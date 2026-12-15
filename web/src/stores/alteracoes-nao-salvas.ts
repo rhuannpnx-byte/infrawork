@@ -45,12 +45,34 @@ export function juntarRotulos(lista: readonly string[]): string {
   return `${lista.slice(0, -1).join(', ')} e ${lista[lista.length - 1]}`
 }
 
+const CONTRACOES: Record<string, string> = {
+  o: 'no',
+  a: 'na',
+  os: 'nos',
+  as: 'nas',
+  este: 'neste',
+  esta: 'nesta',
+  esse: 'nesse',
+  essa: 'nessa'
+}
+
+/** "em" junto do artigo de cada rótulo: "na composição e no diário", "neste formulário". */
+export function emRotulos(lista: readonly string[]): string {
+  return juntarRotulos(
+    lista.map((r) => {
+      const [art, ...resto] = r.split(' ')
+      const c = CONTRACOES[art.toLowerCase()]
+      return c && resto.length ? `${c} ${resto.join(' ')}` : `em ${r}`
+    })
+  )
+}
+
 /** Pergunta se pode descartar. Sem nada pendente, responde sim sem perguntar. */
 export async function confirmarDescarte(lista: readonly string[]): Promise<boolean> {
   if (lista.length === 0) return true
   return confirmar({
     title: 'Sair sem salvar?',
-    description: `Há alterações não salvas em ${juntarRotulos(lista)}. Se sair agora, elas se perdem.`,
+    description: `Há alterações não salvas ${emRotulos(lista)}. Se sair agora, elas se perdem.`,
     confirmLabel: 'Sair sem salvar',
     cancelLabel: 'Continuar editando',
     variant: 'warn'

@@ -170,7 +170,10 @@ export function projetarIndiretos(
       // pelo que foi planejado para eles (meio mês de equipe, encerramento), não são folga para o atraso.
       const atraso = periodosDaJanela('mes', fimPlanejadoDiretas, fimPrevistoDiretas, cal)
       if (!(atraso > 0)) continue
-      const ref = mesDeReferencia(r.meses ?? [], mesDaObraDe(e.plano.inicio, fimPlanejadoDiretas - 1))
+      const ref = mesDeReferencia(
+        r.meses ?? [],
+        mesDaObraDe(e.plano.inicio, fimPlanejadoDiretas - 1)
+      )
       out.push({
         tarefa_id: r.tarefa_id,
         // a barra do indireto se estende pelo atraso da obra
@@ -200,6 +203,18 @@ export function projetarIndiretos(
   return out
 }
 
+/** Valor de uma grandeza das diretas dentro de [a, b) (faturamento, custo). */
+type ValorNaJanela = (inicio: number, fim: number) => number
+
+/**
+ * Taxas do indireto (o regime escolhido, a mesma conta de `lib/orcamento/taxas`): faturamento da janela × parte sobre
+ * a venda + custo da janela × parte sobre o custo.
+ */
+function taxasDoIndireto(cfg: IndiretoConfig, venda: number, custo: number): number {
+  if (!cfg.aplica_taxas) return 0
+  return venda * Number(cfg.taxa_percentual ?? 0) + custo * Number(cfg.taxa_custo_percentual ?? 0)
+}
+
 export function calcularIndiretos(
   e: PlanoEntrada,
   diretas: ReadonlyMap<string, DiretaDatada & { id?: string }>,
@@ -215,33 +230,50 @@ export function calcularIndiretos(
     const td = porId.get(id)
     return Number(td?.quantidade ?? 0) * Number(td?.venda_unitaria ?? 0)
   }
+  const custoDe = (id: string): number => {
+    const td = porId.get(id)
+    return Number(td?.quantidade ?? 0) * Number(td?.custo_unitario_item ?? 0)
+  }
   let vendaTotal = 0
   for (const id of diretas.keys()) vendaTotal += vendaDe(id)
-  /** faturamento das diretas dentro de [a, b), pela fração do tempo de cada uma que cai nele */
-  const vendaNaJanela = (inicio: number, fim: number): number => {
-    let v = 0
-    for (const [id, d] of diretas) {
-      const a = Math.max(d.inicio, inicio),
-        b = Math.min(d.fim, fim)
-      const tot = d.fim - d.inicio
-      const frac = tot > 0 ? Math.max(0, b - a) / tot : a <= b ? 1 : 0
-      if (frac > 0) v += vendaDe(id) * frac
+  /** valor das diretas dentro de [a, b), pela fração do tempo de cada uma que cai nele */
+  const naJanela =
+    (valorDe: (id: string) => number): ValorNaJanela =>
+    (inicio, fim) => {
+      let v = 0
+      for (const [id, d] of diretas) {
+        const a = Math.max(d.inicio, inicio),
+          b = Math.min(d.fim, fim)
+        const tot = d.fim - d.inicio
+        const frac = tot > 0 ? Math.max(0, b - a) / tot : a <= b ? 1 : 0
+        if (frac > 0) v += valorDe(id) * frac
+      }
+      return v
     }
-    return v
-  }
+  const vendaNaJanela = naJanela(vendaDe)
+  const custoNaJanela = naJanela(custoDe)
   const out: ResultadoIndireto[] = []
   for (const t of indiretas) {
     const cfg = t.indireto!
     if (cfg.distribuicao === 'analitico') {
       out.push(
-        analitico(e, t, cfg, cal, vendaNaJanela, vendaTotal, lista.length ? fimGlobal : null)
+        analitico(
+          e,
+          t,
+          cfg,
+          cal,
+          vendaNaJanela,
+          custoNaJanela,
+          vendaTotal,
+          lista.length ? fimGlobal : null
+        )
       )
       continue
     }
     // contínuo e parcela vivem na janela das diretas
     if (lista.length === 0) continue
     if (cfg.distribuicao === 'parcela') {
-      out.push(parcela(t, cfg, inicioGlobal, fimGlobal, cal, vendaNaJanela))
+      out.push(parcela(t, cfg, inicioGlobal, fimGlobal, cal, vendaNaJanela, custoNaJanela))
       continue
     }
     const inicio =
@@ -277,8 +309,11 @@ export function calcularIndiretos(
       const orcada = Number(t.venda_total_item ?? 0)
       if (orcada > 0 && receita > orcada) receita = orcada
     }
-    const taxas =
-      cfg.aplica_taxas && cfg.taxa_percentual ? (vendaDiretas + receita) * cfg.taxa_percentual : 0
+    const taxas = taxasDoIndireto(
+      cfg,
+      vendaDiretas + receita,
+      custoNaJanela(inicio, fim) + custoTotal
+    )
     out.push({
       tarefa_id: t.id,
       inicio,
@@ -301,7 +336,8 @@ function parcela(
   inicioGlobal: number,
   fimGlobal: number,
   cal: Calendar,
-  vendaNaJanela: (inicio: number, fim: number) => number
+  vendaNaJanela: ValorNaJanela,
+  custoNaJanela: ValorNaJanela
 ): ResultadoIndireto {
   const pct = Math.max(0, Math.min(1, Number(cfg.parcela_percentual ?? 0)))
   const dias = Math.max(1, Math.round(Number(cfg.parcela_dias ?? 1)))
@@ -319,8 +355,11 @@ function parcela(
     Number(cfg.custo_unitario ?? t.custo_unitario_item ?? 0) * Number(t.quantidade_referencia ?? 0)
   const receita = Number(t.venda_total_item ?? 0) * pct
   const vendaDiretas = vendaNaJanela(inicio, fim)
-  const taxas =
-    cfg.aplica_taxas && cfg.taxa_percentual ? (vendaDiretas + receita) * cfg.taxa_percentual : 0
+  const taxas = taxasDoIndireto(
+    cfg,
+    vendaDiretas + receita,
+    custoNaJanela(inicio, fim) + custoItem * pct
+  )
   return {
     tarefa_id: t.id,
     inicio,
@@ -363,7 +402,8 @@ function analitico(
   t: TarefaIndireta,
   cfg: IndiretoConfig,
   cal: Calendar,
-  vendaNaJanela: (inicio: number, fim: number) => number,
+  vendaNaJanela: ValorNaJanela,
+  custoNaJanela: ValorNaJanela,
   vendaTotal: number,
   fimDiretas: number | null
 ): ResultadoIndireto {
@@ -459,10 +499,11 @@ function analitico(
     repartirCentavos(centavos(venda), custoMes).forEach((c, j) => (receitaMes[j] = c))
   }
   const receitaTotal = receitaMes.reduce((s, c) => s + c, 0) / 100
-  const taxas =
-    cfg.aplica_taxas && cfg.taxa_percentual
-      ? (vendaDiretas + receitaTotal) * cfg.taxa_percentual
-      : 0
+  const taxas = taxasDoIndireto(
+    cfg,
+    vendaDiretas + receitaTotal,
+    custoNaJanela(inicio, fim) + custoTotal / 100
+  )
 
   // semanas: cada mês repartido pelos dias com o tempo de trabalho do calendário padrão
   const porSemana = new Map<string, { custo: number; receita: number }>()

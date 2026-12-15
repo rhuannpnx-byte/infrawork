@@ -2,6 +2,7 @@
 import type { Fill, Workbook, Worksheet } from 'exceljs'
 import { larguraParaPx } from '@/lib/excel/desenho-xlsx'
 import type { RecursoGrupo } from '@/types/orcamento'
+import { componentesDaTaxa, descreverAliquotas } from '@/lib/orcamento/taxas'
 import type { RecursoHistograma } from '../visoes/histograma'
 import type { DadosViabilidade } from './tipos'
 
@@ -176,29 +177,24 @@ export function abaPremissas(wb: Workbook, d: DadosViabilidade): void {
     r,
     [
       { titulo: 'Regime', px: 230 },
-      { titulo: 'ISS', px: 300, formato: PCT, alinhamento: 'right' },
-      { titulo: 'PIS', px: 80, formato: PCT, alinhamento: 'right' },
-      { titulo: 'COFINS', px: 80, formato: PCT, alinhamento: 'right' },
-      { titulo: 'CSLL', px: 80, formato: PCT, alinhamento: 'right' },
-      { titulo: 'IRPJ', px: 80, formato: PCT, alinhamento: 'right' },
-      { titulo: 'CPRB', px: 80, formato: PCT, alinhamento: 'right' },
-      { titulo: 'Outros', px: 80, formato: PCT, alinhamento: 'right' },
-      { titulo: 'Total', px: 90, formato: PCT, alinhamento: 'right' },
-      { titulo: 'Vigência', px: 150 },
-      { titulo: 'Onde entra', px: 330 }
+      { titulo: 'Componentes', px: 300 },
+      { titulo: 'Sobre a venda', px: 110, formato: PCT, alinhamento: 'right' },
+      { titulo: 'Sobre o custo', px: 110, formato: PCT, alinhamento: 'right' },
+      { titulo: 'Vigência', px: 110 },
+      { titulo: 'Onde entra', px: 120 }
     ],
     d.taxas.length
       ? d.taxas.map((t) => ({
           valores: [
             t.nome,
-            Number(t.iss_perc),
-            Number(t.pis_perc),
-            Number(t.cofins_perc),
-            Number(t.csll_perc),
-            Number(t.irpj_perc),
-            Number(t.cprb_perc),
-            Number(t.outros_perc),
-            Number(t.total_perc_calc),
+            componentesDaTaxa(t)
+              .map(
+                (c) =>
+                  `${c.nome} ${(c.perc * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%${c.base === 'custo' ? ' (custo)' : ''}`
+              )
+              .join(' · ') || 'Sem componentes',
+            Number(t.total_perc_calc ?? 0),
+            Number(t.total_custo_perc_calc ?? 0),
             t.vigencia_inicio || t.vigencia_fim
               ? `${dataBR(t.vigencia_inicio)} a ${dataBR(t.vigencia_fim)}`
               : 'Sem prazo',
@@ -301,7 +297,7 @@ export function abaOrcamento(wb: Workbook, d: DadosViabilidade): void {
       ['Custo direto', res.custo_direto, MOEDA],
       ['Custo indireto', res.custo_indireto, MOEDA],
       [
-        `Impostos (${(res.aliquota_total_perc * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} % da venda)`,
+        `Taxas (${descreverAliquotas({ venda: res.aliquota_total_perc, custo: res.aliquota_custo_perc })})`,
         res.impostos,
         MOEDA
       ],
@@ -315,7 +311,7 @@ export function abaOrcamento(wb: Workbook, d: DadosViabilidade): void {
     ws,
     r + 1,
     'Planilha orçamentária',
-    'Resultado = venda − custo de cada item (com o indireto ligado à planilha); a margem da obra, acima, também desconta os impostos.'
+    'Resultado = venda − custo de cada item (com o indireto ligado à planilha); a margem da obra, acima, também desconta as taxas.'
   )
   const cabecalho = r
   tabela(

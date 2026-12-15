@@ -6,6 +6,7 @@ import { useLucratividade } from '@/features/orcamento/hooks/lucratividade'
 import { usePlanOrc } from '@/features/orcamento/hooks/plan-orc'
 import { LucratividadeCards } from '@/features/orcamento/components/LucratividadeCards'
 import { fmtBRL, fmtPct2 } from '@/lib/money'
+import { descreverAliquotas, valorDasTaxas, type AliquotasTaxa } from '@/lib/orcamento/taxas'
 import { EstadoConsulta } from '@/components/ui/estado'
 import { Secao } from '@/components/ui/secao'
 import { cn } from '@/lib/utils'
@@ -27,10 +28,14 @@ function Lucratividade(): ReactNode {
   const lucr = consulta.data
   const planConsulta = usePlanOrc(obraId)
   const raizes = planConsulta.data?.tree ?? []
+  const aliquotas: AliquotasTaxa = {
+    venda: lucr?.aliquota_total_perc ?? 0,
+    custo: lucr?.aliquota_custo_perc ?? 0
+  }
 
   return (
     <div className="flex flex-col h-full">
-      <PageHeader title="Lucratividade" subtitle="Venda, custos, impostos e lucro do orçamento" />
+      <PageHeader title="Lucratividade" subtitle="Venda, custos, taxas e lucro do orçamento" />
       <div
         tabIndex={0}
         role="region"
@@ -86,9 +91,9 @@ function Lucratividade(): ReactNode {
                         <th
                           scope="col"
                           className={`${TH} text-right`}
-                          title={`Taxa aplicada: ${fmtPct2(lucr.aliquota_total_perc)} sobre a venda`}
+                          title={`Taxa aplicada: ${descreverAliquotas(aliquotas)}`}
                         >
-                          Taxas ({fmtPct2(lucr.aliquota_total_perc)})
+                          Taxas
                         </th>
                         <th scope="col" className={`${TH} text-right`}>
                           Lucro (R$)
@@ -102,7 +107,7 @@ function Lucratividade(): ReactNode {
                       {raizes.map((raiz) => {
                         const venda = raiz.venda_total_calc
                         const custo = raiz.custo_total_calc
-                        const taxa = venda * lucr.aliquota_total_perc
+                        const taxa = valorDasTaxas(venda, custo, aliquotas)
                         const lucroRs = venda - custo - taxa
                         const lucroPerc = venda > 0 ? lucroRs / venda : null
                         const negativo = lucroRs < 0

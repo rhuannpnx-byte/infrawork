@@ -10,6 +10,7 @@ import { carregarPlanOrc } from '@/features/orcamento/hooks/plan-orc'
 import { carregarLucratividade } from '@/features/orcamento/hooks/lucratividade'
 import { carregarTaxas } from '@/features/orcamento/hooks/taxas'
 import { carregarIndireto } from '@/features/orcamento/hooks/indireto'
+import { taxaVigente } from '@/lib/orcamento/taxas'
 import type { ItemTreeNode, RecursoGrupo, TaxaRegime } from '@/types/orcamento'
 import type { ResultadoCalculo } from '../motor/calculo'
 import type { PlanoEntrada, TipoDependencia } from '../motor/tipos'
@@ -311,15 +312,7 @@ const achatar = (nos: ItemTreeNode[]): ItemTreeNode[] =>
   nos.flatMap((x) => [x, ...achatar(x.children)])
 
 function taxasDoPlano(regimes: TaxaRegime[], e: PlanoEntrada): TaxaNoPlano[] {
-  const hoje = new Date().toISOString().slice(0, 10)
-  const vigente = regimes
-    .filter(
-      (t) =>
-        t.ativo &&
-        (!t.vigencia_inicio || t.vigencia_inicio <= hoje) &&
-        (!t.vigencia_fim || t.vigencia_fim >= hoje)
-    )
-    .sort((a, b) => (b.vigencia_inicio ?? '').localeCompare(a.vigencia_inicio ?? ''))[0]
+  const vigente = taxaVigente(regimes)
   const nasTarefas = new Map<string, number>()
   for (const t of e.tarefas) {
     const id = t.is_indireto && t.indireto?.aplica_taxas ? t.indireto.taxa_regime_id : null
@@ -328,7 +321,7 @@ function taxasDoPlano(regimes: TaxaRegime[], e: PlanoEntrada): TaxaNoPlano[] {
   const out: TaxaNoPlano[] = []
   for (const t of regimes) {
     const usos: string[] = []
-    if (vigente && t.id === vigente.id) usos.push('Regime vigente da obra (impostos sobre a venda)')
+    if (vigente && t.id === vigente.id) usos.push('Regime vigente da obra (lucro do orçamento)')
     const qtd = nasTarefas.get(t.id)
     if (qtd)
       usos.push(`${qtd} ${qtd === 1 ? 'tarefa de indireto' : 'tarefas de indireto'} do plano`)

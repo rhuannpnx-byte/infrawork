@@ -17,7 +17,7 @@ export async function carregarLucratividade(obraId: string): Promise<Lucrativida
     .from('vw_orcamento_consolidado')
     .select(
       'venda_total, custo_direto_real, custo_indireto_standalone, custo_indireto_vinculado, ' +
-        'aliquota_total_perc, impostos, lucro_liquido, lucratividade_perc'
+        'aliquota_total_perc, aliquota_custo_perc, impostos, lucro_liquido, lucratividade_perc'
     )
     .eq('obra_id', obraId)
     .maybeSingle()
@@ -30,6 +30,7 @@ export async function carregarLucratividade(obraId: string): Promise<Lucrativida
     custo_indireto_standalone: number | null
     custo_indireto_vinculado: number | null
     aliquota_total_perc: number | null
+    aliquota_custo_perc: number | null
     impostos: number | null
     lucro_liquido: number | null
     lucratividade_perc: number | null
@@ -45,6 +46,7 @@ export async function carregarLucratividade(obraId: string): Promise<Lucrativida
     custo_indireto_standalone: standalone,
     custo_indireto_vinculado: vinculado,
     aliquota_total_perc: Number(data?.aliquota_total_perc ?? 0),
+    aliquota_custo_perc: Number(data?.aliquota_custo_perc ?? 0),
     impostos: Number(data?.impostos ?? 0),
     lucro_liquido: Number(data?.lucro_liquido ?? 0),
     margem_perc: data?.lucratividade_perc != null ? Number(data.lucratividade_perc) : null

@@ -13,6 +13,13 @@ import {
   type ContextoGradeIndireto
 } from '@/lib/xlsx/templates/indireto-grade'
 import { marcarVinculo, servicosComIndireto } from '../lib/indireto-planilha'
+import {
+  aliquotasDaTaxa,
+  componentesDaTaxa,
+  erroDosComponentes,
+  type ComponenteTaxa,
+  type TaxaParaConta
+} from '@/lib/orcamento/taxas'
 
 const OBRA = z.string().uuid().describe('id da obra')
 
@@ -820,77 +827,125 @@ export const reajustes = ferramenta({
   }
 })
 
+/** Componente como a IA manda: percentual em % (5 = 5%). */
+const COMPONENTE_TAXA = z.object({
+  nome: z.string().describe('nome do componente, ex.: ISS, PIS, Administração central'),
+  perc: z.number().min(0).max(100).describe('percentual em % (5 = 5%), até 2 casas'),
+  base: z
+    .enum(['venda', 'custo'])
+    .describe('venda = sobre o faturamento (impostos); custo = sobre o custo da planilha')
+})
+
+/** Lista da IA (em %) para a gravada (fração, 4 casas), conferida pela mesma regra da tela. */
+function componentesParaGravar(lista: z.infer<typeof COMPONENTE_TAXA>[]): ComponenteTaxa[] {
+  const out = lista.map((c) => ({
+    nome: c.nome.trim(),
+    perc: Math.round(c.perc * 100) / 10000,
+    base: c.base
+  }))
+  const erro = erroDosComponentes(out)
+  if (erro) throw new Error(erro)
+  return out
+}
+
+/** Taxa lida, com os componentes e os totais em %. */
+function taxaParaIa(t: Record<string, unknown>) {
+  const pct = (f: number) => Math.round(f * 1e6) / 1e4
+  const a = aliquotasDaTaxa(t as TaxaParaConta)
+  return {
+    id: t.id,
+    nome: t.nome,
+    ativo: t.ativo,
+    vigencia_inicio: t.vigencia_inicio,
+    vigencia_fim: t.vigencia_fim,
+    componentes: componentesDaTaxa(t as TaxaParaConta).map((c) => ({
+      nome: c.nome,
+      perc: pct(c.perc),
+      base: c.base
+    })),
+    total_sobre_venda_perc: pct(a.venda),
+    total_sobre_custo_perc: pct(a.custo)
+  }
+}
+
 export const taxas = ferramenta({
   nome: 'taxas',
   modulo: 'orcamento',
-  titulo: 'Regimes de encargos e impostos',
+  titulo: 'Taxas da obra (componentes sobre a venda ou sobre o custo)',
   descricao:
-    'Regimes de encargos/impostos da obra (ISS, PIS, COFINS, CSLL, IRPJ, CPRB, outros, em %). acao: listar | ' +
-    'criar | editar | ativar (ativo true/false).',
+    'Taxas descontadas no lucro do orçamento. Cada taxa tem componentes livres: nome, perc em % (5 = 5%) e base ' +
+    '"venda" (impostos sobre o faturamento: ISS, PIS, COFINS…) ou "custo" (sobre o custo da planilha, ex.: ' +
+    'administração central). taxas = venda × Σ% sobre a venda + custo × Σ% sobre o custo; lucro = venda − custo − ' +
+    'taxas (vale a taxa vigente: ativa, vigência inclui hoje, início mais recente). acao: listar | vigente (a taxa ' +
+    'que vale na data, padrão hoje) | criar (nome, componentes, vigencia_inicio) | editar (nome, vigencia_inicio; ' +
+    'componentes substitui a lista inteira) | ativar (ativo true/false).',
   entrada: {
-    acao: z.enum(['listar', 'criar', 'editar', 'ativar']),
+    acao: z.enum(['listar', 'vigente', 'criar', 'editar', 'ativar']),
     obra_id: OBRA.optional(),
     id: z.string().uuid().optional(),
     nome: z.string().optional(),
-    iss_perc: z.number().optional(),
-    pis_perc: z.number().optional(),
-    cofins_perc: z.number().optional(),
-    csll_perc: z.number().optional(),
-    irpj_perc: z.number().optional(),
-    cprb_perc: z.number().optional(),
-    outros_perc: z.number().optional(),
+    componentes: z.array(COMPONENTE_TAXA).max(30).optional(),
     vigencia_inicio: z.string().nullable().optional(),
+    data: z.string().optional().describe('vigente: data aaaa-mm-dd (padrão hoje)'),
     ativo: z.boolean().optional()
   },
-  cobre: { tabelas: ['encargos_sociais_regime'] },
+  cobre: { tabelas: ['encargos_sociais_regime'], rpcs: ['taxa_vigente'] },
   async executar(a) {
-    const campos = [
-      'nome',
-      'iss_perc',
-      'pis_perc',
-      'cofins_perc',
-      'csll_perc',
-      'irpj_perc',
-      'cprb_perc',
-      'outros_perc',
-      'vigencia_inicio'
-    ] as const
     switch (a.acao) {
-      case 'listar':
-        return ler('encargos_sociais_regime', {
+      case 'listar': {
+        const linhas = await ler<Record<string, unknown>>('encargos_sociais_regime', {
           filtros: [eq('obra_id', exigir(a.obra_id, 'obra_id', a.acao))]
         })
-      case 'criar':
-        return (
-          await gravar('encargos_sociais_regime', 'insert', {
-            obra_id: exigir(a.obra_id, 'obra_id', a.acao),
-            iss_perc: 0,
-            pis_perc: 0,
-            cofins_perc: 0,
-            csll_perc: 0,
-            irpj_perc: 0,
-            cprb_perc: 0,
-            outros_perc: 0,
-            ...patchDe(a, [...campos]),
-            nome: exigir(a.nome, 'nome', a.acao).trim(),
-            ativo: true
-          })
-        )[0]
-      case 'editar':
-        return (
-          await gravar('encargos_sociais_regime', 'update', patchDe(a, [...campos]), [
-            eq('id', exigir(a.id, 'id', a.acao))
-          ])
-        )[0]
-      case 'ativar':
-        return (
-          await gravar(
-            'encargos_sociais_regime',
-            'update',
-            { ativo: exigir(a.ativo, 'ativo', a.acao) },
-            [eq('id', exigir(a.id, 'id', a.acao))]
-          )
-        )[0]
+        return linhas.map(taxaParaIa)
+      }
+      case 'vigente': {
+        const [v] = (await rpc('taxa_vigente', {
+          _obra_id: exigir(a.obra_id, 'obra_id', a.acao),
+          _data: a.data ?? null
+        })) as Array<{ id: string; nome: string; aliquota_venda: number; aliquota_custo: number }>
+        if (!v)
+          return { vigente: null, aviso: 'Nenhuma taxa vale nessa data: o lucro sai sem taxas.' }
+        return {
+          id: v.id,
+          nome: v.nome,
+          total_sobre_venda_perc: Math.round(Number(v.aliquota_venda) * 1e6) / 1e4,
+          total_sobre_custo_perc: Math.round(Number(v.aliquota_custo) * 1e6) / 1e4
+        }
+      }
+      case 'criar': {
+        const [linha] = await gravar<Record<string, unknown>>('encargos_sociais_regime', 'insert', {
+          obra_id: exigir(a.obra_id, 'obra_id', a.acao),
+          nome: exigir(a.nome, 'nome', a.acao).trim(),
+          componentes: componentesParaGravar(exigir(a.componentes, 'componentes', a.acao)),
+          vigencia_inicio: a.vigencia_inicio ?? null,
+          ativo: true
+        })
+        return taxaParaIa(linha)
+      }
+      case 'editar': {
+        const patch: Record<string, unknown> = {}
+        if (a.nome !== undefined) patch.nome = a.nome.trim()
+        if (a.vigencia_inicio !== undefined) patch.vigencia_inicio = a.vigencia_inicio
+        if (a.componentes !== undefined) patch.componentes = componentesParaGravar(a.componentes)
+        if (Object.keys(patch).length === 0)
+          throw new Error('editar: informe nome, vigencia_inicio ou componentes.')
+        const [linha] = await gravar<Record<string, unknown>>(
+          'encargos_sociais_regime',
+          'update',
+          patch,
+          [eq('id', exigir(a.id, 'id', a.acao))]
+        )
+        return taxaParaIa(linha)
+      }
+      case 'ativar': {
+        const [linha] = await gravar<Record<string, unknown>>(
+          'encargos_sociais_regime',
+          'update',
+          { ativo: exigir(a.ativo, 'ativo', a.acao) },
+          [eq('id', exigir(a.id, 'id', a.acao))]
+        )
+        return taxaParaIa(linha)
+      }
     }
   }
 })

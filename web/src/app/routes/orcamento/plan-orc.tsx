@@ -29,6 +29,12 @@ import { useAditivos } from '@/features/orcamento/hooks/aditivos'
 import { useNavigate } from '@tanstack/react-router'
 import { MoveItemDialog } from '@/features/orcamento/modals/MoveItemDialog'
 import { fmtBRL, fmtPct2 } from '@/lib/money'
+import {
+  aliquotasDaTaxa,
+  descreverAliquotas,
+  lucroComTaxas,
+  valorDasTaxas
+} from '@/lib/orcamento/taxas'
 import { formatNumber } from '@/lib/format'
 import { somarSelecao } from '@/features/orcamento/lib/soma-selecao'
 import { contar } from '@/lib/rotulos'
@@ -136,10 +142,10 @@ function PlanilhaOrcamentaria(): ReactNode {
       ),
     [plan]
   )
-  // Aplica taxa vigente como deflator de receita pra calcular lucro líquido.
-  const taxaPerc = Number(taxaVigente?.total_perc_calc ?? 0)
-  const impostos = totalRaizVenda * taxaPerc
-  const lucro = totalRaizVenda - totalRaizCusto - impostos
+  // A taxa vigente desconta do lucro: parte sobre a venda, parte sobre o custo.
+  const aliquotas = aliquotasDaTaxa(taxaVigente)
+  const impostos = valorDasTaxas(totalRaizVenda, totalRaizCusto, aliquotas)
+  const lucro = lucroComTaxas(totalRaizVenda, totalRaizCusto, aliquotas)
   const margemLiquida = totalRaizVenda > 0 ? lucro / totalRaizVenda : null
 
   const handleNewChild = (parent: ItemTreeNode | null): void => {
@@ -505,18 +511,18 @@ function PlanilhaOrcamentaria(): ReactNode {
           </button>
         )}
       </div>
-      {/* Totais: o lucro desconta os impostos da taxa vigente */}
+      {/* Totais: o lucro desconta as taxas da taxa vigente */}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 py-2 border-t border-border bg-bg-panel text-xs text-text-muted">
         <div>
           {isLoading ? 'Carregando…' : contar(plan?.flat.length ?? 0, 'item', 'itens')}
           {' · '}
           {taxaVigente ? (
             <span>
-              Taxa {taxaVigente.nome}: {fmtPct2(taxaPerc)}
+              Taxa {taxaVigente.nome}: {descreverAliquotas(aliquotas)}
             </span>
           ) : (
             <span className="text-warn font-medium">
-              sem taxa vigente: o lucro está sem os impostos
+              sem taxa vigente: o lucro está sem as taxas
             </span>
           )}
         </div>
@@ -530,7 +536,7 @@ function PlanilhaOrcamentaria(): ReactNode {
             <dd className="font-semibold text-text">{fmtBRL(totalRaizCusto)}</dd>
           </div>
           <div className="flex gap-1.5">
-            <dt>Impostos</dt>
+            <dt>Taxas</dt>
             <dd className="font-semibold text-text">{fmtBRL(impostos)}</dd>
           </div>
           <div className="flex gap-1.5">

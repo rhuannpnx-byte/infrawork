@@ -12,7 +12,7 @@ import {
 /**
  * Marca a tela (ou o diálogo) como tendo alteração não salva enquanto `sujo` for verdadeiro. Com isso, navegar
  * para outra página da aba, fechar a aba, trocar de obra, sair da conta, voltar do navegador e fechar a janela
- * perguntam antes. `rotulo` entra na pergunta: "Há alterações não salvas em {rotulo}".
+ * perguntam antes. `rotulo` (com o artigo: "a composição") entra na pergunta: "Há alterações não salvas na composição".
  */
 export function useAlteracaoNaoSalva(sujo: boolean, rotulo: string): void {
   const aba = useAbaAtual()

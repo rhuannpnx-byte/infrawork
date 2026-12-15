@@ -150,8 +150,10 @@ export interface IndiretoConfig {
   offset_dias_depois: number
   receita_extrapola: boolean
   aplica_taxas: boolean
-  /** percentual total do regime de taxas (decimal: 0,1508 = 15,08 %) */
+  /** parte do regime de taxas sobre a venda (decimal: 0,1508 = 15,08 %) */
   taxa_percentual: number | null
+  /** parte do regime de taxas sobre o custo (decimal); sem ela, zero */
+  taxa_custo_percentual?: number | null
   taxa_regime_id?: string | null
   /**
    * continuo (administração): custo unitário × períodos na janela das diretas ± folgas.

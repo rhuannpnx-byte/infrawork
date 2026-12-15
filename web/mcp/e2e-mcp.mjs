@@ -795,6 +795,71 @@ try {
   }
   await chamar('indiretos', { acao: 'excluir', id: ind.id, confirmar: true })
 
+  // ── 3d. Taxas com componentes sobre a venda ou sobre o custo (0119) ────────────────────────────
+  {
+    const hoje = new Date().toISOString().slice(0, 10)
+    const tx = await chamar('taxas', {
+      acao: 'criar',
+      obra_id: O,
+      nome: 'Taxa mista (e2e)',
+      vigencia_inicio: hoje,
+      componentes: [
+        { nome: 'ISS', perc: 5, base: 'venda' },
+        { nome: 'PIS', perc: 0.65, base: 'venda' },
+        { nome: 'Administração central', perc: 4, base: 'custo' }
+      ]
+    })
+    check(
+      'taxas.criar: componentes em % e os totais por base (5,65% da venda, 4% do custo)',
+      tx.total_sobre_venda_perc === 5.65 &&
+        tx.total_sobre_custo_perc === 4 &&
+        tx.componentes.some(
+          (c) => c.nome === 'Administração central' && c.perc === 4 && c.base === 'custo'
+        ),
+      JSON.stringify(tx)
+    )
+    const vig = await chamar('taxas', { acao: 'vigente', obra_id: O })
+    const r = await chamar('orcamento_resumo', { obra_id: O })
+    const esperado = r.venda * 0.0565 + r.custo_da_planilha * 0.04
+    check(
+      'orcamento_resumo: impostos = venda × % da venda + custo da planilha × % do custo',
+      vig.id === tx.id &&
+        r.aliquota_impostos_perc === 5.65 &&
+        r.aliquota_sobre_custo_perc === 4 &&
+        Math.abs(r.impostos - esperado) <= 0.02 &&
+        Math.abs(r.lucro - (r.venda - r.custo_da_planilha - r.impostos)) <= 0.01,
+      JSON.stringify({ vig, r: { ...r, indireto_sem_ligacao: undefined } }).slice(0, 300)
+    )
+    const dup = await tentar('taxas', {
+      acao: 'editar',
+      id: tx.id,
+      componentes: [
+        { nome: 'ISS', perc: 5, base: 'venda' },
+        { nome: 'iss', perc: 2, base: 'venda' }
+      ]
+    })
+    check('taxas.editar recusa componente repetido na mesma base', dup.erro, dup.texto.slice(0, 80))
+    const ed = await chamar('taxas', {
+      acao: 'editar',
+      id: tx.id,
+      componentes: [{ nome: 'ISS', perc: 3, base: 'venda' }]
+    })
+    check(
+      'taxas.editar troca a lista inteira',
+      ed.total_sobre_venda_perc === 3 &&
+        ed.total_sobre_custo_perc === 0 &&
+        ed.componentes.length === 1,
+      JSON.stringify(ed)
+    )
+    await chamar('taxas', { acao: 'ativar', id: tx.id, ativo: false })
+    const r2 = await chamar('orcamento_resumo', { obra_id: O })
+    check(
+      'taxa desativada sai do lucro',
+      r2.aliquota_sobre_custo_perc === 0 && r2.aliquota_impostos_perc === 0,
+      JSON.stringify({ a: r2.aliquota_impostos_perc, c: r2.aliquota_sobre_custo_perc })
+    )
+  }
+
   // ── 4. Planejamento e cronograma ───────────────────────────────────────────────────────────────
   const cals = await chamar('calendarios', { acao: 'listar', obra_id: O })
   const cal = cals.calendarios.find((x) => x.padrao)
