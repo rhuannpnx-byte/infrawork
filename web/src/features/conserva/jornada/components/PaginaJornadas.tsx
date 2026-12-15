@@ -5,9 +5,8 @@
  * Quem gere o acompanhamento lança a jornada de quem não abriu e edita ou exclui qualquer uma.
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { Camera, ImageOff, MapPin, Plus, UserX } from 'lucide-react'
+import { Camera, CircleCheck, ImageOff, MapPin, Plus, TriangleAlert, UserX } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EstadoConsulta } from '@/components/ui/estado'
 import { BarraFiltros, FiltroUnico } from '@/components/ui/filtros'
@@ -263,7 +262,7 @@ function CartaoEquipe({
       <div
         className={cn(
           'flex h-full flex-col gap-2 rounded border p-3',
-          s === 'trabalhou_sem_abrir' ? 'border-warn/40 bg-warn/5' : 'border-border bg-bg-panel'
+          s === 'trabalhou_sem_abrir' ? 'border-warn/50 bg-warn/10' : 'border-border bg-bg-panel'
         )}
         data-situacao={s}
       >
@@ -310,10 +309,15 @@ function CartaoEquipe({
       type="button"
       onClick={aoAbrir}
       aria-label={`Ver a abertura de jornada de ${e.nome}`}
-      className="group flex h-full w-full flex-col overflow-hidden rounded border border-border bg-bg-panel text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+      className={cn(
+        'group flex h-full w-full flex-col overflow-hidden rounded border text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+        s === 'completa'
+          ? 'border-success/50 bg-success/10 hover:border-success/80'
+          : 'border-warn/50 bg-warn/10 hover:border-warn/80'
+      )}
       data-situacao={s}
     >
-      <div className="relative aspect-[4/3] w-full bg-bg-elevated">
+      <div className="relative aspect-[4/3] w-full overflow-hidden bg-bg-elevated">
         {url ? (
           <img
             src={url}
@@ -338,15 +342,18 @@ function CartaoEquipe({
         </span>
       </div>
       <div className="flex flex-1 flex-col gap-1.5 p-3">
-        <div className="flex items-start justify-between gap-2">
-          {cabecalho}
+        {cabecalho}
+        <p className="flex items-center gap-1.5 text-sm text-text">
           {s === 'completa' ? (
-            <Badge variant="success">completo</Badge>
+            <CircleCheck size={14} className="shrink-0 text-success" aria-hidden />
           ) : (
-            <Badge variant="warn">com faltas</Badge>
+            <TriangleAlert size={14} className="shrink-0 text-warn" aria-hidden />
           )}
-        </div>
-        <p className="text-sm text-text">{resumoDoEfetivo(e)}</p>
+          <span className="sr-only">
+            {s === 'completa' ? 'Efetivo completo: ' : 'Com faltas: '}
+          </span>
+          {resumoDoEfetivo(e)}
+        </p>
         {faltas ? <p className="text-xs text-warn">{faltas}</p> : null}
         {j.origem === 'web' || j.editada_em ? (
           <p className="text-xs text-text-muted">

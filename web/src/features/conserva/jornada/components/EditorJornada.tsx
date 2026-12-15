@@ -19,7 +19,6 @@ import {
 } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/IconButton'
 import { Input } from '@/components/ui/input'
-import { InputMascara } from '@/components/ui/input-mascara'
 import { cn } from '@/lib/utils'
 import {
   formMudou,
@@ -170,16 +169,17 @@ export function EditorJornada({
       sujo={sujo}
       rotuloSujo="a jornada"
       disableDismiss={ocupado}
+      className="flex max-h-[90vh] flex-col"
     >
-      <DialogHeader>
+      <DialogHeader className="shrink-0">
         <DialogTitle>
           {j ? 'Editar jornada' : 'Lançar jornada'} · {e.nome}
         </DialogTitle>
         <DialogDescription>{descricao}</DialogDescription>
       </DialogHeader>
-      <DialogBody className="grid gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <section aria-label="Foto da equipe" className="space-y-2">
-          <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded bg-bg-elevated">
+      <DialogBody className="grid min-h-0 flex-1 gap-5 overflow-y-auto md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <section aria-label="Foto da equipe" className="space-y-2 md:sticky md:top-0 md:self-start">
+          <div className="flex aspect-square items-center justify-center overflow-hidden rounded bg-bg-elevated">
             {fotoMostrada ? (
               <img
                 src={fotoMostrada}
@@ -300,7 +300,7 @@ export function EditorJornada({
           ) : null}
         </div>
       </DialogBody>
-      <DialogFooter>
+      <DialogFooter className="shrink-0">
         {j ? (
           <Button variant="danger" className="mr-auto" disabled={ocupado} onClick={apagar}>
             <Trash2 size={14} /> Excluir jornada
@@ -368,7 +368,7 @@ function TabelaEdicao({
               l.descricao.trim() || (l.categoria === 'equipamento' ? 'equipamento' : 'função')
             const falta = l.padrao != null && Number(l.quantidade) < l.padrao
             return (
-              <tr key={l.chave} className="align-top">
+              <tr key={l.chave} className="align-middle">
                 <td className="py-1 pr-2">
                   {l.extra ? (
                     <Input
@@ -391,16 +391,16 @@ function TabelaEdicao({
                     </p>
                   ) : null}
                 </td>
-                <td className="tabular py-1 pt-2 text-right text-text-muted">{l.padrao ?? '—'}</td>
+                <td className="tabular py-1 text-right text-text-muted">{l.padrao ?? '—'}</td>
                 <td className="py-1 pl-2">
-                  <InputMascara
+                  <Input
                     mascara="inteiro"
                     value={l.quantidade}
                     disabled={ocupado}
                     aria-label={`Quantidade hoje: ${nome}`}
                     aria-invalid={erro ? true : undefined}
                     aria-describedby={erro ? idErro : undefined}
-                    className={cn('tabular h-8 text-right', falta && 'text-warn')}
+                    className={cn('ml-auto w-20 text-right tabular', falta && 'text-warn')}
                     onChange={(ev) => aoMudar(l.chave, { quantidade: ev.target.value })}
                   />
                 </td>
