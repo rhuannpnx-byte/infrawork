@@ -61,6 +61,7 @@ import { fmtEstacaCompacta, fmtNum, lerEstaca, textoEstaca } from '../visoes/for
 import { Campo } from './campos'
 import { lerNumero } from './campos-util'
 import { numeroParaCampo } from '@/lib/mascara/numero'
+import { casaBusca } from '@/lib/texto/busca'
 
 interface Props {
   calc: CalculoCronograma
@@ -294,8 +295,7 @@ function Conteudo({
 
   // ── manual ────────────────────────────────────────────────────────────────────────────────────────────────────
   const itensFiltrados = useMemo(() => {
-    const q = busca.trim().toLowerCase()
-    return itens.filter((i) => !q || `${i.codigo} ${i.descricao}`.toLowerCase().includes(q))
+    return itens.filter((i) => casaBusca(busca, i.codigo, i.descricao))
   }, [itens, busca])
   const alternar = (id: string, restante: number): void => {
     const m = new Map(sel)

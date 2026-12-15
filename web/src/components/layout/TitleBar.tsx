@@ -24,6 +24,7 @@ import { MarcaIcone } from './MarcaIcone'
 import { useNomeDoSistema } from '@/lib/marca/useMarca'
 import { PontoEstado, TokensIADialog } from '@/features/gerencial/modals/TokensIADialog'
 import { useStatusMcp } from '@/features/gerencial/hooks/mcp'
+import { podeDescartarTudo } from '@/stores/alteracoes-nao-salvas'
 
 // o gerador do QR code só é baixado quando a janela abre
 const AppCampoDialog = lazy(() => import('@/components/modals/AppCampoDialog'))
@@ -212,7 +213,13 @@ export function UserMenu(): ReactNode {
           <Bot size={12} /> Conectar IA, tokens e status…
         </DropdownItem>
         <DropdownSeparator />
-        <DropdownItem variant="danger" onClick={() => void signOut()}>
+        <DropdownItem
+          variant="danger"
+          onClick={async () => {
+            // sair com alteração não salva pergunta antes
+            if (await podeDescartarTudo()) void signOut()
+          }}
+        >
           <LogOut size={12} /> Sair
         </DropdownItem>
       </Dropdown>

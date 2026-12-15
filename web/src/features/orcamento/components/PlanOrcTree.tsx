@@ -179,16 +179,17 @@ export function PlanOrcTree({
   }
 
   // Seleção por grupo: a caixa da etapa marca tudo o que está dentro dela (também o que está recolhido), para
-  // agrupar as receitas do grupo de uma vez. Com filtro, só as receitas que passam nele.
+  // somar ou agrupar as receitas do grupo de uma vez. Com filtro, só as receitas que passam nele. Marcar é livre
+  // (também com a planilha travada ou para quem só lê, para somar); agrupar e excluir conferem a permissão.
   const opcoesSelecao = useMemo(
     () => ({
-      selecionavel: (n: ItemTreeNode) => podeEditar || podeAlocar(n),
+      selecionavel: (_n: ItemTreeNode) => true,
       passaFiltro:
         filtroAloc.size === 0
           ? null
           : (n: ItemTreeNode) => filtroAloc.has(alocInfo.get(n.id)?.status ?? 'sem')
     }),
-    [podeEditar, podeAlocar, filtroAloc, alocInfo]
+    [filtroAloc, alocInfo]
   )
   const grupos = useMemo(() => idsPorGrupo(flat, opcoesSelecao), [flat, opcoesSelecao])
   const todosIds = useMemo(() => idsSelecionaveis(flat, opcoesSelecao), [flat, opcoesSelecao])
@@ -206,8 +207,12 @@ export function PlanOrcTree({
     [flat, selectedIds]
   )
   const onDragStart = (e: DragEvent, node: ItemTreeNode): void => {
-    const ids =
-      selectedIds.has(node.id) && receitasSelecionadas.length > 0 ? receitasSelecionadas : [node.id]
+    // só as marcadas que esta pessoa pode agrupar (marcar é livre, agrupar não)
+    const arrastaveis = receitasSelecionadas.filter((id) => {
+      const n = flat.find((f) => f.id === id)
+      return !!n && podeAlocar(n)
+    })
+    const ids = selectedIds.has(node.id) && arrastaveis.length > 0 ? arrastaveis : [node.id]
     e.dataTransfer.setData(DRAG_RECEITAS, JSON.stringify(ids))
     e.dataTransfer.effectAllowed = 'copy'
   }
@@ -442,11 +447,7 @@ export function PlanOrcTree({
                         ? 'all'
                         : 'none'
                   }
-                  podeMarcar={
-                    node.tipo === 'etapa'
-                      ? (grupos.get(node.id)?.length ?? 0) > 0
-                      : podeEditar || podeAlocar(node)
-                  }
+                  podeMarcar={node.tipo === 'etapa' ? (grupos.get(node.id)?.length ?? 0) > 0 : true}
                   isExpanded={expandedIds.has(node.id)}
                   info={alocInfo.get(node.id)}
                   destaque={destaque ? (destaque.get(node.id) ?? null) : null}
@@ -612,8 +613,8 @@ const PlanOrcRow = memo(function PlanOrcRow({
             aria-label={isEtapa ? `Selecionar o grupo ${node.codigo}` : `Selecionar ${node.codigo}`}
             title={
               isEtapa
-                ? 'Marcar o grupo: tudo o que está dentro dele, para agrupar ou excluir'
-                : 'Selecionar para agrupar ou excluir'
+                ? 'Marcar o grupo: tudo o que está dentro dele, para somar, agrupar ou excluir'
+                : 'Marcar para somar, agrupar ou excluir'
             }
             className="group/caixa w-6 h-6 grid place-items-center rounded"
           >

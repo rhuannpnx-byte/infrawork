@@ -11,10 +11,7 @@ import { Check, ChevronDown, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/format'
 import type { ItemLancavel } from '../../hooks/lancamento'
-
-function normalize(s: string): string {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-}
+import { casaBusca } from '@/lib/texto/busca'
 
 /** Seletor de item do orçamento com busca e barra de executado/orçado. */
 export function ItemCombobox({
@@ -48,11 +45,7 @@ export function ItemCombobox({
   const listaId = `${uid}-lista`
   const sel = itens.find((i) => i.id === value) ?? null
   const filtrados = useMemo(() => {
-    const q = normalize(busca.trim())
-    if (!q) return itens
-    return itens.filter((i) =>
-      normalize(`${i.codigo} ${i.descricao} ${i.servico_nome ?? ''}`).includes(q)
-    )
+    return itens.filter((i) => casaBusca(busca, i.codigo, i.descricao, i.servico_nome))
   }, [itens, busca])
   const indiceAtivo = Math.min(ativo, Math.max(0, filtrados.length - 1))
 

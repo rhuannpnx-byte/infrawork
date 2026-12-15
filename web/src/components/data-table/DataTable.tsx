@@ -8,6 +8,7 @@ import {
   useReactTable,
   type ColumnDef,
   type ColumnFiltersState,
+  type FilterFn,
   type Row,
   type SortingState,
   type RowSelectionState,
@@ -27,6 +28,7 @@ import {
   Rows3
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { normalizar, termosDaBusca } from '@/lib/texto/busca'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Dropdown, DropdownItem, DropdownLabel } from '@/components/ui/dropdown'
@@ -177,9 +179,34 @@ export function DataTable<T>({
     return [selectCol, ...columns]
   }, [columns, enableRowSelection])
 
+  // Busca da tabela sem acento e com várias palavras: cada palavra pode estar numa coluna diferente da linha.
+  const buscaSemAcento = useMemo<FilterFn<T>>(() => {
+    const textoDaLinha = new WeakMap<object, string>()
+    return (row, _coluna, valor) => {
+      const termos = termosDaBusca(String(valor ?? ''))
+      if (!termos.length) return true
+      const chave = row.original as object
+      let texto = textoDaLinha.get(chave)
+      if (texto === undefined) {
+        texto = normalizar(
+          row
+            .getAllCells()
+            .map((c) => c.getValue())
+            .filter((v) => typeof v === 'string' || typeof v === 'number')
+            .join(' ')
+        )
+        textoDaLinha.set(chave, texto)
+      }
+      return termos.every((t) => texto.includes(t))
+    }
+    // refeito quando os dados ou as colunas mudam (o texto guardado de cada linha deixa de valer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, effectiveColumns])
+
   const table = useReactTable({
     data,
     columns: effectiveColumns,
+    globalFilterFn: buscaSemAcento,
     enableRowSelection,
     state: { sorting, globalFilter, columnFilters, columnVisibility, rowSelection },
     onSortingChange: setSorting,
@@ -249,6 +276,7 @@ export function DataTable<T>({
             value={globalFilter}
             onChange={(e) => setGlobalFilter(e.target.value)}
             placeholder={globalSearchPlaceholder}
+            aria-label={(globalSearchPlaceholder ?? 'Buscar').replace(/…$/, '')}
             className="pl-7 w-[240px] max-w-full"
           />
         </div>

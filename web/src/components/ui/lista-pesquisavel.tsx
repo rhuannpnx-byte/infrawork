@@ -9,8 +9,9 @@ import {
   type ReactNode
 } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, Search } from 'lucide-react'
+import { Check, ChevronDown, Search, X } from 'lucide-react'
 import { useCamadaAberta } from './camada-modal'
+import { casaBusca } from '@/lib/texto/busca'
 import { cn } from '@/lib/utils'
 
 export interface OpcaoLista {
@@ -18,6 +19,10 @@ export interface OpcaoLista {
   rotulo: string
   /** Texto de apoio à direita (ex.: "início do local", "faixa da planilha: 120 m³"). */
   dica?: string
+  /** Outros textos que a busca encontra sem mostrar (ex.: código do órgão, unidade). */
+  busca?: string
+  /** Opção que aparece mas não pode ser escolhida (ex.: já usada). */
+  desabilitada?: boolean
 }
 
 interface Props {
@@ -35,9 +40,19 @@ interface Props {
   className?: string
   /** Quantas opções mostrar sem busca; o resto aparece ao filtrar. */
   maximo?: number
+  /** id do botão, para um `<label htmlFor>` apontar para o campo. */
+  id?: string
+  /** Campo travado; o motivo vai em `title`. */
+  desabilitado?: boolean
+  /** Mostra o X para voltar a "nenhum" (chama com `null`). */
+  aoLimpar?: () => void
+  /** id da mensagem de erro ou de ajuda do campo. */
+  descritoPor?: string
+  /** Vindos do `Campo` (que liga rótulo, erro e obrigatório ao controle). */
+  'aria-invalid'?: boolean
+  'aria-describedby'?: string
+  'aria-required'?: boolean
 }
-
-const normalizar = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 /**
  * Lista com busca para escolher um valor (combobox). Abre num portal preso ao campo, então funciona dentro de
@@ -53,8 +68,18 @@ export function ListaPesquisavel({
   invalido,
   title,
   className,
-  maximo = 300
+  maximo = 300,
+  id,
+  desabilitado,
+  aoLimpar,
+  descritoPor,
+  'aria-invalid': ariaInvalido,
+  'aria-describedby': ariaDescrito,
+  // o botão não aceita aria-required (axe); o asterisco do rótulo já diz que é obrigatório
+  'aria-required': _obrigatorio
 }: Props): ReactNode {
+  const marcadoInvalido = invalido || ariaInvalido
+  const idApoio = descritoPor ?? ariaDescrito
   const [aberta, setAberta] = useState(false)
   const [busca, setBusca] = useState('')
   const [ativo, setAtivo] = useState(0)
@@ -75,11 +100,9 @@ export function ListaPesquisavel({
   const textoBotao = escolhida?.rotulo ?? valor ?? ''
 
   const { visiveis, ocultas } = useMemo(() => {
-    const q = normalizar(busca.trim())
-    const achadas = q
-      ? opcoes.filter((o) => normalizar(`${o.rotulo} ${o.dica ?? ''}`).includes(q))
-      : opcoes
-    const extra = q && livre ? livre(busca.trim()) : null
+    const q = busca.trim()
+    const achadas = q ? opcoes.filter((o) => casaBusca(q, o.rotulo, o.dica, o.busca)) : opcoes
+    const extra = q && livre ? livre(q) : null
     const comLivre =
       extra && !achadas.some((o) => o.valor === extra.valor) ? [extra, ...achadas] : achadas
     return { visiveis: comLivre.slice(0, maximo), ocultas: Math.max(0, comLivre.length - maximo) }
@@ -145,6 +168,7 @@ export function ListaPesquisavel({
     if (devolverFoco) botao.current?.focus()
   }
   const escolher = (o: OpcaoLista): void => {
+    if (o.desabilitada) return
     aoEscolher(o)
     fechar(true)
   }
@@ -167,36 +191,61 @@ export function ListaPesquisavel({
     }
   }
 
+  const podeLimpar = !!aoLimpar && !!textoBotao && !desabilitado
+
   return (
     <>
-      <button
-        ref={botao}
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={aberta}
-        aria-controls={aberta ? listaId : undefined}
-        aria-label={textoBotao ? `${rotulo}: ${textoBotao}` : rotulo}
-        aria-invalid={invalido || undefined}
-        title={title}
-        onClick={() => (aberta ? fechar(false) : abrir())}
-        onKeyDown={(e) => {
-          if ((e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') && !aberta) {
-            e.preventDefault()
-            abrir()
-          }
-        }}
-        className={cn(
-          'flex h-8 w-full min-w-0 items-center gap-1 rounded border border-border-strong bg-bg-panel px-2 text-left text-sm',
-          'hover:border-border-accent focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
-          'aria-[invalid=true]:border-danger aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger',
-          className
-        )}
-      >
-        <span className={cn('min-w-0 flex-1 truncate tabular', !textoBotao && 'text-text-dim')}>
-          {textoBotao || placeholder}
-        </span>
-        <ChevronDown size={12} className="shrink-0 text-text-muted" aria-hidden />
-      </button>
+      <span className={cn('relative flex h-8 w-full min-w-0 text-sm', className)}>
+        <button
+          ref={botao}
+          id={id}
+          type="button"
+          disabled={desabilitado}
+          aria-describedby={idApoio}
+          aria-haspopup="listbox"
+          aria-expanded={aberta}
+          aria-controls={aberta ? listaId : undefined}
+          aria-label={textoBotao ? `${rotulo}: ${textoBotao}` : rotulo}
+          aria-invalid={marcadoInvalido || undefined}
+          title={title}
+          onClick={() => (aberta ? fechar(false) : abrir())}
+          onKeyDown={(e) => {
+            if ((e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') && !aberta) {
+              e.preventDefault()
+              abrir()
+            } else if ((e.key === 'Delete' || e.key === 'Backspace') && podeLimpar) {
+              e.preventDefault()
+              aoLimpar?.()
+            }
+          }}
+          className={cn(
+            'flex h-full w-full min-w-0 items-center gap-1 rounded border border-border-strong bg-bg-panel px-2 text-left',
+            'hover:border-border-accent focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+            'aria-[invalid=true]:border-danger aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger',
+            'disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border-strong',
+            podeLimpar && 'pr-12'
+          )}
+        >
+          <span className={cn('min-w-0 flex-1 truncate tabular', !textoBotao && 'text-text-dim')}>
+            {textoBotao || placeholder}
+          </span>
+          <ChevronDown size={12} className="shrink-0 text-text-muted" aria-hidden />
+        </button>
+        {podeLimpar ? (
+          <button
+            type="button"
+            aria-label={`Limpar: ${rotulo}`}
+            title="Limpar"
+            onClick={() => {
+              aoLimpar?.()
+              botao.current?.focus()
+            }}
+            className="absolute right-6 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-text-muted hover:bg-bg-hover hover:text-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <X size={12} aria-hidden />
+          </button>
+        ) : null}
+      </span>
       {aberta
         ? createPortal(
             <div
@@ -250,6 +299,7 @@ export function ListaPesquisavel({
                       id={`${uid}-op-${i}`}
                       role="option"
                       aria-selected={marcada}
+                      aria-disabled={o.desabilitada || undefined}
                       data-ativo={i === indiceAtivo}
                       onMouseMove={() => setAtivo(i)}
                       onMouseDown={(e) => e.preventDefault()}
@@ -257,7 +307,8 @@ export function ListaPesquisavel({
                       className={cn(
                         'flex min-h-7 cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm',
                         i === indiceAtivo ? 'bg-bg-hover' : '',
-                        marcada && 'font-medium'
+                        marcada && 'font-medium',
+                        o.desabilitada && 'cursor-not-allowed opacity-60'
                       )}
                     >
                       <span className="w-3 shrink-0 text-accent">

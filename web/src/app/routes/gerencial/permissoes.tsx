@@ -33,6 +33,7 @@ import {
   type PerfilMatriz,
   type Rascunho
 } from '@/features/gerencial/permissoes/matriz'
+import { useAlteracaoNaoSalva } from '@/hooks/useAlteracaoNaoSalva'
 
 /**
  * Permissões por perfil da empresa: o nível do Engenheiro e do Apoio em cada módulo. Vale no menu, nas telas, no
@@ -79,6 +80,7 @@ function Matriz({ matriz }: { matriz: MatrizPermissoes }): ReactNode {
   const [rascunho, setRascunho] = useState<Rascunho | null>(null)
   const atual = rascunho ?? rascunhoDaMatriz(matriz)
   const lista = useMemo(() => mudancas(matriz, atual), [matriz, atual])
+  useAlteracaoNaoSalva(lista.length > 0, 'as permissões')
   const fora = foraDoPadrao(matriz, atual)
   const ultima = useMemo(() => ultimaAlteracao(matriz.celulas), [matriz.celulas])
 

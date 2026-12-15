@@ -42,6 +42,7 @@ import { fmtDataBR } from '@/features/planejamento/lib/dates'
 import type { ItemTreeNode } from '@/types/orcamento'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
 import { numeroParaCampo } from '@/lib/mascara/numero'
+import { casaBusca } from '@/lib/texto/busca'
 
 const ROTULO_COLUNA = 'text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
 const TH = `px-2 py-1.5 ${ROTULO_COLUNA}`
@@ -703,10 +704,7 @@ function ReceitaPicker({
   const [busca, setBusca] = useState('')
   const lista = receitas
     .filter((r) => !jaNoAditivo.has(r.id))
-    .filter((r) => {
-      const b = busca.trim().toLowerCase()
-      return !b || r.codigo.toLowerCase().includes(b) || r.descricao.toLowerCase().includes(b)
-    })
+    .filter((r) => casaBusca(busca, r.codigo, r.descricao))
     .slice(0, 200)
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} size="lg">

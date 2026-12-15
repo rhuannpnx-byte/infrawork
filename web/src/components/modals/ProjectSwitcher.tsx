@@ -12,6 +12,8 @@ import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useEmpresas } from '@/features/gerencial/hooks'
 import { cn } from '@/lib/utils'
 import { rotuloStatusObra } from '@/features/gerencial/lib/status-obra'
+import { casaBusca } from '@/lib/texto/busca'
+import { podeDescartarTudo } from '@/stores/alteracoes-nao-salvas'
 
 type Step = 'empresa' | 'obra'
 
@@ -57,12 +59,7 @@ export function ProjectSwitcher(): ReactNode {
   }, [empresasList, obras])
 
   const filteredObras = useMemo(() => {
-    const q = query.toLowerCase().trim()
-    const list = scope.obrasNaEmpresa
-    if (!q) return list
-    return list.filter(
-      (o) => o.codigo.toLowerCase().includes(q) || o.nome.toLowerCase().includes(q)
-    )
+    return scope.obrasNaEmpresa.filter((o) => casaBusca(query, o.codigo, o.nome))
   }, [scope.obrasNaEmpresa, query])
 
   const empresaLabel = scope.empresaId
@@ -139,7 +136,9 @@ export function ProjectSwitcher(): ReactNode {
               obras={obras}
               query={query}
               nomeById={empresaNomeById}
-              onSelect={(id) => {
+              onSelect={async (id) => {
+                // trocar de empresa remonta as abas: o que não foi salvo se perde
+                if (id !== scope.empresaId && !(await podeDescartarTudo())) return
                 setEmpresaId(id)
                 setStep('obra')
                 setQuery('')
@@ -151,7 +150,8 @@ export function ProjectSwitcher(): ReactNode {
               currentId={scope.obraId}
               disabled={!scope.empresaId}
               buscando={!!query.trim()}
-              onSelect={(id) => {
+              onSelect={async (id) => {
+                if (id !== scope.obraId && !(await podeDescartarTudo())) return
                 setObraId(id)
                 close()
               }}
@@ -201,7 +201,7 @@ function EmpresasList({
         nome: nomeById.get(id) ?? id.slice(0, 8),
         obrasCount: obras.filter((o) => o.empresa_id === id).length
       }))
-      .filter((it) => !q || it.nome.toLowerCase().includes(q) || it.id.toLowerCase().includes(q))
+      .filter((it) => casaBusca(q, it.nome, it.id))
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
   }, [empresaIds, obras, query, nomeById])
 

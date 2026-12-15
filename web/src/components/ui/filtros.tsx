@@ -3,6 +3,7 @@ import { Check, ChevronDown, Search, X } from 'lucide-react'
 import { Popover } from './popover'
 import { Button } from './button'
 import { cn } from '@/lib/utils'
+import { casaBusca } from '@/lib/texto/busca'
 
 /** Faixa de filtros abaixo do cabeçalho da página. */
 export function BarraFiltros({
@@ -73,8 +74,7 @@ export function FiltroMulti({
   const [aberto, setAberto] = useState(false)
   const [busca, setBusca] = useState('')
   const visiveis = useMemo(() => {
-    const q = busca.trim().toLowerCase()
-    return q ? opcoes.filter((o) => o.rotulo.toLowerCase().includes(q)) : opcoes
+    return opcoes.filter((o) => casaBusca(busca, o.rotulo))
   }, [opcoes, busca])
   const resumo =
     selecionados.length === 0
@@ -201,8 +201,7 @@ export function FiltroUnico({
   const [aberto, setAberto] = useState(false)
   const [busca, setBusca] = useState('')
   const visiveis = useMemo(() => {
-    const q = busca.trim().toLowerCase()
-    return q ? opcoes.filter((o) => o.rotulo.toLowerCase().includes(q)) : opcoes
+    return opcoes.filter((o) => casaBusca(busca, o.rotulo))
   }, [opcoes, busca])
   const atual = valor ? opcoes.find((o) => o.valor === valor) : null
   const escolher = (v: string | null): void => {

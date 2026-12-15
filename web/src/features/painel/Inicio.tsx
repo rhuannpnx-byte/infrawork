@@ -19,12 +19,9 @@ import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useEmpresas } from '@/features/gerencial/hooks'
 import { rotuloStatusObra } from '@/features/gerencial/lib/status-obra'
 import type { AuthObra } from '@/types/auth'
-import {
-  useCarteira,
-  type AtividadeRecente,
-  type ObraNaCarteira
-} from './carteira'
+import { useCarteira, type AtividadeRecente, type ObraNaCarteira } from './carteira'
 import { MapaTracado } from './MapaTracado'
+import { podeDescartarTudo } from '@/stores/alteracoes-nao-salvas'
 
 /** Página aberta pelo cartão da obra: o Dashboard; o cliente, que não vê o Dashboard, vai ao previsto e realizado. */
 const ROTA_OBRA = '/acompanhamento'
@@ -135,7 +132,10 @@ function EscolherEmpresa(): ReactNode {
               <li key={e.id} className="border-t border-border">
                 <button
                   type="button"
-                  onClick={() => setEmpresaId(e.id)}
+                  onClick={async () => {
+                    if (!(await podeDescartarTudo())) return
+                    setEmpresaId(e.id)
+                  }}
                   className="group w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-bg-hover focus-visible:outline-none focus-visible:bg-bg-active"
                 >
                   <span className="min-w-0 flex-1">
@@ -201,7 +201,8 @@ function Home(): ReactNode {
   const carteira = useCarteira(ids, interno, somarDias(hoje, -(DIAS_ATIVIDADE - 1)))
   const codigoDe = useMemo(() => new Map(obras.map((o) => [o.id, o.codigo])), [obras])
 
-  const abrir = (id: string, rota: string): void => {
+  const abrir = async (id: string, rota: string): Promise<void> => {
+    if (id !== obraId && !(await podeDescartarTudo())) return
     setObraId(id)
     navigateActiveTab(rota)
   }
@@ -471,7 +472,7 @@ function Home(): ReactNode {
                           className="border-t border-border"
                         >
                           <ItemLista
-                            onClick={() => abrir(p.obraId, p.rota)}
+                            onClick={() => void abrir(p.obraId, p.rota)}
                             marca={
                               <span
                                 aria-hidden
@@ -514,7 +515,7 @@ function Home(): ReactNode {
                             a={a}
                             codigo={codigoDe.get(a.obra_id) ?? ''}
                             hoje={hoje}
-                            aoAbrir={() => abrir(a.obra_id, '/acompanhamento/producao')}
+                            aoAbrir={() => void abrir(a.obra_id, '/acompanhamento/producao')}
                           />
                         </li>
                       ))}

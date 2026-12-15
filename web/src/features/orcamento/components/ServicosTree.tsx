@@ -5,6 +5,7 @@ import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { useToggleAtivoServico } from '../hooks/servicos'
 import type { ServicoTreeNode } from '@/types/orcamento'
+import { casaBusca } from '@/lib/texto/busca'
 
 interface Props {
   nodes: ServicoTreeNode[]
@@ -34,12 +35,12 @@ function computeMatchedSet(
   nodes: ServicoTreeNode[],
   filter: string
 ): { matched: Set<string>; ancestors: Set<string> } | null {
-  const term = filter.trim().toLowerCase()
+  const term = filter.trim()
   if (!term) return null
   const matched = new Set<string>()
   const ancestors = new Set<string>()
   const walk = (n: ServicoTreeNode, path: ServicoTreeNode[]): void => {
-    const hit = n.codigo.toLowerCase().includes(term) || n.nome.toLowerCase().includes(term)
+    const hit = casaBusca(term, n.codigo, n.nome)
     if (hit) {
       matched.add(n.id)
       for (const p of path) ancestors.add(p.id)

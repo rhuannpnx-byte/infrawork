@@ -60,6 +60,11 @@ export function useConfirm(): (opts: ConfirmOptions) => Promise<boolean> {
   return useConfirmStore((s) => s.ask)
 }
 
+/** O mesmo diálogo, fora de componente (stores, guarda de navegação). */
+export function confirmar(opts: ConfirmOptions): Promise<boolean> {
+  return useConfirmStore.getState().ask(opts)
+}
+
 export function ConfirmDialog(): ReactNode {
   const open = useConfirmStore((s) => s.open)
   const options = useConfirmStore((s) => s.options)

@@ -5,6 +5,7 @@ import type { Permissoes } from '@/lib/permissoes'
 import type { Role } from '@/types/auth'
 import { moduloVisivel } from '@/types/module'
 import { storageKey } from '@/lib/storage-keys'
+import { alteracoesDaAba, podeDescartarAba } from './alteracoes-nao-salvas'
 
 /**
  * Aba de documento (estilo VSCode), com keep-alive: uma aba por módulo, cada
@@ -159,6 +160,28 @@ export const useTabsStore = create<TabsStore>((set, get) => {
     schedulePersist({ tabs, activeTabId })
   }
 
+  const fecharAba = (id: string): void => {
+    const state = get()
+    const idx = state.tabs.findIndex((t) => t.id === id)
+    if (idx === -1) return
+    const closed = state.tabs[idx]
+    if (closed.pinned) return // Home não fecha
+    const remaining = state.tabs.filter((t) => t.id !== id)
+    const wasActive = state.activeTabId === id
+    const nextActiveId = wasActive
+      ? (remaining[Math.min(idx, remaining.length - 1)]?.id ?? null)
+      : state.activeTabId
+    let mounted = state.mountedTabIds.filter((x) => x !== id)
+    if (nextActiveId) mounted = addId(mounted, nextActiveId)
+    set({
+      tabs: remaining,
+      activeTabId: nextActiveId,
+      mountedTabIds: mounted,
+      recentlyClosed: [closed, ...state.recentlyClosed].slice(0, 10)
+    })
+    persist()
+  }
+
   return {
     ...initialState(),
     recentlyClosed: [],
@@ -215,25 +238,14 @@ export const useTabsStore = create<TabsStore>((set, get) => {
     },
 
     closeTab: (id) => {
-      const state = get()
-      const idx = state.tabs.findIndex((t) => t.id === id)
-      if (idx === -1) return
-      const closed = state.tabs[idx]
-      if (closed.pinned) return // Home não fecha
-      const remaining = state.tabs.filter((t) => t.id !== id)
-      const wasActive = state.activeTabId === id
-      const nextActiveId = wasActive
-        ? (remaining[Math.min(idx, remaining.length - 1)]?.id ?? null)
-        : state.activeTabId
-      let mounted = state.mountedTabIds.filter((x) => x !== id)
-      if (nextActiveId) mounted = addId(mounted, nextActiveId)
-      set({
-        tabs: remaining,
-        activeTabId: nextActiveId,
-        mountedTabIds: mounted,
-        recentlyClosed: [closed, ...state.recentlyClosed].slice(0, 10)
-      })
-      persist()
+      // aba com alteração não salva pergunta antes de fechar
+      if (alteracoesDaAba(id).length > 0) {
+        void podeDescartarAba(id).then((ok) => {
+          if (ok) fecharAba(id)
+        })
+        return
+      }
+      fecharAba(id)
     },
 
     reopenLastClosed: () => {

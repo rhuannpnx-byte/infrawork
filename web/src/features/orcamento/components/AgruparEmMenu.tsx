@@ -8,6 +8,7 @@ import type { ItemOrcamentario } from '@/types/orcamento'
 import { useAlocarReceitas, useCriarServico } from '../hooks/alocacao'
 import { avisarAlocacao } from '../lib/alocacao-ui'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
+import { casaBusca } from '@/lib/texto/busca'
 
 interface Props {
   obraId: string
@@ -25,12 +26,7 @@ export function AgruparEmMenu({ obraId, servicos, receitaIds, onDone }: Props): 
   const ocupado = alocar.isPending || criar.isPending
 
   const lista = useMemo(() => {
-    const t = q.trim().toLowerCase()
-    return t
-      ? servicos.filter(
-          (s) => s.descricao.toLowerCase().includes(t) || s.codigo.toLowerCase().includes(t)
-        )
-      : servicos
+    return servicos.filter((s) => casaBusca(q, s.codigo, s.descricao))
   }, [servicos, q])
   const nomeNovo = q.trim()
   const jaExiste = servicos.some((s) => s.descricao.trim().toLowerCase() === nomeNovo.toLowerCase())

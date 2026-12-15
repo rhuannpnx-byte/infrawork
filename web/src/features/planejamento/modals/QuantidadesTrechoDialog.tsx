@@ -60,6 +60,8 @@ import {
   type RodapeColuna
 } from '../components/locais/GradeQuantidades'
 import { ImportarQuantidadesDialog } from './ImportarQuantidadesDialog'
+import { casaBusca } from '@/lib/texto/busca'
+import { useAlteracaoNaoSalva } from '@/hooks/useAlteracaoNaoSalva'
 
 interface Props {
   open: boolean
@@ -298,6 +300,9 @@ export function QuantidadesTrechoDialog({
     }
   }
 
+  // fechar a aba, trocar de obra ou sair da conta com quantidades por salvar também pergunta
+  useAlteracaoNaoSalva(open && sujo, 'as quantidades do local')
+
   const fechar = async (o: boolean): Promise<void> => {
     if (!o && sujo) {
       const ok = await confirm({
@@ -321,10 +326,7 @@ export function QuantidadesTrechoDialog({
   }
 
   const rot = rotuloUnidade(cfg)
-  const lista = agrupadores.filter((a) => {
-    const f = filtro.trim().toLowerCase()
-    return !f || `${a.codigo} ${a.descricao}`.toLowerCase().includes(f)
-  })
+  const lista = agrupadores.filter((a) => casaBusca(filtro, a.codigo, a.descricao))
 
   return (
     <Dialog open={open} onOpenChange={(o) => void fechar(o)} size="full">

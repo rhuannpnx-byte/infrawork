@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Campo } from '@/components/ui/campo'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
+import { ListaPesquisavel } from '@/components/ui/lista-pesquisavel'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCpus } from '@/features/orcamento/hooks/cpus'
 import {
@@ -503,23 +504,30 @@ function ServicoCpuLinksDialogContent({
                 className="col-span-12 sm:col-span-6"
                 erro={tentouVincular ? errosVincular.cpu : undefined}
               >
-                <Select value={novoCpuId} onChange={(e) => setNovoCpuId(e.target.value)}>
-                  <option value="">
-                    {cpusDisponiveis.length === 0 ? 'Nenhuma composição disponível' : 'Selecione…'}
-                  </option>
-                  {cpusDisponiveis.map((c) => {
-                    const nome = nomeDaCpu(c)
+                <ListaPesquisavel
+                  rotulo="Composição"
+                  placeholder={
+                    cpusDisponiveis.length === 0 ? 'Nenhuma composição disponível' : 'Selecione…'
+                  }
+                  valor={novoCpuId || null}
+                  opcoes={cpusDisponiveis.map((c) => {
                     const un = c.servico?.unidade ? ` (${c.servico.unidade})` : ''
                     const labelProd = `${formatNumber(Number(c.producao_diaria_qtde))} ${c.producao_diaria_unidade}`
-                    return (
-                      <option key={c.id} value={c.id}>
-                        {nome}
-                        {un} · {fmtBRL4(Number(c.custo_unit_calc))} · {labelProd}
-                        {c.is_vigente ? '' : ` · versão ${c.versao}`}
-                      </option>
-                    )
+                    return {
+                      valor: c.id,
+                      rotulo: `${nomeDaCpu(c)}${un}`,
+                      dica: `${fmtBRL4(Number(c.custo_unit_calc))} · ${labelProd}${c.is_vigente ? '' : ` · versão ${c.versao}`}`,
+                      busca: c.servico?.codigo ?? undefined
+                    }
                   })}
-                </Select>
+                  aoEscolher={(o) => setNovoCpuId(o.valor)}
+                  desabilitado={cpusDisponiveis.length === 0}
+                  title={
+                    cpusDisponiveis.length === 0
+                      ? 'Todas as composições já estão vinculadas a este serviço'
+                      : undefined
+                  }
+                />
               </Campo>
               <Campo rotulo="Operação" className="col-span-5 sm:col-span-2">
                 <Select

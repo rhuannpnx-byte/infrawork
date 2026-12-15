@@ -5,7 +5,7 @@ import { Check, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Campo } from '@/components/ui/campo'
 import { Input } from '@/components/ui/input'
-import { Select } from '@/components/ui/select'
+import { ListaPesquisavel } from '@/components/ui/lista-pesquisavel'
 import { formatNumber } from '@/lib/format'
 import { hojeLocalISO, dataBR as fmtBR } from '@/lib/format/local-date'
 import { contar } from '@/lib/rotulos'
@@ -24,6 +24,7 @@ import {
 } from '../../hooks/lancamento'
 import { parseQtd } from '../../lib/parse-qtd'
 import { resolverLocalProducao } from '../../lib/local-producao'
+import { casaBusca } from '@/lib/texto/busca'
 
 interface Linha {
   qtd: string
@@ -81,13 +82,13 @@ export function LancamentoBulkGrid({ obraId, dataInicial }: Props): ReactNode {
   const tabelaRef = useRef<HTMLDivElement>(null)
 
   const filtrados = useMemo(() => {
-    const q = busca.trim().toLowerCase()
+    const q = busca.trim()
     // serviços alimentados por viagens não recebem lançamento de quantidade
     const lancaveis = itens.filter(
       (i) => parametroDe(parametros, i.id).modo_lancamento !== 'viagens'
     )
     if (!q) return lancaveis
-    return lancaveis.filter((i) => `${i.codigo} ${i.descricao}`.toLowerCase().includes(q))
+    return lancaveis.filter((i) => casaBusca(q, i.codigo, i.descricao))
   }, [itens, busca, parametros])
 
   const setLinha = (id: string, patch: Partial<Linha>): void =>
@@ -222,6 +223,17 @@ export function LancamentoBulkGrid({ obraId, dataInicial }: Props): ReactNode {
   const msgErro = 'mt-0.5 text-xs font-medium text-danger'
   const semLinhaPronta = tentou && prontas.length === 0 && erros.length === 0
 
+  const opEquipes = equipes.map((eq) => ({ valor: eq.id, rotulo: eq.nome }))
+  const opEncarregados = encarregados.map((en) => ({
+    valor: en.id,
+    rotulo: en.apelido ? `${en.nome} (${en.apelido})` : en.nome
+  }))
+  const opLocais = trechos.map((t) => ({
+    valor: t.id,
+    rotulo: t.tipo === 'area' ? `Área ${t.nome}` : t.nome,
+    dica: t.tipo === 'area' ? 'área' : 'eixo'
+  }))
+
   return (
     <div className="flex flex-col h-full">
       <div className="px-5 py-3 border-b border-border bg-bg-panel grid grid-cols-2 lg:grid-cols-6 gap-3 items-start">
@@ -234,24 +246,24 @@ export function LancamentoBulkGrid({ obraId, dataInicial }: Props): ReactNode {
           />
         </Campo>
         <Campo rotulo="Equipe padrão">
-          <Select value={equipePadrao} onChange={(e) => setEquipePadrao(e.target.value)}>
-            <option value="">—</option>
-            {equipes.map((eq) => (
-              <option key={eq.id} value={eq.id}>
-                {eq.nome}
-              </option>
-            ))}
-          </Select>
+          <ListaPesquisavel
+            rotulo="Equipe padrão"
+            placeholder="—"
+            valor={equipePadrao || null}
+            opcoes={opEquipes}
+            aoEscolher={(o) => setEquipePadrao(o.valor)}
+            aoLimpar={() => setEquipePadrao('')}
+          />
         </Campo>
         <Campo rotulo="Encarregado padrão">
-          <Select value={encPadrao} onChange={(e) => setEncPadrao(e.target.value)}>
-            <option value="">—</option>
-            {encarregados.map((en) => (
-              <option key={en.id} value={en.id}>
-                {en.nome}
-              </option>
-            ))}
-          </Select>
+          <ListaPesquisavel
+            rotulo="Encarregado padrão"
+            placeholder="—"
+            valor={encPadrao || null}
+            opcoes={opEncarregados}
+            aoEscolher={(o) => setEncPadrao(o.valor)}
+            aoLimpar={() => setEncPadrao('')}
+          />
         </Campo>
         <div>
           <Campo rotulo="Frente padrão">
@@ -269,14 +281,14 @@ export function LancamentoBulkGrid({ obraId, dataInicial }: Props): ReactNode {
           </datalist>
         </div>
         <Campo rotulo="Local padrão">
-          <Select value={localPadrao} onChange={(e) => setLocalPadrao(e.target.value)}>
-            <option value="">Sem local</option>
-            {trechos.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.tipo === 'area' ? `Área ${t.nome}` : t.nome}
-              </option>
-            ))}
-          </Select>
+          <ListaPesquisavel
+            rotulo="Local padrão"
+            placeholder="Sem local"
+            valor={localPadrao || null}
+            opcoes={opLocais}
+            aoEscolher={(o) => setLocalPadrao(o.valor)}
+            aoLimpar={() => setLocalPadrao('')}
+          />
         </Campo>
         <Campo rotulo="Filtrar serviços">
           <Input
@@ -438,32 +450,24 @@ export function LancamentoBulkGrid({ obraId, dataInicial }: Props): ReactNode {
                     ) : null}
                   </td>
                   <td className="px-2 py-1.5">
-                    <Select
-                      value={l?.equipeId ?? ''}
-                      onChange={(e) => setLinha(i.id, { equipeId: e.target.value })}
-                      aria-label={`Equipe, ${nome}`}
-                    >
-                      <option value="">{equipePadrao ? 'A padrão' : '—'}</option>
-                      {equipes.map((eq) => (
-                        <option key={eq.id} value={eq.id}>
-                          {eq.nome}
-                        </option>
-                      ))}
-                    </Select>
+                    <ListaPesquisavel
+                      rotulo={`Equipe, ${nome}`}
+                      placeholder={equipePadrao ? 'A padrão' : '—'}
+                      valor={l?.equipeId || null}
+                      opcoes={opEquipes}
+                      aoEscolher={(o) => setLinha(i.id, { equipeId: o.valor })}
+                      aoLimpar={() => setLinha(i.id, { equipeId: '' })}
+                    />
                   </td>
                   <td className="px-2 py-1.5">
-                    <Select
-                      value={l?.encarregadoId ?? ''}
-                      onChange={(e) => setLinha(i.id, { encarregadoId: e.target.value })}
-                      aria-label={`Encarregado, ${nome}`}
-                    >
-                      <option value="">{encPadrao ? 'O padrão' : '—'}</option>
-                      {encarregados.map((en) => (
-                        <option key={en.id} value={en.id}>
-                          {en.nome}
-                        </option>
-                      ))}
-                    </Select>
+                    <ListaPesquisavel
+                      rotulo={`Encarregado, ${nome}`}
+                      placeholder={encPadrao ? 'O padrão' : '—'}
+                      valor={l?.encarregadoId || null}
+                      opcoes={opEncarregados}
+                      aoEscolher={(o) => setLinha(i.id, { encarregadoId: o.valor })}
+                      aoLimpar={() => setLinha(i.id, { encarregadoId: '' })}
+                    />
                   </td>
                   <td className="px-2 py-1.5">
                     <input
@@ -476,19 +480,15 @@ export function LancamentoBulkGrid({ obraId, dataInicial }: Props): ReactNode {
                     />
                   </td>
                   <td className="px-2 py-1.5">
-                    <Select
-                      value={l?.trechoId ?? ''}
-                      onChange={(e) => setLinha(i.id, { trechoId: e.target.value })}
-                      aria-label={`Local, ${nome}`}
-                      aria-invalid={faltaLocal || undefined}
-                    >
-                      <option value="">{localPadrao ? 'O padrão' : 'Sem local'}</option>
-                      {trechos.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.tipo === 'area' ? `Área ${t.nome}` : t.nome}
-                        </option>
-                      ))}
-                    </Select>
+                    <ListaPesquisavel
+                      rotulo={`Local, ${nome}`}
+                      placeholder={localPadrao ? 'O padrão' : 'Sem local'}
+                      valor={l?.trechoId || null}
+                      opcoes={opLocais}
+                      aoEscolher={(o) => setLinha(i.id, { trechoId: o.valor })}
+                      aoLimpar={() => setLinha(i.id, { trechoId: '' })}
+                      invalido={faltaLocal}
+                    />
                     {faltaLocal ? <p className={msgErro}>Este serviço exige o local.</p> : null}
                   </td>
                   <td className="pl-2 pr-5 py-1.5">

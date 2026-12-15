@@ -27,6 +27,7 @@ import {
 import { cn } from '@/lib/utils'
 import { contar } from '@/lib/rotulos'
 import { FleethubIntegracao } from '@/features/frota/FleethubIntegracao'
+import { casaBusca } from '@/lib/texto/busca'
 
 export function GerencialFrotaPage(): ReactNode {
   return (
@@ -75,7 +76,7 @@ function Inner(): ReactNode {
 
   const nomeObra = useMemo(() => new Map(fleetObras.map((o) => [o.id, o.nome])), [fleetObras])
   const lista = useMemo(() => {
-    const t = busca.trim().toLowerCase()
+    const t = busca
     return frota.filter(
       (v) =>
         (mostrarInativos || v.ativo) &&
@@ -83,7 +84,7 @@ function Inner(): ReactNode {
           (filtroObra === 'manual' ? v.origem === 'manual' : v.fleet_obra_id === filtroObra)) &&
         (!filtroTipo || v.tipo === filtroTipo) &&
         (!semCapacidade || v.capacidade_m3 === null) &&
-        (!t || `${v.prefixo} ${v.placa ?? ''} ${v.modelo ?? ''}`.toLowerCase().includes(t))
+        casaBusca(t, v.prefixo, v.placa, v.modelo)
     )
   }, [frota, busca, filtroObra, filtroTipo, semCapacidade, mostrarInativos])
   const obrasComVeiculo = fleetObras.filter((o) => frota.some((v) => v.fleet_obra_id === o.id))

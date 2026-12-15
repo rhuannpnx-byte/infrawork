@@ -10,6 +10,8 @@ import { createPortal } from 'react-dom'
 import { AlertTriangle, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useCamadaModal } from './camada-modal'
+import { useAlteracaoNaoSalva } from '@/hooks/useAlteracaoNaoSalva'
+import { confirmarDescarte } from '@/stores/alteracoes-nao-salvas'
 
 const TituloId = createContext<string | undefined>(undefined)
 
@@ -39,6 +41,13 @@ interface DialogProps {
    * provê o próprio controle de fechar no cabeçalho (ex.: Visualizador).
    */
   hideClose?: boolean
+  /**
+   * Há algo digitado e não salvo: Esc, X e clique fora perguntam antes de fechar, e fechar a aba, trocar de
+   * obra ou sair da conta também. O "Cancelar" do rodapé continua fechando direto (é a escolha de descartar).
+   */
+  sujo?: boolean
+  /** O que tem alteração, para a pergunta: "o lançamento", "a tarefa". Padrão: "este formulário". */
+  rotuloSujo?: string
 }
 
 const SIZES = {
@@ -59,11 +68,23 @@ export function Dialog({
   disableDismiss = false,
   manterAoClicarFora = false,
   topmost = false,
-  hideClose = false
+  hideClose = false,
+  sujo = false,
+  rotuloSujo = 'este formulário'
 }: DialogProps): ReactNode {
   const ref = useRef<HTMLDivElement>(null)
   const tituloId = useId()
-  useCamadaModal(open, ref, { aoFechar: disableDismiss ? undefined : () => onOpenChange(false) })
+  useAlteracaoNaoSalva(open && sujo, rotuloSujo)
+  const tentarFechar = (): void => {
+    if (!sujo) {
+      onOpenChange(false)
+      return
+    }
+    void confirmarDescarte([rotuloSujo]).then((ok) => {
+      if (ok) onOpenChange(false)
+    })
+  }
+  useCamadaModal(open, ref, { aoFechar: disableDismiss ? undefined : tentarFechar })
 
   if (!open) return null
 
@@ -84,7 +105,7 @@ export function Dialog({
       )}
       onMouseDown={(e) => {
         if (disableDismiss || manterAoClicarFora) return
-        if (ref.current && !ref.current.contains(e.target as Node)) onOpenChange(false)
+        if (ref.current && !ref.current.contains(e.target as Node)) tentarFechar()
       }}
     >
       <div className="absolute inset-0 bg-[color:var(--veu)] animate-fade-in pointer-events-none" />
@@ -104,7 +125,7 @@ export function Dialog({
             type="button"
             aria-label="Fechar"
             data-fechar=""
-            onClick={() => onOpenChange(false)}
+            onClick={tentarFechar}
             className="absolute top-2 right-2 z-10 inline-flex items-center justify-center w-7 h-7 rounded text-text-dim hover:text-text hover:bg-bg-hover transition-colors"
           >
             <X size={14} />

@@ -5,7 +5,7 @@ import { Table2, Trash2, X } from 'lucide-react'
 import { Sheet, SheetHeader, SheetTitle, SheetBody, SheetFooter } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select } from '@/components/ui/select'
+import { ListaPesquisavel } from '@/components/ui/lista-pesquisavel'
 import { Campo } from '@/components/ui/campo'
 import { Segmentado } from '@/components/ui/segmentado'
 import { Carregando, ErroConsulta } from '@/components/ui/estado'
@@ -36,6 +36,7 @@ import { useExcluirServico, useRemoverAlocacoes, useSetCompoe } from '../hooks/a
 import { CommentsPanel } from './CommentsPanel'
 import { MemoriaEditor } from './MemoriaEditor'
 import { AnexosList } from './AnexosList'
+import { useAlteracaoNaoSalva } from '@/hooks/useAlteracaoNaoSalva'
 
 /** Receita alocada a um serviço (detalhe do serviço). */
 interface ReceitaAlocada {
@@ -110,6 +111,9 @@ export function ItemDetailPanel({
   // estado da aba Geral: o Salvar fica no rodapé, sempre visível
   const [geral, setGeral] = useState({ dirty: false, salvando: false })
   const salvarGeral = useRef<() => Promise<void>>(async () => {})
+
+  // fechar a aba, trocar de obra ou sair da conta com o item por salvar também pergunta
+  useAlteracaoNaoSalva(open && geral.dirty, 'o item do orçamento')
 
   const fechar = async (): Promise<void> => {
     if (geral.dirty) {
@@ -599,28 +603,28 @@ function GeralTab({
                     : undefined
               }
             >
-              <Select
-                value={indiretoId}
-                onChange={(e) => {
-                  setIndiretoId(e.target.value)
+              <ListaPesquisavel
+                rotulo="Item do indireto"
+                placeholder="Selecione…"
+                valor={indiretoId || null}
+                opcoes={indiretos.map((i) => {
+                  const usado = indiretoUsadoPor.get(i.id)
+                  return {
+                    valor: i.id,
+                    rotulo: `${i.codigo} · ${i.descricao}`,
+                    dica: usado
+                      ? `já vinculado a ${usado}`
+                      : `${i.modo === 'analitico' ? 'mês a mês · ' : ''}${fmtBRL(i.valor_total)}`,
+                    desabilitada: !!usado
+                  }
+                })}
+                aoEscolher={(o) => {
+                  setIndiretoId(o.valor)
                   setDirty(true)
                 }}
-                disabled={!podeEditar}
+                desabilitado={!podeEditar}
                 title={dicaLeitura}
-              >
-                <option value="">Selecione…</option>
-                {indiretos.map((i) => {
-                  const usado = indiretoUsadoPor.get(i.id)
-                  return (
-                    <option key={i.id} value={i.id} disabled={!!usado}>
-                      {i.codigo} · {i.descricao}
-                      {i.modo === 'analitico' ? ' · composição mês a mês' : ''} ·{' '}
-                      {fmtBRL(i.valor_total)}
-                      {usado ? ` (já vinculado a ${usado})` : ''}
-                    </option>
-                  )
-                })}
-              </Select>
+              />
             </Campo>
           ) : (
             <Campo
@@ -638,19 +642,21 @@ function GeralTab({
                 ) : undefined
               }
             >
-              <Select
-                value={servicoId}
-                onChange={(e) => trocarServico(e.target.value)}
-                disabled={!podeEditar}
+              <ListaPesquisavel
+                rotulo="Composição de custo"
+                valor={servicoId}
+                opcoes={[
+                  { valor: '', rotulo: 'Sem composição' },
+                  ...servicosFolha.map((s) => ({
+                    valor: s.id,
+                    rotulo: `${s.codigo} · ${s.nome}`,
+                    dica: s.unidade ?? undefined
+                  }))
+                ]}
+                aoEscolher={(o) => trocarServico(o.valor)}
+                desabilitado={!podeEditar}
                 title={dicaLeitura}
-              >
-                <option value="">Sem composição</option>
-                {servicosFolha.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.codigo} · {s.nome} ({s.unidade})
-                  </option>
-                ))}
-              </Select>
+              />
             </Campo>
           )}
 

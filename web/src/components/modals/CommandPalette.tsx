@@ -14,22 +14,18 @@ import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { MODULES } from '@/config/modules'
 import { moduloVisivel, visibleFor } from '@/types/module'
 import { usePermissao } from '@/hooks/usePermissao'
+import { normalizar, termosDaBusca } from '@/lib/texto/busca'
+import { podeDescartarTudo } from '@/stores/alteracoes-nao-salvas'
 
 const GRUPO =
   '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.08em] [&_[cmdk-group-heading]]:text-text-dim'
 const ITEM =
   'flex items-center gap-2.5 px-2 h-9 rounded text-sm text-text cursor-pointer data-[selected=true]:bg-accent-glow-strong data-[disabled=true]:cursor-not-allowed data-[disabled=true]:text-text-dim'
 
-const semAcento = (s: string): string =>
-  s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-
 /** Casa quando todas as palavras digitadas aparecem no item, sem contar acento; o começo do nome vem primeiro. */
 function filtrar(valor: string, busca: string): number {
-  const v = semAcento(valor)
-  const termos = semAcento(busca).split(/\s+/).filter(Boolean)
+  const v = normalizar(valor)
+  const termos = termosDaBusca(busca)
   if (!termos.every((t) => v.includes(t))) return 0
   return v.startsWith(termos[0]) ? 1 : 0.6
 }
@@ -73,7 +69,9 @@ export function CommandPalette(): ReactNode {
   // sem digitar, só as obras da empresa em uso; digitando, o god acha obra de qualquer empresa
   const obras = busca.trim() && isGod ? todasObras : obrasNaEmpresa
   const mostrarObras = busca.trim() ? obras.length > 0 : obrasNaEmpresa.length > 1 || !obraId
-  const abrirObra = (o: { id: string; empresa_id: string }): void => {
+  const abrirObra = async (o: { id: string; empresa_id: string }): Promise<void> => {
+    // trocar de obra remonta as abas: o que não foi salvo se perde
+    if (o.id !== obraId && !(await podeDescartarTudo())) return
     if (o.empresa_id !== empresaId) setEmpresaId(o.empresa_id)
     setObraId(o.id)
   }
@@ -167,7 +165,7 @@ export function CommandPalette(): ReactNode {
                   <Command.Item
                     key={o.id}
                     value={`obra ${o.codigo} ${o.nome}`}
-                    onSelect={() => executar(() => abrirObra(o))}
+                    onSelect={() => executar(() => void abrirObra(o))}
                     className={ITEM}
                   >
                     <Icon
@@ -235,7 +233,11 @@ export function CommandPalette(): ReactNode {
               </Command.Item>
               <Command.Item
                 value="Sair encerrar sessão logout"
-                onSelect={() => executar(() => void signOut())}
+                onSelect={() =>
+                  executar(async () => {
+                    if (await podeDescartarTudo()) void signOut()
+                  })
+                }
                 className={ITEM}
               >
                 <Icon name="log-out" size={14} className="text-text-dim shrink-0" />

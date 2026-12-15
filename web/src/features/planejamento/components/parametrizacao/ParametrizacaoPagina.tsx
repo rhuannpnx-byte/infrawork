@@ -33,6 +33,7 @@ import {
   type ServicoParametrizavel,
   type ServicoParametro
 } from '../../hooks/parametros'
+import { casaBusca } from '@/lib/texto/busca'
 
 interface Previsto {
   recurso_id: string
@@ -127,11 +128,7 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
   const salvandoId = salvar.isPending ? salvar.variables?.item_orcamentario_id : null
 
   const total = servicos.data?.length ?? 0
-  const lista = (servicos.data ?? []).filter(
-    (s) =>
-      !busca.trim() ||
-      `${s.codigo} ${s.descricao}`.toLowerCase().includes(busca.trim().toLowerCase())
-  )
+  const lista = (servicos.data ?? []).filter((s) => casaBusca(busca, s.codigo, s.descricao))
   const nViagens = (servicos.data ?? []).filter(
     (s) => parametroDe(parametros.data, s.id).modo_lancamento === 'viagens'
   ).length

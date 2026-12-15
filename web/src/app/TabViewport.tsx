@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { RouterProvider } from '@tanstack/react-router'
 import { buildTabRouter, type AppRouter } from './router'
 import { registerTabRouter, unregisterTabRouter } from './tab-routers'
 import { TabVisibleContext } from './tab-visible'
+import { TabContext } from './tab-context'
 import { useTabsStore, type DocumentTab } from '@/stores/tabs-store'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 
@@ -48,6 +49,8 @@ function TabPane({ tab, active }: { tab: DocumentTab; active: boolean }): ReactN
     return unsub
   }, [router, tab.id, setTabLocation])
 
+  const abaAtual = useMemo(() => ({ id: tab.id, router }), [tab.id, router])
+
   // Registra o router para que chrome/store possam navegá-lo (fora do provider).
   useEffect(() => {
     registerTabRouter(tab.id, router)
@@ -55,10 +58,12 @@ function TabPane({ tab, active }: { tab: DocumentTab; active: boolean }): ReactN
   }, [router, tab.id])
 
   return (
-    <TabVisibleContext.Provider value={active}>
-      <div className="h-full w-full overflow-auto" style={{ display: active ? 'block' : 'none' }}>
-        <RouterProvider router={router} />
-      </div>
-    </TabVisibleContext.Provider>
+    <TabContext.Provider value={abaAtual}>
+      <TabVisibleContext.Provider value={active}>
+        <div className="h-full w-full overflow-auto" style={{ display: active ? 'block' : 'none' }}>
+          <RouterProvider router={router} />
+        </div>
+      </TabVisibleContext.Provider>
+    </TabContext.Provider>
   )
 }

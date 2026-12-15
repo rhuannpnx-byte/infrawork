@@ -18,6 +18,7 @@ import { useItensSincronizaveis } from '@/features/planejamento/hooks/tarefas'
 import type { PlanoEntrada } from '../motor/tipos'
 import { fmtNum } from '../visoes/formato'
 import { resumoDoEscopo, type EstadoEscopo, type LinhaEscopo } from '../visoes/escopo'
+import { casaBusca } from '@/lib/texto/busca'
 
 type Filtro = 'todos' | 'falta' | 'completo' | 'acima'
 
@@ -62,12 +63,11 @@ export function EscopoPainel({
     [itensQ.data, entrada.tarefas]
   )
   const linhas = useMemo(() => {
-    const q = busca.trim().toLowerCase()
     return resumo.linhas.filter((l) => {
       if (filtro === 'falta' && l.estado !== 'sem' && l.estado !== 'parcial') return false
       if (filtro === 'completo' && l.estado !== 'completo') return false
       if (filtro === 'acima' && l.estado !== 'acima') return false
-      return !q || `${l.codigo} ${l.descricao}`.toLowerCase().includes(q)
+      return casaBusca(busca, l.codigo, l.descricao)
     })
   }, [resumo.linhas, filtro, busca])
 

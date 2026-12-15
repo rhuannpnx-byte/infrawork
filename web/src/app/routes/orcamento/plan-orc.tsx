@@ -29,6 +29,8 @@ import { useAditivos } from '@/features/orcamento/hooks/aditivos'
 import { useNavigate } from '@tanstack/react-router'
 import { MoveItemDialog } from '@/features/orcamento/modals/MoveItemDialog'
 import { fmtBRL, fmtPct2 } from '@/lib/money'
+import { formatNumber } from '@/lib/format'
+import { somarSelecao } from '@/features/orcamento/lib/soma-selecao'
 import { contar } from '@/lib/rotulos'
 import type { AlocStatus, ItemTreeNode } from '@/types/orcamento'
 
@@ -182,6 +184,7 @@ function PlanilhaOrcamentaria(): ReactNode {
   const itensSelecionados = useMemo(() => {
     return (plan?.flat ?? []).filter((n) => selectedIds.has(n.id))
   }, [plan, selectedIds])
+  const soma = useMemo(() => somarSelecao(itensSelecionados), [itensSelecionados])
 
   const handleBulkDelete = async (): Promise<void> => {
     if (itensSelecionados.length === 0) return
@@ -356,19 +359,52 @@ function PlanilhaOrcamentaria(): ReactNode {
 
       {/* Uma faixa só: com seleção, as ações da seleção; sem seleção, quanto da venda já está agrupado em serviços. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-h-10 px-5 py-1.5 border-b border-border bg-bg-panel text-sm">
-        {podeRole && itensSelecionados.length > 0 ? (
+        {itensSelecionados.length > 0 ? (
           <>
             <span className="font-semibold text-text">
-              {contar(itensSelecionados.length, 'item selecionado', 'itens selecionados')}
+              {contar(itensSelecionados.length, 'item marcado', 'itens marcados')}
               {receitasSelecionadas.length > 0 &&
               receitasSelecionadas.length < itensSelecionados.length ? (
                 <span className="font-normal text-text-muted">
                   {' '}
-                  · {contar(receitasSelecionadas.length, 'receita', 'receitas')} para agrupar
+                  · {contar(receitasSelecionadas.length, 'receita', 'receitas')}
                 </span>
               ) : null}
             </span>
-            {receitasSelecionadas.length > 0 && receitasSelecionadas.every(podeAlocar) ? (
+            <dl
+              className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 tabular"
+              aria-live="polite"
+            >
+              <div className="flex items-baseline gap-1">
+                <dt className="text-text-muted">Venda</dt>
+                <dd className="font-semibold text-text">{fmtBRL(soma.venda)}</dd>
+              </div>
+              <div className="flex items-baseline gap-1">
+                <dt className="text-text-muted">Custo</dt>
+                <dd className="font-semibold text-text">{fmtBRL(soma.custo)}</dd>
+              </div>
+              <div className="flex items-baseline gap-1">
+                <dt className="text-text-muted">Quantidade</dt>
+                <dd
+                  className="font-semibold text-text"
+                  title={
+                    soma.unidadesDiferentes
+                      ? 'Os itens marcados têm unidades diferentes: a quantidade não se soma'
+                      : undefined
+                  }
+                >
+                  {soma.quantidade != null
+                    ? `${formatNumber(soma.quantidade, 2)}${soma.unidade ? ` ${soma.unidade}` : ''}`
+                    : '—'}
+                  {soma.unidadesDiferentes ? (
+                    <span className="sr-only"> (os itens marcados têm unidades diferentes)</span>
+                  ) : null}
+                </dd>
+              </div>
+            </dl>
+            {podeRole &&
+            receitasSelecionadas.length > 0 &&
+            receitasSelecionadas.every(podeAlocar) ? (
               <AgruparEmMenu
                 obraId={obraId}
                 servicos={plan?.servicos ?? []}
@@ -387,7 +423,7 @@ function PlanilhaOrcamentaria(): ReactNode {
               </Button>
             ) : null}
             <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
-              <X size={12} /> Limpar seleção
+              <X size={12} aria-hidden /> Desmarcar
             </Button>
           </>
         ) : (

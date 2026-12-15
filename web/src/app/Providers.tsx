@@ -8,6 +8,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { TabViewport } from './TabViewport'
 import { Modals } from '@/components/modals/Modals'
 import { installUrlSync } from './url-sync'
+import { instalarAvisoAoFecharJanela } from '@/stores/alteracoes-nao-salvas'
 import { useThemeStore } from '@/stores/theme-store'
 import { AVISO_MS, ajustarTemposDosAvisos } from '@/lib/avisos'
 
@@ -21,6 +22,8 @@ function ShortcutsBoot(): null {
 /** Espelha a aba ativa na URL do browser (só depois do login). */
 function UrlSyncBoot(): null {
   useEffect(() => installUrlSync(), [])
+  // fechar ou recarregar a janela com alteração não salva: o navegador pergunta
+  useEffect(() => instalarAvisoAoFecharJanela(), [])
   return null
 }
 

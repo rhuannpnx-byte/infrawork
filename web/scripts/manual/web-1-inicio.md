@@ -241,11 +241,26 @@ As **Configurações**, no rodapé da barra de módulos, têm três abas:
 
 As listas do sistema seguem o mesmo padrão:
 
-- **Busca** no topo da tabela, que filtra as linhas enquanto você digita.
+- **Busca** no topo da tabela, que filtra as linhas enquanto você digita. Ela ignora acentos e maiúsculas e aceita várias palavras, em qualquer ordem e em colunas diferentes: "4011 escav" acha a linha de código 4011276 com a descrição "Escavação, carga e transporte".
 - **Ordenação:** clique no título de uma coluna para ordenar; clique de novo para inverter.
 - **Colunas:** o botão [[Colunas]] escolhe quais colunas aparecem.
 - **Largura das colunas:** em qualquer tabela do sistema, arraste a borda direita do título da coluna para alargar ou estreitar. Com a borda em foco (tecla Tab), as setas para a esquerda e para a direita também ajustam. Duplo clique na borda volta a tabela às larguras automáticas. A largura escolhida fica guardada no navegador e volta quando você abre a tela de novo.
 - **Exportar:** o botão [[Exportar]] gera um arquivo PDF, uma planilha .xlsx ou um CSV com as linhas visíveis.
+
+## Listas de escolha
+
+Os campos que escolhem um cadastro, como o recurso e o combustível da composição, a composição ligada ao serviço, o item do indireto e a equipe, o encarregado e o local do lançamento, abrem uma lista com busca. Digite parte do código ou do nome, sem se preocupar com acentos, ande pela lista com as setas e escolha com Enter. Esc fecha a lista sem mudar nada. Quando o campo aceita ficar vazio, o **X** ao lado do valor limpa a escolha.
+
+## Alterações não salvas
+
+Nas telas e janelas que têm o botão **Salvar**, como o editor de composição, o painel do item do orçamento, as quantidades do local, a tarefa do cronograma, o calendário, o lançamento de produção, as permissões, o layout da empresa e o diário, o sistema avisa antes de perder o que foi digitado e não salvo. A pergunta **Sair sem salvar?** aparece ao:
+
+- abrir outra página pelo menu do módulo, ou voltar pelo botão do navegador;
+- trocar de obra ou de empresa;
+- sair da conta;
+- fechar uma janela pelo **X**, pela tecla Esc ou clicando fora dela.
+
+[[Continuar editando]] mantém você na tela com tudo o que foi digitado; [[Sair sem salvar]] descarta. Ao fechar ou recarregar a aba do navegador, quem pergunta é o próprio navegador. Trocar de módulo pela barra lateral não pergunta: a página que ficou para trás continua aberta como estava.
 
 ## Campos de número
 

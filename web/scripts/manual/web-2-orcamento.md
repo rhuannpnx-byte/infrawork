@@ -47,6 +47,12 @@ A **Planilha orçamentária** é a tela principal do módulo: à esquerda, a ár
 
 As colunas mostram item, unidade, quantidade, venda unitária, venda total, custo total e **Lucro %**, que fica vermelho abaixo de zero e amarelo abaixo de 10%. A faixa **Agrupado em serviços** mostra quanto da venda já está ligado a serviços, e o rodapé traz venda, custo, impostos, lucro e margem líquida.
 
+### Somar itens marcados
+
+Marque as linhas pela caixa à esquerda. A faixa acima da planilha passa a mostrar quantos itens estão marcados e a soma da **Venda**, do **Custo** e da **Quantidade** deles. Marcar uma etapa marca tudo o que está dentro dela, e cada receita entra na soma uma vez só. A quantidade só é somada quando todos os itens marcados têm a mesma unidade; com unidades diferentes (m², m³ e metros, por exemplo) ela aparece como um traço. [[Desmarcar]] limpa a seleção.
+
+Dá para marcar e somar mesmo com o orçamento em somente leitura. Agrupar e excluir os itens marcados continuam pedindo a permissão de editar a planilha.
+
 ### Importar a planilha do contrato
 
 O caminho mais rápido para montar a planilha é importar o arquivo do contrato no modelo do InfraWork:

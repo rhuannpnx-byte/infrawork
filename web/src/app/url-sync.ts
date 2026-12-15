@@ -1,5 +1,6 @@
 import { moduleKeyForLocation, useTabsStore } from '@/stores/tabs-store'
 import { navigateActiveTab } from './navigateActiveTab'
+import { alteracoesDaAba, podeDescartarAba } from '@/stores/alteracoes-nao-salvas'
 
 /**
  * Espelha a aba ativa (routers em memória, um por aba) na URL do browser:
@@ -51,7 +52,7 @@ export function installUrlSync(): () => void {
 
   const unsubscribe = useTabsStore.subscribe(pushIfChanged)
 
-  const onPop = (): void => {
+  const navegarPelaUrl = (): void => {
     suppress = true
     try {
       navigateActiveTab(currentUrlLocation())
@@ -62,6 +63,26 @@ export function installUrlSync(): () => void {
         suppress = false
       }, 0)
     }
+  }
+  // Voltar/Avançar que fica na mesma aba e sai de uma página com alteração não salva pergunta antes; se a pessoa
+  // continuar editando, a URL volta para a página atual. Ir para outra aba não perde nada (ela fica montada).
+  const onPop = (): void => {
+    const s = useTabsStore.getState()
+    const ativa = s.tabs.find((t) => t.id === s.activeTabId)
+    const destino = currentUrlLocation()
+    const mesmaAba = !!ativa && moduleKeyForLocation(window.location.pathname) === ativa.moduleKey
+    const mesmaPagina = !!ativa && ativa.location.split('?')[0] === window.location.pathname
+    if (!ativa || !mesmaAba || mesmaPagina || alteracoesDaAba(ativa.id).length === 0) {
+      navegarPelaUrl()
+      return
+    }
+    const voltarPara = ativa.location
+    window.history.pushState({ infrawork: true }, '', voltarPara)
+    void podeDescartarAba(ativa.id).then((ok) => {
+      if (!ok) return
+      window.history.replaceState({ infrawork: true }, '', destino)
+      navegarPelaUrl()
+    })
   }
   window.addEventListener('popstate', onPop)
 

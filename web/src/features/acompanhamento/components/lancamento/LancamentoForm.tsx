@@ -33,7 +33,7 @@ import {
 } from '@/features/planejamento/hooks/parametros'
 import { estacaFinalTexto, estacaInicialTexto } from '@/features/planejamento/lib/trecho'
 import { resolverLocalProducao } from '../../lib/local-producao'
-import { Select } from '@/components/ui/select'
+import { ListaPesquisavel } from '@/components/ui/lista-pesquisavel'
 import type { Encarregado, LancamentoInput, ProducaoEnriquecida } from '@/types/acompanhamento'
 import {
   useCreateLancamento,
@@ -54,6 +54,7 @@ import { calcularMedida, CAMPOS_DA_MEDIDA, quantidadeDigitada } from '@/lib/medi
 import { numeroParaCampo } from '@/lib/mascara/numero'
 import { useEquipamentosObra, useFrentes, useModalidadeObra } from '@/features/conserva/hooks'
 import type { Lado } from '@/types/conserva'
+import { useAlteracaoNaoSalva } from '@/hooks/useAlteracaoNaoSalva'
 
 interface Props {
   obraId: string
@@ -200,6 +201,24 @@ function FormInner({
   const conserva = useModalidadeObra(obraId).data === 'conserva'
   const { data: equipamentosObra = [] } = useEquipamentosObra(obraId)
   const [fotos, setFotos] = useState<File[]>([])
+  // o que foi digitado deste lançamento (equipe, encarregado e local ficam de um para o outro e não contam)
+  const sujo = editar
+    ? itemId !== (editar.item_orcamentario_id ?? '') ||
+      quantidade !== String(editar.qtd ?? '').replace('.', ',') ||
+      obs !== (editar.obs ?? '') ||
+      estacaIni !== (editar.estaca_inicial ?? '') ||
+      estacaFim !== (editar.estaca_final ?? '') ||
+      fotos.length > 0
+    : !!(
+        itemId ||
+        quantidade.trim() ||
+        obs.trim() ||
+        estacaIni.trim() ||
+        estacaFim.trim() ||
+        matQtd.trim() ||
+        fotos.length > 0
+      )
+  useAlteracaoNaoSalva(sujo, editar ? 'o lançamento em edição' : 'o lançamento')
   const [maisAberto, setMaisAberto] = useState(
     !!editar && !!(editar.obs || materiaisEdit.length > 0)
   )
@@ -507,23 +526,21 @@ function FormInner({
           </div>
           <div>
             <Label htmlFor="lc-equipe">Equipe</Label>
-            <Select
+            <ListaPesquisavel
               id="lc-equipe"
-              value={equipeId}
-              onChange={(e) => {
-                setEquipeId(e.target.value)
-                const enc = equipes.find((eq) => eq.id === e.target.value)?.encarregado_id
+              rotulo="Equipe"
+              valor={equipeId}
+              opcoes={[
+                { valor: '', rotulo: 'Sem equipe' },
+                ...equipes.map((eq) => ({ valor: eq.id, rotulo: eq.nome }))
+              ]}
+              aoEscolher={(o) => {
+                setEquipeId(o.valor)
+                const enc = equipes.find((eq) => eq.id === o.valor)?.encarregado_id
                 if (enc && encarregados.some((en) => en.id === enc)) setEncarregadoId(enc)
               }}
               className="h-10 text-md"
-            >
-              <option value="">Sem equipe</option>
-              {equipes.map((eq) => (
-                <option key={eq.id} value={eq.id}>
-                  {eq.nome}
-                </option>
-              ))}
-            </Select>
+            />
           </div>
         </div>
 
@@ -586,19 +603,20 @@ function FormInner({
           <div>
             <Label htmlFor="lc-encarregado">Encarregado</Label>
             <div className="flex gap-1.5">
-              <Select
+              <ListaPesquisavel
                 id="lc-encarregado"
-                value={encarregadoId}
-                onChange={(e) => setEncarregadoId(e.target.value)}
-                className="h-10 text-md"
-              >
-                <option value="">Sem encarregado</option>
-                {encarregados.map((en) => (
-                  <option key={en.id} value={en.id}>
-                    {en.apelido ? `${en.nome} (${en.apelido})` : en.nome}
-                  </option>
-                ))}
-              </Select>
+                rotulo="Encarregado"
+                valor={encarregadoId}
+                opcoes={[
+                  { valor: '', rotulo: 'Sem encarregado' },
+                  ...encarregados.map((en) => ({
+                    valor: en.id,
+                    rotulo: en.apelido ? `${en.nome} (${en.apelido})` : en.nome
+                  }))
+                ]}
+                aoEscolher={(o) => setEncarregadoId(o.valor)}
+                className="h-10 min-w-0 flex-1 text-md"
+              />
               <Button
                 type="button"
                 variant="outline"
@@ -665,40 +683,31 @@ function FormInner({
               </span>
             ) : null}
           </Label>
-          <Select
+          <ListaPesquisavel
             id="lc-local"
-            value={trechoId}
-            onChange={(e) => setTrechoId(e.target.value)}
+            rotulo="Local"
+            valor={trechoId}
+            opcoes={[
+              { valor: '', rotulo: 'Sem local' },
+              ...trechos
+                .filter((t) => t.tipo === 'eixo')
+                .map((t) => ({
+                  valor: t.id,
+                  rotulo: `${t.nome} (${estacaInicialTexto(t)} – ${estacaFinalTexto(t)})`,
+                  dica: locaisDoItem.has(t.id) ? 'eixo · no cronograma' : 'eixo'
+                })),
+              ...trechos
+                .filter((t) => t.tipo === 'area')
+                .map((t) => ({
+                  valor: t.id,
+                  rotulo: `Área ${t.nome}`,
+                  dica: locaisDoItem.has(t.id) ? 'área · no cronograma' : 'área'
+                }))
+            ]}
+            aoEscolher={(o) => setTrechoId(o.valor)}
             className="h-10 text-md"
-            aria-invalid={erro('local') ? true : undefined}
-            aria-required={par.exige_local || undefined}
-          >
-            <option value="">Sem local</option>
-            {trechos.some((t) => t.tipo === 'eixo') ? (
-              <optgroup label="Eixos">
-                {trechos
-                  .filter((t) => t.tipo === 'eixo')
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.nome} ({estacaInicialTexto(t)} – {estacaFinalTexto(t)})
-                      {locaisDoItem.has(t.id) ? ' · no cronograma' : ''}
-                    </option>
-                  ))}
-              </optgroup>
-            ) : null}
-            {trechos.some((t) => t.tipo === 'area') ? (
-              <optgroup label="Áreas">
-                {trechos
-                  .filter((t) => t.tipo === 'area')
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      Área {t.nome}
-                      {locaisDoItem.has(t.id) ? ' · no cronograma' : ''}
-                    </option>
-                  ))}
-              </optgroup>
-            ) : null}
-          </Select>
+            invalido={!!erro('local')}
+          />
           <ErroCampo texto={erro('local')} />
           {erro('local') || conserva ? null : trechos.length === 0 ? (
             <p className="text-xs text-warn mt-1">

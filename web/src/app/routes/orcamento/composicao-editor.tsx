@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select } from '@/components/ui/select'
+import { ListaPesquisavel } from '@/components/ui/lista-pesquisavel'
 import { IconButton } from '@/components/ui/IconButton'
 import { Campo } from '@/components/ui/campo'
 import { Secao } from '@/components/ui/secao'
@@ -38,6 +38,7 @@ import {
 } from '@/features/orcamento/hooks/composicoes'
 import { NewRecursoDialog } from '@/features/orcamento/modals/NewRecursoDialog'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
+import { useAlteracaoNaoSalva } from '@/hooks/useAlteracaoNaoSalva'
 import { fmtBRL, fmtBRL4, fmtQtd, parseBR } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import {
@@ -328,7 +329,12 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
           : `Composição salva, com custo unitário de ${fmtBRL4(res.custo_unit ?? 0)}.`
       )
       if (isNew || res.cpu_id !== cpuId) {
-        navigate({ to: '/orcamento/composicoes/$id', params: { id: res.cpu_id } })
+        // acabou de salvar: o aviso de alteração não salva não vale para esta navegação
+        navigate({
+          to: '/orcamento/composicoes/$id',
+          params: { id: res.cpu_id },
+          ignoreBlocker: true
+        })
       }
     } catch (e) {
       toast.error(`Não foi possível salvar a composição. ${detalheDoErro(e) ?? ''}`.trim())
@@ -345,7 +351,8 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
     }
   }
 
-  // sair pela tela com alteração por salvar pede confirmação
+  // sair pela tela, pelo menu, fechando a aba ou trocando de obra com alteração por salvar pede confirmação
+  useAlteracaoNaoSalva(dirty && podeEditar, 'a composição')
   const podeSair = async (): Promise<boolean> =>
     !dirty ||
     (await confirm({
@@ -360,7 +367,7 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
       variant="ghost"
       size="sm"
       onClick={async () => {
-        if (await podeSair()) void navigate({ to: '/orcamento/composicoes' })
+        if (await podeSair()) void navigate({ to: '/orcamento/composicoes', ignoreBlocker: true })
       }}
     >
       <ArrowLeft size={12} aria-hidden /> Voltar para composições
@@ -743,24 +750,25 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
               Combustível
             </label>
             <div className="w-72 max-w-full">
-              <Select
+              <ListaPesquisavel
                 id="c-comb"
-                value={combRecursoId}
-                onChange={(e) => {
-                  setCombRecursoId(e.target.value)
+                rotulo="Combustível"
+                valor={combRecursoId}
+                opcoes={[
+                  { valor: '', rotulo: 'Sem combustível' },
+                  ...combustiveis.map((c) => ({
+                    valor: c.id,
+                    rotulo: `${c.codigo ? `${c.codigo} ` : ''}${c.nome} (${c.unidade})`,
+                    dica: c.preco_vigente != null ? fmtBRL4(c.preco_vigente) : 'sem preço'
+                  }))
+                ]}
+                aoEscolher={(o) => {
+                  setCombRecursoId(o.valor)
                   marcar()
                 }}
-                disabled={readOnly}
+                desabilitado={readOnly}
                 title={motivoLeitura}
-              >
-                <option value="">Sem combustível</option>
-                {combustiveis.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nome} ({c.unidade})
-                    {c.preco_vigente != null ? `, ${fmtBRL4(c.preco_vigente)}` : ''}
-                  </option>
-                ))}
-              </Select>
+              />
             </div>
             {combRecursoId ? (
               <>
@@ -826,7 +834,11 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
                   aria-current={v.id === cpuId ? 'true' : undefined}
                   onClick={async () => {
                     if (v.id !== cpuId && (await podeSair()))
-                      void navigate({ to: '/orcamento/composicoes/$id', params: { id: v.id } })
+                      void navigate({
+                        to: '/orcamento/composicoes/$id',
+                        params: { id: v.id },
+                        ignoreBlocker: true
+                      })
                   }}
                   className={cn(
                     'h-8 rounded border px-2.5 text-sm tabular',
@@ -903,22 +915,21 @@ function ItemRow({
         </Badge>
       </td>
       <td className="px-2 py-1">
-        <Select
-          value={item.recurso_id}
-          onChange={(e) => onPatch({ recurso_id: e.target.value })}
-          disabled={readOnly}
+        <ListaPesquisavel
+          rotulo={`Recurso (${CPU_ITEM_GRUPO_LABEL[item.grupo].toLowerCase()})`}
+          placeholder="Selecione o recurso"
+          valor={item.recurso_id || null}
+          opcoes={elegiveis.map((r) => ({
+            valor: r.id,
+            rotulo: r.codigo ? `${r.codigo} ${r.nome}` : r.nome,
+            dica: r.unidade
+          }))}
+          aoEscolher={(o) => onPatch({ recurso_id: o.valor })}
+          desabilitado={readOnly}
           title={motivoLeitura}
+          invalido={semRecurso}
           className="h-7"
-          aria-label={`Recurso (${CPU_ITEM_GRUPO_LABEL[item.grupo].toLowerCase()})`}
-          aria-invalid={semRecurso ? true : undefined}
-        >
-          <option value="">Selecione o recurso</option>
-          {elegiveis.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.nome}
-            </option>
-          ))}
-        </Select>
+        />
       </td>
       <td className="px-2 py-1 text-text-muted">{recurso?.unidade ?? '—'}</td>
       <td className="px-2 py-1 text-right text-text-muted whitespace-nowrap">

@@ -6,6 +6,8 @@ import { useLarguraGaveta } from '@/lib/gavetas/largura'
 import { IconButton } from './IconButton'
 import { AlcaGaveta } from './alca-gaveta'
 import { useCamadaModal } from './camada-modal'
+import { useAlteracaoNaoSalva } from '@/hooks/useAlteracaoNaoSalva'
+import { confirmarDescarte } from '@/stores/alteracoes-nao-salvas'
 
 interface SheetProps {
   open: boolean
@@ -18,6 +20,10 @@ interface SheetProps {
    * lembra a própria largura). Gaveta que abre em qualquer tela (Configurações) passa um nome fixo.
    */
   chaveLargura?: string
+  /** Há algo digitado e não salvo: Esc, X e clique fora perguntam antes de fechar (como no Dialog). */
+  sujo?: boolean
+  /** O que tem alteração, para a pergunta. Padrão: "este painel". */
+  rotuloSujo?: string
 }
 
 export function Sheet({
@@ -26,10 +32,22 @@ export function Sheet({
   children,
   side = 'right',
   className,
-  chaveLargura
+  chaveLargura,
+  sujo = false,
+  rotuloSujo = 'este painel'
 }: SheetProps): ReactNode {
   const ref = useRef<HTMLDivElement>(null)
-  useCamadaModal(open, ref, { aoFechar: () => onOpenChange(false) })
+  useAlteracaoNaoSalva(open && sujo, rotuloSujo)
+  const tentarFechar = (): void => {
+    if (!sujo) {
+      onOpenChange(false)
+      return
+    }
+    void confirmarDescarte([rotuloSujo]).then((ok) => {
+      if (ok) onOpenChange(false)
+    })
+  }
+  useCamadaModal(open, ref, { aoFechar: tentarFechar })
   const { largura, definir } = useLarguraGaveta(
     `gaveta:${chaveLargura ?? normalizarRota(window.location.pathname)}`
   )
@@ -42,12 +60,12 @@ export function Sheet({
       aria-modal="true"
       className="fixed inset-0 z-50"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onOpenChange(false)
+        if (e.target === e.currentTarget) tentarFechar()
       }}
     >
       <div
         className="absolute inset-0 bg-[color:var(--veu)] animate-fade-in"
-        onClick={() => onOpenChange(false)}
+        onClick={tentarFechar}
       />
       <div
         ref={ref}
@@ -63,7 +81,7 @@ export function Sheet({
           size="sm"
           aria-label="Fechar"
           data-fechar=""
-          onClick={() => onOpenChange(false)}
+          onClick={tentarFechar}
           className="absolute top-2 right-2 z-10"
         >
           <X size={14} />

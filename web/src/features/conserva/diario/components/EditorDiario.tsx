@@ -73,6 +73,7 @@ import { ComposicaoDiario } from './ComposicaoDiario'
 import { LEITURA } from './estilos'
 import { FotosDiario } from './FotosDiario'
 import { TabelaAtividades, TabelaEfetivo, TabelaEquipamentos } from './TabelasDiario'
+import { useAlteracaoNaoSalva } from '@/hooks/useAlteracaoNaoSalva'
 
 export interface ObraDoDiario {
   id: string
@@ -171,6 +172,7 @@ export function EditorDiario({
   const trava = { travado: !editavel, motivo: motivoTravado }
   const sujo = !!form && editavel && (base === null || assinatura(form) !== base)
   useEffect(() => aoSujo(sujo), [sujo, aoSujo])
+  useAlteracaoNaoSalva(sujo, 'o diário')
   const erros = form && tentou ? errosDoDiario(form, { aprovar: tentou === 'aprovar' }) : {}
   const numero = aprovado ? numeroNoMes(data, datasAprovadasDoMes) : null
   const candidatas =

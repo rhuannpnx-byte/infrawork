@@ -11,6 +11,7 @@ import type { ItemAlocacao, ItemOrcamentario } from '@/types/orcamento'
 import { useAlocarReceitas, useCriarServico } from '../hooks/alocacao'
 import { DRAG_RECEITAS, avisarAlocacao } from '../lib/alocacao-ui'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
+import { casaBusca } from '@/lib/texto/busca'
 
 interface Props {
   obraId: string
@@ -57,11 +58,7 @@ export function ServicosPanel({
   }, [alocacoes])
 
   const lista = useMemo(() => {
-    const q = busca.trim().toLowerCase()
-    if (!q) return servicos
-    return servicos.filter(
-      (s) => s.descricao.toLowerCase().includes(q) || s.codigo.toLowerCase().includes(q)
-    )
+    return servicos.filter((s) => casaBusca(busca, s.codigo, s.descricao))
   }, [servicos, busca])
 
   const onDrop = async (e: DragEvent, grupoId: string): Promise<void> => {

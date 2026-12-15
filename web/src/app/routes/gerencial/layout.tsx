@@ -40,6 +40,7 @@ import {
   previaDoIcone
 } from '@/features/gerencial/layout/imagens'
 import { cn } from '@/lib/utils'
+import { useAlteracaoNaoSalva } from '@/hooks/useAlteracaoNaoSalva'
 
 /**
  * Layout da empresa: cor predominante, logo, ícone e nome que os usuários dela veem no sistema web e no app de
@@ -188,6 +189,13 @@ function Formulario({
   )
 
   const ocupado = salvar.isPending || remover.isPending
+  // algo mudou em relação ao gravado (ou ao padrão sugerido, na primeira vez)
+  const sujo =
+    nome !== (marca?.nome ?? empresa.nome.slice(0, 40)) ||
+    nomeCurto !== (marca?.nome_curto ?? nomeCurtoInicial(empresa.nome)) ||
+    cor.toLowerCase() !== (marca?.cor ?? COR_PADRAO).toLowerCase() ||
+    (Object.keys(fontes) as Vaga[]).some((v) => fontes[v].tipo !== fonteInicial(marca, v).tipo)
+  useAlteracaoNaoSalva(sujo, 'o layout da empresa')
 
   const aoSalvar = (): void => {
     setTentou(true)

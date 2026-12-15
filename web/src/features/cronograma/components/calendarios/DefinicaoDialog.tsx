@@ -3,7 +3,7 @@
  * feriado ou período sem trabalho (opcionalmente todo ano), feriados móveis, folga anual num dia da semana e horário
  * excepcional (outra semana num período — vale também sobre feriados).
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   Dialog,
   DialogBody,
@@ -45,14 +45,23 @@ export function DefinicaoDialog({
   alvo: AlvoDefinicao | null
   onFechar: () => void
 }): ReactNode {
+  const [sujo, setSujo] = useState(false)
   return (
     <Dialog
       open={!!alvo}
       onOpenChange={(o) => !o && onFechar()}
       size={alvo?.tipo === 'horario_excecao' ? 'lg' : 'md'}
+      sujo={sujo}
+      rotuloSujo="o calendário"
     >
       {alvo ? (
-        <Conteudo key={alvo.def?.id ?? alvo.tipo} obraId={obraId} alvo={alvo} onFechar={onFechar} />
+        <Conteudo
+          key={alvo.def?.id ?? alvo.tipo}
+          obraId={obraId}
+          alvo={alvo}
+          onFechar={onFechar}
+          aoSujo={setSujo}
+        />
       ) : null}
     </Dialog>
   )
@@ -61,11 +70,13 @@ export function DefinicaoDialog({
 function Conteudo({
   obraId,
   alvo,
-  onFechar
+  onFechar,
+  aoSujo
 }: {
   obraId: string
   alvo: AlvoDefinicao
   onFechar: () => void
+  aoSujo: (sujo: boolean) => void
 }): ReactNode {
   const d = alvo.def
   const hoje = new Date().toISOString().slice(0, 10)
@@ -79,6 +90,12 @@ function Conteudo({
   )
   const erro = useErroForm()
   const salvar = useSalvarDefinicoes(obraId)
+  // o que foi digitado, comparado com o que havia ao abrir
+  const assinatura = JSON.stringify([nome, ini, fim, todoAno, diaSemana, semana])
+  const [assinaturaInicial] = useState(assinatura)
+  const mudou = assinatura !== assinaturaInicial
+  useEffect(() => aoSujo(mudou), [mudou, aoSujo])
+  useEffect(() => () => aoSujo(false), [aoSujo])
 
   const gravar = (): void => {
     erro.limpar()

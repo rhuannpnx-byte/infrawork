@@ -12,7 +12,7 @@
  *   (indireto analítico), o custo e a receita de cada mês, os avisos e o atalho para a composição no orçamento.
  * - Aparência e comentário.
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
@@ -105,8 +105,16 @@ export function TarefaDialog({
 }: Props): ReactNode {
   const e = calc.entrada
   const t = tarefaId ? e?.tarefas.find((x) => x.id === tarefaId) : undefined
+  // o formulário avisa quando tem algo mudado: Esc, X, clique fora, fechar a aba ou trocar de obra perguntam
+  const [sujo, setSujo] = useState(false)
   return (
-    <Dialog open={!!t && !!e} onOpenChange={(o) => !o && onFechar()} size="xl">
+    <Dialog
+      open={!!t && !!e}
+      onOpenChange={(o) => !o && onFechar()}
+      size="xl"
+      sujo={sujo && !somenteLeitura}
+      rotuloSujo="a tarefa"
+    >
       {t && e ? (
         <Conteudo
           key={t.id}
@@ -115,6 +123,7 @@ export function TarefaDialog({
           somenteLeitura={somenteLeitura}
           onFechar={onFechar}
           onAbrirDependencia={onAbrirDependencia}
+          aoSujo={setSujo}
         />
       ) : null}
     </Dialog>
@@ -126,8 +135,12 @@ function Conteudo({
   t,
   somenteLeitura,
   onFechar,
-  onAbrirDependencia
-}: { calc: CalculoCronograma; t: TarefaEntrada } & Omit<Props, 'calc' | 'tarefaId'>): ReactNode {
+  onAbrirDependencia,
+  aoSujo
+}: { calc: CalculoCronograma; t: TarefaEntrada; aoSujo: (sujo: boolean) => void } & Omit<
+  Props,
+  'calc' | 'tarefaId'
+>): ReactNode {
   const e = calc.entrada!
   const r = calc.resultado?.tarefas.get(t.id)
   const planoId = e.plano.id
@@ -206,6 +219,35 @@ function Conteudo({
   const [rotulo, setRotulo] = useState(t.exib?.aparencia?.rotulo !== false)
   const [notas, setNotas] = useState(t.exib?.notas ?? '')
   const [ind, setInd] = useState(() => formDoConfig(t.indireto))
+  // o que foi digitado, comparado com o que a tarefa tinha ao abrir
+  const assinatura = JSON.stringify([
+    nome,
+    asap,
+    inicioDia,
+    derivar,
+    prioridade,
+    calendario,
+    restIni,
+    restIniEm,
+    restFim,
+    restFimEm,
+    inicio,
+    fim,
+    qtdEquipes,
+    coef,
+    sentido,
+    nomeadas,
+    qtdSemLocal,
+    locais,
+    cor,
+    rotulo,
+    notas,
+    ind
+  ])
+  const [assinaturaInicial] = useState(assinatura)
+  const mudou = assinatura !== assinaturaInicial
+  useEffect(() => aoSujo(mudou), [mudou, aoSujo])
+  useEffect(() => () => aoSujo(false), [aoSujo])
   const resInd = calc.resultado?.indiretos.find((x) => x.tarefa_id === t.id)
   // parcelas do mesmo item no plano (pontual e parcelado gravam uma tarefa por parcela)
   const parcelasDoItem = t.item_orcamentario_id
