@@ -2,15 +2,18 @@
  * A página "Jornada das equipes" da obra de conserva: num dia, quem abriu a jornada no app (a selfie da equipe e o
  * efetivo lançado, com as faltas sobre o padrão do tipo) e quem não abriu, separando quem trabalhou sem abrir. As
  * equipes ficam agrupadas por encarregado, como no organograma. O efetivo de quem abriu é o que vai ao diário.
+ * Quem gere o acompanhamento lança a jornada de quem não abriu e edita ou exclui qualquer uma.
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { Camera, ImageOff, MapPin, UserX } from 'lucide-react'
+import { Camera, ImageOff, MapPin, Plus, UserX } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { EstadoConsulta } from '@/components/ui/estado'
 import { BarraFiltros, FiltroUnico } from '@/components/ui/filtros'
 import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { usePermissao } from '@/hooks/usePermissao'
 import { hojeLocalISO } from '@/lib/format/local-date'
 import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
@@ -29,15 +32,18 @@ import {
   type FiltroSituacao
 } from '../calculo'
 import { useJornadasDoDia, useUrlsDasSelfies } from '../hooks'
+import { EditorJornada } from './EditorJornada'
 import { JornadaAmpliada } from './JornadaAmpliada'
 import { SeletorDia } from './SeletorDia'
 
 export function PaginaJornadas(): ReactNode {
-  const { obraId } = useCurrentScope()
+  const { obraId, obra } = useCurrentScope()
+  const podeEditar = usePermissao('acompanhamento').edita
   const [hoje] = useState(hojeLocalISO)
   const [dia, setDia] = useState(hoje)
   const [filtro, setFiltro] = useState<FiltroJornadas>(FILTRO_VAZIO)
   const [aberta, setAberta] = useState<string | null>(null)
+  const [editando, setEditando] = useState<string | null>(null)
   const consulta = useJornadasDoDia(obraId, dia, dia === hoje)
   const equipes = useMemo(() => consulta.data?.equipes ?? [], [consulta.data])
   const opcoes = useMemo(() => opcoesDosFiltros(equipes), [equipes])
@@ -61,13 +67,24 @@ export function PaginaJornadas(): ReactNode {
   const abertas = useMemo(() => visiveis.filter((e) => e.jornada), [visiveis])
   const indiceAberta = aberta ? abertas.findIndex((e) => e.equipe_id === aberta) : -1
   const filtrando = !!(filtro.encarregado || filtro.tipo || filtro.situacao)
+  const emEdicao = editando ? equipes.find((e) => e.equipe_id === editando) : undefined
+  const obraRef = obra ? { id: obra.id, empresa_id: obra.empresa_id } : null
 
   return (
     <div className="flex h-full flex-col">
       <PageHeader
         title="Jornada das equipes"
-        subtitle="Efetivo do dia e selfie de cada equipe, lançados no app. O efetivo de quem abriu é o que vai ao diário."
-        actions={<SeletorDia dia={dia} hoje={hoje} aoMudar={setDia} />}
+        subtitle="Efetivo do dia e selfie de cada equipe, lançados no app ou pelo escritório. O efetivo de quem abriu é o que vai ao diário."
+        actions={
+          <SeletorDia
+            dia={dia}
+            hoje={hoje}
+            aoMudar={(d) => {
+              setDia(d)
+              setAberta(null)
+            }}
+          />
+        }
       />
       <BarraFiltros aoLimpar={filtrando ? () => setFiltro(FILTRO_VAZIO) : null}>
         <FiltroUnico
@@ -173,6 +190,7 @@ export function PaginaJornadas(): ReactNode {
                         }
                         carregandoFoto={miniaturas.isLoading}
                         aoAbrir={() => setAberta(e.equipe_id)}
+                        aoLancar={podeEditar ? () => setEditando(e.equipe_id) : null}
                       />
                     </li>
                   ))}
@@ -189,6 +207,25 @@ export function PaginaJornadas(): ReactNode {
           indice={indiceAberta}
           aoMudar={(i) => setAberta(abertas[i]?.equipe_id ?? null)}
           aoFechar={() => setAberta(null)}
+          aoEditar={
+            podeEditar
+              ? (id) => {
+                  setAberta(null)
+                  setEditando(id)
+                }
+              : null
+          }
+        />
+      ) : null}
+
+      {emEdicao ? (
+        <EditorJornada
+          key={`${emEdicao.equipe_id}-${dia}`}
+          equipe={emEdicao}
+          dia={dia}
+          hoje={hoje}
+          obra={obraRef}
+          aoFechar={() => setEditando(null)}
         />
       ) : null}
     </div>
@@ -199,12 +236,15 @@ function CartaoEquipe({
   equipe: e,
   url,
   carregandoFoto,
-  aoAbrir
+  aoAbrir,
+  aoLancar
 }: {
   equipe: EquipeDoDia
   url: string | undefined
   carregandoFoto: boolean
   aoAbrir: () => void
+  /** quem gere o acompanhamento: lança a jornada de quem não abriu */
+  aoLancar: (() => void) | null
 }): ReactNode {
   const s = situacao(e)
   const j = e.jornada
@@ -251,6 +291,17 @@ function CartaoEquipe({
           </p>
         ) : null}
         <p className="mt-auto text-xs text-text-muted">{resumoDoEfetivo(e)}</p>
+        {aoLancar ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={aoLancar}
+            aria-label={`Lançar a jornada de ${e.nome}`}
+          >
+            <Plus size={14} /> Lançar jornada
+          </Button>
+        ) : null}
       </div>
     )
 
@@ -277,7 +328,9 @@ function CartaoEquipe({
               ? carregandoFoto
                 ? 'Carregando a selfie…'
                 : 'Sem a imagem'
-              : 'A selfie ainda não chegou'}
+              : j.origem === 'web'
+                ? 'Lançada sem foto'
+                : 'A selfie ainda não chegou'}
           </div>
         )}
         <span className="tabular absolute left-2 top-2 rounded bg-bg-panel/90 px-1.5 py-0.5 text-xs font-semibold text-text">
@@ -295,6 +348,11 @@ function CartaoEquipe({
         </div>
         <p className="text-sm text-text">{resumoDoEfetivo(e)}</p>
         {faltas ? <p className="text-xs text-warn">{faltas}</p> : null}
+        {j.origem === 'web' || j.editada_em ? (
+          <p className="text-xs text-text-muted">
+            {j.origem === 'web' ? 'Lançada pelo escritório' : 'Editada pelo escritório'}
+          </p>
+        ) : null}
         {j.local_texto ? (
           <p className="mt-auto flex items-center gap-1 text-xs text-text-muted">
             <MapPin size={12} className="shrink-0" />{' '}

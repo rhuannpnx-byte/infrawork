@@ -1,9 +1,11 @@
 /**
  * A abertura de jornada de uma equipe, ampliada: a selfie grande e o efetivo completo (padrão × lançado), com a hora,
- * quem abriu, o local e a correção, se houve. Anterior e próxima andam pelas equipes que abriram, na ordem da página.
+ * quem abriu (ou que o escritório lançou), o local, a correção e a edição, e o histórico das mudanças. Anterior e
+ * próxima andam pelas equipes que abriram, na ordem da página. Quem gere o acompanhamento edita daqui.
  */
 import type { ReactNode } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -15,8 +17,15 @@ import {
 } from '@/components/ui/dialog'
 import { formatDateTimeShort } from '@/lib/format/date'
 import { cn } from '@/lib/utils'
-import { comparar, totaisDaEquipe, type Comparacao, type EquipeDoDia } from '../calculo'
-import { useUrlsDasSelfies } from '../hooks'
+import {
+  ROTULO_ACAO,
+  comparar,
+  resumoDaMudanca,
+  totaisDaEquipe,
+  type Comparacao,
+  type EquipeDoDia
+} from '../calculo'
+import { useHistoricoJornada, useUrlsDasSelfies } from '../hooks'
 
 const CAB = 'text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
 
@@ -24,12 +33,15 @@ export function JornadaAmpliada({
   equipes,
   indice,
   aoMudar,
-  aoFechar
+  aoFechar,
+  aoEditar
 }: {
   equipes: EquipeDoDia[]
   indice: number
   aoMudar: (i: number) => void
   aoFechar: () => void
+  /** quem gere o acompanhamento: abre o editor desta jornada */
+  aoEditar: ((equipeId: string) => void) | null
 }): ReactNode {
   const e = equipes[indice]!
   const j = e.jornada!
@@ -39,9 +51,14 @@ export function JornadaAmpliada({
   const pessoas = linhas.filter((l) => l.categoria === 'mao_de_obra')
   const maquinas = linhas.filter((l) => l.categoria === 'equipamento')
   const t = totaisDaEquipe(e)
+  const historico = useHistoricoJornada(j.id)
   const descricao = [
     e.encarregado ? `Encarregado ${e.encarregado}` : null,
-    j.aberta_por ? `aberta por ${j.aberta_por}` : null,
+    j.origem === 'web'
+      ? `lançada pelo escritório${j.aberta_por ? ` (${j.aberta_por})` : ''}`
+      : j.aberta_por
+        ? `aberta por ${j.aberta_por}`
+        : null,
     j.local_texto
   ]
     .filter(Boolean)
@@ -50,8 +67,9 @@ export function JornadaAmpliada({
   return (
     <Dialog open onOpenChange={(o) => !o && aoFechar()} size="xl">
       <DialogHeader>
-        <DialogTitle>
+        <DialogTitle className="flex flex-wrap items-center gap-2">
           {e.nome} · abertura às {j.hora}
+          {j.origem === 'web' ? <Badge variant="outline">lançada pelo escritório</Badge> : null}
         </DialogTitle>
         {descricao ? <DialogDescription>{descricao}</DialogDescription> : null}
       </DialogHeader>
@@ -66,7 +84,9 @@ export function JornadaAmpliada({
           ) : (
             <p className="py-10 text-sm text-text-muted">
               {!j.foto
-                ? 'A selfie ainda não chegou do aparelho.'
+                ? j.origem === 'web'
+                  ? 'Lançada sem foto.'
+                  : 'A selfie ainda não chegou do aparelho.'
                 : grande.isLoading
                   ? 'Carregando a selfie…'
                   : 'Sem a imagem.'}
@@ -90,13 +110,42 @@ export function JornadaAmpliada({
           ) : null}
           {j.corrigida_em ? (
             <p className="text-xs text-text-muted">
-              Corrigida em {formatDateTimeShort(j.corrigida_em)}
+              Corrigida no app em {formatDateTimeShort(j.corrigida_em)}
               {j.corrigida_por ? ` por ${j.corrigida_por}` : ''}.
             </p>
+          ) : null}
+          {j.editada_em ? (
+            <p className="text-xs text-text-muted">
+              Editada pelo escritório em {formatDateTimeShort(j.editada_em)}
+              {j.editada_por ? ` por ${j.editada_por}` : ''}.
+            </p>
+          ) : null}
+          {historico.data?.length ? (
+            <section aria-label="Histórico da jornada" className="space-y-1">
+              <h3 className={CAB}>Histórico</h3>
+              <ol className="space-y-1 text-xs">
+                {historico.data.map((h, i) => {
+                  const resumo = resumoDaMudanca(h)
+                  return (
+                    <li key={i} className="text-text-muted">
+                      <span className="tabular text-text">{formatDateTimeShort(h.em)}</span> ·{' '}
+                      {ROTULO_ACAO[h.acao]}
+                      {h.por ? ` · ${h.por}` : ''}
+                      {resumo ? <span className="block pl-2 text-text-dim">{resumo}</span> : null}
+                    </li>
+                  )
+                })}
+              </ol>
+            </section>
           ) : null}
         </div>
       </DialogBody>
       <DialogFooter>
+        {aoEditar ? (
+          <Button variant="outline" className="mr-auto" onClick={() => aoEditar(e.equipe_id)}>
+            <Pencil size={14} /> Editar
+          </Button>
+        ) : null}
         <Button variant="ghost" disabled={indice === 0} onClick={() => aoMudar(indice - 1)}>
           <ChevronLeft size={14} /> Anterior
         </Button>

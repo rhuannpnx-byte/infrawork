@@ -165,6 +165,27 @@ describe('jornada de cada equipe hoje', () => {
     expect(ontemNaFila[0].situacao).toBe('pendente')
   })
 
+  it('a enviada vale até a leitura do servidor pedida depois do envio; daí vale o servidor (edição ou exclusão do escritório)', () => {
+    const enviada = naFila({ id: 'j-srv', equipeId: '01', syncStatus: 'SYNCED', lastSyncAttempt: 1_000 })
+    const editadaNoEscritorio = { ...doServidor, hora: '06:30', efetivo: [{ ...doServidor.efetivo[0], quantidade: 3 }] }
+    // a leitura é de antes do envio: vale o que o aparelho mandou
+    const antes = jornadasDoDia({ ...cat([equipe('01', { jornada: editadaNoEscritorio })]), fetchedAt: 900 }, [enviada], hoje)
+    expect(antes[0].hora).toBe('07:12')
+    // pedida depois: vale o servidor, com a edição do escritório
+    const depois = jornadasDoDia({ ...cat([equipe('01', { jornada: editadaNoEscritorio })]), fetchedAt: 1_100 }, [enviada], hoje)
+    expect([depois[0].situacao, depois[0].hora, depois[0].efetivo?.[0].quantidade]).toEqual(['aberta', '06:30', 3])
+    // o escritório excluiu: a equipe volta a ter de abrir
+    const excluida = jornadasDoDia({ ...cat([equipe('01')]), fetchedAt: 1_100 }, [enviada], hoje)
+    expect(excluida[0].situacao).toBe('pendente')
+    // a reabertura na fila (mais nova) vale sobre a enviada antiga
+    const reaberta = jornadasDoDia(
+      { ...cat([equipe('01')]), fetchedAt: 1_100 },
+      [enviada, naFila({ id: 'j-nova', equipeId: '01', capturedAt: '2026-12-15T13:00:00.000Z' })],
+      hoje,
+    )
+    expect([reaberta[0].situacao, reaberta[0].id]).toEqual(['na_fila', 'j-nova'])
+  })
+
   it('a correção na fila sem selfie nova mantém a do servidor', () => {
     const l = jornadasDoDia(
       cat([equipe('01', { jornada: doServidor })]),

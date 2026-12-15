@@ -5,7 +5,15 @@ import {
   comparar,
   faltas,
   filtrar,
+  formMudou,
+  formParaEditar,
+  horaDoInstante,
+  lerHistorico,
   lerJornadas,
+  linhaExtra,
+  paraEnvio,
+  resumoDaMudanca,
+  validarJornada,
   opcoesDosFiltros,
   resumoDoDia,
   resumoDoEfetivo,
@@ -180,5 +188,133 @@ describe('jornada das equipes: resumo do dia e filtros', () => {
   it('escreve o dia com a semana', () => {
     expect(rotuloDoDia('2026-12-15')).toBe('ter 15/12/2026')
     expect(rotuloDoDia('2026-12-20')).toBe('dom 20/12/2026')
+  })
+})
+
+describe('o escritório lança ou edita a jornada', () => {
+  const equipes = lerJornadas(bruto()).equipes
+  const aberta = equipes[0]
+  const semAbrir = equipes.find((e) => e.equipe_id === 'e3')
+
+  it('lê a origem e a última edição (a jornada sem o campo é do app)', () => {
+    expect(aberta!.jornada!.origem).toBe('app')
+    expect(aberta!.jornada!.editada_em).toBeNull()
+    const web = lerJornadas({
+      data: '2026-12-15',
+      equipes: [
+        {
+          equipe_id: 'e9',
+          nome: 'X',
+          padrao: [],
+          jornada: {
+            id: 'j9',
+            origem: 'web',
+            editada_em: '2026-12-16T12:40:00Z',
+            editada_por: 'Ana',
+            efetivo: []
+          }
+        }
+      ]
+    }).equipes[0]!.jornada!
+    expect(web.origem).toBe('web')
+    expect(web.editada_por).toBe('Ana')
+  })
+
+  it('edita a partir das linhas da jornada; lança a partir do padrão cheio, com a hora de agora', () => {
+    const editar = formParaEditar(aberta!, '09:00')
+    expect(editar.hora).toBe('07:12')
+    expect(editar.local).toBe('BR-452 km 196,4')
+    expect(editar.efetivo.map((l) => [l.descricao, l.quantidade, l.padrao, l.extra])).toEqual([
+      ['Encarregado', '1', 1, false],
+      ['Roçador', '6', 8, false],
+      ['Trator roçadeira', '1', 1, false]
+    ])
+    const lancar = formParaEditar(semAbrir!, '09:00')
+    expect(lancar.hora).toBe('09:00')
+    expect(lancar.local).toBe('')
+    expect(lancar.efetivo.map((l) => [l.descricao, l.quantidade, l.padrao])).toEqual([
+      ['Pedreiro', '2', 2],
+      ['Servente', '5', 5]
+    ])
+  })
+
+  it('cobra a hora (formato e não depois de agora), o nome da linha incluída, repetição e a quantidade', () => {
+    const f = formParaEditar(aberta!, '')
+    expect(validarJornada(f, '08:00')).toEqual({})
+    expect(validarJornada({ ...f, hora: '' }, null).hora).toMatch(/Informe a hora/)
+    expect(validarJornada({ ...f, hora: '7h' }, null).hora).toMatch(/07:30/)
+    expect(validarJornada(f, '07:00').hora).toMatch(/ainda não chegou/)
+    expect(validarJornada(f, null)).toEqual({})
+    const extra = linhaExtra('mao_de_obra')
+    const repetida = { ...linhaExtra('mao_de_obra'), descricao: ' roçador ' }
+    const ruim = { ...f.efetivo[1]!, quantidade: '1000' }
+    const erros = validarJornada({ ...f, efetivo: [f.efetivo[0]!, ruim, extra, repetida] }, null)
+    expect(erros[`linha:${ruim.chave}`]).toMatch(/0 a 999/)
+    expect(erros[`linha:${extra.chave}`]).toMatch(/Informe o nome/)
+    expect(
+      validarJornada({ ...f, efetivo: [...f.efetivo, repetida] }, null)[`linha:${repetida.chave}`]
+    ).toMatch(/Já está na lista/)
+    expect(validarJornada({ ...f, efetivo: [] }, null).efetivo).toMatch(/ao menos uma/)
+  })
+
+  it('manda o efetivo com números e o nome limpo; percebe o que mudou', () => {
+    const f = formParaEditar(aberta!, '')
+    const extra = { ...linhaExtra('equipamento'), descricao: ' Caminhão pipa ', quantidade: '2' }
+    const novo = { ...f, local: ' km 197 ', efetivo: [...f.efetivo, extra] }
+    const envio = paraEnvio(novo, 'e1', '2026-12-15')
+    expect(envio.local_texto).toBe('km 197')
+    expect(envio.efetivo.at(-1)).toEqual({
+      categoria: 'equipamento',
+      descricao: 'Caminhão pipa',
+      quantidade: 2,
+      padrao: null,
+      vinculo: null
+    })
+    expect(formMudou(f, formParaEditar(aberta!, ''))).toBe(false)
+    expect(formMudou(f, novo)).toBe(true)
+  })
+
+  it('o histórico: a hora no fuso da obra e o resumo do que mudou', () => {
+    expect(horaDoInstante('2026-12-15T10:12:00Z')).toBe('07:12')
+    const [aberturaApp, edicao, remocao] = lerHistorico([
+      {
+        acao: 'aberta',
+        origem: 'app',
+        por_nome: 'Conta da equipe',
+        em: '2026-12-15T10:12:00Z',
+        antes: null,
+        depois: {}
+      },
+      {
+        acao: 'editada',
+        origem: 'web',
+        por_nome: 'Ana',
+        em: '2026-12-16T12:40:00Z',
+        antes: {
+          aberta_em: '2026-12-15T10:12:00Z',
+          efetivo: [{ categoria: 'mao_de_obra', descricao: 'Roçador', quantidade: 8 }],
+          foto_app_uuid: 'a',
+          local_texto: 'km 196'
+        },
+        depois: {
+          aberta_em: '2026-12-15T10:30:00Z',
+          efetivo: [{ categoria: 'mao_de_obra', descricao: 'Roçador', quantidade: 6 }],
+          foto_app_uuid: 'b',
+          local_texto: 'km 197'
+        }
+      },
+      {
+        acao: 'editada',
+        origem: 'web',
+        em: '2026-12-16T12:50:00Z',
+        antes: { aberta_em: '2026-12-15T10:30:00Z', efetivo: [], foto_app_uuid: 'b' },
+        depois: { aberta_em: '2026-12-15T10:30:00Z', efetivo: [], foto_app_uuid: null }
+      }
+    ])
+    expect(aberturaApp!.acao).toBe('aberta')
+    expect(resumoDaMudanca(aberturaApp!)).toBe('')
+    expect(edicao!.por).toBe('Ana')
+    expect(resumoDaMudanca(edicao!)).toBe('Roçador 8 → 6 · hora 07:12 → 07:30 · local · foto')
+    expect(resumoDaMudanca(remocao!)).toBe('foto removida')
   })
 })

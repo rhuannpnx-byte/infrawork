@@ -180,6 +180,7 @@ async function desfazer() {
   await apagarArquivos(chaves)
   sql(`delete from acompanhamento_foto where obra_id = ${lit(fx.obra)} and papel = 'jornada' and created_at >= ${lit(INICIO)};
        delete from equipe_jornada where equipe_id = ${lit(fx.equipe.id)} and data = ${lit(HOJE)};
+       delete from equipe_jornada_historico where equipe_id = ${lit(fx.equipe.id)} and em >= ${lit(INICIO)};
        update equipe set user_id = ${lit(fx.equipe.user_id)} where id = ${lit(fx.equipe.id)};
        update profiles set trocar_senha = ${fx.trocar_senha ? 'true' : 'false'} where id = ${lit(fx.apontador)};
        ${tinhaAcesso ? '' : `delete from obra_permissoes where obra_id = ${lit(fx.obra)} and user_id = ${lit(fx.apontador)};`}

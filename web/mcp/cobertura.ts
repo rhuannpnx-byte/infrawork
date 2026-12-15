@@ -25,6 +25,7 @@ export const LEGIVEIS: string[] = [
   'empresas',
   'encargos_sociais_regime',
   'equipe_jornada',
+  'equipe_jornada_historico',
   'empresa_capacidade',
   'empresa_permissao',
   'empresa_marca',
@@ -176,7 +177,9 @@ export const TABELAS_IGNORADAS: Record<string, string> = {
   obra_diario_administracao:
     'PENDENTE da atualização do MCP desta rodada (composição do diário): vai para a ferramenta do diário',
   equipe_jornada:
-    'a abertura de jornada: só a equipe grava, pelo app de campo (campo_sync_jornada, com a selfie); a IA lê por conserva.jornadas',
+    'a abertura de jornada: gravada só pelas funções — a equipe pelo app (campo_sync_jornada, com a selfie), o escritório e a IA por jornada_salvar e jornada_excluir (conserva.jornada_salvar e jornada_excluir); a IA lê por conserva.jornadas',
+  equipe_jornada_historico:
+    'o histórico da jornada: gravado pelo gatilho da própria jornada (cada abertura, correção, lançamento, edição e exclusão); a IA lê por consultar',
   equipe_tarefa_prioridade:
     'PENDENTE da atualização do MCP desta rodada (fila das equipes): a ordem da fila vai para a ferramenta da programação, por equipe_tarefas_ordenar'
 }
@@ -429,7 +432,9 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fn_obra_jornada:
     'interna: a obra de conserva da empresa com a abertura de jornada ligada; usada pelas funções da jornada e por diario_montar',
   fn_equipe_padrao: 'interna: o efetivo padrão do tipo da equipe, para a jornada',
-  fn_jornada_json: 'interna: a jornada como o app e o web a leem'
+  fn_jornada_json: 'interna: a jornada como o app e o web a leem',
+  fn_jornada_efetivo:
+    'interna: valida e limpa o efetivo da jornada (a mesma regra para o app e para o escritório)'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */

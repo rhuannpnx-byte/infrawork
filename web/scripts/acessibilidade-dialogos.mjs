@@ -115,6 +115,7 @@ const CENARIOS = [
   ['/acompanhamento/conserva/diario', 'Sistema de diário', { exato: false }],
   // jornada das equipes (capacidade jornada_equipes): a abertura ampliada de uma equipe que abriu no dia
   ['/acompanhamento/conserva/jornadas', 'Ver a abertura de jornada de ', { exato: false }],
+  ['/acompanhamento/conserva/jornadas', 'Lançar a jornada de ', { exato: false }],
   // dashboard da conserva: o filtro, o painel de uma faixa do diagrama (na aba Geral) e o dia a dia de uma equipe;
   // em Locais e serviços, as quantidades de um eixo (ver, importar pelo modelo do sistema e pela planilha do cliente)
   ['/acompanhamento/conserva/painel', 'Filtros', { exato: false }],

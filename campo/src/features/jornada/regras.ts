@@ -127,16 +127,26 @@ export interface JornadaDoDia {
 
 /**
  * As equipes da conta e a jornada de hoje de cada uma. O que o servidor mandou só vale se for de hoje (a lista guardada
- * pode ser de ontem, aparelho sem rede); a fila do aparelho vale sobre ele (é mais nova).
+ * pode ser de ontem, aparelho sem rede). A fila do aparelho vale sobre ele enquanto não foi enviada (é mais nova); a
+ * enviada vale até chegar uma leitura do servidor pedida depois do envio (`fetchedAt` é a hora do pedido): daí em
+ * diante vale o servidor, que já traz o que o escritório editou ou excluiu.
  */
 export function jornadasDoDia(
-  cat: Pick<CatJornada, 'ligado' | 'hoje' | 'equipes'> | undefined,
+  cat: (Pick<CatJornada, 'ligado' | 'hoje' | 'equipes'> & { fetchedAt?: number }) | undefined,
   fila: OutJornada[],
   hoje: string,
 ): JornadaDoDia[] {
   if (!cat?.ligado) return []
   return cat.equipes.map((equipe) => {
-    const local = fila.find((f) => f.equipeId === equipe.equipe_id && f.data === hoje)
+    const doDia = fila.filter((f) => f.equipeId === equipe.equipe_id && f.data === hoje)
+    const naFila = doDia
+      .filter((f) => f.syncStatus !== 'SYNCED')
+      .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt))[0]
+    const enviada = doDia
+      .filter((f) => f.syncStatus === 'SYNCED')
+      .sort((a, b) => (b.lastSyncAttempt ?? 0) - (a.lastSyncAttempt ?? 0))[0]
+    const servidorDepois = !!enviada && (cat.fetchedAt ?? 0) > (enviada.lastSyncAttempt ?? 0)
+    const local = naFila ?? (enviada && !servidorDepois ? enviada : undefined)
     const servidor = cat.hoje === hoje && equipe.jornada?.data === hoje ? equipe.jornada : null
     if (local) {
       return {

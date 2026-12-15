@@ -195,8 +195,13 @@ export const conserva = ferramenta({
     'meta_diaria por lado ({"LD":960,"CC":5694,"LE":1248}, na unidade da forma de medir). ' +
     'Abertura de jornada (empresa com a capacidade jornada_equipes): jornadas (dia, padrão hoje: cada equipe ativa ' +
     'com a situação — completa, com_faltas, trabalhou_sem_abrir, nao_abriu —, a hora, quem abriu, o local, o ' +
-    'efetivo padrão × lançado e as faltas, com o resumo do dia). Só leitura: a equipe abre a jornada no app, com a ' +
-    'selfie; o efetivo de quem abriu é o que o diário usa.',
+    'efetivo padrão × lançado e as faltas, a origem — app ou escritório — e a última edição, com o resumo do dia). ' +
+    'A equipe abre a jornada no app, com a selfie; o escritório (quem gere o acompanhamento) lança a de quem não ' +
+    'abriu e edita qualquer uma: jornada_salvar (equipe_id, dia — padrão hoje —, hora HH:MM obrigatória ao lançar, ' +
+    'efetivo: [{categoria mao_de_obra|equipamento, descricao, quantidade inteira, padrao?}] — mande o efetivo todo, ' +
+    'que substitui o anterior —, local_texto opcional, remover_foto; a foto só pela tela) | jornada_excluir (id da ' +
+    'jornada; pede confirmação). Vale para qualquer dia passado e fica no histórico (equipe_jornada_historico, por ' +
+    'consultar). O efetivo da jornada é o que o diário usa.',
   entrada: {
     acao: z.enum([
       'contratos',
@@ -216,7 +221,9 @@ export const conserva = ferramenta({
       'memoria',
       'memoria_salvar',
       'mapa',
-      'jornadas'
+      'jornadas',
+      'jornada_salvar',
+      'jornada_excluir'
     ]),
     obra_id: OBRA,
     id: z
@@ -224,7 +231,7 @@ export const conserva = ferramenta({
       .uuid()
       .optional()
       .describe(
-        'contrato, frente ou equipamento, conforme a ação (sem id, salvar cria); nas ações planilha_*, o contrato'
+        'contrato, frente ou equipamento, conforme a ação (sem id, salvar cria); nas ações planilha_*, o contrato; em jornada_excluir, a jornada'
       ),
     numero: z
       .string()
@@ -261,7 +268,12 @@ export const conserva = ferramenta({
     servico: SERVICO.optional(),
     veiculo_id: z.string().uuid().optional().describe('equipamento: veículo da frota da empresa'),
     apelido: z.string().optional().describe('equipamento: como o campo o chama nesta obra'),
-    equipe_id: z.string().uuid().nullable().optional().describe('equipamento: a equipe dele'),
+    equipe_id: z
+      .string()
+      .uuid()
+      .nullable()
+      .optional()
+      .describe('equipamento: a equipe dele; jornada_salvar: a equipe da jornada'),
     de: DATA.optional().describe('planilha_exportar: primeiro dia (sem ele, desde o começo)'),
     ate: DATA.optional().describe('planilha_exportar: último dia'),
     trecho_id: z
@@ -286,7 +298,32 @@ export const conserva = ferramenta({
       .optional()
       .describe('mapa: em ordem de km (padrão) ou das faixas com mais lançamentos (reincidência)'),
     limite_faixas: z.number().int().min(1).max(5000).optional().describe('mapa: padrão 300'),
-    dia: DATA.optional().describe('jornadas: o dia (padrão hoje, no fuso de Brasília)'),
+    dia: DATA.optional().describe(
+      'jornadas e jornada_salvar: o dia (padrão hoje, no fuso de Brasília)'
+    ),
+    hora: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .optional()
+      .describe('jornada_salvar: a hora da abertura (HH:MM); obrigatória ao lançar'),
+    efetivo: z
+      .array(
+        z.object({
+          categoria: z.enum(['mao_de_obra', 'equipamento']),
+          descricao: z.string().min(1),
+          quantidade: z.number().int().min(0).max(999),
+          padrao: z.number().nullable().optional()
+        })
+      )
+      .optional()
+      .describe('jornada_salvar: o efetivo todo do dia (substitui o anterior)'),
+    local_texto: z
+      .string()
+      .max(200)
+      .nullable()
+      .optional()
+      .describe('jornada_salvar: onde a equipe estava (vazio apaga; sem o campo, fica o que está)'),
+    remover_foto: z.boolean().optional().describe('jornada_salvar: tira a selfie da jornada'),
     ...ARQUIVO,
     mapeamento: z
       .object({
@@ -334,7 +371,9 @@ export const conserva = ferramenta({
       'producao_salvar',
       'trecho_memoria_salvar',
       'conserva_mapa',
-      'jornadas_do_dia'
+      'jornadas_do_dia',
+      'jornada_salvar',
+      'jornada_excluir'
     ]
   },
   async executar(a) {
@@ -764,6 +803,9 @@ export const conserva = ferramenta({
                   local: e.jornada.local_texto,
                   corrigida_em: e.jornada.corrigida_em,
                   corrigida_por: e.jornada.corrigida_por,
+                  origem: e.jornada.origem,
+                  editada_em: e.jornada.editada_em,
+                  editada_por: e.jornada.editada_por,
                   tem_selfie: !!e.jornada.foto
                 }
               : null,
@@ -771,6 +813,36 @@ export const conserva = ferramenta({
             faltas: faltasDaEquipe(e)
           }))
         }
+      }
+      case 'jornada_salvar': {
+        const dia =
+          a.dia ??
+          new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+        return rpc<unknown>('jornada_salvar', {
+          _obra_id: a.obra_id,
+          _jornada: {
+            equipe_id: exigir(a.equipe_id, 'equipe_id', a.acao),
+            data: dia,
+            ...(a.hora ? { hora: a.hora } : {}),
+            efetivo: exigir(a.efetivo, 'efetivo', a.acao),
+            ...(a.local_texto !== undefined ? { local_texto: a.local_texto ?? '' } : {}),
+            ...(a.remover_foto ? { remover_foto: true } : {})
+          }
+        })
+      }
+      case 'jornada_excluir': {
+        const [j] = await ler<{ equipe_id: string; data: string }>('equipe_jornada', {
+          colunas: 'equipe_id, data',
+          filtros: [eq('id', id()), ...daObra]
+        })
+        if (!j) throw new Error('Jornada não encontrada nesta obra')
+        const pedido = pedirConfirmacao(a.confirmar, 'excluir a abertura de jornada', {
+          id: id(),
+          equipe_id: j.equipe_id,
+          dia: j.data
+        })
+        if (pedido) return pedido
+        return rpc<unknown>('jornada_excluir', { _jornada_id: id() })
       }
     }
   }

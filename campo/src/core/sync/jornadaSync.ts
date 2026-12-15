@@ -72,6 +72,8 @@ export function sincronizarJornada(obraId: string): Promise<void> {
 }
 
 async function conferir(obraId: string): Promise<void> {
+  // a hora do pedido (não a da resposta): a jornada enviada antes dela já está na resposta (ver jornadasDoDia)
+  const pedidoEm = Date.now()
   try {
     const r = await catalogEndpoints.jornada(obraId)
     await db.cat_jornada.put({
@@ -79,7 +81,7 @@ async function conferir(obraId: string): Promise<void> {
       ligado: r.ligado,
       hoje: r.hoje,
       equipes: r.equipes ?? [],
-      fetchedAt: Date.now(),
+      fetchedAt: pedidoEm,
     })
   } catch (e) {
     if (e instanceof ApiError && (e.code === 'PGRST202' || e.status === 404)) {

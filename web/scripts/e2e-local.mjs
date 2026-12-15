@@ -11471,6 +11471,38 @@ const med = { obra: obraMed.id }
         check
       })
     }
+    // 0123: o escritório lança, edita (efetivo, hora, local e a selfie) e exclui a jornada pelo web; o histórico guarda
+    // cada mudança do app e do escritório (scripts/conserva/jornada-banco.mjs)
+    {
+      const { provarJornadaEscritorio } = await import('./conserva/jornada-banco.mjs')
+      await provarJornadaEscritorio({
+        c: { apt: u.apt.c, admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c },
+        anonimo: novoCliente,
+        ids: { obra: OM, empresa: empresa.id, apt: apt.id, eng: eng.id, rm, cq },
+        admin: {
+          capacidade: async (valor) => {
+            await q('empresa_capacidade', (t) =>
+              t.upsert({ empresa_id: empresa.id, chave: 'jornada_equipes', valor }).select()
+            )
+          },
+          equipeDaConta: async (equipe, user) => {
+            await q('equipe', (t) => t.update({ user_id: user }).eq('id', equipe).select('id'))
+          },
+          acesso: async (obra, user, dar) => {
+            await fn(dar ? 'grant-obra-permissao' : 'revoke-obra-permissao', {
+              obra_id: obra,
+              user_id: user
+            })
+          },
+          limparFotos: async (keys, appUuids) => {
+            await sb.storage.from('acompanhamento-fotos').remove(keys)
+            await sb.from('acompanhamento_foto').delete().in('storage_key', keys)
+            await sb.from('acompanhamento_foto').delete().in('app_uuid', appUuids)
+          }
+        },
+        check
+      })
+    }
     await fn('revoke-obra-permissao', { obra_id: OM, user_id: apt.id })
     const internas = await Promise.all(
       ['fn_login_equipes', 'fn_login_garante_acesso'].map((f) =>

@@ -1934,6 +1934,83 @@ try {
               antigo.equipes.some((e) => e.nome === 'Roçada 1' && e.situacao === 'nao_abriu'),
             JSON.stringify({ r1, resumo: hojeJ.resumo }).slice(0, 220)
           )
+
+          // 0123: o escritório (e a IA, quando o usuário pede) lança a jornada de quem não abriu, corrige e exclui
+          const efetivoJ = [
+            { categoria: 'mao_de_obra', descricao: 'Operador', quantidade: 2, padrao: 3 },
+            { categoria: 'equipamento', descricao: 'Trator com roçadeira', quantidade: 1 }
+          ]
+          const semHoraJ = await tentar('conserva', {
+            acao: 'jornada_salvar',
+            obra_id: OC,
+            equipe_id: r1.equipe_id,
+            dia: '2026-01-06',
+            efetivo: efetivoJ
+          })
+          const lancadaJ = await chamar('conserva', {
+            acao: 'jornada_salvar',
+            obra_id: OC,
+            equipe_id: r1.equipe_id,
+            dia: '2026-01-05',
+            hora: '07:20',
+            efetivo: efetivoJ,
+            local_texto: 'BR-060 km 10'
+          })
+          const corrigidaJ = await chamar('conserva', {
+            acao: 'jornada_salvar',
+            obra_id: OC,
+            equipe_id: r1.equipe_id,
+            dia: '2026-01-05',
+            efetivo: efetivoJ.map((l) => (l.descricao === 'Operador' ? { ...l, quantidade: 3 } : l))
+          })
+          const doDiaJ = (
+            await chamar('conserva', { acao: 'jornadas', obra_id: OC, dia: '2026-01-05' })
+          ).equipes.find((e) => e.equipe_id === r1.equipe_id)
+          const historicoJ = await chamar('consultar', {
+            tabela: 'equipe_jornada_historico',
+            filtros: [{ coluna: 'jornada_id', op: 'eq', valor: lancadaJ.id }],
+            ordem: [{ coluna: 'em', asc: true }]
+          })
+          const pedidoJ = await chamar('conserva', {
+            acao: 'jornada_excluir',
+            obra_id: OC,
+            id: lancadaJ.id
+          })
+          const excluidaJ = await chamar('conserva', {
+            acao: 'jornada_excluir',
+            obra_id: OC,
+            id: lancadaJ.id,
+            confirmar: true
+          })
+          const depoisJ = (
+            await chamar('conserva', { acao: 'jornadas', obra_id: OC, dia: '2026-01-05' })
+          ).equipes.find((e) => e.equipe_id === r1.equipe_id)
+          check(
+            'conserva: jornada_salvar lança a de quem não abriu (origem escritório, hora e local), sem hora é recusada, corrige o efetivo; o histórico guarda; jornada_excluir pede confirmação e tira a jornada do dia',
+            semHoraJ.erro &&
+              /hora/.test(semHoraJ.texto) &&
+              lancadaJ.origem === 'web' &&
+              lancadaJ.hora === '07:20' &&
+              lancadaJ.local_texto === 'BR-060 km 10' &&
+              Number(corrigidaJ.efetivo?.[0]?.quantidade) === 3 &&
+              !!corrigidaJ.editada_em &&
+              doDiaJ?.situacao === 'completa' &&
+              doDiaJ?.jornada?.origem === 'web' &&
+              !!doDiaJ?.jornada?.editada_por &&
+              historicoJ.linhas.map((h) => h.acao).join(',') === 'lancada,editada' &&
+              pedidoJ.precisa_confirmar === true &&
+              excluidaJ.excluida === lancadaJ.id &&
+              depoisJ?.jornada === null,
+            JSON.stringify({
+              semHora: semHoraJ.texto.slice(0, 80),
+              lancada: lancadaJ.origem,
+              corrigida: corrigidaJ.editada_em,
+              doDia: doDiaJ?.situacao,
+              hist: historicoJ.linhas.map((h) => h.acao),
+              pedido: pedidoJ.precisa_confirmar,
+              depois: depoisJ?.jornada ?? null
+            }).slice(0, 260)
+          )
         }
 
         // contrato, serviços com a forma de medir e frentes

@@ -1,6 +1,6 @@
-// Abertura de jornada das equipes (migração 0122) no banco: a capacidade, quem abre (a conta da equipe e a do
-// encarregado), a correção no dia, as recusas, a selfie como foto 'jornada', a página do escritório (jornadas_do_dia)
-// e o efetivo que o diário propõe.
+// Abertura de jornada das equipes (migrações 0122 e 0123) no banco: a capacidade, quem abre (a conta da equipe e a do
+// encarregado), a correção no dia, as recusas, a selfie como foto 'jornada', a página do escritório (jornadas_do_dia),
+// o efetivo que o diário propõe e o escritório lançando, editando e excluindo a jornada, com o histórico.
 //
 // O e2e-local.mjs chama provarJornada na seção 11, com a obra de conserva e os usuários que ele cria. Sozinho, usa a
 // obra de conserva e as contas que uma execução anterior do e2e-local deixou no banco local (senha fixa do roteiro):
@@ -309,6 +309,342 @@ export async function provarJornada({ c, anonimo, ids, admin, check }) {
   }
 }
 
+/**
+ * O escritório (migração 0123): lança pelo web a jornada da equipe que não abriu, edita a que veio do app (efetivo,
+ * hora, local e a selfie, trocada por uma foto enviada; a antiga sai), remove a foto e exclui; o histórico guarda cada
+ * mudança, do app e do escritório. Só quem gere o acompanhamento da obra; a conta da equipe, o cliente, outra
+ * empresa e sem login não. Usa o engenheiro (não o adm): a troca da selfie passa pela regra de foto dele.
+ *
+ * @param {object} ctx
+ * @param {Record<'apt'|'admA'|'eng'|'cli'|'admB', import('@supabase/supabase-js').SupabaseClient>} ctx.c
+ * @param {() => import('@supabase/supabase-js').SupabaseClient} ctx.anonimo
+ * @param {{ obra: string, empresa: string, apt: string, eng: string, rm: { id: string }, cq: { id: string } }} ctx.ids
+ * @param {{ capacidade: (ligada: boolean) => Promise<void>, equipeDaConta: (equipe: string, user: string|null) => Promise<void>,
+ *   acesso: (obra: string, user: string, dar: boolean) => Promise<void>, limparFotos: (keys: string[], appUuids: string[]) => Promise<void> }} ctx.admin
+ * @param {(nome: string, cond: boolean, info?: string) => void} ctx.check
+ */
+export async function provarJornadaEscritorio({ c, anonimo, ids, admin, check }) {
+  const { apt, admA, eng, cli, admB } = c
+  const { obra: OM, empresa, rm, cq } = ids
+  const motivo = (r) => r.error?.message ?? 'passou'
+  const hojeSP = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10)
+  const D = new Date(Date.parse(`${hojeSP}T12:00:00Z`) - 2 * 86_400_000).toISOString().slice(0, 10)
+  const amanha = new Date(Date.parse(`${hojeSP}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const pasta = `${empresa}/${OM}/jornada`
+  const keys = [`${pasta}/${crypto.randomUUID()}.jpg`, `${pasta}/${crypto.randomUUID()}.jpg`]
+  const fotoApp = crypto.randomUUID()
+  const jpeg = new Blob(
+    [Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9])],
+    {
+      type: 'image/jpeg'
+    }
+  )
+  const salvar = (cl, j) => cl.rpc('jornada_salvar', { _obra_id: OM, _jornada: j })
+  const dia = (data) => admA.rpc('jornadas_do_dia', { _obra_id: OM, _data: data })
+  const daEquipe = async (data, equipe) =>
+    ((await dia(data)).data?.equipes ?? []).find((e) => e.equipe_id === equipe)?.jornada ?? null
+  const historico = async (cl, jornada) =>
+    (
+      await cl
+        .from('equipe_jornada_historico')
+        .select('acao, origem, por, por_nome, antes, depois')
+        .eq('jornada_id', jornada)
+        .order('em')
+    ).data ?? []
+  const efetivoCq = [
+    { categoria: 'mao_de_obra', descricao: 'Aplicador', quantidade: 3, padrao: 4 },
+    { categoria: 'equipamento', descricao: 'Pulverizador', quantidade: 1, padrao: 1 }
+  ]
+  const efetivoRm = [
+    { categoria: 'mao_de_obra', descricao: 'Encarregado', quantidade: 1, padrao: 1 },
+    { categoria: 'mao_de_obra', descricao: 'Roçador', quantidade: 8, padrao: 8 }
+  ]
+  const ids0 = { cqD: null, rmHoje: null }
+
+  try {
+    await admin.capacidade(true)
+    await admin.acesso(OM, ids.eng, true)
+    await admin.equipeDaConta(rm.id, ids.apt)
+    // o que uma rodada anterior deixou nessas equipes e dias sai pelo próprio escritório
+    for (const [data, eq] of [
+      [D, cq.id],
+      [hojeSP, rm.id]
+    ]) {
+      const j = await daEquipe(data, eq)
+      if (j) await admA.rpc('jornada_excluir', { _jornada_id: j.id })
+    }
+    const subidas = await Promise.all(
+      keys.map((k) =>
+        eng.storage.from('acompanhamento-fotos').upload(k, jpeg, { contentType: 'image/jpeg' })
+      )
+    )
+
+    // lançar a jornada de quem não abriu, com a foto enviada
+    const lancada = await salvar(eng, {
+      equipe_id: cq.id,
+      data: D,
+      hora: '07:10',
+      efetivo: efetivoCq,
+      local_texto: 'BR-452 km 200',
+      foto: { storage_key: keys[0], width: 4, height: 3, size_bytes: jpeg.size }
+    })
+    ids0.cqD = lancada.data?.id ?? null
+    const ruins = await Promise.all([
+      salvar(eng, { equipe_id: cq.id, data: diaAntes(D, 1), efetivo: efetivoCq }),
+      salvar(eng, { equipe_id: cq.id, data: amanha, hora: '07:00', efetivo: efetivoCq }),
+      salvar(eng, { equipe_id: cq.id, data: diaAntes(D, 1), hora: '7h', efetivo: efetivoCq }),
+      salvar(eng, {
+        equipe_id: cq.id,
+        data: diaAntes(D, 1),
+        hora: '07:00',
+        efetivo: [{ categoria: 'mao_de_obra', descricao: 'Aplicador', quantidade: 2.5 }]
+      }),
+      salvar(eng, {
+        equipe_id: cq.id,
+        data: diaAntes(D, 1),
+        hora: '07:00',
+        efetivo: efetivoCq,
+        foto: { storage_key: `${empresa}/${OM}/demanda/x.jpg` }
+      }),
+      salvar(eng, {
+        equipe_id: cq.id,
+        data: diaAntes(D, 1),
+        hora: '07:00',
+        efetivo: efetivoCq,
+        foto: { storage_key: `${pasta}/nao-subiu.jpg` }
+      }),
+      salvar(eng, {
+        equipe_id: cq.id,
+        data: diaAntes(D, 1),
+        hora: '07:00',
+        efetivo: efetivoCq,
+        foto: { storage_key: keys[0] }
+      }),
+      salvar(eng, { equipe_id: crypto.randomUUID(), data: D, hora: '07:00', efetivo: efetivoCq })
+    ])
+    const recusas = await Promise.all([
+      salvar(cli, { equipe_id: cq.id, data: D, hora: '07:00', efetivo: efetivoCq }),
+      salvar(apt, { equipe_id: cq.id, data: D, hora: '07:00', efetivo: efetivoCq }),
+      salvar(admB, { equipe_id: cq.id, data: D, hora: '07:00', efetivo: efetivoCq }),
+      anonimo().rpc('jornada_salvar', {
+        _obra_id: OM,
+        _jornada: { equipe_id: cq.id, data: D, hora: '07:00', efetivo: efetivoCq }
+      }),
+      admB.rpc('jornada_excluir', { _jornada_id: ids0.cqD }),
+      cli.rpc('jornada_excluir', { _jornada_id: ids0.cqD })
+    ])
+
+    // a equipe abre no app; o escritório edita (efetivo, hora, local e a selfie); a equipe corrige depois
+    const aberta = await apt.rpc('campo_sync_jornada', {
+      _jornadas: [
+        {
+          id: crypto.randomUUID(),
+          obra_id: OM,
+          equipe_id: rm.id,
+          data: hojeSP,
+          aberta_em: new Date(Date.now() - 60_000).toISOString(),
+          efetivo: efetivoRm,
+          foto_app_uuid: fotoApp,
+          local_texto: 'km 196,4'
+        }
+      ]
+    })
+    const rmJ = aberta.data?.aceitos?.[0]
+    ids0.rmHoje = rmJ?.id ?? null
+    const selfieApp = await apt.rpc('campo_registrar_foto', {
+      _meta: {
+        app_uuid: fotoApp,
+        obra_id: OM,
+        storage_key: `${pasta}/${fotoApp}.jpg`,
+        mime: 'image/jpeg',
+        papel: 'jornada'
+      }
+    })
+    const efetivoEditado = efetivoRm.map((l) =>
+      l.descricao === 'Roçador' ? { ...l, quantidade: 6 } : l
+    )
+    const editada = await salvar(eng, {
+      equipe_id: rm.id,
+      data: hojeSP,
+      hora: '00:01',
+      efetivo: efetivoEditado,
+      local_texto: 'BR-452 km 197',
+      foto: { storage_key: keys[1], width: 4, height: 3 }
+    })
+    const semMudanca = await salvar(eng, {
+      equipe_id: rm.id,
+      data: hojeSP,
+      hora: '00:01',
+      efetivo: efetivoEditado,
+      local_texto: 'BR-452 km 197'
+    })
+    const fotoAppDepois = (
+      await admA.from('acompanhamento_foto').select('excluida_em').eq('app_uuid', fotoApp)
+    ).data?.[0]
+    const corrigidaApp = await apt.rpc('campo_sync_jornada', {
+      _jornadas: [
+        {
+          id: ids0.rmHoje,
+          obra_id: OM,
+          equipe_id: rm.id,
+          data: hojeSP,
+          aberta_em: new Date().toISOString(),
+          efetivo: efetivoRm.map((l) => (l.descricao === 'Roçador' ? { ...l, quantidade: 7 } : l))
+        }
+      ]
+    })
+    const rmDepois = await daEquipe(hojeSP, rm.id)
+    const diario = await admA.rpc('diario_montar', { _obra_id: OM, _data: hojeSP })
+    const fotosDiario = (diario.data?.fotos ?? []).filter((f) => f.papel === 'jornada')
+
+    // remover a foto, o histórico e a exclusão
+    const semFoto = await salvar(eng, {
+      equipe_id: cq.id,
+      data: D,
+      efetivo: efetivoCq,
+      remover_foto: true
+    })
+    const foto0 = (
+      await admA.from('acompanhamento_foto').select('excluida_em').eq('storage_key', keys[0])
+    ).data?.[0]
+    const histRm = await historico(admA, ids0.rmHoje)
+    const histRmB = await historico(admB, ids0.rmHoje)
+    const gravarHist = await admA
+      .from('equipe_jornada_historico')
+      .insert({
+        jornada_id: ids0.rmHoje,
+        obra_id: OM,
+        data: hojeSP,
+        acao: 'editada',
+        origem: 'web'
+      })
+      .select('id')
+    const excluida = await eng.rpc('jornada_excluir', { _jornada_id: ids0.cqD })
+    const cqDepois = await daEquipe(D, cq.id)
+    const histCq = await historico(admA, ids0.cqD)
+    const internas = await Promise.all([
+      eng.rpc('fn_jornada_efetivo', { _ef: efetivoCq }),
+      eng.rpc('fn_equipe_jornada_historico')
+    ])
+    const engNome = lancada.data?.aberta_por
+
+    check(
+      'jornada pelo escritório: quem gere o acompanhamento lança a jornada de quem não abriu, com a hora, o local e a foto enviada (origem escritório); sem hora, data futura, hora inválida, quantidade fracionada, foto fora da pasta da jornada, que não subiu ou já registrada e equipe de outra obra são recusados; cliente, conta da equipe, outra empresa e sem login não lançam nem excluem',
+      subidas.every((r) => !r.error) &&
+        !lancada.error &&
+        lancada.data?.origem === 'web' &&
+        lancada.data?.hora === '07:10' &&
+        lancada.data?.local_texto === 'BR-452 km 200' &&
+        lancada.data?.foto?.storage_key === keys[0] &&
+        !!engNome &&
+        lancada.data?.editada_em === null &&
+        /Informe a hora/.test(motivo(ruins[0])) &&
+        /data é futura/.test(motivo(ruins[1])) &&
+        /HH:MM/.test(motivo(ruins[2])) &&
+        /número inteiro/.test(motivo(ruins[3])) &&
+        /pasta da jornada/.test(motivo(ruins[4])) &&
+        /não chegou ao armazenamento/.test(motivo(ruins[5])) &&
+        /já está registrada/.test(motivo(ruins[6])) &&
+        /outra obra/.test(motivo(ruins[7])) &&
+        recusas.every((r) => !!r.error) &&
+        /Sem permissão/.test(motivo(recusas[0])) &&
+        /Sem permissão/.test(motivo(recusas[1])),
+      JSON.stringify({
+        subidas: subidas.map((r) => r.error?.message ?? 'ok'),
+        lancada: motivo(lancada) === 'passou' ? lancada.data : motivo(lancada),
+        ruins: ruins.map(motivo),
+        recusas: recusas.map(motivo)
+      })
+    )
+    check(
+      'jornada pelo escritório: o engenheiro edita a que veio do app (efetivo, hora, local e a selfie trocada: a do app sai); salvar sem mudança não conta como edição; a correção do app depois vale para o efetivo e mantém a hora do escritório; o diário oferece só a selfie atual',
+      !aberta.error &&
+        !!rmJ?.id &&
+        rmJ.origem === 'app' &&
+        !selfieApp.error &&
+        !editada.error &&
+        editada.data?.origem === 'app' &&
+        editada.data?.hora === '00:01' &&
+        editada.data?.local_texto === 'BR-452 km 197' &&
+        Number(editada.data?.efetivo?.[1]?.quantidade) === 6 &&
+        editada.data?.foto?.storage_key === keys[1] &&
+        editada.data?.editada_por === engNome &&
+        !!editada.data?.editada_em &&
+        !semMudanca.error &&
+        semMudanca.data?.editada_em === editada.data?.editada_em &&
+        !!fotoAppDepois?.excluida_em &&
+        !corrigidaApp.error &&
+        corrigidaApp.data?.aceitos?.length === 1 &&
+        rmDepois?.hora === '00:01' &&
+        Number(rmDepois?.efetivo?.[1]?.quantidade) === 7 &&
+        rmDepois?.foto?.storage_key === keys[1] &&
+        !diario.error &&
+        fotosDiario.length === 1 &&
+        fotosDiario[0].storage_key === keys[1],
+      JSON.stringify({
+        aberta: motivo(aberta),
+        rmJ: rmJ?.origem,
+        selfieApp: motivo(selfieApp),
+        editada: motivo(editada) === 'passou' ? editada.data : motivo(editada),
+        semMudanca: semMudanca.data?.editada_em ?? motivo(semMudanca),
+        fotoAppDepois,
+        corrigidaApp: corrigidaApp.error?.message ?? corrigidaApp.data,
+        rmDepois: rmDepois && {
+          hora: rmDepois.hora,
+          ef: rmDepois.efetivo,
+          foto: rmDepois.foto?.storage_key
+        },
+        diario: motivo(diario),
+        fotosDiario: fotosDiario.map((f) => f.storage_key)
+      })
+    )
+    check(
+      'jornada pelo escritório: remover a foto tira a selfie (marcada como excluída); o histórico guarda abertura, edição e correção com a origem e quem fez, só para quem vê a obra, e é fechado para gravação; excluir tira a jornada do dia e fica no histórico; as funções internas ficam fechadas',
+      !semFoto.error &&
+        semFoto.data?.foto === null &&
+        !!foto0?.excluida_em &&
+        histRm.map((h) => `${h.acao}:${h.origem}`).join(',') ===
+          'aberta:app,editada:web,corrigida:app' &&
+        histRm[1]?.por === ids.eng &&
+        histRm[1]?.por_nome === engNome &&
+        histRm[1]?.antes?.local_texto === 'km 196,4' &&
+        histRm[1]?.depois?.local_texto === 'BR-452 km 197' &&
+        histRmB.length === 0 &&
+        !!gravarHist.error &&
+        !excluida.error &&
+        excluida.data?.excluida === ids0.cqD &&
+        cqDepois === null &&
+        histCq.map((h) => h.acao).join(',') === 'lancada,editada,excluida' &&
+        histCq[2]?.origem === 'web' &&
+        !!histCq[2]?.antes &&
+        internas.every((r) => !!r.error),
+      JSON.stringify({
+        semFoto: motivo(semFoto) === 'passou' ? semFoto.data?.foto : motivo(semFoto),
+        foto0,
+        histRm: histRm.map((h) => `${h.acao}:${h.origem}:${h.por === ids.eng ? 'eng' : h.por}`),
+        histRmB: histRmB.length,
+        gravarHist: gravarHist.error?.code ?? 'gravou',
+        excluida: motivo(excluida),
+        cqDepois: cqDepois?.id ?? null,
+        histCq: histCq.map((h) => `${h.acao}:${h.origem}`),
+        internas: internas.map((r) => r.error?.code ?? 'passou')
+      })
+    )
+  } finally {
+    for (const id of [ids0.cqD, ids0.rmHoje])
+      if (id) await admA.rpc('jornada_excluir', { _jornada_id: id })
+    await admin.limparFotos(keys, [fotoApp])
+    await admin.equipeDaConta(rm.id, null)
+    await admin.acesso(OM, ids.eng, false)
+    await admin.capacidade(false)
+  }
+}
+
+/** O dia `n` dias antes de `iso` (AAAA-MM-DD). */
+function diaAntes(iso, n) {
+  return new Date(Date.parse(`${iso}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10)
+}
+
 // ── sozinho, sobre as fixtures do banco local ──
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const { createClient } = await import('@supabase/supabase-js')
@@ -357,9 +693,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     apt: await entrar(`apontador.${STAMP}.${EA}@e2e.local`),
     admA: await entrar(`adm.${STAMP}.${EA}@e2e.local`),
     cli: await entrar(`cliente.${STAMP}.${EA}@e2e.local`),
+    eng: await entrar(`engenheiro.${STAMP}.${EA}@e2e.local`),
     admB: await entrar(`adm.${STAMP}.${EB}@e2e.local`)
   }
   const aptId = (await c.apt.auth.getUser()).data.user.id
+  const engId = (await c.eng.auth.getUser()).data.user.id
   const [obra, empresa] = sql(
     `select o.id, o.empresa_id from obras o where o.nome = ${lit(`Obra mapa ${STAMP}`)} and o.modalidade = 'conserva'`
   ).split('|')
@@ -423,6 +761,44 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     },
     check
   })
+  const engTinha =
+    sql(
+      `select count(*) from obra_permissoes where obra_id = ${lit(obra)} and user_id = ${lit(engId)}`
+    ) !== '0'
+  await provarJornadaEscritorio({
+    c,
+    anonimo,
+    ids: { obra, empresa, apt: aptId, eng: engId, rm: { id: rmId }, cq: { id: cqId } },
+    admin: {
+      capacidade: async (ligada) => {
+        sql(`insert into empresa_capacidade (empresa_id, chave, valor) values (${lit(empresa)}, 'jornada_equipes', '${ligada}'::jsonb)
+             on conflict (empresa_id, chave) do update set valor = excluded.valor`)
+      },
+      equipeDaConta: async (equipe, user) => {
+        sql(`update equipe set user_id = ${lit(user)} where id = ${lit(equipe)}`)
+      },
+      acesso: async (o, user, dar) => {
+        if (engTinha && user === engId) return
+        sql(
+          dar
+            ? `insert into obra_permissoes (obra_id, user_id, concedido_por) values (${lit(o)}, ${lit(user)}, ${lit(user)}) on conflict (obra_id, user_id) do nothing`
+            : `delete from obra_permissoes where obra_id = ${lit(o)} and user_id = ${lit(user)}`
+        )
+      },
+      // os arquivos saem pela API (o banco não deixa apagar do storage direto); o histórico, pelo psql
+      limparFotos: async (keys, appUuids) => {
+        await c.admA.storage.from('acompanhamento-fotos').remove(keys)
+        sql(
+          `delete from acompanhamento_foto where storage_key in (${keys.map(lit).join(',')}) or app_uuid in (${appUuids.map(lit).join(',')});
+           delete from equipe_jornada_historico where obra_id = ${lit(obra)}`
+        )
+      }
+    },
+    check
+  })
+  sql(
+    `delete from empresa_capacidade where empresa_id = ${lit(empresa)} and chave = 'jornada_equipes'`
+  )
   if (!tinhaAcesso)
     sql(`delete from obra_permissoes where obra_id = ${lit(obra)} and user_id = ${lit(aptId)}`)
   console.log(falhas ? `\n${falhas} falha(s)` : '\ntudo certo')

@@ -47,6 +47,11 @@ export interface Jornada {
   local_texto: string | null
   corrigida_em: string | null
   corrigida_por: string | null
+  /** 'app' (a equipe abriu no aparelho) ou 'web' (o escritório lançou) */
+  origem: 'app' | 'web'
+  /** a última edição pelo escritório */
+  editada_em: string | null
+  editada_por: string | null
 }
 
 export interface EquipeDoDia {
@@ -153,7 +158,10 @@ export function lerJornadas(bruto: unknown): JornadasDoDia {
               lng: numOuNulo(j.lng),
               local_texto: txt(j.local_texto),
               corrigida_em: txt(j.corrigida_em),
-              corrigida_por: txt(j.corrigida_por)
+              corrigida_por: txt(j.corrigida_por),
+              origem: j.origem === 'web' ? 'web' : 'app',
+              editada_em: txt(j.editada_em),
+              editada_por: txt(j.editada_por)
             }
           : null
       }
@@ -355,4 +363,248 @@ export function rotuloDoDia(iso: string): string {
   const dia = new Date(Date.UTC(a, m - 1, d))
   const semana = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][dia.getUTCDay()]
   return `${semana} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${a}`
+}
+
+// ─── o escritório lança ou edita a jornada ───────────────────────────────────────────────────────────────────
+
+/** Uma linha do efetivo no formulário do escritório: a quantidade é o texto do campo (máscara de inteiro). */
+export interface LinhaEdicao {
+  chave: string
+  categoria: CategoriaEfetivo
+  descricao: string
+  quantidade: string
+  /** o padrão da linha (do tipo de equipe); null na linha incluída à mão */
+  padrao: number | null
+  vinculo: string | null
+  /** incluída à mão (fora do padrão): o nome é editável e a linha pode sair */
+  extra: boolean
+}
+
+export interface FormJornada {
+  hora: string
+  local: string
+  efetivo: LinhaEdicao[]
+}
+
+let seq = 0
+const novaChave = (): string => `l${++seq}`
+
+/** A linha incluída à mão, em branco. */
+export function linhaExtra(categoria: CategoriaEfetivo): LinhaEdicao {
+  return {
+    chave: novaChave(),
+    categoria,
+    descricao: '',
+    quantidade: '1',
+    padrao: null,
+    vinculo: null,
+    extra: true
+  }
+}
+
+/**
+ * O formulário de partida: a jornada como está (as linhas dela, com o padrão da época; a linha fora do padrão de hoje
+ * fica editável) ou, para lançar, o padrão de hoje com a quantidade cheia (ninguém faltou), como o app propõe.
+ */
+export function formParaEditar(e: EquipeDoDia, horaAgora: string): FormJornada {
+  const doPadrao = new Map(e.padrao.map((p) => [chave(p.categoria, p.descricao), p]))
+  if (e.jornada)
+    return {
+      hora: e.jornada.hora,
+      local: e.jornada.local_texto ?? '',
+      efetivo: e.jornada.efetivo.map((l) => {
+        const p = doPadrao.get(chave(l.categoria, l.descricao))
+        return {
+          chave: novaChave(),
+          categoria: l.categoria,
+          descricao: l.descricao,
+          quantidade: String(l.quantidade),
+          padrao: l.padrao ?? p?.quantidade ?? null,
+          vinculo: l.vinculo,
+          extra: !p && l.padrao == null
+        }
+      })
+    }
+  return {
+    hora: horaAgora,
+    local: '',
+    efetivo: e.padrao.map((p) => ({
+      chave: novaChave(),
+      categoria: p.categoria,
+      descricao: p.descricao,
+      quantidade: String(p.quantidade),
+      padrao: p.quantidade,
+      vinculo: p.vinculo,
+      extra: false
+    }))
+  }
+}
+
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/**
+ * Os erros do formulário, por campo: `hora`, `efetivo` (o efetivo todo) e `linha:<chave>` (a linha). `agora` é a
+ * hora de agora quando o dia é hoje (a abertura não pode ser depois dela).
+ */
+export function validarJornada(f: FormJornada, agora: string | null): Record<string, string> {
+  const erros: Record<string, string> = {}
+  if (!f.hora) erros.hora = 'Informe a hora da abertura'
+  else if (!HORA.test(f.hora)) erros.hora = 'Use a hora no formato 07:30'
+  else if (agora && f.hora > agora) erros.hora = 'A hora da abertura ainda não chegou'
+  if (!f.efetivo.length) erros.efetivo = 'Inclua ao menos uma função ou um equipamento'
+  const vistas = new Set<string>()
+  for (const l of f.efetivo) {
+    const nome = l.descricao.trim()
+    const q = Number(l.quantidade)
+    if (!nome) erros[`linha:${l.chave}`] = 'Informe o nome'
+    else if (vistas.has(chave(l.categoria, nome))) erros[`linha:${l.chave}`] = 'Já está na lista'
+    else if (l.quantidade === '' || !Number.isInteger(q) || q < 0 || q > 999)
+      erros[`linha:${l.chave}`] = 'Quantidade de 0 a 999'
+    if (nome) vistas.add(chave(l.categoria, nome))
+  }
+  return erros
+}
+
+/** O formulário como `jornada_salvar` recebe (sem a foto, que sobe antes). */
+export function paraEnvio(
+  f: FormJornada,
+  equipeId: string,
+  data: string
+): {
+  equipe_id: string
+  data: string
+  hora: string
+  local_texto: string
+  efetivo: {
+    categoria: CategoriaEfetivo
+    descricao: string
+    quantidade: number
+    padrao: number | null
+    vinculo: string | null
+  }[]
+} {
+  return {
+    equipe_id: equipeId,
+    data,
+    hora: f.hora,
+    local_texto: f.local.trim(),
+    efetivo: f.efetivo.map((l) => ({
+      categoria: l.categoria,
+      descricao: l.descricao.trim(),
+      quantidade: Number(l.quantidade),
+      padrao: l.padrao,
+      vinculo: l.vinculo
+    }))
+  }
+}
+
+/** Mudou algo em relação à partida? (para a pergunta ao fechar) */
+export function formMudou(a: FormJornada, b: FormJornada): boolean {
+  const plano = (f: FormJornada): string =>
+    JSON.stringify([
+      f.hora,
+      f.local.trim(),
+      f.efetivo.map((l) => [l.categoria, l.descricao.trim(), l.quantidade])
+    ])
+  return plano(a) !== plano(b)
+}
+
+// ─── o histórico da jornada ──────────────────────────────────────────────────────────────────────────────────
+
+export type AcaoHistorico = 'aberta' | 'corrigida' | 'lancada' | 'editada' | 'excluida'
+
+export const ROTULO_ACAO: Record<AcaoHistorico, string> = {
+  aberta: 'Abriu no app',
+  corrigida: 'Corrigiu no app',
+  lancada: 'Lançou pelo escritório',
+  editada: 'Editou pelo escritório',
+  excluida: 'Excluiu'
+}
+
+interface EstadoHistorico {
+  aberta_em: string | null
+  efetivo: LinhaJornada[]
+  foto_app_uuid: string | null
+  local_texto: string | null
+}
+
+export interface MudancaJornada {
+  acao: AcaoHistorico
+  origem: 'app' | 'web'
+  por: string | null
+  em: string
+  antes: EstadoHistorico | null
+  depois: EstadoHistorico | null
+}
+
+const estado = (v: unknown): EstadoHistorico | null => {
+  if (!v || typeof v !== 'object') return null
+  const r = v as Record<string, unknown>
+  return {
+    aberta_em: txt(r.aberta_em),
+    efetivo: lista(r.efetivo).map((l) => ({
+      categoria: categoria(l.categoria),
+      descricao: String(l.descricao ?? ''),
+      quantidade: num(l.quantidade),
+      padrao: numOuNulo(l.padrao),
+      vinculo: txt(l.vinculo)
+    })),
+    foto_app_uuid: txt(r.foto_app_uuid),
+    local_texto: txt(r.local_texto)
+  }
+}
+
+const ACOES: AcaoHistorico[] = ['aberta', 'corrigida', 'lancada', 'editada', 'excluida']
+
+export function lerHistorico(linhas: unknown): MudancaJornada[] {
+  return lista(linhas).map((h) => ({
+    acao: ACOES.includes(h.acao as AcaoHistorico) ? (h.acao as AcaoHistorico) : 'editada',
+    origem: h.origem === 'web' ? 'web' : 'app',
+    por: txt(h.por_nome),
+    em: String(h.em ?? ''),
+    antes: estado(h.antes),
+    depois: estado(h.depois)
+  }))
+}
+
+/** "07:12" no fuso da obra. */
+export function horaDoInstante(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return ''
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).format(d)
+}
+
+/** O que mudou, em texto curto: "Roçador 8 → 6 · hora 07:12 → 07:30 · local · foto". */
+export function resumoDaMudanca(m: MudancaJornada): string {
+  if (!m.antes || !m.depois) return ''
+  const partes: string[] = []
+  const qtd = (e: EstadoHistorico): Map<string, { descricao: string; q: number }> => {
+    const out = new Map<string, { descricao: string; q: number }>()
+    for (const l of e.efetivo) {
+      const k = chave(l.categoria, l.descricao)
+      out.set(k, { descricao: l.descricao, q: (out.get(k)?.q ?? 0) + l.quantidade })
+    }
+    return out
+  }
+  const a = qtd(m.antes)
+  const d = qtd(m.depois)
+  for (const k of new Set([...a.keys(), ...d.keys()])) {
+    const x = a.get(k)
+    const y = d.get(k)
+    if ((x?.q ?? 0) !== (y?.q ?? 0))
+      partes.push(`${(y ?? x)!.descricao} ${x?.q ?? 0} → ${y?.q ?? 0}`)
+  }
+  const ha = horaDoInstante(m.antes.aberta_em)
+  const hd = horaDoInstante(m.depois.aberta_em)
+  if (ha !== hd) partes.push(`hora ${ha} → ${hd}`)
+  if ((m.antes.local_texto ?? '') !== (m.depois.local_texto ?? '')) partes.push('local')
+  if (m.antes.foto_app_uuid !== m.depois.foto_app_uuid)
+    partes.push(m.depois.foto_app_uuid ? 'foto' : 'foto removida')
+  return partes.join(' · ')
 }
