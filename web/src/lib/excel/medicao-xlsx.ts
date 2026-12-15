@@ -21,6 +21,8 @@ export interface MedicaoExportRow {
   unidade: string
   qtd_contratual: number
   pct_avanco: number
+  /** quanto do serviço será medido, 0 a 100 */
+  medicao_perc: number
   medicao_qtd: number
   venda_unitaria: number
   medicao_valor: number
@@ -32,7 +34,7 @@ export interface MemoriaDia {
   aggQtd: number
   /** % de avanço do agregador no dia. */
   pct: number
-  /** Quantidade do filho no dia = pct × quantidade contratual. */
+  /** Quantidade do filho no dia = pct × quantidade contratual × % a medir. */
   qtd: number
   /** Valor do dia = qtd × venda unitária. */
   valor: number
@@ -56,6 +58,8 @@ export interface MemoriaServico {
   agregadorUnidade: string
   qtdContratual: number
   vendaUnitaria: number
+  /** quanto do serviço será medido, 0 a 100 */
+  medicaoPerc?: number
   dias: MemoriaDia[]
   /** Serviço lançado por viagens: a memória é o quadro de distribuição das viagens. */
   qdm?: QuadroViagens
@@ -98,18 +102,18 @@ function escreverCabecalho(
   titulo: string,
   subtitulo?: string
 ): number {
-  ws.mergeCells('A1:I1')
+  ws.mergeCells('A1:J1')
   ws.getCell('A1').value = titulo
   ws.getCell('A1').font = { bold: true, size: 14 }
-  ws.mergeCells('A2:I2')
+  ws.mergeCells('A2:J2')
   ws.getCell('A2').value = `Obra: ${obraNome}`
   ws.getCell('A2').font = { bold: true, size: 11 }
-  ws.mergeCells('A3:I3')
+  ws.mergeCells('A3:J3')
   ws.getCell('A3').value = `Período: ${periodoLabel}    •    Gerado em: ${brDataHora()}`
   ws.getCell('A3').font = { italic: true, size: 10, color: { argb: 'FF666666' } }
   let next = 4
   if (subtitulo) {
-    ws.mergeCells(`A4:I4`)
+    ws.mergeCells(`A4:J4`)
     ws.getCell('A4').value = subtitulo
     ws.getCell('A4').font = { bold: true, size: 11 }
     next = 5
@@ -151,6 +155,7 @@ function abaMedicao(wb: ExcelJS.Workbook, p: MedicaoExportPayload): void {
     { key: 'unidade', width: 8 },
     { key: 'qtd_contratual', width: 16 },
     { key: 'pct', width: 11 },
+    { key: 'medir', width: 11 },
     { key: 'qtd_medida', width: 16 },
     { key: 'venda_unit', width: 16 },
     { key: 'valor', width: 18 }
@@ -164,6 +169,7 @@ function abaMedicao(wb: ExcelJS.Workbook, p: MedicaoExportPayload): void {
     'Unid.',
     'Qtd contratual',
     '% avanço',
+    '% a medir',
     'Qtd medida',
     'Venda unit.',
     'Valor medido'
@@ -183,9 +189,9 @@ function abaMedicao(wb: ExcelJS.Workbook, p: MedicaoExportPayload): void {
       l.getCell(2).font = { italic: true }
       l.getCell(6).value = row.pct_avanco
       l.getCell(6).numFmt = PCT
-      ws.mergeCells(r, 7, r, 8)
-      l.getCell(9).value = row.medicao_valor
-      l.getCell(9).numFmt = MOEDA
+      ws.mergeCells(r, 7, r, 9)
+      l.getCell(10).value = row.medicao_valor
+      l.getCell(10).numFmt = MOEDA
     } else {
       l.getCell(1).value = row.grupo_codigo
       l.getCell(2).value = row.item_codigo
@@ -195,24 +201,26 @@ function abaMedicao(wb: ExcelJS.Workbook, p: MedicaoExportPayload): void {
       l.getCell(5).numFmt = NUM
       l.getCell(6).value = row.pct_avanco
       l.getCell(6).numFmt = PCT
-      l.getCell(7).value = row.medicao_qtd
-      l.getCell(7).numFmt = NUM
-      l.getCell(8).value = row.venda_unitaria
-      l.getCell(8).numFmt = MOEDA
-      l.getCell(9).value = row.medicao_valor
+      l.getCell(7).value = row.medicao_perc / 100
+      l.getCell(7).numFmt = '0.00%'
+      l.getCell(8).value = row.medicao_qtd
+      l.getCell(8).numFmt = NUM
+      l.getCell(9).value = row.venda_unitaria
       l.getCell(9).numFmt = MOEDA
+      l.getCell(10).value = row.medicao_valor
+      l.getCell(10).numFmt = MOEDA
     }
     r++
   }
 
   const tr = ws.getRow(r)
-  ws.mergeCells(r, 1, r, 8)
+  ws.mergeCells(r, 1, r, 9)
   tr.getCell(1).value = 'Total medido no período'
   tr.getCell(1).font = { bold: true }
   tr.getCell(1).alignment = { horizontal: 'right' }
-  tr.getCell(9).value = p.medicao.reduce((a, x) => a + x.medicao_valor, 0)
-  tr.getCell(9).numFmt = MOEDA
-  tr.getCell(9).font = { bold: true }
+  tr.getCell(10).value = p.medicao.reduce((a, x) => a + x.medicao_valor, 0)
+  tr.getCell(10).numFmt = MOEDA
+  tr.getCell(10).font = { bold: true }
 
   ws.views = [{ state: 'frozen', ySplit: ini }]
 }
@@ -254,7 +262,8 @@ function abaMemoria(
   ws.getCell(ini, 1).value =
     `Agregador: ${m.agregadorCodigo} — ${m.agregadorDescricao}` +
     `   •   Qtd contratual: ${m.qtdContratual} ${m.unidade || ''}` +
-    `   •   Venda unit.: ${m.vendaUnitaria}`
+    `   •   Venda unit.: ${m.vendaUnitaria}` +
+    (m.medicaoPerc != null && m.medicaoPerc < 100 ? `   •   % a medir: ${m.medicaoPerc}%` : '')
   ws.getCell(ini, 1).font = { italic: true, color: { argb: 'FF666666' } }
 
   const headerRow = ini + 2
@@ -359,7 +368,8 @@ function abaQuadroViagens(
   ws.getCell(ini, 1).value =
     `Agregador: ${m.agregadorCodigo} — ${m.agregadorDescricao}` +
     `   •   Qtd contratual: ${m.qtdContratual} ${m.unidade || ''}` +
-    `   •   Venda unit.: ${m.vendaUnitaria}`
+    `   •   Venda unit.: ${m.vendaUnitaria}` +
+    (m.medicaoPerc != null && m.medicaoPerc < 100 ? `   •   % a medir: ${m.medicaoPerc}%` : '')
   ws.getCell(ini, 1).font = { italic: true, color: { argb: 'FF666666' } }
 
   // 1. Quadro de distribuição: origem → destino → DMT

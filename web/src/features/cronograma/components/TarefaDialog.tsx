@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeftRight, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   Dialog,
   DialogBody,
@@ -65,6 +65,7 @@ import {
 } from '../visoes/formato'
 import { Caixa, Campo, Secao, enterEnvia, useErroForm } from './campos'
 import { IndiretoCampos } from './IndiretoCampos'
+import { TrocarServicoDialog } from './TrocarServicoDialog'
 import { configDoForm, formDoConfig, mesmoForm } from './indireto-form'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { fmtBRL } from '@/lib/money'
@@ -476,6 +477,9 @@ function Conteudo({
   const autoSuccs = (calc.resultado?.automaticas ?? []).filter((d) => d.predecessora_id === t.id)
   const nomeT = (id: string): string => e.tarefas.find((x) => x.id === id)?.nome ?? '—'
   const viol = r?.violacoes ?? []
+  const [trocando, setTrocando] = useState(false)
+  const podeTrocar =
+    !somenteLeitura && t.tipo_no === 'tarefa' && !t.is_indireto && !!t.item_orcamentario_id
 
   return (
     <>
@@ -493,7 +497,25 @@ function Conteudo({
           {r
             ? ` · ${fmtDataHora(r.inicio)} → ${fmtDataHora(r.fim)} · ${fmtDias(r.duracao_dias_uteis)}`
             : ''}
+          {podeTrocar ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ml-2 h-6 px-1.5 align-middle text-xs"
+              onClick={() => setTrocando(true)}
+            >
+              <ArrowLeftRight size={12} /> Trocar serviço…
+            </Button>
+          ) : null}
         </DialogDescription>
+        {podeTrocar ? (
+          <TrocarServicoDialog
+            planoId={planoId}
+            tarefa={t}
+            aberto={trocando}
+            onFechar={() => setTrocando(false)}
+          />
+        ) : null}
         <div
           className="mt-2 flex flex-wrap gap-x-4 border-b border-transparent"
           role="tablist"

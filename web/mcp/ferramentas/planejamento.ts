@@ -298,8 +298,7 @@ const CAMPOS_TAREFA = {
     .string()
     .nullable()
     .optional()
-    .describe('início desejado (timestamp ISO) com asap=false'),
-  item_orcamentario_id: z.string().uuid().nullable().optional()
+    .describe('início desejado (timestamp ISO) com asap=false')
 }
 const CHAVES_CAMPOS = Object.keys(CAMPOS_TAREFA) as (keyof typeof CAMPOS_TAREFA)[]
 
@@ -319,7 +318,11 @@ export const tarefas = ferramenta({
     'ordenar_por_servico (realinha as tarefas de serviço pela ordem única dos serviços, no plano todo ou só ' +
     'dentro da tarefa-resumo parent_id; resumos e marcos ficam onde estão; o plano é recalculado porque a ' +
     'posição desempata datas) | ' +
-    'mudar_trecho | equipes (substitui as equipes) | indireta (cria tarefa de indireto; item analítico do ' +
+    'mudar_trecho | trocar_servico (id da tarefa e item_orcamentario_id do serviço novo: a tarefa fica com datas, ' +
+    'dependências e locais; os locais com quantidade do trecho são refeitos para o serviço novo e, sem quantidade ' +
+    'dele na faixa, ficam com a digitada (vem em avisos); com quantidade, todos os locais ficam digitados na proporção ' +
+    'de antes; unidade diferente exige quantidade; a soma das tarefas não passa do orçamento do serviço novo) | ' +
+    'equipes (substitui as equipes) | indireta (cria tarefa de indireto; item analítico do ' +
     'orçamento = distribuição mês a mês, uma tarefa só) | indireta_config. ' +
     '"não antes de" (restricao_inicio) só alerta; para fixar o início use asap=false + inicio_em. Depois de ' +
     'cada mudança o cronograma é recalculado e gravado.',
@@ -340,6 +343,7 @@ export const tarefas = ferramenta({
       'renomear_auto',
       'ordenar_por_servico',
       'mudar_trecho',
+      'trocar_servico',
       'equipes',
       'indireta',
       'indireta_config'
@@ -436,6 +440,7 @@ export const tarefas = ferramenta({
       'planejamento_tarefas_renomear_auto',
       'planejamento_ordenar_por_servico',
       'planejamento_tarefa_mudar_trecho',
+      'planejamento_tarefa_trocar_servico',
       'planejamento_tarefa_equipes_salvar',
       'criar_tarefa_indireta',
       'atualizar_tarefa_indireta'
@@ -457,7 +462,7 @@ export const tarefas = ferramenta({
             'producao_diaria_efetiva, qtd_equipes, coef_producao, asap, inicio_em, fim_em, data_inicio, ' +
             'data_fim, duracao_dias_uteis_calc, folga_total_h, is_critico, sentido, restricao_inicio, ' +
             'restricao_inicio_em, restricao_fim, restricao_fim_em, equipes, predecessoras, sucessoras, ' +
-            'is_indireto, indireto_config, violacoes, locais',
+            'is_indireto, indireto_config, violacoes, locais, medicao_perc, sofre_fator_mes',
           filtros: [
             eq('planejamento_id', plan),
             ...(a.filtro_servico ? [eq('item_orcamentario_id', a.filtro_servico)] : [])
@@ -580,6 +585,14 @@ export const tarefas = ferramenta({
           await rpc('planejamento_tarefa_mudar_trecho', {
             _tarefa_id: id(),
             _trecho_id: a.trecho_id ?? null
+          })
+        )
+      case 'trocar_servico':
+        return fim(
+          await rpc('planejamento_tarefa_trocar_servico', {
+            _tarefa_id: id(),
+            _item_id: exigir(a.item_orcamentario_id, 'item_orcamentario_id', a.acao),
+            ...(a.quantidade != null ? { _quantidade: a.quantidade } : {})
           })
         )
       case 'equipes':

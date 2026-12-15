@@ -30,6 +30,7 @@ import {
 } from '@apex/obra'
 import {
   AREA_SEM_LOCAL,
+  calendarioSemFator,
   gerarObra,
   idDaTarefa,
   nomeEquipeNomeada,
@@ -370,11 +371,13 @@ export function extrairResultado(
       e.calendarios.find((c) => c.padrao) ??
       e.calendarios[0]
     )?.id ?? ''
+  // a tarefa de serviço isento do fator de chuva usa a cópia do calendário sem o fator (quando o motor a criou)
   const calendarioDe = new Map(
-    e.tarefas.map((t) => [
-      t.id,
-      t.calendario_id && calendarios[t.calendario_id] ? t.calendario_id : calPadraoId
-    ])
+    e.tarefas.map((t) => {
+      const base = t.calendario_id && calendarios[t.calendario_id] ? t.calendario_id : calPadraoId
+      const semFator = calendarioSemFator(base)
+      return [t.id, t.sofre_fator_mes === false && calendarios[semFator] ? semFator : base]
+    })
   )
   const tarefas = new Map<string, TarefaResultado>()
   const perfilDia = new Map<string, Map<string, number>>()

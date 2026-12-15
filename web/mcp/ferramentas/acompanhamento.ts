@@ -330,6 +330,10 @@ export const parametrosServico = ferramenta({
     '0.001, t 2.4). Com medida o banco calcula a quantidade. pede_lado, pede_faixa, pede_chuva e pede_gps dizem o ' +
     'que o formulário pede (só em serviço com forma de medir; lado e faixa são cobrados pelo banco). Extensão e ' +
     'dimensões ligam exige_local sozinhas; viagens não combinam com forma de medir. ' +
+    'No cronograma e na medição: sofre_fator_mes (padrão true; false = o fator mensal de produtividade da obra, ' +
+    'a chuva, não vale para o serviço) e medicao_perc (0 a 100, padrão 100: quanto do serviço será medido; abate ' +
+    'a venda prevista — curva S, cronograma — e a executada — valor agregado, medição, painel do app; a linha de ' +
+    'base guarda os dois e avisa em premissas_diff se mudarem). ' +
     'acao: listar | salvar (um serviço por vez).',
   entrada: {
     acao: z.enum(['listar', 'salvar']),
@@ -350,7 +354,9 @@ export const parametrosServico = ferramenta({
     material_obrigatorio: z.boolean().optional(),
     habilita_obs: z.boolean().optional(),
     exige_local: z.boolean().optional(),
-    medicao_viagem: z.enum(['volume', 'peso']).optional()
+    medicao_viagem: z.enum(['volume', 'peso']).optional(),
+    sofre_fator_mes: z.boolean().optional(),
+    medicao_perc: z.number().min(0).max(100).optional()
   },
   cobre: { tabelas: ['servico_parametro'] },
   async executar(a) {
@@ -375,6 +381,8 @@ export const parametrosServico = ferramenta({
       pede_faixa: false,
       pede_chuva: false,
       pede_gps: false,
+      sofre_fator_mes: true,
+      medicao_perc: 100,
       ...(atual ?? {}),
       item_orcamentario_id: id,
       obra_id: a.obra_id
@@ -393,7 +401,9 @@ export const parametrosServico = ferramenta({
       'pede_lado',
       'pede_faixa',
       'pede_chuva',
-      'pede_gps'
+      'pede_gps',
+      'sofre_fator_mes',
+      'medicao_perc'
     ] as const)
       if (a[k] !== undefined) p[k] = a[k]
     if (!p.controla_material) {

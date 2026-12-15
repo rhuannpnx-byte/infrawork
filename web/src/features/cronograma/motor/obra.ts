@@ -17,6 +17,9 @@ export const RAIZ = 'Projeto'
 export const nomeRecurso = (id: string): string => `R:${id}`
 export const nomeEquipeNomeada = (id: string): string => `E:${id}`
 export const nomeEquipe = (servico: string, n: number): string => `C:${servico}:${n}`
+/** Calendário igual ao da obra, mas sem o fator mensal: o das tarefas de serviço isento do fator de chuva (0120). */
+export const SEM_FATOR = '~sem-fator'
+export const calendarioSemFator = (id: string): string => `${id}${SEM_FATOR}`
 /**
  * Nome do work site da tarefa: a posição no plano (pré-ordem da árvore) + o id. O ApeX desempata as tarefas de mesma
  * prioridade pelo nome (`NamePred`, ordem "lógica"); com o id puro o desempate seria a ordem aleatória dos UUIDs (e uma
@@ -164,6 +167,17 @@ export function gerarObra(e: PlanoEntrada): ObraGerada {
     e.calendarios[0]
   if (!calPadrao) throw new Error('A obra não tem calendário')
   const jornada = jornadaReferencia(calPadrao)
+  // serviço isento do fator de chuva: a tarefa usa a cópia do calendário sem o fator (só quando há fator ≠ 1)
+  const haFator = e.fatoresMes.some((f) => Number.isFinite(f.fator) && Math.abs(f.fator - 1) > 1e-9)
+  const isenta = (t: TarefaEntrada): boolean => haFator && t.sofre_fator_mes === false
+  const calendarioDaTarefa = (t: TarefaEntrada): { calendar?: string } => {
+    const proprio =
+      t.calendario_id && e.calendarios.some((c) => c.id === t.calendario_id)
+        ? t.calendario_id
+        : null
+    if (isenta(t)) return { calendar: calendarioSemFator(proprio ?? calPadrao.id) }
+    return proprio ? { calendar: proprio } : {}
+  }
 
   // ── tarefas no motor e seus work places
   const tarefas = new Map(e.tarefas.map((t) => [t.id, t]))
@@ -335,9 +349,7 @@ export function gerarObra(e: PlanoEntrada): ObraGerada {
       description: t.nome,
       type: t.servico_id,
       ...(st ? { sum_task: st } : {}),
-      ...(t.calendario_id && e.calendarios.some((c) => c.id === t.calendario_id)
-        ? { calendar: t.calendario_id }
-        : {}),
+      ...calendarioDaTarefa(t),
       work_places: wps.get(t.id)!.map((w) => ({
         location: w.trecho_id ?? AREA_SEM_LOCAL,
         station_begin: w.inicio_m,
@@ -480,9 +492,14 @@ export function gerarObra(e: PlanoEntrada): ObraGerada {
         successor: d.sucessor_id,
         delay_days: Math.round(d.atraso_dias)
       })),
-    calendars: [calPadrao, ...e.calendarios.filter((c) => c !== calPadrao)].map((c) =>
-      calendarioParaObra(c, e.fatoresMes, c.id)
-    ),
+    calendars: [
+      ...[calPadrao, ...e.calendarios.filter((c) => c !== calPadrao)].map((c) =>
+        calendarioParaObra(c, e.fatoresMes, c.id)
+      ),
+      ...(noMotor.some(isenta)
+        ? e.calendarios.map((c) => calendarioParaObra(c, [], calendarioSemFator(c.id)))
+        : [])
+    ],
     resources,
     crews,
     road_lines: eixos

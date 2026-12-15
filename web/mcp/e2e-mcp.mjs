@@ -1147,6 +1147,104 @@ try {
     )
   }
 
+  // ── 4a'. Trocar o serviço da tarefa; % a medir e fator de chuva por serviço (0120) ─────────────
+  {
+    const t4 = await chamar('tarefas', {
+      acao: 'criar',
+      planejamento_id: plano.id,
+      item_orcamentario_id: sEsc.id,
+      quantidade: 100
+    })
+    // a Base já está toda programada (1.000 + 500): a troca para ela passa do orçamento ou pede a quantidade
+    const cheia = await tentar('tarefas', {
+      acao: 'trocar_servico',
+      planejamento_id: plano.id,
+      id: t4.resultado.id,
+      item_orcamentario_id: sBase.id
+    })
+    check(
+      'tarefas.trocar_servico recusa a troca que passa do orçamento do serviço',
+      cheia.erro && /acima do serviço|outra unidade/.test(cheia.texto),
+      cheia.texto?.slice(0, 120)
+    )
+    // um serviço temporário em m² com a composição da escavação: outra unidade pede a quantidade
+    const sM2 = await chamar('agrupadores', {
+      acao: 'criar',
+      obra_id: O,
+      descricao: 'Regularização (e2e)',
+      qtd_ref_modo: 'manual',
+      quantidade_referencia: 500,
+      unidade_referencia: 'm²'
+    })
+    await chamar('agrupadores', { acao: 'editar', id: sM2.id, servico_id: escav.servico_id })
+    const semQtd = await tentar('tarefas', {
+      acao: 'trocar_servico',
+      planejamento_id: plano.id,
+      id: t4.resultado.id,
+      item_orcamentario_id: sM2.id
+    })
+    check(
+      'tarefas.trocar_servico para outra unidade sem quantidade é recusado',
+      semQtd.erro && /outra unidade/.test(semQtd.texto),
+      semQtd.texto?.slice(0, 120)
+    )
+    await chamar('tarefas', {
+      acao: 'trocar_servico',
+      planejamento_id: plano.id,
+      id: t4.resultado.id,
+      item_orcamentario_id: sM2.id,
+      quantidade: 50
+    })
+    const trocada = (await chamar('tarefas', { acao: 'listar', planejamento_id: plano.id })).find(
+      (t) => t.id === t4.resultado.id
+    )
+    check(
+      'tarefas.trocar_servico com a quantidade: a tarefa passa para o serviço novo com 50',
+      trocada?.item_orcamentario_id === sM2.id && Number(trocada?.quantidade_alocada) === 50,
+      JSON.stringify({ item: trocada?.item_orcamentario_id, q: trocada?.quantidade_alocada })
+    )
+    const grupo = await tentar('tarefas', {
+      acao: 'trocar_servico',
+      planejamento_id: plano.id,
+      id: t4.resultado.id
+    })
+    check('trocar_servico sem o serviço novo é recusado', grupo.erro, grupo.texto?.slice(0, 80))
+
+    const par = await chamar('parametros_servico', {
+      acao: 'salvar',
+      obra_id: O,
+      item_orcamentario_id: sM2.id,
+      medicao_perc: 80,
+      sofre_fator_mes: false
+    })
+    const comPerc = (await chamar('tarefas', { acao: 'listar', planejamento_id: plano.id })).find(
+      (t) => t.id === t4.resultado.id
+    )
+    check(
+      'parametros_servico grava % a medir e fator de chuva; a tarefa mostra o % a medir',
+      Number(par.medicao_perc) === 80 &&
+        par.sofre_fator_mes === false &&
+        Number(comPerc?.medicao_perc) === 80 &&
+        comPerc?.sofre_fator_mes === false,
+      JSON.stringify({ par: [par.medicao_perc, par.sofre_fator_mes], t: [comPerc?.medicao_perc, comPerc?.sofre_fator_mes] })
+    )
+    const fora = await tentar('parametros_servico', {
+      acao: 'salvar',
+      obra_id: O,
+      item_orcamentario_id: sM2.id,
+      medicao_perc: 120
+    })
+    check('% a medir acima de 100 é recusado', fora.erro, fora.texto?.slice(0, 80))
+    // desfaz: a tarefa e o serviço temporário saem (os parâmetros do serviço vão junto)
+    await chamar('tarefas', {
+      acao: 'excluir',
+      planejamento_id: plano.id,
+      ids: [t4.resultado.id],
+      confirmar: true
+    })
+    await chamar('agrupadores', { acao: 'excluir', id: sM2.id, confirmar: true })
+  }
+
   // ── 4b. Indireto mês a mês no cronograma (migração 0077) ───────────────────────────────────────
   const indM = await chamar('indiretos', {
     acao: 'salvar',

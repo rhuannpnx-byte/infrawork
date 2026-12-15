@@ -429,6 +429,7 @@ export async function carregarPlanoEntrada(planejamentoId: string): Promise<Plan
         coef_producao: n(t.coef_producao, 1),
         qtd_equipes: n(t.qtd_equipes, 1),
         calendario_id: (t.calendario_id as string | null) ?? null,
+        sofre_fator_mes: t.sofre_fator_mes !== false,
         derivar_predecessoras: t.derivar_predecessoras !== false,
         equipes_ids: equipesIds,
         locais,

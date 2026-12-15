@@ -1,10 +1,12 @@
 /**
  * Parametrização dos serviços (`servico_parametro`, migração 0034): como cada serviço do orçamento é lançado no campo —
  * por quantidade ou por viagens, com ou sem controle de material, observação e local obrigatório. Sem linha = padrão.
+ * Desde a 0120, também o que entra no valor: o % do serviço que será medido e se o fator de chuva da obra vale para ele.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ModoMedicao } from '@/lib/medida/calculo'
 import { ordenarServicos } from '@/lib/orcamento/ordem-servicos'
+import { invalidarCadeia } from '@/lib/query/cadeia'
 import { supabase } from '@/lib/supabase/client'
 
 export type { ModoMedicao }
@@ -30,6 +32,10 @@ export interface ServicoParametro {
   pede_faixa: boolean
   pede_chuva: boolean
   pede_gps: boolean
+  /** o fator mensal de produtividade da obra (chuva) vale para este serviço (0120) */
+  sofre_fator_mes: boolean
+  /** quanto do serviço será medido, de 0 a 100: abate a venda prevista e a executada (0120) */
+  medicao_perc: number
 }
 
 export const PARAMETRO_PADRAO: Omit<ServicoParametro, 'item_orcamentario_id'> = {
@@ -46,7 +52,9 @@ export const PARAMETRO_PADRAO: Omit<ServicoParametro, 'item_orcamentario_id'> = 
   pede_lado: false,
   pede_faixa: false,
   pede_chuva: false,
-  pede_gps: false
+  pede_gps: false,
+  sofre_fator_mes: true,
+  medicao_perc: 100
 }
 
 export interface ServicoParametrizavel {
@@ -122,14 +130,14 @@ export function useParametrosServicos(
       const { data, error } = await supabase
         .from('servico_parametro')
         .select(
-          'item_orcamentario_id, modo_lancamento, controla_material, material_recurso_id, material_unidade, material_obrigatorio, habilita_obs, exige_local, medicao_viagem, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps'
+          'item_orcamentario_id, modo_lancamento, controla_material, material_recurso_id, material_unidade, material_obrigatorio, habilita_obs, exige_local, medicao_viagem, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps, sofre_fator_mes, medicao_perc'
         )
         .eq('obra_id', obraId!)
       if (error) throw error
       return new Map(
         ((data ?? []) as ServicoParametro[]).map((p) => [
           p.item_orcamentario_id,
-          { ...p, medida_fator: Number(p.medida_fator) }
+          { ...p, medida_fator: Number(p.medida_fator), medicao_perc: Number(p.medicao_perc) }
         ])
       )
     }
@@ -223,8 +231,15 @@ export function useSalvarParametro(
       const c = ctx as { antes?: Map<string, ServicoParametro> } | undefined
       if (c?.antes) qc.setQueryData([CHAVE, 'lista', obraId], c.antes)
     },
-    onSettled: () => {
+    onSettled: (_d, _e, p, ctx) => {
       void qc.invalidateQueries({ queryKey: [CHAVE] })
+      // o % a medir e o fator de chuva mudam a venda prevista, o executado e o cronograma
+      const antes = parametroDe(
+        (ctx as { antes?: Map<string, ServicoParametro> } | undefined)?.antes,
+        p.item_orcamentario_id
+      )
+      if (antes.medicao_perc !== p.medicao_perc || antes.sofre_fator_mes !== p.sofre_fator_mes)
+        invalidarCadeia(qc)
     }
   })
 }

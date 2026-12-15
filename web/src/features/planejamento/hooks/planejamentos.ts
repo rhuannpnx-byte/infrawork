@@ -119,6 +119,10 @@ export interface PremissaDiffItem {
   producao: [number, number] | null
   /** indireto mês a mês: a composição (quantidades ou preço) mudou desde a promoção */
   grade?: true | null
+  /** % a medir do serviço: [na linha de base, agora] (0120) */
+  medicao?: [number, number] | null
+  /** fator de chuva vale para o serviço: [na linha de base, agora] (0120) */
+  fator?: [boolean, boolean] | null
 }
 
 export interface PremissasDiff {

@@ -68,6 +68,8 @@ const CENARIOS = [
   ['/planejamento/cronograma', 'Propriedades › Indireto', { estado: 'tarefa-indireto' }],
   // Dividir em partes (E2E_TAREFA_DIVIDIR = nome de uma tarefa com locais manuais ou sem locais)
   ['/planejamento/cronograma', 'Dividir em partes', { estado: 'dividir-partes' }],
+  // trocar o serviço da tarefa (E2E_TAREFA_TROCAR = nome de uma tarefa de serviço do plano em edição)
+  ['/planejamento/cronograma', 'Trocar serviço', { estado: 'trocar-servico', esc: 2 }],
   ['/planejamento/cronograma', 'Filtro'],
   ['/planejamento/cronograma', 'Exibir'],
   ['/planejamento/equipes', 'Nova equipe'],

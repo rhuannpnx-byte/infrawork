@@ -9243,6 +9243,16 @@ const med = { obra: obraMed.id }
     })
   }
 
+  // fase 5 das demandas comerciais (migração 0120): trocar o serviço da tarefa, % a medir e fator de chuva por serviço
+  {
+    const { provarFase5 } = await import('./comercial/fase5-banco.mjs')
+    await provarFase5({
+      c: { admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c },
+      obras: { livre: obraCampo.id, travada: obraId },
+      check
+    })
+  }
+
   // autopromoção e promoção pelo adm, direto no banco
   for (const k of ['apt', 'cli', 'eng', 'admA']) {
     const me = { apt, cli, eng, admA }[k].id

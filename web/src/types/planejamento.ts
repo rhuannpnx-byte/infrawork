@@ -271,7 +271,10 @@ export interface PlanejamentoTarefaCompleta extends PlanejamentoTarefa {
   receita_total_calc: number
   /** Custo adicional de taxas (só indireta). NULL quando direta. */
   custo_taxas_calc: number | null
-  /** Venda unitária do item orçamentário (NULL em grupo/marco). */
+  /**
+   * Venda unitária do item orçamentário (NULL em grupo/marco). Na tarefa direta já sai × o % a medir do serviço (0120);
+   * a cheia está em `venda_unitaria_contrato`.
+   */
   venda_unitaria_item: number | null
   /** Venda total do item orçamentário (NULL em grupo/marco). */
   venda_total_item: number | null
@@ -287,4 +290,10 @@ export interface PlanejamentoTarefaCompleta extends PlanejamentoTarefa {
   indireto_analitico: IndiretoAnaliticoView | null
   /** Indireto mês a mês: custo e receita por semana gravados com o cálculo ([] fora dele ou antes de calcular). */
   indireto_semanas: IndiretoSemana[]
+  /** Quanto do serviço será medido, 0 a 100 (congelado na linha de base; 100 no indireto). */
+  medicao_perc: number
+  /** O fator mensal de produtividade (chuva) vale para a tarefa (congelado na linha de base). */
+  sofre_fator_mes: boolean
+  /** Venda unitária de contrato, sem o % a medir. */
+  venda_unitaria_contrato: number | null
 }

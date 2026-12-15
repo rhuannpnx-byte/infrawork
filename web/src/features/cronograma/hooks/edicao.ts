@@ -492,6 +492,32 @@ export function useMudarTrecho(): ReturnType<
   })
 }
 
+/**
+ * Trocar o serviço da tarefa (plano em edição, 0120): as quantidades que vêm dos locais são recalculadas pelo serviço
+ * novo (sem quantidade dele no trecho, o local fica com a digitada, com aviso); com `quantidade`, todos os locais ficam
+ * manuais na proporção de antes. Unidade diferente pede a quantidade. Devolve os avisos e a quantidade da tarefa.
+ */
+export function useTrocarServico(): ReturnType<
+  typeof useMutation<
+    { locais: number; avisos: string[]; quantidade: number | null },
+    Error,
+    { planejamentoId: string; tarefaId: string; itemId: string; quantidade: number | null }
+  >
+> {
+  const depois = useDepois()
+  return useMutation({
+    mutationFn: async ({ tarefaId, itemId, quantidade }) =>
+      (await ok(
+        supabase.rpc('planejamento_tarefa_trocar_servico', {
+          _tarefa_id: tarefaId,
+          _item_id: itemId,
+          ...(quantidade != null ? { _quantidade: quantidade } : {})
+        })
+      )) as { locais: number; avisos: string[]; quantidade: number | null },
+    onSettled: (_d, _e, v) => depois(v.planejamentoId)
+  })
+}
+
 export function useSalvarEquipesTarefa(): ReturnType<
   typeof useMutation<void, Error, { planejamentoId: string; tarefaId: string; equipes: string[] }>
 > {

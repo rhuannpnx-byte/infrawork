@@ -118,6 +118,8 @@ export interface TarefaEntrada {
   coef_producao: number
   qtd_equipes: number
   calendario_id: string | null
+  /** falso: o fator mensal de produtividade (chuva) não vale para a tarefa (servico_parametro, 0120). Padrão: vale */
+  sofre_fator_mes?: boolean
   derivar_predecessoras: boolean
   /** equipes nomeadas (recursos identificados) */
   equipes_ids: string[]

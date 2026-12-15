@@ -38,6 +38,7 @@ import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { cn } from '@/lib/utils'
 import { fmtBRL, fmtQtd } from '@/lib/money'
 import { contar } from '@/lib/rotulos'
+import { formatNumber } from '@/lib/format'
 import { fmtDataBR } from '@/features/planejamento/lib/dates'
 import {
   useCadeiaTrava,
@@ -732,6 +733,19 @@ function PremissasDialog({
                       {it.grade ? (
                         <span className="block text-xs text-warn">
                           A composição mês a mês do indireto mudou (quantidades ou preço)
+                        </span>
+                      ) : null}
+                      {it.medicao ? (
+                        <span className="block text-xs text-warn">
+                          % a medir: {formatNumber(Number(it.medicao[0]), 2)}% →{' '}
+                          {formatNumber(Number(it.medicao[1]), 2)}%
+                        </span>
+                      ) : null}
+                      {it.fator ? (
+                        <span className="block text-xs text-warn">
+                          {it.fator[1]
+                            ? 'O fator de chuva passou a valer para o serviço'
+                            : 'O fator de chuva deixou de valer para o serviço'}
                         </span>
                       ) : null}
                     </td>

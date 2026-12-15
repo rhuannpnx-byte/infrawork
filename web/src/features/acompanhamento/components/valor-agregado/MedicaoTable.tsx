@@ -67,6 +67,13 @@ export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode
                 <th scope="col" className={cn(TH, 'text-right')}>
                   Avanço
                 </th>
+                <th
+                  scope="col"
+                  className={cn(TH, 'text-right')}
+                  title="Quanto do serviço será medido (Parametrização dos serviços)"
+                >
+                  % a medir
+                </th>
                 <th scope="col" className={cn(TH, 'text-right')}>
                   Quantidade medida
                 </th>
@@ -90,7 +97,7 @@ export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode
                     <td className="px-3 py-1.5 text-right tabular text-text-muted">
                       {pct(r.pct_avanco)}
                     </td>
-                    <td className="px-3 py-1.5" colSpan={2} />
+                    <td className="px-3 py-1.5" colSpan={3} />
                     <td className="px-3 py-1.5 text-right tabular text-success">
                       {fmtBRL(r.medicao_valor)}
                     </td>
@@ -112,6 +119,14 @@ export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode
                     <td className="px-3 py-1.5 text-right tabular text-text">
                       {pct(r.pct_avanco)}
                     </td>
+                    <td
+                      className={cn(
+                        'px-3 py-1.5 text-right tabular',
+                        r.medicao_perc < 100 ? 'font-semibold text-warn' : 'text-text-muted'
+                      )}
+                    >
+                      {formatNumber(r.medicao_perc, 2)}%
+                    </td>
                     <td className="px-3 py-1.5 text-right tabular text-accent">
                       {formatNumber(r.medicao_qtd, 2)}
                     </td>
@@ -127,7 +142,7 @@ export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode
             </tbody>
             <tfoot>
               <tr className="border-t border-border-strong bg-bg-elevated sticky bottom-0">
-                <td className="px-3 py-2 font-semibold text-text" colSpan={7}>
+                <td className="px-3 py-2 font-semibold text-text" colSpan={8}>
                   Total medido no período
                 </td>
                 <td className="px-3 py-2 text-right tabular font-semibold text-success">

@@ -47,7 +47,7 @@ export async function carregarCurvaSDia(obraId: string): Promise<CurvaSDiaRow[]>
 
 /** Leitura usada pela tela e pelo MCP. */
 export async function carregarEapGrupos(obraId: string): Promise<EapGrupo[]> {
-  const [itens, alocs] = await Promise.all([
+  const [itens, alocs, params] = await Promise.all([
     lerTodas<Record<string, unknown>>((de, ate) =>
       supabase
         .from('item_orcamentario')
@@ -66,8 +66,20 @@ export async function carregarEapGrupos(obraId: string): Promise<EapGrupo[]> {
         .eq('obra_id', obraId)
         .order('id')
         .range(de, ate)
+    ),
+    // % a medir de cada serviço (Parametrização, 0120); sem linha = 100%
+    lerTodas<Record<string, unknown>>((de, ate) =>
+      supabase
+        .from('servico_parametro')
+        .select('item_orcamentario_id, medicao_perc')
+        .eq('obra_id', obraId)
+        .order('item_orcamentario_id')
+        .range(de, ate)
     )
   ])
+  const medicaoDe = new Map(
+    params.map((p) => [p.item_orcamentario_id as string, Number(p.medicao_perc ?? 100)])
+  )
   const receitas = new Map(
     itens.filter((i) => i.tipo === 'receita').map((r) => [r.id as string, r])
   )
@@ -86,6 +98,7 @@ export async function carregarEapGrupos(obraId: string): Promise<EapGrupo[]> {
       quantidade_referencia: Number(g.quantidade_referencia ?? 0),
       unidade_referencia: (g.unidade_referencia as string) ?? '',
       custo_unitario: Number(g.custo_unitario_calc ?? 0),
+      medicao_perc: medicaoDe.get(g.id as string) ?? 100,
       filhos: alocs
         .filter((a) => a.grupo_id === g.id && receitas.has(a.receita_id as string))
         .map((a) => {

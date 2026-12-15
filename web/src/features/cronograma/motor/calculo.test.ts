@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { calcularPlano, payloadGravacao } from './calculo'
+import { calendarioSemFator } from './obra'
 import { aplicarComando, equipesParaTermino } from './edicao'
 import { avisoDoTermino, terminoPedido } from './termino'
 import { fmtDataHora } from '../visoes/formato'
@@ -274,6 +275,20 @@ describe('adaptador do cronograma (motor do ApeX)', () => {
     const t = calcularPlano(e, MODELO).resultado.tarefas.get('T1')!
     // novembro a partir de 9: 16 dias × 4 h = 64 h; faltam 16 h em dezembro (2 dias de 8 h)
     expect(ts(t.fim)).toBe('2026-12-02T15:00:00')
+  })
+
+  it('serviço isento do fator de chuva: a tarefa segue o calendário sem o fator; a outra continua com ele', () => {
+    const fator = { fatoresMes: [{ ano_mes: '2026-11-01', fator: 0.5 }] }
+    const e = plano([tarefa('T1'), tarefa('T2', { servico_id: 'B', sofre_fator_mes: false })], fator)
+    const r = calcularPlano(e, MODELO).resultado
+    const semFator = calcularPlano(plano([tarefa('T2', { servico_id: 'B' })]), MODELO).resultado
+    expect(ts(r.tarefas.get('T1')!.fim)).toBe('2026-12-02T15:00:00')
+    expect(r.tarefas.get('T2')!.fim).toBe(semFator.tarefas.get('T2')!.fim)
+    expect(r.tarefas.get('T2')!.calendario_id).toBe(calendarioSemFator(SEG_SEX.id))
+    expect(r.tarefas.get('T1')!.calendario_id).toBe(SEG_SEX.id)
+    // sem fator na obra, a marca não muda nada nem cria calendário a mais
+    const sem = calcularPlano(plano([tarefa('T2', { servico_id: 'B', sofre_fator_mes: false })]), MODELO)
+    expect(sem.resultado.tarefas.get('T2')!.calendario_id).toBe(SEG_SEX.id)
   })
 
   it('Páscoa no Brasil: sexta-feira santa 26/03/2027 parada, segunda 29/03 trabalhada; feriado do usuário', () => {

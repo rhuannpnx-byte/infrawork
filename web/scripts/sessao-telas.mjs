@@ -78,6 +78,21 @@ export const ESTADOS = {
     await page.getByRole('dialog').last().getByText('1 · Esta tarefa').waitFor({ timeout: 10000 })
     return true
   },
+  // trocar o serviço de uma tarefa de plano em edição (E2E_TAREFA_TROCAR = nome da tarefa no cronograma)
+  'trocar-servico': async (page) => {
+    const nome = process.env.E2E_TAREFA_TROCAR
+    if (!nome) return false
+    await page.getByText('Cronograma em dia').filter({ visible: true }).first().waitFor({ timeout: 120000 })
+    const tarefa = page.getByText(nome, { exact: true }).filter({ visible: true }).first()
+    if (!(await tarefa.count())) return false
+    await tarefa.click({ button: 'right' })
+    await page.getByText('Propriedades…').filter({ visible: true }).first().click()
+    const botao = page.getByRole('dialog').last().getByRole('button', { name: 'Trocar serviço…' })
+    await botao.waitFor({ timeout: 10000 })
+    await botao.click()
+    await page.getByRole('dialog', { name: /^Trocar serviço/ }).waitFor({ timeout: 10000 })
+    return true
+  },
   // aba Indireto das propriedades da tarefa mês a mês (E2E_TAREFA_INDIRETO = nome da tarefa no cronograma)
   'tarefa-indireto': async (page) => {
     // as páginas de outros módulos ficam vivas (escondidas): só o que está à vista

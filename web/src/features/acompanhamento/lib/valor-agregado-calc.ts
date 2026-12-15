@@ -71,7 +71,7 @@ export function precoReceitaEm(
 
 /**
  * Valoração por serviço e por dia, a partir da EAP atual e do histórico de
- * reajustes. `unitExec` = valor do serviço no dia ÷ quantidade do serviço;
+ * reajustes. `unitExec` = valor do serviço no dia ÷ quantidade do serviço, já × o % a medir do serviço (0120);
  * `fatorPlan` = valor no dia ÷ valor na data em que a LB foi travada.
  */
 export interface Valorizacao {
@@ -97,7 +97,7 @@ export function criarValorizacao(
       ? g.filhos.reduce(
           (a, f) => a + f.quantidade * precoReceitaEm(f.id, data, f.venda_unitaria, hist),
           0
-        )
+        ) * fracaoMedida(g)
       : 0
     cache.set(k, v)
     return v
@@ -150,7 +150,15 @@ export interface EapGrupo {
   unidade_referencia: string
   /** Custo unitário atual do serviço (composição ao vivo). */
   custo_unitario: number
+  /** Quanto do serviço será medido, 0 a 100 (Parametrização; padrão 100). Abate a venda executada. */
+  medicao_perc?: number
   filhos: EapFilhoReceita[]
+}
+
+/** Fração do serviço que será medida (0 a 1): o % a medir da Parametrização; sem ele, o serviço inteiro. */
+export function fracaoMedida(g: Pick<EapGrupo, 'medicao_perc'> | undefined): number {
+  const p = Number(g?.medicao_perc ?? 100)
+  return Number.isFinite(p) ? Math.min(Math.max(p, 0), 100) / 100 : 1
 }
 
 export interface ValorAgregadoBucket {
@@ -183,7 +191,9 @@ export interface MedicaoRow {
   qtd_contratual: number
   /** Avanço do agregador no período (0..1). */
   pct_avanco: number
-  /** Quantidade medida no período = pct × qtd_contratual. */
+  /** Quanto do serviço será medido, 0 a 100 (100 no indireto). */
+  medicao_perc: number
+  /** Quantidade medida no período = pct × qtd_contratual × % a medir. */
   medicao_qtd: number
   venda_unitaria: number
   /** Valor medido no período = medicao_qtd × venda_unitaria. */
@@ -435,13 +445,15 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
   let diretoTotal = 0
   for (const g of grupos) {
     if (indiretoGrupoIds.has(g.id)) continue // indireto tratado à parte (abaixo)
-    for (const f of g.filhos) diretoTotal += f.quantidade * f.venda_unitaria
+    // o % a medir do serviço abate a quantidade medida (e o total do contrato, na mesma base do previsto)
+    const frac = fracaoMedida(g)
+    for (const f of g.filhos) diretoTotal += f.quantidade * f.venda_unitaria * frac
     const dias = realPorGrupo.get(g.id) ?? []
     const realPeriodo = dias.reduce((a, d) => a + d.real, 0)
     if (realPeriodo <= 0) continue
     const pct = g.quantidade_referencia > 0 ? realPeriodo / g.quantidade_referencia : 0
     for (const f of g.filhos) {
-      const medQtd = pct * f.quantidade
+      const medQtd = pct * f.quantidade * frac
       diretoMedido += medQtd * f.venda_unitaria
       // valor ao preço de cada dia (reajuste vale a partir da data)
       const valor =
@@ -451,6 +463,7 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
                 a +
                 (d.real / g.quantidade_referencia) *
                   f.quantidade *
+                  frac *
                   precoReceitaEm(f.id, d.data, f.venda_unitaria, input.hist),
               0
             )
@@ -464,6 +477,7 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
         unidade: f.unidade,
         qtd_contratual: f.quantidade,
         pct_avanco: pct,
+        medicao_perc: frac * 100,
         medicao_qtd: medQtd,
         venda_unitaria: medQtd > 0 ? valor / medQtd : f.venda_unitaria,
         medicao_valor: valor
@@ -521,6 +535,7 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
             unidade: f.unidade || '—',
             qtd_contratual: f.quantidade,
             pct_avanco: fracPeriodo,
+            medicao_perc: 100,
             medicao_qtd: medQtd,
             venda_unitaria: f.venda_unitaria,
             medicao_valor: medQtd * f.venda_unitaria
@@ -539,6 +554,7 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
           unidade: '—',
           qtd_contratual: 0,
           pct_avanco: fracPeriodo,
+          medicao_perc: 100,
           medicao_qtd: 0,
           venda_unitaria: 0,
           medicao_valor: receitaPeriodo

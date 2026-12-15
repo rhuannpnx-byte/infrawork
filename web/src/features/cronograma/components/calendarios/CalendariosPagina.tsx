@@ -18,6 +18,7 @@ import {
   type RefObject
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
   CalendarPlus,
@@ -45,6 +46,11 @@ import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { usePermissao } from '@/hooks/usePermissao'
 import { cn } from '@/lib/utils'
 import { contar } from '@/lib/rotulos'
+import {
+  parametroDe,
+  useParametrosServicos,
+  useServicosParametrizaveis
+} from '@/features/planejamento/hooks/parametros'
 import {
   useCalendariosObra,
   useExcluirCalendario,
@@ -1375,6 +1381,35 @@ function EditorDias({
   )
 }
 
+/** Os serviços que não sofrem o fator do mês (desmarcados em Parametrização › Fator de chuva). */
+function ServicosForaDoFator({ obraId }: { obraId: string }): ReactNode {
+  const servicos = useServicosParametrizaveis(obraId)
+  const parametros = useParametrosServicos(obraId)
+  if (!servicos.data || !parametros.data) return null
+  const fora = servicos.data.filter((s) => !parametroDe(parametros.data, s.id).sofre_fator_mes)
+  return (
+    <p className="px-3 pt-1 text-xs text-text-muted">
+      {fora.length ? (
+        <>
+          Não valem para {contar(fora.length, 'serviço', 'serviços')}:{' '}
+          <span className="text-text">
+            {fora.map((s) => `${s.codigo} ${s.descricao}`).join('; ')}
+          </span>
+          .{' '}
+        </>
+      ) : (
+        'Valem para todos os serviços. '
+      )}
+      <Link
+        to="/planejamento/parametrizacao"
+        className="text-accent underline-offset-2 hover:underline"
+      >
+        Escolher em Parametrização (coluna Fator de chuva)
+      </Link>
+    </p>
+  )
+}
+
 function Fatores({
   obraId,
   fatores,
@@ -1405,6 +1440,7 @@ function Fatores({
         Fração das horas trabalhadas no mês, em todos os calendários: 1 = normal; 0,6 = 60% (chuvas,
         por exemplo).
       </p>
+      <ServicosForaDoFator obraId={obraId} />
       {!ro ? (
         <div className="flex items-center gap-1.5 px-3 py-2">
           <Input

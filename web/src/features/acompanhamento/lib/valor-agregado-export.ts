@@ -11,7 +11,7 @@ import { ctxObraTrecho } from '@/features/planejamento/lib/trecho'
 import { formatMarcadorCompacto } from '@/lib/format/posicao'
 import type { ProducaoEnriquecida } from '@/types/acompanhamento'
 import type { ObraTrecho } from '@/types/gerencial'
-import type { EapGrupo, CurvaSDiaRow } from './valor-agregado-calc'
+import { fracaoMedida, type EapGrupo, type CurvaSDiaRow } from './valor-agregado-calc'
 import {
   montarQuadroViagens,
   rotuloCarregador,
@@ -27,7 +27,7 @@ export interface MemoriaDiaExport {
   aggQtd: number
   /** % de avanço do agregador no dia (aggQtd / quantidade_referencia). */
   pct: number
-  /** Quantidade do filho no dia = pct × quantidade contratual do filho. */
+  /** Quantidade do filho no dia = pct × quantidade contratual do filho × % a medir do serviço. */
   qtd: number
   /** Valor do dia = qtd × venda unitária do filho. */
   valor: number
@@ -51,6 +51,8 @@ export interface MemoriaServicoExport {
   agregadorUnidade: string
   qtdContratual: number
   vendaUnitaria: number
+  /** Quanto do serviço será medido, 0 a 100. */
+  medicaoPerc: number
   dias: MemoriaDiaExport[]
   /** Serviço lançado por viagens: a memória é o quadro de distribuição das viagens. */
   qdm?: QuadroViagens
@@ -166,11 +168,12 @@ export function montarMemoriasFilhos(
     const ctxItem = ctx.get(g.id)
     const porViagens = viagens?.itens.has(g.id) ?? false
     const producaoPeriodo = [...diaMap.values()].reduce((a, q) => a + q, 0)
+    const frac = fracaoMedida(g)
     for (const f of g.filhos) {
       const dias: MemoriaDiaExport[] = datas.map((data) => {
         const aggQtd = diaMap.get(data) ?? 0
         const pct = aggQtd / g.quantidade_referencia
-        const qtd = pct * f.quantidade
+        const qtd = pct * f.quantidade * frac
         const c = ctxItem?.get(data)
         const contexto = c ? [...c.frentes, ...c.equipes].filter(Boolean).join(', ') : ''
         const estaca = c ? [...c.estacas].filter(Boolean).join('; ') : ''
@@ -197,6 +200,7 @@ export function montarMemoriasFilhos(
         agregadorUnidade: g.unidade_referencia,
         qtdContratual: f.quantidade,
         vendaUnitaria: f.venda_unitaria,
+        medicaoPerc: frac * 100,
         dias,
         qdm:
           porViagens && viagens

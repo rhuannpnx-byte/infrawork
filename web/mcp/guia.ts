@@ -89,6 +89,15 @@ o vínculo e os lançamentos de lá).
   ordem) grava uma ordem manual; **agrupadores.ordem_eap** volta à EAP. Não muda valor, vale com a planilha
   travada. No cronograma, tarefas criadas pelas quantidades nascem na ordem dos serviços e
   **tarefas.ordenar_por_servico** realinha as que já existem (a posição desempata datas: o plano é recalculado).
+- **Fator de chuva e % a medir, por serviço** (parametros_servico): o fator mensal de produtividade (Calendários ›
+  Fatores mensais) vale para todos os serviços, menos os com sofre_fator_mes=false, que produzem o mês todo.
+  medicao_perc (padrão 100) é quanto do serviço será medido: abate a venda prevista (curva S, cronograma) e a
+  executada (valor agregado, medição e a planilha dela, painel do app); a quantidade e o custo não mudam. A linha de
+  base guarda os dois valores da época; mudou depois, planos.premissas_diff avisa (chaves medicao e fator).
+- **Trocar o serviço de uma tarefa** (tarefas.trocar_servico): a tarefa fica com datas, dependências e locais; os
+  locais com quantidade do trecho são refeitos pelo serviço novo (sem quantidade dele na faixa, ficam com a digitada,
+  com aviso). Unidade diferente pede a quantidade; a soma das tarefas não passa do orçamento do serviço novo. Só no
+  plano em edição e só em tarefa de serviço (não em resumo nem em indireto).
 - **Travas**: com LB vigente o orçamento fica travado; depois do 1º aditivo a planilha de venda só muda por
   **aditivos**. Reajuste por índices em **reajustes** (12 meses da data-base e entre reajustes).
 - **Código do órgão**: cada item da planilha tem o número do item (codigo, 01.02.03) e, opcional, o código do

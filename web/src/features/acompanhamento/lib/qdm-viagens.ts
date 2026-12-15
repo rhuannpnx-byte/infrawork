@@ -2,7 +2,7 @@
 // viagens. Uma linha por origem → destino → DMT (com as estacas de carga e de descarga), resumo por faixa de DMT e a
 // relação das viagens com de onde veio a DMT (pelo eixo, distância fixa ou ajustada).
 
-import type { EapFilhoReceita, EapGrupo } from './valor-agregado-calc'
+import { fracaoMedida, type EapFilhoReceita, type EapGrupo } from './valor-agregado-calc'
 
 /** Estaca de uma ponta na pista (m no trecho). */
 export interface PontoViagem {
@@ -234,7 +234,7 @@ function estacasDe(
 
 /**
  * Quadro de distribuição das viagens para um filho de um agregador lançado por viagens. A quantidade do filho segue
- * a regra proporcional da Medição (volume ÷ quantidade do serviço × quantidade contratual do filho). Quando a
+ * a regra proporcional da Medição (volume ÷ quantidade do serviço × quantidade contratual do filho × % a medir). Quando a
  * produção do período passa da soma das viagens (lançamento anterior à parametrização), entra uma linha com a
  * diferença para o total bater com a Medição.
  */
@@ -254,7 +254,9 @@ export function montarQuadroViagens(input: {
         a.data.localeCompare(b.data) || a.fichaId.localeCompare(b.fichaId) || a.ordem - b.ordem
     )
   const qref = grupo.quantidade_referencia
-  const qtdFilho = (volume: number): number => (qref > 0 ? (volume / qref) * filho.quantidade : 0)
+  const frac = fracaoMedida(grupo)
+  const qtdFilho = (volume: number): number =>
+    qref > 0 ? (volume / qref) * filho.quantidade * frac : 0
 
   const grupos = new Map<string, ViagemExport[]>()
   for (const v of viagens) {

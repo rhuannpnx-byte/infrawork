@@ -3,7 +3,8 @@
  * Lançar produção). Por serviço: modo (quantidade ou viagens; a viagem medida por volume ou por peso, que exige o
  * ticket), forma de medir (quantidade digitada ou pelas medidas, com o fator e o que o lançamento pede: lado, faixa,
  * chuva e posição do celular), material controlado (qual material e unidade; o sistema
- * grava o material aplicado e calcula a média por unidade produzida), observação e local obrigatório.
+ * grava o material aplicado e calcula a média por unidade produzida), observação e local obrigatório. E o que entra
+ * no valor: se o fator de chuva da obra vale para o serviço e quanto dele será medido (% a medir).
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -181,6 +182,16 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
               O lançamento passa a pedir a quantidade do material escolhido. A média lançada por
               unidade produzida aparece na última coluna, ao lado do previsto na composição.
             </dd>
+            <dt className={cn(ROTULO, 'pt-0.5')}>Fator de chuva</dt>
+            <dd>
+              O fator de produtividade de cada mês (Calendários) vale só para os serviços marcados.
+              Serviço desmarcado segue o calendário sem o fator, como um serviço em local coberto.
+            </dd>
+            <dt className={cn(ROTULO, 'pt-0.5')}>% a medir</dt>
+            <dd>
+              Quanto do serviço será medido. Abaixo de 100%, a venda prevista e a executada saem
+              reduzidas na mesma proporção (curva S, valor agregado, medição e painel do app).
+            </dd>
           </dl>
 
           <Secao
@@ -217,7 +228,7 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
             }
           >
             <div className="min-h-0 flex-1 overflow-auto border-t border-border">
-              <table className="w-full min-w-[1820px] border-collapse text-sm">
+              <table className="w-full min-w-[2040px] border-collapse text-sm">
                 <thead className="sticky top-0 z-10 bg-bg-elevated shadow-[inset_0_-1px_0_var(--border-strong)]">
                   <tr className={cn('text-left', ROTULO)}>
                     <th className="px-3 py-2 font-semibold">Serviço</th>
@@ -258,6 +269,18 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
                     >
                       Local obrigatório
                     </th>
+                    <th
+                      className="px-2 py-2 text-center font-semibold"
+                      title="O fator de produtividade do mês (chuva) vale para este serviço"
+                    >
+                      Fator de chuva
+                    </th>
+                    <th
+                      className="px-2 py-2 text-right font-semibold"
+                      title="Quanto do serviço será medido; abate a venda prevista e a executada"
+                    >
+                      % a medir
+                    </th>
                     <th className="px-3 py-2 font-semibold">Consumo (lançado × previsto)</th>
                   </tr>
                 </thead>
@@ -280,7 +303,7 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
                   ))}
                   {!lista.length ? (
                     <tr>
-                      <td colSpan={14} className="px-3 py-4 text-sm text-text-muted">
+                      <td colSpan={16} className="px-3 py-4 text-sm text-text-muted">
                         {total
                           ? 'Nenhum serviço neste filtro. Apague o texto do filtro para ver todos.'
                           : 'O orçamento ainda não tem serviço com composição. Vincule as composições aos serviços no orçamento para definir como cada um é lançado.'}
@@ -342,7 +365,7 @@ function Linha({
     >
       <td className="px-3 py-1.5">
         <div className="flex items-baseline gap-2">
-          <span className="tabular text-text-dim">{s.codigo}</span>
+          <span className="tabular text-text-muted">{s.codigo}</span>
           <span className="truncate text-text">{s.descricao}</span>
           {p.modo_lancamento === 'viagens' ? (
             <Truck
@@ -538,6 +561,38 @@ function Linha({
               : undefined
           }
           onChange={(v) => set({ exige_local: v })}
+        />
+      </td>
+      <td className="px-2 py-1.5 text-center">
+        <Marca
+          rotulo={`Fator de chuva vale para o serviço ${s.codigo}`}
+          checked={p.sofre_fator_mes}
+          disabled={ro}
+          onChange={(v) => set({ sofre_fator_mes: v })}
+        />
+      </td>
+      <td className="px-2 py-1.5 text-right">
+        <Input
+          key={`medicao-${p.medicao_perc}`}
+          mascara="decimal"
+          casas={2}
+          defaultValue={numeroParaCampo(p.medicao_perc)}
+          disabled={ro}
+          aria-label={`Percentual a medir do serviço ${s.codigo}`}
+          title="De 0 a 100%"
+          onBlur={(e) => {
+            const v = parseNumero(e.target.value)
+            if (v != null && v >= 0 && v <= 100) {
+              if (v !== p.medicao_perc) set({ medicao_perc: v })
+            } else {
+              if (e.target.value.trim()) toast.error('O % a medir vai de 0 a 100.')
+              e.currentTarget.value = numeroParaCampo(p.medicao_perc)
+            }
+          }}
+          className={cn(
+            'h-7 w-20 text-right tabular',
+            p.medicao_perc < 100 && 'font-semibold text-warn'
+          )}
         />
       </td>
       <td className="whitespace-nowrap px-3 py-1.5">
