@@ -18,7 +18,7 @@ export interface ServicoInfo {
 interface Props {
   /** Pontos da curva S (por item e dia): planejado_dia/realizado_dia. */
   pontos: CurvaSPonto[]
-  /** Serviços da linha de base (código, descrição e unidade por item). */
+  /** Serviços da linha de base (código, descrição e unidade por item), na ordem única dos serviços. */
   servicos: ServicoInfo[]
   obraNome: string
   loading?: boolean
@@ -104,12 +104,9 @@ export function CalendarioPrevExec({ pontos, servicos, obraNome, loading }: Prop
     })
   }, [ano, mes])
 
-  // Serviços ordenados por código, cada um com prev[]/real[] alinhados aos dias.
+  // Serviços na ordem recebida (a ordem única dos serviços), com prev[]/real[] alinhados aos dias.
   const linhas = useMemo(() => {
-    const ord = [...servicos].sort((a, b) =>
-      a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true })
-    )
-    return ord.map((s) => {
+    return servicos.map((s) => {
       const dmap = aggByItem.get(s.item_orcamentario_id)
       const prev = dias.map((d) => dmap?.get(d.iso)?.plan ?? 0)
       const real = dias.map((d) => dmap?.get(d.iso)?.real ?? 0)

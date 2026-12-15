@@ -14,6 +14,7 @@ import { RequireObra } from '@/components/layout/RequireObra'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { usePermissao } from '@/hooks/usePermissao'
+import { useOrdemServicos } from '@/hooks/useOrdemServicos'
 import { buildServicoTree, useServicos } from '@/features/orcamento/hooks/servicos'
 import { previewCascadeServicos } from '@/features/orcamento/hooks/cascade'
 import { supabase } from '@/lib/supabase/client'
@@ -51,7 +52,9 @@ function ServicosInner(): ReactNode {
 
   const { data: cadeiaTrava, isLoading: travaCarregando } = useCadeiaTrava(obraId)
   const podeEditar = podeOrcamento && !travaCarregando && !cadeiaTrava
-  const tree = useMemo(() => buildServicoTree(servicos), [servicos])
+  // árvore na ordem única dos serviços (a composição na posição do primeiro serviço que a usa)
+  const { porComposicao } = useOrdemServicos(obraId)
+  const tree = useMemo(() => buildServicoTree(servicos, porComposicao), [servicos, porComposicao])
 
   // Seleção em lote pra excluir.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())

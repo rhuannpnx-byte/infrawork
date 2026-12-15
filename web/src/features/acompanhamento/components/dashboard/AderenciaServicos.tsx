@@ -4,6 +4,7 @@ import { STATUS_COMP_COR } from '@/types/acompanhamento'
 import { corAderenciaSobreAcumulado } from '@/lib/colors/aderencia'
 import { formatNumber } from '@/lib/format'
 import { acumuladoAte } from '@/features/acompanhamento/lib/acumulado-ate'
+import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
 
 interface Props {
   itens: PrevistoRealizadoItem[]
@@ -14,6 +15,8 @@ interface Props {
   selectedId?: string | null
   onPick?: (item_orcamentario_id: string | null) => void
   altura?: number
+  /** Posição de cada serviço na ordem única (`useOrdemServicos().porItem`): desempate da aderência. */
+  ordem?: Map<string, number>
 }
 
 export function AderenciaServicos({
@@ -22,11 +25,18 @@ export function AderenciaServicos({
   dataAte,
   selectedId,
   onPick,
-  altura = 200
+  altura = 200,
+  ordem
 }: Props): ReactNode {
   const linhas = useMemo(() => {
+    const naOrdem = compararPorMapa<{ id: string; codigo: string }>(
+      ordem,
+      (l) => l.id,
+      (l) => l.codigo
+    )
     const ultimoAteFim = acumuladoAte(curvaS, dataAte)
 
+    // ranking pela aderência; empatados (os sem previsto, por exemplo) na ordem única dos serviços
     return (itens ?? [])
       .filter((i) => i.qtd_plan && i.qtd_plan > 0)
       .map((i) => {
@@ -49,8 +59,10 @@ export function AderenciaServicos({
           unidade: i.unidade ?? ''
         }
       })
-      .sort((a, b) => Number(a.semPrevisto) - Number(b.semPrevisto) || b.pct - a.pct)
-  }, [itens, curvaS, dataAte])
+      .sort(
+        (a, b) => Number(a.semPrevisto) - Number(b.semPrevisto) || b.pct - a.pct || naOrdem(a, b)
+      )
+  }, [itens, curvaS, dataAte, ordem])
 
   return (
     <div

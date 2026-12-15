@@ -9,6 +9,8 @@ import { ErroConsulta } from '@/components/ui/estado'
 import { contar } from '@/lib/rotulos'
 import { cn } from '@/lib/utils'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { useOrdemServicos } from '@/hooks/useOrdemServicos'
+import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
 import { useFotosInfinite } from '@/features/acompanhamento/hooks/fotos'
 import { useProducao } from '@/features/acompanhamento/hooks/producao'
 import { useObraTrechos } from '@/features/planejamento/hooks/trechos'
@@ -85,7 +87,8 @@ function Inner(): ReactNode {
     [mostrarSeq, fotos, producoes]
   )
 
-  // Catálogo de serviços do dataset atual (para o filtro)
+  // Catálogo de serviços do dataset atual (para o filtro), na ordem única dos serviços; fora dela, pelo nome
+  const { porItem: ordemServicos } = useOrdemServicos(obraId)
   const servicosDisponiveis = useMemo(() => {
     const m = new Map<string, string>()
     for (const f of fotos) {
@@ -93,8 +96,14 @@ function Inner(): ReactNode {
         m.set(f.item_orcamentario_id, f.servico_display_nome ?? f.servico_nome ?? 'Serviço')
       }
     }
-    return Array.from(m.entries()).sort((a, b) => a[1].localeCompare(b[1]))
-  }, [fotos])
+    return Array.from(m.entries()).sort(
+      compararPorMapa(
+        ordemServicos,
+        ([id]) => id,
+        ([, nome]) => nome
+      )
+    )
+  }, [fotos, ordemServicos])
 
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null)
   const total = pages?.pages[0]?.total ?? 0

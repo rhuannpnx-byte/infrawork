@@ -79,6 +79,12 @@ o vínculo e os lançamentos de lá).
   ler indireto_item ou a vw_orcamento_consolidado pelo consultar). Para lucro e margem use **orcamento_resumo**
   (devolve lucro, margem_perc e, à parte, indireto_sem_ligacao); **indiretos.listar** marca cada item com
   ligado_a_planilha. Para o indireto passar a contar, ligue-o a um serviço (agrupadores.editar com indireto_id).
+- **Ordem única dos serviços**: todas as listas de serviços (telas, cronograma, medição, app de campo e este MCP)
+  seguem a mesma ordem. Por padrão é a EAP: o serviço fica na posição da primeira receita alocada a ele, de cima
+  para baixo na planilha de venda; serviço sem receita vai ao fim, pelo código. **agrupadores.reordenar** (ids na
+  ordem) grava uma ordem manual; **agrupadores.ordem_eap** volta à EAP. Não muda valor, vale com a planilha
+  travada. No cronograma, tarefas criadas pelas quantidades nascem na ordem dos serviços e
+  **tarefas.ordenar_por_servico** realinha as que já existem (a posição desempata datas: o plano é recalculado).
 - **Travas**: com LB vigente o orçamento fica travado; depois do 1º aditivo a planilha de venda só muda por
   **aditivos**. Reajuste por índices em **reajustes** (12 meses da data-base e entre reajustes).
 - **Código do órgão**: cada item da planilha tem o número do item (codigo, 01.02.03) e, opcional, o código do

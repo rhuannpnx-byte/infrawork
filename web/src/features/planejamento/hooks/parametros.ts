@@ -4,6 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ModoMedicao } from '@/lib/medida/calculo'
+import { ordenarServicos } from '@/lib/orcamento/ordem-servicos'
 import { supabase } from '@/lib/supabase/client'
 
 export type { ModoMedicao }
@@ -87,16 +88,15 @@ export function useServicosParametrizaveis(
       const { data, error } = await supabase
         .from('item_orcamentario')
         .select(
-          'id, codigo, descricao, servico_id, unidade_referencia, servico:servico_id(unidade)'
+          'id, codigo, ordem, descricao, servico_id, unidade_referencia, servico:servico_id(unidade)'
         )
         .eq('obra_id', obraId!)
         .eq('tipo', 'servico_grupo')
         .is('indireto_id', null)
         .not('servico_id', 'is', null)
-        .order('ordem')
-        .order('codigo')
       if (error) throw error
-      return (data ?? []).map((r) => {
+      // na ordem única dos serviços (EAP ou manual), com o código em ordem natural como desempate
+      return ordenarServicos(data ?? []).map((r) => {
         const raw = (r as unknown as { servico: unknown }).servico
         const s = (Array.isArray(raw) ? raw[0] : raw) as { unidade: string | null } | null
         return {

@@ -11,6 +11,7 @@ import { criterioCritico } from '@/features/cronograma/motor/critico'
 import { resumoDoEscopo } from '@/features/cronograma/visoes/escopo'
 import { rotuloMesDaObra } from '@/features/cronograma/motor/mes-da-obra'
 import type { TarefaEntrada } from '@/features/cronograma/motor/tipos'
+import { compararServicos, type ComOrdemServico } from '@/lib/orcamento/ordem-servicos'
 
 const OBRA = z.string().uuid().describe('id da obra')
 const PLANO = z.string().uuid().describe('id do plano (planejamento)')
@@ -147,10 +148,12 @@ export const planos = ferramenta({
         if (!p) throw new Error('Plano não encontrado.')
         const itens = await ler<Record<string, unknown>>('item_orcamentario', {
           colunas:
-            'id, codigo, descricao, quantidade_referencia, unidade_referencia, venda_total_calc, indireto_id, servico:servico_id(unidade)',
+            'id, codigo, ordem, descricao, quantidade_referencia, unidade_referencia, venda_total_calc, indireto_id, servico:servico_id(unidade)',
           filtros: [eq('obra_id', p.obra_id), eq('tipo', 'servico_grupo')],
           ordem: [{ coluna: 'codigo' }]
-        })
+        }).then((l) =>
+          l.sort((x, y) => compararServicos(x as ComOrdemServico, y as ComOrdemServico))
+        )
         const tarefas = await ler<Record<string, unknown>>('vw_planejamento_tarefa_completa', {
           colunas:
             'id, tipo_no, parent_id, nome_custom, servico_nome, item_orcamentario_id, quantidade_alocada, is_indireto',
@@ -313,6 +316,9 @@ export const tarefas = ferramenta({
     'uma vez: partes [{quantidade, inicio_em?}] saem da tarefa, que fica com o restante; parte sem inicio_em começa ' +
     'depois da anterior, ou junto com a tarefa com em_sequencia=false; inicio_tarefa fixa o início da original; com ' +
     'locais, cada parte leva a mesma fração de cada local) | combinar (desfaz a divisão) | renomear_auto | ' +
+    'ordenar_por_servico (realinha as tarefas de serviço pela ordem única dos serviços, no plano todo ou só ' +
+    'dentro da tarefa-resumo parent_id; resumos e marcos ficam onde estão; o plano é recalculado porque a ' +
+    'posição desempata datas) | ' +
     'mudar_trecho | equipes (substitui as equipes) | indireta (cria tarefa de indireto; item analítico do ' +
     'orçamento = distribuição mês a mês, uma tarefa só) | indireta_config. ' +
     '"não antes de" (restricao_inicio) só alerta; para fixar o início use asap=false + inicio_em. Depois de ' +
@@ -332,6 +338,7 @@ export const tarefas = ferramenta({
       'dividir_partes',
       'combinar',
       'renomear_auto',
+      'ordenar_por_servico',
       'mudar_trecho',
       'equipes',
       'indireta',
@@ -427,6 +434,7 @@ export const tarefas = ferramenta({
       'planejamento_tarefa_dividir_partes',
       'planejamento_tarefas_combinar',
       'planejamento_tarefas_renomear_auto',
+      'planejamento_ordenar_por_servico',
       'planejamento_tarefa_mudar_trecho',
       'planejamento_tarefa_equipes_salvar',
       'criar_tarefa_indireta',
@@ -558,6 +566,13 @@ export const tarefas = ferramenta({
           renomeadas: await rpc('planejamento_tarefas_renomear_auto', {
             _planejamento_id: plan,
             _ids: a.ids ?? null
+          })
+        })
+      case 'ordenar_por_servico':
+        return fim({
+          reposicionadas: await rpc('planejamento_ordenar_por_servico', {
+            _planejamento_id: plan,
+            _resumo: a.parent_id ?? null
           })
         })
       case 'mudar_trecho':

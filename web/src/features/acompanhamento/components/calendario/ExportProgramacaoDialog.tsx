@@ -23,6 +23,7 @@ interface Props {
   meses: MesOpcao[]
   /** Índice do mês atualmente exibido no calendário (seleção inicial). */
   mesAtualIdx: number
+  /** Serviços na ordem única (a mesma do calendário). */
   servicos: ServicoInfo[]
   /** Map itemId → (iso → { plan, real }). */
   aggByItem: Map<string, Map<string, { plan: number; real: number }>>
@@ -185,10 +186,8 @@ export function ExportProgramacaoDialog({
           dias.push({ dia: d, iso, weekday: WEEKDAYS[new Date(ano, mes, d).getDay()] })
         }
       }
-      const ord = [...servicos].sort((x, y) =>
-        x.codigo.localeCompare(y.codigo, 'pt-BR', { numeric: true })
-      )
-      const servicosPayload = ord.map((s) => {
+      // serviços na ordem recebida: a ordem única dos serviços, a mesma do calendário
+      const servicosPayload = servicos.map((s) => {
         const dmap = aggByItem.get(s.item_orcamentario_id)
         return {
           nome: s.descricao,

@@ -2,7 +2,7 @@
 // para séries diárias por equipe/encarregado e métricas por serviço.
 
 import type { ProducaoEnriquecida } from '@/types/acompanhamento'
-import { compararCodigo } from '@/lib/ordenar-codigo'
+import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
 import { CHART_THEME } from '@/components/charts/theme'
 import {
   media,
@@ -71,8 +71,14 @@ function temServico(p: ProducaoEnriquecida): boolean {
   return !!p.servico_id
 }
 
-/** Serviços (catálogo global) presentes nas produções, ordenados por código/nome. */
-export function servicosDisponiveis(prods: ProducaoEnriquecida[]): ServicoOpcao[] {
+/**
+ * Serviços (catálogo da obra) presentes nas produções. Com `ordem` (composição → posição na ordem única dos serviços,
+ * `useOrdemServicos().porComposicao`), nessa ordem; empatados ou fora dela, pelo código (ou nome) em ordem natural.
+ */
+export function servicosDisponiveis(
+  prods: ProducaoEnriquecida[],
+  ordem?: Map<string, number>
+): ServicoOpcao[] {
   const m = new Map<string, ServicoOpcao>()
   for (const p of prods) {
     if (!temServico(p)) continue
@@ -86,7 +92,13 @@ export function servicosDisponiveis(prods: ProducaoEnriquecida[]): ServicoOpcao[
       })
     }
   }
-  return [...m.values()].sort((a, b) => compararCodigo(a.codigo ?? a.nome, b.codigo ?? b.nome))
+  return [...m.values()].sort(
+    compararPorMapa(
+      ordem,
+      (s) => s.id,
+      (s) => s.codigo ?? s.nome
+    )
+  )
 }
 
 /** Quantos apontamentos foram ignorados por não ter serviço casado. */

@@ -141,6 +141,7 @@ export const NAO_LEGIVEIS: Record<string, string> = {
     'tentativas de entrada pelo SIGA (limite por usuário e por origem): só o servidor lê',
   mcp_token: 'hash dos tokens pessoais (gerenciados no web)',
   orcamento_recalculo_pendente: 'fila interna de recálculo (sem acesso do usuário)',
+  servicos_ordem_pendente: 'fila interna: refaz a ordem dos serviços quando a EAP muda (sem acesso do usuário)',
   mcp_oauth_cliente: 'clientes OAuth do próprio MCP (infraestrutura de login)',
   mcp_oauth_codigo: 'códigos de autorização OAuth (infraestrutura de login)'
 }
@@ -162,6 +163,7 @@ export const TABELAS_IGNORADAS: Record<string, string> = {
   empresa_marca:
     'layout da empresa (cor, logo, ícone, nome): só o administrador, pela tela Gerencial › Layout, que prepara as imagens no navegador (a IA lê por consultar)',
   orcamento_recalculo_pendente: 'fila interna do banco (processada por recalcular_orcamento)',
+  servicos_ordem_pendente: 'fila interna do banco (processada no commit por servicos_ordem_recalcular)',
   mcp_oauth_cliente: 'registro dinâmico de clientes OAuth (servidor do MCP, /oauth/registrar)',
   mcp_oauth_codigo: 'códigos OAuth (tela de consentimento do web e /oauth/token)',
   equipe_fiscal:
@@ -235,6 +237,9 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fn_item_orc_aloc_sync_modo: INTERNA,
   servico_custo_unit: INTERNA,
   fn_orc_marcar_recalculo: INTERNA,
+  servicos_ordem_recalcular:
+    'interna: renumera a ordem dos serviços (EAP ou manual) no recálculo do orçamento; a IA usa agrupadores.reordenar/ordem_eap',
+  codigo_natural: 'auxiliar de ordenação (código em ordem natural) usada pelas funções da ordem dos serviços',
   fn_indireto_recalc:
     'interna: refaz o total do indireto analítico (soma da grade) quando a grade ou o preço de um recurso muda',
   fn_indireto_meses_padrao:

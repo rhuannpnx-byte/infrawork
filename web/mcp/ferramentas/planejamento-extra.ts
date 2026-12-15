@@ -10,6 +10,7 @@ import type {
   ResumoQuantidadesBruto
 } from '@/features/planejamento/lib/quantidades-leitura'
 import { depois } from './planejamento'
+import { compararServicos } from '@/lib/orcamento/ordem-servicos'
 
 const OBRA = z.string().uuid().describe('id da obra')
 
@@ -210,16 +211,19 @@ export const quantidadesLocais = ferramenta({
         return { ok: true }
       case 'totais': {
         const obra = exigir(a.obra_id, 'obra_id', a.acao)
-        const servicos = await ler<{
-          id: string
-          codigo: string
-          descricao: string
-          quantidade_referencia: number
-        }>('item_orcamentario', {
-          colunas: 'id, codigo, descricao, unidade_referencia, quantidade_referencia',
-          filtros: [eq('obra_id', obra), eq('tipo', 'servico_grupo')],
-          ordem: [{ coluna: 'codigo' }]
-        })
+        const servicos = (
+          await ler<{
+            id: string
+            codigo: string
+            ordem: number | null
+            descricao: string
+            quantidade_referencia: number
+          }>('item_orcamentario', {
+            colunas: 'id, codigo, ordem, descricao, unidade_referencia, quantidade_referencia',
+            filtros: [eq('obra_id', obra), eq('tipo', 'servico_grupo')],
+            ordem: [{ coluna: 'codigo' }]
+          })
+        ).sort(compararServicos)
         const [totaisBrutos, resumo] = await Promise.all([
           rpc<{ item_orcamentario_id: string; total: number }[]>('trechos_servico_totais', {
             _obra_id: obra

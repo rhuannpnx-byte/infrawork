@@ -21,6 +21,8 @@ import { contar } from '@/lib/rotulos'
 import { PulseBlock } from '@/components/ui/PulseBlock'
 import { DateRangePopover } from '@/components/ui/DateRangePopover'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { useOrdemServicos } from '@/hooks/useOrdemServicos'
+import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
 import { formatNumber } from '@/lib/format'
 import { useAuthStore } from '@/stores/auth-store'
 import {
@@ -101,6 +103,8 @@ function DashboardAcompanhamento(): ReactNode {
   }, [periodo, dataDe, dataAte])
 
   const consultaResumo = useDashboardResumo(obraId, janela.dias)
+  // a lista do resumo vem da Edge Function sem ordem: os serviços seguem a ordem única (EAP ou manual)
+  const { porItem: ordemServicos } = useOrdemServicos(obraId)
   const curvaValor = useCurvaSValor(obraId)
   const { data: linhaBase } = useBaseline(obraId)
   const { data: trechosObra = [] } = useObraTrechos(obraId)
@@ -132,6 +136,13 @@ function DashboardAcompanhamento(): ReactNode {
 
   const listaServicos = (resumo?.previsto_realizado ?? [])
     .filter((p) => p.qtd_plan && p.qtd_plan > 0)
+    .sort(
+      compararPorMapa<{ item_orcamentario_id: string; codigo: string }>(
+        ordemServicos,
+        (p) => p.item_orcamentario_id,
+        (p) => p.codigo
+      )
+    )
     .map((p) => ({ id: p.item_orcamentario_id, label: `${p.codigo} · ${p.descricao}` }))
 
   // Produção e ritmo só fazem sentido para um serviço (uma unidade). Sem filtro, o indicador é de dias com produção.
@@ -337,7 +348,12 @@ function DashboardAcompanhamento(): ReactNode {
                 />
               )}
             </div>
-            <FaixaObra producao={producaoObra} trechos={trechosObra} previsto={faixasPrevistas} />
+            <FaixaObra
+              producao={producaoObra}
+              trechos={trechosObra}
+              previsto={faixasPrevistas}
+              ordem={ordemServicos}
+            />
           </Grupo>
 
           {semResumo ? null : (
@@ -365,6 +381,7 @@ function DashboardAcompanhamento(): ReactNode {
                     selectedId={servicoItemId}
                     onPick={setServicoItem}
                     altura={220}
+                    ordem={ordemServicos}
                   />
                 )}
               </div>
@@ -377,6 +394,7 @@ function DashboardAcompanhamento(): ReactNode {
                   selectedId={servicoItemId}
                   onPick={setServicoItem}
                   altura={320}
+                  ordem={ordemServicos}
                 />
               )}
             </Grupo>

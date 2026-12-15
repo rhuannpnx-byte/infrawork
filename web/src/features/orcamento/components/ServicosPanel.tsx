@@ -1,6 +1,15 @@
-import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react'
 import { toast } from 'sonner'
-import { ChevronsRight, Link2Off, Plus, Search } from 'lucide-react'
+import { ChevronsRight, GripVertical, Link2Off, Plus, Search, Undo2 } from 'lucide-react'
+import { IconButton } from '@/components/ui/IconButton'
 import { cn } from '@/lib/utils'
 import { contar } from '@/lib/rotulos'
 import { Carregando } from '@/components/ui/estado'
@@ -12,6 +21,15 @@ import { useAlocarReceitas, useCriarServico } from '../hooks/alocacao'
 import { DRAG_RECEITAS, avisarAlocacao } from '../lib/alocacao-ui'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
 import { casaBusca } from '@/lib/texto/busca'
+import { moverNaLista } from '@/lib/orcamento/ordem-servicos'
+import {
+  useOrdemEapServicos,
+  useOrdemManualServicos,
+  useReordenarServicos
+} from '../hooks/ordem-servicos'
+
+/** Tipo do arrasto de um serviço para mudar a ordem (o arrasto de receitas usa DRAG_RECEITAS). */
+const DRAG_SERVICO = 'application/x-infrawork-servico'
 
 interface Props {
   obraId: string
@@ -31,6 +49,10 @@ interface Props {
  * Painel "Serviços" ao lado da planilha de venda: lista os agrupadores com
  * venda, quantidade e preço unitário cheio. Clique destaca as receitas do
  * serviço na planilha; arrastar receitas para um serviço as aloca.
+ *
+ * A lista segue a ordem única dos serviços (EAP ou manual). Quem edita o
+ * orçamento muda a ordem pela alça (arrastar ou setas); "Ordem da EAP" volta
+ * ao padrão. Todas as telas, o MCP e o app de campo seguem essa ordem.
  */
 export function ServicosPanel({
   obraId,
@@ -50,6 +72,42 @@ export function ServicosPanel({
   const alocar = useAlocarReceitas()
   const painel = useRef<HTMLElement>(null)
   const { largura, definir } = useLarguraGaveta('gaveta:orcamento.servicos')
+  const { data: ordemManual = false } = useOrdemManualServicos(obraId)
+  const reordenar = useReordenarServicos()
+  const voltarEap = useOrdemEapServicos()
+  // arrastar: índice da linha arrastada e o vão de destino (antes da linha `alvo`)
+  const [arrastando, setArrastando] = useState<number | null>(null)
+  const [alvo, setAlvo] = useState<number | null>(null)
+  // a ordem nova fica na tela até a planilha recarregar (as setas gravam quando a pessoa para)
+  const [local, setLocal] = useState<string[] | null>(null)
+  const [anuncio, setAnuncio] = useState('')
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const focar = useRef<string | null>(null)
+  const alcas = useRef(new Map<string, HTMLButtonElement>())
+
+  useEffect(() => {
+    if (!focar.current) return
+    alcas.current.get(focar.current)?.focus()
+    focar.current = null
+  })
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+    },
+    []
+  )
+  // a planilha recarregou com a ordem gravada: a ordem provisória sai
+  useEffect(() => {
+    if (!reordenar.isPending && !timer.current) setLocal(null)
+  }, [servicos, reordenar.isPending])
+
+  const filtrando = busca.trim() !== ''
+  const podeOrdenar = podeEditar && !filtrando && servicos.length > 1
+  const motivoOrdem = !podeEditar
+    ? 'Sem permissão para mudar a ordem dos serviços'
+    : filtrando
+      ? 'Limpe a busca para mudar a ordem'
+      : null
 
   const nReceitas = useMemo(() => {
     const m = new Map<string, number>()
@@ -57,9 +115,92 @@ export function ServicosPanel({
     return m
   }, [alocacoes])
 
+  const ordenados = useMemo(() => {
+    if (!local) return servicos
+    const pos = new Map(local.map((id, i) => [id, i]))
+    return [...servicos].sort((a, b) => (pos.get(a.id) ?? Infinity) - (pos.get(b.id) ?? Infinity))
+  }, [servicos, local])
+
   const lista = useMemo(() => {
-    return servicos.filter((s) => casaBusca(busca, s.codigo, s.descricao))
-  }, [servicos, busca])
+    return ordenados.filter((s) => casaBusca(busca, s.codigo, s.descricao))
+  }, [ordenados, busca])
+
+  const gravarOrdem = async (ids: string[]): Promise<void> => {
+    try {
+      await reordenar.mutateAsync({ obra_id: obraId, ids })
+    } catch (err) {
+      setLocal(null)
+      toast.error(`Não foi possível mudar a ordem. ${detalheDoErro(err) ?? 'Tente de novo.'}`)
+    }
+  }
+
+  const anunciar = (ids: string[], id: string): void => {
+    const s = servicos.find((x) => x.id === id)
+    setAnuncio(
+      `${s?.codigo ?? ''} ${s?.descricao ?? ''} na posição ${ids.indexOf(id) + 1} de ${ids.length}.`
+    )
+  }
+
+  const soltar = (de: number, para: number): void => {
+    setArrastando(null)
+    setAlvo(null)
+    // `para` é o vão antes da linha `para`: levando para baixo, a própria linha sai de cima
+    const destino = para > de ? para - 1 : para
+    if (destino === de) return
+    const ids = moverNaLista(
+      lista.map((s) => s.id),
+      de,
+      destino
+    )
+    setLocal(ids)
+    anunciar(ids, lista[de]!.id)
+    void gravarOrdem(ids)
+  }
+
+  const noTeclado = (e: KeyboardEvent<HTMLButtonElement>, i: number): void => {
+    const passo = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
+    const ponta = e.key === 'Home' ? 0 : e.key === 'End' ? lista.length - 1 : null
+    if (!passo && ponta == null) return
+    e.preventDefault()
+    e.stopPropagation()
+    const destino = ponta ?? i + passo
+    if (destino < 0 || destino >= lista.length || destino === i) return
+    const ids = moverNaLista(
+      lista.map((s) => s.id),
+      i,
+      destino
+    )
+    focar.current = lista[i]!.id
+    setLocal(ids)
+    anunciar(ids, lista[i]!.id)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      timer.current = null
+      void gravarOrdem(ids)
+    }, 800)
+  }
+
+  const sobreServico = (e: DragEvent<HTMLDivElement>, i: number): boolean => {
+    if (arrastando == null || !e.dataTransfer.types.includes(DRAG_SERVICO)) return false
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const r = e.currentTarget.getBoundingClientRect()
+    setAlvo(e.clientY < r.top + r.height / 2 ? i : i + 1)
+    return true
+  }
+
+  const ordemEap = async (): Promise<void> => {
+    try {
+      await voltarEap.mutateAsync(obraId)
+      setLocal(null)
+      setAnuncio('Os serviços voltaram à ordem da EAP.')
+      toast.success('Os serviços voltaram à ordem da EAP.')
+    } catch (err) {
+      toast.error(
+        `Não foi possível voltar à ordem da EAP. ${detalheDoErro(err) ?? 'Tente de novo.'}`
+      )
+    }
+  }
 
   const onDrop = async (e: DragEvent, grupoId: string): Promise<void> => {
     e.preventDefault()
@@ -98,6 +239,31 @@ export function ServicosPanel({
         <h2 className="text-md font-semibold text-text flex-1">
           Serviços <span className="font-normal text-text-muted tabular">{servicos.length}</span>
         </h2>
+        {servicos.length > 1 ? (
+          ordemManual ? (
+            <button
+              type="button"
+              onClick={() => void ordemEap()}
+              disabled={!podeEditar || voltarEap.isPending}
+              title={
+                podeEditar
+                  ? 'A ordem foi definida à mão. Clique para voltar a seguir a EAP da planilha de venda'
+                  : 'Ordem definida à mão. Sem permissão para voltar à ordem da EAP'
+              }
+              className="inline-flex items-center gap-1 h-6 px-1.5 rounded text-xs text-text-muted hover:text-text hover:bg-bg-hover disabled:opacity-60 disabled:hover:bg-transparent"
+            >
+              <Undo2 size={12} />
+              Ordem da EAP
+            </button>
+          ) : (
+            <span
+              className="text-xs text-text-dim"
+              title="Os serviços seguem a ordem da EAP da planilha de venda. Arraste pela alça para mudar."
+            >
+              Ordem da EAP
+            </span>
+          )
+        ) : null}
         <button
           type="button"
           onClick={onRecolher}
@@ -124,8 +290,16 @@ export function ServicosPanel({
         </div>
       ) : null}
 
-      <div className="flex-1 overflow-auto">
-        {lista.map((s) => {
+      <span role="status" aria-live="polite" className="sr-only">
+        {anuncio}
+      </span>
+      <div
+        className="flex-1 overflow-auto"
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAlvo(null)
+        }}
+      >
+        {lista.map((s, i) => {
           const qtd = Number(s.quantidade_referencia ?? 0)
           const venda = Number(s.venda_total_calc ?? 0)
           const unit = qtd > 0 ? venda / qtd : null
@@ -135,12 +309,20 @@ export function ServicosPanel({
             <div
               key={s.id}
               onDragOver={(e) => {
+                if (sobreServico(e, i)) return
                 if (!podeEditar || !e.dataTransfer.types.includes(DRAG_RECEITAS)) return
                 e.preventDefault()
                 setDropAlvo(s.id)
               }}
               onDragLeave={() => setDropAlvo((d) => (d === s.id ? null : d))}
-              onDrop={(e) => void onDrop(e, s.id)}
+              onDrop={(e) => {
+                if (arrastando != null && e.dataTransfer.types.includes(DRAG_SERVICO)) {
+                  e.preventDefault()
+                  if (alvo != null) soltar(arrastando, alvo)
+                  return
+                }
+                void onDrop(e, s.id)
+              }}
               tabIndex={0}
               aria-current={ativo || undefined}
               onKeyDown={(e) => {
@@ -152,15 +334,53 @@ export function ServicosPanel({
                 }
               }}
               className={cn(
-                'group px-3 py-2 border-b border-border cursor-pointer focus-visible:outline-none focus-visible:bg-bg-active',
+                'group relative px-3 py-2 border-b border-border cursor-pointer focus-visible:outline-none focus-visible:bg-bg-active',
                 ativo ? 'bg-accent-glow-strong' : 'hover:bg-bg-hover',
-                dropAlvo === s.id && 'bg-accent-glow ring-1 ring-inset ring-accent'
+                dropAlvo === s.id && 'bg-accent-glow ring-1 ring-inset ring-accent',
+                arrastando === i && 'opacity-40'
               )}
               onClick={() => onDestacar(ativo ? null : s.id)}
               onDoubleClick={() => onAbrir(s.id)}
               title="Clique para destacar as receitas na planilha; duplo clique ou Enter para abrir"
             >
+              {alvo === i && arrastando != null ? (
+                <span aria-hidden className="absolute inset-x-0 -top-px h-0.5 bg-accent" />
+              ) : null}
+              {alvo === i + 1 && arrastando != null && i === lista.length - 1 ? (
+                <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-accent" />
+              ) : null}
               <div className="flex items-baseline gap-2">
+                <IconButton
+                  ref={(el) => {
+                    if (el) alcas.current.set(s.id, el)
+                    else alcas.current.delete(s.id)
+                  }}
+                  size="sm"
+                  draggable={podeOrdenar}
+                  disabled={!podeOrdenar}
+                  onDragStart={(e) => {
+                    e.stopPropagation()
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData(DRAG_SERVICO, s.id)
+                    setArrastando(i)
+                  }}
+                  onDragEnd={() => {
+                    setArrastando(null)
+                    setAlvo(null)
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => noTeclado(e, i)}
+                  aria-label={`Mover ${s.codigo} ${s.descricao}: use as setas para cima e para baixo`}
+                  title={
+                    podeOrdenar
+                      ? 'Arraste ou use as setas para mudar a ordem'
+                      : (motivoOrdem ?? undefined)
+                  }
+                  className="-ml-1.5 shrink-0 self-center h-5 w-5 cursor-grab text-text-dim disabled:cursor-default"
+                >
+                  <GripVertical size={12} />
+                </IconButton>
                 <span className="text-xs tabular text-text-dim">{s.codigo}</span>
                 <span className="text-sm text-text font-medium truncate flex-1">{s.descricao}</span>
                 <span className="text-sm tabular-nums text-text">{fmtBRL(venda)}</span>

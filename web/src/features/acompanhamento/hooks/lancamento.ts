@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import exifr from 'exifr'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
+import { ordenarServicos } from '@/lib/orcamento/ordem-servicos'
 import { useAuthStore } from '@/stores/auth-store'
 import type { Encarregado, LancamentoInput, ProducaoEnriquecida } from '@/types/acompanhamento'
 import { PROD_COLS } from './producao'
@@ -45,14 +46,13 @@ export function useItensLancaveis(
           supabase
             .from('item_orcamentario')
             .select(
-              'id, codigo, descricao, quantidade_referencia, unidade_referencia, servico:servico_id(codigo, nome, unidade)'
+              'id, codigo, ordem, descricao, quantidade_referencia, unidade_referencia, servico:servico_id(codigo, nome, unidade)'
             )
             .eq('obra_id', obraId!)
             .eq('tipo', 'servico_grupo')
             .is('indireto_id', null)
             // agrupamento sem composição não recebe produção até ser vinculado
             .not('servico_id', 'is', null)
-            .order('codigo')
             .order('id')
             .range(de, ate)
         ),
@@ -68,10 +68,12 @@ export function useItensLancaveis(
       }>) {
         real.set(r.item_orcamentario_id, Number(r.qtd_real ?? 0))
       }
-      return (
+      // na ordem única dos serviços (EAP ou manual), com o código em ordem natural como desempate
+      return ordenarServicos(
         itensData as unknown as Array<{
           id: string
           codigo: string
+          ordem: number | null
           descricao: string
           quantidade_referencia: number | null
           unidade_referencia: string | null

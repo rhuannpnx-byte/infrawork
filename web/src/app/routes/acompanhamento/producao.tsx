@@ -16,6 +16,8 @@ import type { TableExportConfig } from '@/components/data-table/export-types'
 import { DateRangePopover } from '@/components/ui/DateRangePopover'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { usePermissao } from '@/hooks/usePermissao'
+import { useOrdemServicos } from '@/hooks/useOrdemServicos'
+import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
 import { useProducao, type ProducaoFiltros } from '@/features/acompanhamento/hooks/producao'
 import { ProducaoDetailPanel } from '@/features/acompanhamento/components/producao/ProducaoDetailPanel'
 import {
@@ -314,18 +316,26 @@ function ProducaoInner(): ReactNode {
     return Array.from(m.entries()).sort((a, b) => a[1].localeCompare(b[1]))
   }, [rows])
 
+  // filtro de serviço na ordem única dos serviços (EAP ou manual), com o código em ordem natural como desempate
+  const { porItem: ordemServicos } = useOrdemServicos(obraId)
   const servicosDisponiveis = useMemo(() => {
-    const m = new Map<string, string>()
+    const m = new Map<string, { rotulo: string; codigo: string }>()
     for (const r of rows) {
       if (r.item_orcamentario_id) {
-        m.set(
-          r.item_orcamentario_id,
-          `${r.servico_grupo_codigo ? r.servico_grupo_codigo + ' · ' : ''}${r.servico_display_nome ?? r.servico_nome}`
-        )
+        const rotulo = `${r.servico_grupo_codigo ? r.servico_grupo_codigo + ' · ' : ''}${r.servico_display_nome ?? r.servico_nome}`
+        m.set(r.item_orcamentario_id, { rotulo, codigo: r.servico_grupo_codigo ?? rotulo })
       }
     }
-    return Array.from(m.entries()).sort((a, b) => a[1].localeCompare(b[1]))
-  }, [rows])
+    return Array.from(m.entries())
+      .sort(
+        compararPorMapa(
+          ordemServicos,
+          ([id]) => id,
+          ([, s]) => s.codigo
+        )
+      )
+      .map(([id, s]): [string, string] => [id, s.rotulo])
+  }, [rows, ordemServicos])
 
   // Exportação simplificada da tabela de produção (Excel + CSV).
   // Usa as linhas visíveis (filtros + busca/ordenação atuais).

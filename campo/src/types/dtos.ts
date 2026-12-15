@@ -360,6 +360,8 @@ export type StatusServico =
 export interface PainelServicoDto {
   id: string
   codigo: string
+  /** posição na ordem única dos serviços da obra (migração 0118); ausente nos retratos guardados antes dela */
+  ordem?: number | null
   descricao: string
   unidade: string | null
   qtd_plan: number | null

@@ -248,6 +248,8 @@ O jeito mais rápido é criar as tarefas a partir das quantidades por local:
 
 A aba **Manual** cria tarefas uma a uma, escolhendo serviço, local, estacas e quantidade. É nela também que os custos indiretos viram tarefas.
 
+As tarefas novas entram na ordem dos serviços do orçamento (seção 7.3), e não na ordem em que você marcou. Para realinhar as que já existem, clique com o botão direito no fundo do cronograma, ou numa tarefa-resumo, e escolha [[Ordenar pela ordem dos serviços]]. Só as tarefas de serviço trocam de lugar entre si; tarefas-resumo e marcos ficam onde estão. Como a posição desempata as datas no cálculo, o plano é recalculado.
+
 ### Custos indiretos no cronograma
 
 Na aba **Manual**, os custos indiretos do orçamento aparecem na lista com o selo **indireto**. A tarefa de indireto não tem local nem equipes: a janela dela vem das tarefas dos serviços diretos. Ao marcar um indireto, escolha a **Distribuição do custo**:

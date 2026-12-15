@@ -12,6 +12,7 @@
 // confirmação (e voltar ao que estava) e, com o apontador, a ferramenta de módulo sem acesso recusada.
 // E o cadastro do orçamento: o operador do equipamento, o preço da mão de obra pelo salário, copiar e trocar o
 // código da composição, a biblioteca de equipes da empresa e o código do órgão editado com a planilha travada.
+// E a ordem única dos serviços: a EAP por padrão, a ordem manual, a volta à EAP e as tarefas realinhadas.
 //
 //   node mcp/build.mjs --modo=local
 //   E2E_EMAIL=<adm> E2E_PASSWORD=<senha> [E2E_APONTADOR=<email> E2E_APONTADOR_SENHA=<senha>] [E2E_ANON=<chave>] //     node mcp/e2e-mcp.mjs
@@ -68,7 +69,9 @@ const eu = await chamar('quem_sou')
 check('quem_sou', !!eu.usuario?.id && ['adm', 'god'].includes(eu.usuario.role), eu.usuario?.role)
 check(
   'quem_sou: nível em cada módulo',
-  ['orcamento', 'planejamento', 'acompanhamento', 'gerencial'].every((m) => typeof eu.permissoes?.[m] === 'string'),
+  ['orcamento', 'planejamento', 'acompanhamento', 'gerencial'].every(
+    (m) => typeof eu.permissoes?.[m] === 'string'
+  ),
   JSON.stringify(eu.permissoes)
 )
 
@@ -76,7 +79,11 @@ check(
 {
   const EMPP = eu.usuario.empresa_id ?? eu.empresas[0]?.id
   const m = await chamar('usuarios', { acao: 'permissoes', empresa_id: EMPP })
-  check('usuarios.permissoes: a matriz da empresa (3 perfis × 4 módulos)', m.celulas?.length === 12, String(m.celulas?.length))
+  check(
+    'usuarios.permissoes: a matriz da empresa (3 perfis × 4 módulos)',
+    m.celulas?.length === 12,
+    String(m.celulas?.length)
+  )
   const antes = m.celulas.find((x) => x.perfil === 'engenheiro' && x.modulo === 'orcamento')
   const outro = antes.nivel === 'ver' ? 'editar' : 'ver'
   const pedido = {
@@ -90,7 +97,8 @@ check(
     'usuarios.permissoes_definir sem confirmar mostra o que muda e não grava',
     p.precisa_confirmar === true &&
       p.impacto?.mudancas?.length === 1 &&
-      semMudar.celulas.find((x) => x.perfil === 'engenheiro' && x.modulo === 'orcamento').nivel === antes.nivel,
+      semMudar.celulas.find((x) => x.perfil === 'engenheiro' && x.modulo === 'orcamento').nivel ===
+        antes.nivel,
     JSON.stringify(p.impacto?.mudancas)
   )
   const g = await chamar('usuarios', { ...pedido, confirmar: true })
@@ -105,7 +113,8 @@ check(
   })
   check(
     'usuarios.permissoes_definir volta ao que estava',
-    volta.celulas.find((x) => x.perfil === 'engenheiro' && x.modulo === 'orcamento').nivel === antes.nivel
+    volta.celulas.find((x) => x.perfil === 'engenheiro' && x.modulo === 'orcamento').nivel ===
+      antes.nivel
   )
   const inval = await tentar('usuarios', {
     acao: 'permissoes_definir',
@@ -113,7 +122,11 @@ check(
     celulas: [{ perfil: 'apoio', modulo: 'gerencial', nivel: 'equipe' }],
     confirmar: true
   })
-  check('usuarios.permissoes_definir recusa nível que não vale', inval.erro && /não vale/.test(inval.texto), inval.texto.slice(0, 120))
+  check(
+    'usuarios.permissoes_definir recusa nível que não vale',
+    inval.erro && /não vale/.test(inval.texto),
+    inval.texto.slice(0, 120)
+  )
 }
 
 // ── 1. Obra e local ────────────────────────────────────────────────────────────────────────────────
@@ -538,15 +551,53 @@ try {
     String(sBase2.custo_unitario_calc)
   )
 
+  // ── 2b. Ordem única dos serviços (0118): EAP por padrão, ordem manual e volta à EAP ─────────────
+  {
+    const pos = (l, id) => l.servicos.findIndex((x) => x.id === id)
+    const o1 = await chamar('agrupadores', { acao: 'listar', obra_id: O })
+    check(
+      'agrupadores.listar na ordem da EAP (Base, da receita 01.01, antes de Escavação, da 02.01)',
+      o1.ordem === 'eap' && pos(o1, sBase.id) < pos(o1, sEsc.id),
+      o1.servicos.map((x) => `${x.codigo}:${x.ordem}`).join(' ')
+    )
+    await chamar('agrupadores', { acao: 'reordenar', obra_id: O, ids: [sEsc.id, sBase.id] })
+    const o2 = await chamar('agrupadores', { acao: 'listar', obra_id: O })
+    check(
+      'agrupadores.reordenar grava a ordem manual (Escavação antes de Base)',
+      o2.ordem === 'manual' && pos(o2, sEsc.id) < pos(o2, sBase.id),
+      o2.servicos.map((x) => x.descricao).join(', ')
+    )
+    await chamar('agrupadores', { acao: 'ordem_eap', obra_id: O })
+    const o3 = await chamar('agrupadores', { acao: 'listar', obra_id: O })
+    check(
+      'agrupadores.ordem_eap volta à EAP',
+      o3.ordem === 'eap' && pos(o3, sBase.id) < pos(o3, sEsc.id),
+      o3.servicos.map((x) => x.descricao).join(', ')
+    )
+  }
+
   // ── 3a. Ordem natural dos códigos e agrupar a etapa inteira (etapa_ids) ─────────────────────────
   {
     const item = (args) => chamar('orcamento_itens', { acao: 'criar', obra_id: O, ...args })
     const receita = (codigo, descricao, parent_id, quantidade) =>
-      item({ tipo: 'receita', codigo, descricao, parent_id, unidade: 'm', quantidade, venda_unitaria: 1 })
+      item({
+        tipo: 'receita',
+        codigo,
+        descricao,
+        parent_id,
+        unidade: 'm',
+        quantidade,
+        venda_unitaria: 1
+      })
     const e9 = await item({ tipo: 'etapa', codigo: '9', descricao: 'Etapa da ordem' })
     const r10 = await receita('9.10', 'Receita dez', e9.id, 10)
     const r2 = await receita('9.2', 'Receita dois', e9.id, 2)
-    const e911 = await item({ tipo: 'etapa', codigo: '9.11', descricao: 'Subetapa', parent_id: e9.id })
+    const e911 = await item({
+      tipo: 'etapa',
+      codigo: '9.11',
+      descricao: 'Subetapa',
+      parent_id: e9.id
+    })
     const r111 = await receita('9.11.1', 'Receita da subetapa', e911.id, 1)
     const lista = await chamar('orcamento_itens', { acao: 'listar', obra_id: O })
     const ordem = lista.itens.map((i) => i.codigo).filter((cod) => cod.startsWith('9'))
@@ -555,7 +606,11 @@ try {
       ordem.join(' ') === '9 9.2 9.10 9.11 9.11.1',
       ordem.join(' ')
     )
-    const sEtapa = await chamar('agrupadores', { acao: 'criar', obra_id: O, descricao: 'Serviço da etapa' })
+    const sEtapa = await chamar('agrupadores', {
+      acao: 'criar',
+      obra_id: O,
+      descricao: 'Serviço da etapa'
+    })
     const al = await chamar('agrupadores', { acao: 'alocar', id: sEtapa.id, etapa_ids: [e9.id] })
     check(
       'alocar por etapa_ids leva as 3 receitas da etapa (também a da subetapa)',
@@ -563,8 +618,16 @@ try {
       JSON.stringify(al)
     )
     // o id de um serviço não é etapa da planilha de venda: nada a agrupar
-    const semReceita = await tentar('agrupadores', { acao: 'alocar', id: sEtapa.id, etapa_ids: [sEtapa.id] })
-    check('alocar por etapa sem receitas é recusado', semReceita.erro, semReceita.texto.slice(0, 80))
+    const semReceita = await tentar('agrupadores', {
+      acao: 'alocar',
+      id: sEtapa.id,
+      etapa_ids: [sEtapa.id]
+    })
+    check(
+      'alocar por etapa sem receitas é recusado',
+      semReceita.erro,
+      semReceita.texto.slice(0, 80)
+    )
     // desfaz, para o resto do roteiro conferir os totais de antes
     await chamar('agrupadores', { acao: 'excluir', id: sEtapa.id, confirmar: true })
     for (const r of [r10, r2, r111, e911, e9])
@@ -695,7 +758,9 @@ try {
       'indireto sem ligação: fora do lucro no resumo e marcado no listar',
       !!r0.regra &&
         r0.indireto_sem_ligacao.entra_no_lucro === false &&
-        r0.indireto_sem_ligacao.itens.some((i) => i.codigo === 'IA-01' && i.valor_na_obra === 61900.03) &&
+        r0.indireto_sem_ligacao.itens.some(
+          (i) => i.codigo === 'IA-01' && i.valor_na_obra === 61900.03
+        ) &&
         Math.abs(r0.lucro - (r0.venda - r0.custo_da_planilha - r0.impostos)) <= 0.01 &&
         i0.ligado_a_planilha === false &&
         i0.entra_no_lucro === false &&
@@ -712,13 +777,16 @@ try {
     })
     await chamar('agrupadores', { acao: 'editar', id: sInd.id, indireto_id: ind.id })
     const r1 = await chamar('orcamento_resumo', { obra_id: O })
-    const i1 = (await chamar('indiretos', { acao: 'listar', obra_id: O })).itens.find((i) => i.id === ind.id)
+    const i1 = (await chamar('indiretos', { acao: 'listar', obra_id: O })).itens.find(
+      (i) => i.id === ind.id
+    )
     // valor fechado: custo do serviço = 2 × 61.900,03; o lucro cai exatamente isso
     check(
       'ligado a um serviço: entra no custo da planilha e no lucro, e sai do aviso',
       i1.ligado_a_planilha === true &&
         i1.custo_na_planilha === 123800.06 &&
-        Math.abs(r1.indireto_ligado_a_planilha - r0.indireto_ligado_a_planilha - 123800.06) <= 0.01 &&
+        Math.abs(r1.indireto_ligado_a_planilha - r0.indireto_ligado_a_planilha - 123800.06) <=
+          0.01 &&
         Math.abs(r0.lucro - r1.lucro - 123800.06) <= 0.01 &&
         !r1.indireto_sem_ligacao.itens.some((i) => i.codigo === 'IA-01'),
       JSON.stringify({ i1, r0: r0.lucro, r1: r1.lucro }).slice(0, 300)
@@ -977,6 +1045,43 @@ try {
     `${t2Volta.quantidade_alocada} ${t2Volta.data_inicio} → ${t2Volta.data_fim}`
   )
 
+  // ── 4a. Tarefas na ordem dos serviços (0118): realinhar e desfazer ─────────────────────────────
+  {
+    const t3 = await chamar('tarefas', {
+      acao: 'criar',
+      planejamento_id: plano.id,
+      item_orcamentario_id: sEsc.id,
+      quantidade: 100
+    })
+    await chamar('agrupadores', { acao: 'reordenar', obra_id: O, ids: [sEsc.id, sBase.id] })
+    const ord = await chamar('tarefas', { acao: 'ordenar_por_servico', planejamento_id: plano.id })
+    const raiz = (await chamar('tarefas', { acao: 'listar', planejamento_id: plano.id }))
+      .filter((t) => !t.parent_id && t.item_orcamentario_id)
+      .sort((a, b) => a.ordem - b.ordem)
+    check(
+      'tarefas.ordenar_por_servico põe a tarefa da Escavação antes das da Base',
+      raiz[0]?.id === t3.resultado.id && Number(ord.resultado?.reposicionadas) > 0,
+      raiz.map((t) => `${t.servico_grupo_descricao}:${t.ordem}`).join(' ')
+    )
+    // desfaz: a EAP de volta, as tarefas realinhadas e a tarefa de teste removida
+    await chamar('agrupadores', { acao: 'ordem_eap', obra_id: O })
+    await chamar('tarefas', { acao: 'ordenar_por_servico', planejamento_id: plano.id })
+    await chamar('tarefas', {
+      acao: 'excluir',
+      planejamento_id: plano.id,
+      ids: [t3.resultado.id],
+      confirmar: true
+    })
+    const volta = (await chamar('tarefas', { acao: 'listar', planejamento_id: plano.id })).find(
+      (t) => t.id === t2.resultado.id
+    )
+    check(
+      'depois de desfazer, a t2 volta às mesmas datas (10/11 → 16/11)',
+      volta.data_inicio === '2026-11-10' && volta.data_fim === '2026-11-16',
+      `${volta.data_inicio} → ${volta.data_fim}`
+    )
+  }
+
   // ── 4b. Indireto mês a mês no cronograma (migração 0077) ───────────────────────────────────────
   const indM = await chamar('indiretos', {
     acao: 'salvar',
@@ -1221,7 +1326,13 @@ try {
       naGaleria?.local_nome === 'Eixo principal' &&
       Number(naGaleria?.local_km) === 2.5 &&
       naGaleria?.local_unidade === 'km',
-    JSON.stringify({ pos: fotoLocal.posicao_m, fora: fotoFora.texto?.slice(0, 80), area: fotoArea.posicao_m, galeria: naGaleria && [naGaleria.local_nome, naGaleria.local_km, naGaleria.local_unidade], n: galeria.fotos.length })
+    JSON.stringify({
+      pos: fotoLocal.posicao_m,
+      fora: fotoFora.texto?.slice(0, 80),
+      area: fotoArea.posicao_m,
+      galeria: naGaleria && [naGaleria.local_nome, naGaleria.local_km, naGaleria.local_unidade],
+      n: galeria.fotos.length
+    })
   )
   await chamar('fotos', {
     acao: 'excluir',
@@ -2880,7 +2991,13 @@ try {
             con: con.status,
             obras: obrasL.obras?.length,
             trocar: trocar.impacto,
-            prev: [prev.relatorio?.data, prev.fora_do_modelo, prev.avisos, prev.fotos_fora?.length, mont.fotos.length],
+            prev: [
+              prev.relatorio?.data,
+              prev.fora_do_modelo,
+              prev.avisos,
+              prev.fotos_fora?.length,
+              mont.fotos.length
+            ],
             e409: env409,
             env: [env.enviado, env.externo?.id, env.error, env.fotos_enviadas, env.fotos_pendentes]
           })
@@ -2933,7 +3050,11 @@ try {
       o.texto.slice(0, 120)
     )
     const eu2 = await apt.chamar('quem_sou')
-    check('apontador: quem_sou com o Orçamento em nenhum', eu2.permissoes?.orcamento === 'nenhum', JSON.stringify(eu2.permissoes))
+    check(
+      'apontador: quem_sou com o Orçamento em nenhum',
+      eu2.permissoes?.orcamento === 'nenhum',
+      JSON.stringify(eu2.permissoes)
+    )
     await apt.c.close()
   }
 } finally {

@@ -7,7 +7,7 @@ import { contar } from '@/lib/rotulos'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Calendar, getWorkDaysBetween } from '@apex/calendar'
 import { toast } from 'sonner'
-import { FolderPlus, ListPlus, Pencil, Wand2, Zap } from 'lucide-react'
+import { FolderPlus, ListOrdered, ListPlus, Pencil, Wand2, Zap } from 'lucide-react'
 import type { CalculoCronograma } from '../../hooks/calculo'
 import { traduzirErro, useAtualizarTarefa, useMudarTrecho } from '../../hooks/edicao'
 import { useCronogramaUi, type ColunaGantt } from '../../store'
@@ -635,6 +635,12 @@ export function GanttVista({
             desabilitado: ro,
             acao: menus.renomearTudo
           },
+          {
+            rotulo: 'Ordenar pela ordem dos serviços',
+            icone: <ListOrdered size={12} />,
+            desabilitado: ro,
+            acao: () => menus.ordenarPorServico(null)
+          },
           'sep',
           { rotulo: 'Expandir tudo', acao: () => ui.setRecolhidas(planoId, []) },
           {
@@ -685,6 +691,12 @@ export function GanttVista({
           icone: <Wand2 size={12} />,
           desabilitado: ro,
           acao: menus.renomearTudo
+        },
+        {
+          rotulo: 'Ordenar pela ordem dos serviços',
+          icone: <ListOrdered size={12} />,
+          desabilitado: ro,
+          acao: () => menus.ordenarPorServico(null)
         },
         {
           rotulo: 'Compactar o cronograma',

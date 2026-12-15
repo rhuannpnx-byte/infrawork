@@ -16,6 +16,8 @@ import { RequireObra } from '@/components/layout/RequireObra'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { usePermissao } from '@/hooks/usePermissao'
+import { useOrdemServicos } from '@/hooks/useOrdemServicos'
+import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
 import { useCpus } from '@/features/orcamento/hooks/cpus'
 import { previewCascadeCpus } from '@/features/orcamento/hooks/cascade'
 import { supabase } from '@/lib/supabase/client'
@@ -47,7 +49,21 @@ function ComposicoesInner(): ReactNode {
   const podeOrcamento = usePermissao('orcamento').edita
   const obraId = scope.obraId!
 
-  const { data: cpus = [], isLoading, error, refetch } = useCpus(obraId, null)
+  const { data: cpusLidas = [], isLoading, error, refetch } = useCpus(obraId, null)
+  // na ordem única dos serviços: cada composição na posição do primeiro serviço que a usa; as que nenhum serviço
+  // usa vão ao fim, pelo código
+  const { porComposicao } = useOrdemServicos(obraId)
+  const cpus = useMemo(
+    () =>
+      [...cpusLidas].sort(
+        compararPorMapa(
+          porComposicao,
+          (c) => c.servico_id,
+          (c) => c.servico?.codigo
+        )
+      ),
+    [cpusLidas, porComposicao]
+  )
   const confirm = useConfirm()
   const qc = useQueryClient()
   const [openImport, setOpenImport] = useState(false)

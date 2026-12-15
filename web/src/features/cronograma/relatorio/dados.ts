@@ -5,6 +5,7 @@
 import { Calendar, getWorkDaysBetween } from '@apex/calendar'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
+import { compararPorMapa, montarMapaOrdem } from '@/lib/orcamento/ordem-servicos'
 import { carregarPlanOrc } from '@/features/orcamento/hooks/plan-orc'
 import { carregarLucratividade } from '@/features/orcamento/hooks/lucratividade'
 import { carregarTaxas } from '@/features/orcamento/hooks/taxas'
@@ -137,9 +138,13 @@ interface CpuCarregada {
 
 /**
  * Composições dos serviços, com custo: as vinculadas ao serviço (`servico_cpu_link`, com fator) ou, sem vínculo, a
- * vigente — a mesma escolha do histograma e do cálculo da equipe.
+ * vigente — a mesma escolha do histograma e do cálculo da equipe. Com `ordem` (composição → posição na ordem única
+ * dos serviços), nessa ordem; as que nenhum serviço do orçamento usa vão ao fim, pelo código.
  */
-async function carregarComposicoes(servicoIds: string[]): Promise<CpuCarregada[]> {
+async function carregarComposicoes(
+  servicoIds: string[],
+  ordem?: Map<string, number>
+): Promise<CpuCarregada[]> {
   const ids = [...new Set(servicoIds)].sort()
   if (!ids.length) return []
   const [links, vigentes, servicos] = await Promise.all([
@@ -293,10 +298,12 @@ async function carregarComposicoes(servicoIds: string[]): Promise<CpuCarregada[]
       }
     })
   }
-  return out.sort((a, b) =>
-    a.composicao.servico.codigo.localeCompare(b.composicao.servico.codigo, 'pt-BR', {
-      numeric: true
-    })
+  return out.sort(
+    compararPorMapa(
+      ordem,
+      (c) => c.servicoId,
+      (c) => c.composicao.servico.codigo
+    )
   )
 }
 
@@ -357,7 +364,12 @@ export async function carregarDadosViabilidade({
   const servicosDoOrcamento = planOrc.servicos
     .map((s) => s.servico_id)
     .filter((x): x is string => !!x)
-  const cpus = await carregarComposicoes([...servicosDoPlano, ...servicosDoOrcamento])
+  // composições na ordem única dos serviços (a posição do primeiro serviço do orçamento que usa cada uma)
+  const { porComposicao } = montarMapaOrdem(planOrc.servicos)
+  const cpus = await carregarComposicoes(
+    [...servicosDoPlano, ...servicosDoOrcamento],
+    porComposicao
+  )
 
   const composicoesPorServico = new Map<string, UnidadeComposicao[]>()
   for (const c of cpus)

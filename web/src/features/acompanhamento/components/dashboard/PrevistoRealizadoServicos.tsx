@@ -4,6 +4,7 @@ import { Secao } from '@/components/ui/secao'
 import { corAderenciaSobreAcumulado } from '@/lib/colors/aderencia'
 import { formatNumber } from '@/lib/format'
 import { acumuladoAte } from '@/features/acompanhamento/lib/acumulado-ate'
+import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -14,6 +15,8 @@ interface Props {
   selectedId?: string | null
   onPick?: (item_orcamentario_id: string | null) => void
   altura?: number
+  /** Posição de cada serviço na ordem única (`useOrdemServicos().porItem`); sem ela, pelo código. */
+  ordem?: Map<string, number>
 }
 
 interface Linha {
@@ -37,7 +40,8 @@ export function PrevistoRealizadoServicos({
   dataAte,
   selectedId,
   onPick,
-  altura = 300
+  altura = 300,
+  ordem
 }: Props): ReactNode {
   const linhas = useMemo<Linha[]>(() => {
     const ate = acumuladoAte(curvaS, dataAte)
@@ -58,8 +62,14 @@ export function PrevistoRealizadoServicos({
           cor: corAderenciaSobreAcumulado(plan > 0 ? real / plan : null)
         }
       })
-      .sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }))
-  }, [itens, curvaS, dataAte])
+      .sort(
+        compararPorMapa(
+          ordem,
+          (l) => l.id,
+          (l) => l.codigo
+        )
+      )
+  }, [itens, curvaS, dataAte, ordem])
 
   return (
     <Secao

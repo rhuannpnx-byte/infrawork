@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
+import { compararServicos, type ComOrdemServico } from '@/lib/orcamento/ordem-servicos'
 import { useBaseline, useTarefas } from '@/features/planejamento/hooks'
 import type { OpcoesCurvaS } from '@/features/planejamento/hooks/cronograma'
 import type { Planejamento } from '@/types/planejamento'
@@ -51,11 +52,10 @@ export async function carregarEapGrupos(obraId: string): Promise<EapGrupo[]> {
       supabase
         .from('item_orcamentario')
         .select(
-          'id, codigo, descricao, tipo, quantidade, venda_unitaria, quantidade_referencia, unidade, unidade_referencia, custo_unitario_calc'
+          'id, codigo, ordem, descricao, tipo, quantidade, venda_unitaria, quantidade_referencia, unidade, unidade_referencia, custo_unitario_calc'
         )
         .eq('obra_id', obraId)
         .in('tipo', ['servico_grupo', 'receita'])
-        .order('codigo', { ascending: true })
         .order('id')
         .range(de, ate)
     ),
@@ -71,8 +71,14 @@ export async function carregarEapGrupos(obraId: string): Promise<EapGrupo[]> {
   const receitas = new Map(
     itens.filter((i) => i.tipo === 'receita').map((r) => [r.id as string, r])
   )
+  const ordemCodigo = (i: Record<string, unknown>): ComOrdemServico => ({
+    ordem: i.ordem as number | null,
+    codigo: i.codigo as string | null
+  })
+  // serviços na ordem única (EAP ou manual), com o código em ordem natural como desempate
   return itens
     .filter((i) => i.tipo === 'servico_grupo')
+    .sort((a, b) => compararServicos(ordemCodigo(a), ordemCodigo(b)))
     .map((g) => ({
       id: g.id as string,
       codigo: (g.codigo as string) ?? '',
@@ -323,11 +329,9 @@ export function useValorAgregado(
     [gruposF, tarefasF, curvaSF, de, ate, servicoItemId, hist]
   )
 
+  // os grupos já vêm na ordem única dos serviços (carregarEapGrupos)
   const listaServicos = useMemo(
-    () =>
-      grupos
-        .map((g) => ({ id: g.id, label: `${g.codigo} · ${g.descricao}` }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
+    () => grupos.map((g) => ({ id: g.id, label: `${g.codigo} · ${g.descricao}` })),
     [grupos]
   )
 

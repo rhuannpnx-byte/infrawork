@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
+import { compararServicos, ordenarServicos } from '@/lib/orcamento/ordem-servicos'
 import type { ModoQuantidade } from '@/types/quantidades'
 import {
   montarResumo,
@@ -64,11 +65,12 @@ export function useAgrupadoresTrecho(
     queryFn: async () => {
       const { data, error } = await supabase
         .from('item_orcamentario')
-        .select('id, codigo, descricao, unidade_referencia, quantidade_referencia, indireto_id')
+        .select(
+          'id, codigo, ordem, descricao, unidade_referencia, quantidade_referencia, indireto_id'
+        )
         .eq('obra_id', obraId!)
         .eq('tipo', 'servico_grupo')
         .is('indireto_id', null)
-        .order('codigo')
       if (error) throw error
       const t = await supabase.rpc('trechos_servico_totais', { _obra_id: obraId! })
       if (t.error) throw t.error
@@ -78,7 +80,8 @@ export function useAgrupadoresTrecho(
           Number(x.total)
         ])
       )
-      return (data ?? []).map((g) => ({
+      // na ordem única dos serviços (EAP ou manual), com o código em ordem natural como desempate
+      return ordenarServicos(data ?? []).map((g) => ({
         id: g.id as string,
         codigo: g.codigo as string,
         descricao: g.descricao as string,
@@ -299,6 +302,7 @@ interface LinhaTarefaLocal {
     item_orcamentario_id: string | null
     item: {
       codigo: string | null
+      ordem: number | null
       descricao: string | null
       unidade_referencia: string | null
     } | null
@@ -322,7 +326,7 @@ export function useQuantidadesNasTarefas(
         supabase
           .from('planejamento_tarefa_local')
           .select(
-            'id, trecho_id, inicio_m, fim_m, quantidade, tarefa:tarefa_id(item_orcamentario_id, item:item_orcamentario_id(codigo, descricao, unidade_referencia))'
+            'id, trecho_id, inicio_m, fim_m, quantidade, tarefa:tarefa_id(item_orcamentario_id, item:item_orcamentario_id(codigo, ordem, descricao, unidade_referencia))'
           )
           .eq('planejamento_id', planoId!)
           .gt('quantidade', 0)
@@ -330,9 +334,11 @@ export function useQuantidadesNasTarefas(
           .range(de, ate)
       )
       const porLocal = new Map<string, Map<string, QuantidadeNaTarefa>>()
+      const ordemDoServico = new Map<string, number | null>()
       for (const l of linhas) {
         const itemId = l.tarefa?.item_orcamentario_id
         if (!l.trecho_id || !itemId) continue
+        ordemDoServico.set(itemId, l.tarefa?.item?.ordem ?? null)
         const servicos = porLocal.get(l.trecho_id) ?? new Map<string, QuantidadeNaTarefa>()
         porLocal.set(l.trecho_id, servicos)
         const s = servicos.get(itemId) ?? {
@@ -358,7 +364,13 @@ export function useQuantidadesNasTarefas(
       for (const [trechoId, servicos] of porLocal) {
         const lista = [...servicos.values()]
         for (const s of lista) s.faixas.sort((a, b) => (a.inicio_m ?? 0) - (b.inicio_m ?? 0))
-        lista.sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }))
+        // na ordem única dos serviços, com o código em ordem natural como desempate
+        lista.sort((a, b) =>
+          compararServicos(
+            { ordem: ordemDoServico.get(a.item_orcamentario_id), codigo: a.codigo },
+            { ordem: ordemDoServico.get(b.item_orcamentario_id), codigo: b.codigo }
+          )
+        )
         out.set(trechoId, lista)
       }
       return out

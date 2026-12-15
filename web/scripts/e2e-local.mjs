@@ -3551,6 +3551,16 @@ const med = { obra: obraMed.id }
     })
   }
 
+  // fase 3 das demandas comerciais (migração 0118): ordem única dos serviços (EAP, manual) e o realinhamento do plano
+  {
+    const { provarFase3 } = await import('./comercial/fase3-banco.mjs')
+    await provarFase3({
+      c: { admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c },
+      obras: { livre: obraCampo.id, travada: obraId },
+      check
+    })
+  }
+
   // autopromoção e promoção pelo adm, direto no banco
   for (const k of ['apt', 'cli', 'eng', 'admA']) {
     const me = { apt, cli, eng, admA }[k].id

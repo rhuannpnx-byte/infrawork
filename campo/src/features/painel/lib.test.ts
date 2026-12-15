@@ -74,6 +74,16 @@ describe('ordem dos serviços', () => {
     ]).map((s) => s.codigo)
     expect(r).toEqual(['S04', 'S02', 'S03', 'S01', 'S05'])
   })
+  it('empatados: a ordem única dos serviços antes do código; sem ordem (retrato antigo), no fim', () => {
+    const r = ordenarServicos([
+      serv({ codigo: 'S01', ordem: 30 }),
+      serv({ codigo: 'S02' }),
+      serv({ codigo: 'S03', ordem: 10 }),
+      serv({ codigo: 'S04', ordem: null }),
+      serv({ codigo: 'S05', ordem: 20 }),
+    ]).map((s) => s.codigo)
+    expect(r).toEqual(['S03', 'S05', 'S01', 'S02', 'S04'])
+  })
 })
 
 describe('quem não lançou hoje', () => {

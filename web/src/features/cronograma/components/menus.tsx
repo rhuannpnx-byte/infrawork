@@ -10,6 +10,7 @@ import {
   ArrowUp,
   FolderInput,
   FolderPlus,
+  ListOrdered,
   ListPlus,
   Merge,
   Pencil,
@@ -28,6 +29,7 @@ import {
   useExcluirDependencias,
   useExcluirTarefas,
   useMoverTarefas,
+  useOrdenarPorServico,
   useMudarTrecho,
   useRenomearAuto,
   useSalvarMarco,
@@ -75,6 +77,8 @@ export interface MenusCronograma {
   executar: (cmd: ComandoEdicao) => Promise<void>
   /** "Rename tasks automatically" em todo o plano */
   renomearTudo: () => void
+  /** realinha as tarefas de serviço pela ordem dos serviços (todo o plano ou uma tarefa-resumo) */
+  ordenarPorServico: (resumo: string | null) => void
   elemento: ReactNode
 }
 
@@ -90,6 +94,7 @@ export function useMenusCronograma(
   const comando = useComandoVisao()
   const atualizarTarefas = useAtualizarTarefas()
   const mover = useMoverTarefas()
+  const ordenar = useOrdenarPorServico()
   const excluir = useExcluirTarefas()
   const excluirDeps = useExcluirDependencias()
   const salvarMarco = useSalvarMarco()
@@ -127,6 +132,20 @@ export function useMenusCronograma(
         onSuccess: (n) =>
           toast.success(
             n ? `${contar(n, 'tarefa renomeada', 'tarefas renomeadas')}.` : 'Nada a renomear.'
+          ),
+        onError: (x) => erro(x)
+      }
+    )
+  // a posição desempata datas no cálculo: o plano é recalculado depois
+  const ordenarPorServico = (resumo: string | null): void =>
+    ordenar.mutate(
+      { planejamentoId: planoId, resumo },
+      {
+        onSuccess: (n) =>
+          toast.success(
+            n
+              ? `${contar(n, 'tarefa reposicionada', 'tarefas reposicionadas')} pela ordem dos serviços. O plano foi recalculado.`
+              : 'As tarefas já estavam na ordem dos serviços.'
           ),
         onError: (x) => erro(x)
       }
@@ -464,6 +483,12 @@ export function useMenusCronograma(
           desabilitado: ro || !podeMover(id, 1),
           acao: () => reordenar(id, 1)
         },
+        {
+          rotulo: 'Ordenar pela ordem dos serviços',
+          icone: <ListOrdered size={12} />,
+          desabilitado: ro,
+          acao: () => ordenarPorServico(id)
+        },
         'sep',
         {
           rotulo: 'Remover com o conteúdo',
@@ -534,6 +559,7 @@ export function useMenusCronograma(
     removerDependencia,
     executar,
     renomearTudo,
+    ordenarPorServico,
     elemento
   }
 }

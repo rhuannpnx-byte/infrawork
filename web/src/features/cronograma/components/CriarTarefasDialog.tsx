@@ -343,9 +343,11 @@ function Conteudo({
     const diretas: NovaTarefa[] = []
     const indiretas: string[] = []
     const analiticas: string[] = []
-    for (const [id, l] of sel) {
-      const it = itens.find((x) => x.id === id)
-      if (!it) continue
+    // na ordem dos serviços (a lista já vem na ordem única), não na ordem em que foram marcados
+    for (const it of itens) {
+      const l = sel.get(it.id)
+      if (!l) continue
+      const id = it.id
       if (it.indireto_modo === 'analitico') {
         analiticas.push(id)
         continue

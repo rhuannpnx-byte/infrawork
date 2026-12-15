@@ -15,6 +15,7 @@ import { Secao } from '@/components/ui/secao'
 import { ErroConsulta } from '@/components/ui/estado'
 import { navigateActiveTab } from '@/app/navigateActiveTab'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
+import { useOrdemServicos } from '@/hooks/useOrdemServicos'
 import { formatNumber } from '@/lib/format'
 import { contar } from '@/lib/rotulos'
 import {
@@ -80,10 +81,12 @@ function Inner(): ReactNode {
   const { data: prods = [], isLoading } = consulta
   const { data: produtividade = [] } = useProdutividadeObra(obraId)
 
-  const servicos = useMemo(() => servicosDisponiveis(prods), [prods])
+  // na ordem única dos serviços (a composição na posição do primeiro serviço que a usa)
+  const { porComposicao } = useOrdemServicos(obraId)
+  const servicos = useMemo(() => servicosDisponiveis(prods, porComposicao), [prods, porComposicao])
   const semServico = useMemo(() => contarSemServico(prods), [prods])
 
-  // serviço default = o primeiro (mais "alto" no código)
+  // serviço default = o primeiro na ordem dos serviços
   useEffect(() => {
     if (servicos.length === 0) {
       setServicoSel(null)

@@ -90,13 +90,22 @@ export function textoDesvio(d: number | null | undefined): { texto: string; tom:
     : { texto: `${-d} d de atraso`, tom: 'bad' }
 }
 
-/** Serviços na ordem de atenção: atrasados e em risco primeiro, depois a maior distância do esperado. */
+/** Serviço sem posição na ordem única (retrato antigo): depois dos que têm, pelo código. */
+const SEM_ORDEM = Number.MAX_SAFE_INTEGER
+const ordemDoServico = (s: PainelServicoDto) =>
+  s.ordem != null && s.ordem > 0 ? s.ordem : SEM_ORDEM
+
+/**
+ * Serviços na ordem de atenção: atrasados e em risco primeiro, depois a maior distância do esperado; empatados, na
+ * ordem única dos serviços da obra e, por fim, pelo código.
+ */
 export function ordenarServicos(servicos: PainelServicoDto[]): PainelServicoDto[] {
   const gap = (s: PainelServicoDto) => n(s.pct_esperado) - n(s.pct_avanco)
   return [...servicos].sort(
     (a, b) =>
       statusInfo(a.status).ordem - statusInfo(b.status).ordem ||
       gap(b) - gap(a) ||
+      ordemDoServico(a) - ordemDoServico(b) ||
       a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }),
   )
 }

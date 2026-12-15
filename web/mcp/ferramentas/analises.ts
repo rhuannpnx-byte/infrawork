@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { fn, rpc } from '../contexto'
 import { exigir, ferramenta } from '../ferramenta'
 import { eq, ler } from '../lib/banco'
+import { ordemDosServicos } from '../lib/ordem-servicos'
+import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
 import {
   carregarCurvaSDia,
   carregarEapGrupos,
@@ -161,13 +163,28 @@ export const analises = ferramenta({
         }).catch((e) => ({ erro: String(e) }))
         return { resumo, dashboard }
       }
-      case 'previsto_realizado':
-        return ler('vw_acompanhamento_previsto_x_realizado', {
-          filtros: [
-            eq('obra_id', a.obra_id),
-            ...(a.servico_id ? [eq('item_orcamentario_id', a.servico_id)] : [])
-          ]
-        })
+      case 'previsto_realizado': {
+        const [linhas, ordem] = await Promise.all([
+          ler<{ item_orcamentario_id: string; codigo: string }>(
+            'vw_acompanhamento_previsto_x_realizado',
+            {
+              filtros: [
+                eq('obra_id', a.obra_id),
+                ...(a.servico_id ? [eq('item_orcamentario_id', a.servico_id)] : [])
+              ]
+            }
+          ),
+          ordemDosServicos(a.obra_id)
+        ])
+        // na ordem única dos serviços, a mesma das telas
+        return linhas.sort(
+          compararPorMapa(
+            ordem.porItem,
+            (l) => l.item_orcamentario_id,
+            (l) => l.codigo
+          )
+        )
+      }
       case 'curva_s':
         return ler('vw_acompanhamento_curva_s', {
           colunas: 'item_orcamentario_id, data, planejado_dia, realizado_dia',

@@ -3,6 +3,7 @@ import { invalidarCadeia } from '@/lib/query/cadeia'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
 import { compararCodigo } from '@/lib/ordenar-codigo'
+import { compararServicos } from '@/lib/orcamento/ordem-servicos'
 import type {
   AlocInfo,
   AlocStatus,
@@ -85,9 +86,7 @@ export function buildPlanOrcTree(
   itens: ItemOrcamentario[],
   alocacoes: ItemAlocacao[] = []
 ): PlanOrcData {
-  const servicos = itens
-    .filter((i) => i.tipo === 'servico_grupo')
-    .sort((a, b) => compararCodigo(a.codigo, b.codigo))
+  const servicos = itens.filter((i) => i.tipo === 'servico_grupo').sort(compararServicos)
   const servicoById = new Map(servicos.map((s) => [s.id, s]))
   const venda = itens.filter((i) => i.tipo !== 'servico_grupo')
 

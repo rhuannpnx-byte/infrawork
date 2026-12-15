@@ -1,6 +1,9 @@
+import { useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
+import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
+import { useOrdemServicos } from '@/hooks/useOrdemServicos'
 import { useAuthStore } from '@/stores/auth-store'
 import type { PrevistoRealizadoItem, CurvaSPonto } from '@/types/acompanhamento'
 
@@ -10,10 +13,26 @@ import type { PrevistoRealizadoItem, CurvaSPonto } from '@/types/acompanhamento'
 const CURVA_S_COLS =
   'data, planejado_acumulado, realizado_acumulado, planejado_dia, realizado_dia, servico_grupo_codigo, item_orcamentario_id'
 
+/**
+ * Previsto × realizado por serviço, na ordem única dos serviços (EAP ou manual, migração 0118), com o código em
+ * ordem natural como desempate. Sem acesso à ordem (o cliente não lê o orçamento), fica só pelo código.
+ */
 export function usePrevistoXRealizado(
   obraId: string | null | undefined
 ): ReturnType<typeof useQuery<PrevistoRealizadoItem[]>> {
   const isCliente = useAuthStore((s) => s.profile?.role === 'cliente')
+  const { porItem } = useOrdemServicos(isCliente ? null : obraId)
+  const ordenar = useCallback(
+    (lista: PrevistoRealizadoItem[]): PrevistoRealizadoItem[] =>
+      [...lista].sort(
+        compararPorMapa(
+          porItem,
+          (i) => i.item_orcamentario_id,
+          (i) => i.codigo
+        )
+      ),
+    [porItem]
+  )
   return useQuery({
     queryKey: ['acompanhamento', 'previsto-realizado', obraId, isCliente],
     enabled: !!obraId,
@@ -32,7 +51,8 @@ export function usePrevistoXRealizado(
       const { data, error } = await q
       if (error) throw error
       return (data ?? []) as unknown as PrevistoRealizadoItem[]
-    }
+    },
+    select: ordenar
   })
 }
 

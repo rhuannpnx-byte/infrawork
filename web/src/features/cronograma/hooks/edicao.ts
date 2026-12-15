@@ -283,6 +283,25 @@ export function useMoverTarefas(): ReturnType<
   })
 }
 
+/** Realinha as tarefas de serviço (do plano ou de uma tarefa-resumo) pela ordem única dos serviços. */
+export function useOrdenarPorServico(): ReturnType<
+  typeof useMutation<number, Error, { planejamentoId: string; resumo: string | null }>
+> {
+  const depois = useDepois()
+  return useMutation({
+    mutationFn: async ({ planejamentoId, resumo }) =>
+      Number(
+        (await ok(
+          supabase.rpc('planejamento_ordenar_por_servico', {
+            _planejamento_id: planejamentoId,
+            _resumo: resumo
+          })
+        )) ?? 0
+      ),
+    onSettled: (_d, _e, v) => depois(v.planejamentoId)
+  })
+}
+
 export function useExcluirTarefas(): ReturnType<
   typeof useMutation<number, Error, { planejamentoId: string; ids: string[] }>
 > {

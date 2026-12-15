@@ -9,6 +9,7 @@ import {
   parseOrcamento
 } from '@/lib/xlsx/templates/orcamento'
 import { compararCodigo } from '@/lib/ordenar-codigo'
+import { compararServicos } from '@/lib/orcamento/ordem-servicos'
 import { receitasDentro, type NoPlanilha } from '@/features/orcamento/lib/selecao-grupo'
 import { REGRA_LUCRO, marcarVinculo, reais, servicosComIndireto } from '../lib/indireto-planilha'
 
@@ -39,7 +40,7 @@ const ITEM_COLS =
   'venda_total_calc, ' +
   'servico_id, indireto_id, quantidade_referencia, unidade_referencia, qtd_ref_modo, ordem, ' +
   'custo_unitario_calc, custo_total_calc, lucratividade_perc_calc, aditivo_id'
-type ItemLido = Record<string, unknown> & { codigo: string }
+type ItemLido = Record<string, unknown> & { codigo: string; ordem?: number | null; tipo?: string }
 
 async function obraTemplate(obraId: string) {
   const [o] = await ler<{ codigo: string; nome: string; empresa_id: string }>('obras', {
@@ -187,8 +188,14 @@ export const orcamentoItens = ferramenta({
           ],
           ordem: [{ coluna: 'codigo' }]
         })
-        // a mesma ordem da planilha na tela: código em ordem natural (1.2 antes de 1.10)
-        itens.sort((x, y) => compararCodigo(x.codigo, y.codigo))
+        // a mesma ordem da planilha na tela: código em ordem natural (1.2 antes de 1.10); os serviços depois,
+        // na ordem única dos serviços (EAP ou manual)
+        itens.sort((x, y) => {
+          const sx = x.tipo === 'servico_grupo'
+          const sy = y.tipo === 'servico_grupo'
+          if (sx !== sy) return sx ? 1 : -1
+          return sx ? compararServicos(x, y) : compararCodigo(x.codigo, y.codigo)
+        })
         return { n: itens.length, itens }
       }
       case 'criar': {
@@ -251,7 +258,11 @@ export const agrupadores = ferramenta({
     'acao: listar | criar | editar (descrição, composição servico_id ou indireto_id, unidade e modo da ' +
     'quantidade de referência: soma_filhos|heranca|manual) | excluir | alocar (receitas 100% ou o saldo ao ' +
     'serviço; receita_ids e/ou etapa_ids, que levam todas as receitas dentro da etapa) | rateio (substitui o rateio de uma receita entre serviços: criterio percentual|peso|venda) | ' +
-    'remover_alocacoes | compoe (a alocação compõe ou não a quantidade do serviço). Serviço sem composição ' +
+    'remover_alocacoes | compoe (a alocação compõe ou não a quantidade do serviço) | reordenar (ids na ordem ' +
+    'desejada; os não informados vêm depois; liga a ordem manual da obra) | ordem_eap (volta a ordenar pela EAP). ' +
+    'listar devolve os serviços na ordem única da obra (a mesma de todas as telas, do cronograma e do app de ' +
+    'campo): por padrão a EAP da planilha de venda (posição da primeira receita alocada), ou a ordem manual. ' +
+    'Reordenar não muda valor e vale com a planilha travada. Serviço sem composição ' +
     'não alimenta custo, planejamento nem produção.',
   entrada: {
     acao: z.enum([
@@ -262,7 +273,9 @@ export const agrupadores = ferramenta({
       'alocar',
       'rateio',
       'remover_alocacoes',
-      'compoe'
+      'compoe',
+      'reordenar',
+      'ordem_eap'
     ]),
     obra_id: OBRA.optional(),
     id: z.string().uuid().optional().describe('serviço (agrupador)'),
@@ -292,31 +305,50 @@ export const agrupadores = ferramenta({
       .optional()
       .describe('rateio: percentual em %, peso em quantidade física, venda = null'),
     alocacao_ids: z.array(z.string().uuid()).optional(),
+    ids: z
+      .array(z.string().uuid())
+      .optional()
+      .describe('reordenar: serviços (agrupadores) na ordem desejada'),
     alocacao_id: z.string().uuid().optional(),
     compoe: z.boolean().optional(),
     confirmar: CONFIRMAR
   },
   destrutiva: true,
   cobre: {
-    tabelas: ['item_orcamentario', 'item_orc_alocacao'],
-    rpcs: ['alocar_receitas', 'salvar_rateio_receita', 'remover_alocacoes', 'set_alocacao_compoe']
+    tabelas: ['item_orcamentario', 'item_orc_alocacao', 'obras'],
+    rpcs: [
+      'alocar_receitas',
+      'salvar_rateio_receita',
+      'remover_alocacoes',
+      'set_alocacao_compoe',
+      'servicos_reordenar',
+      'servicos_ordem_eap'
+    ]
   },
   async executar(a) {
     switch (a.acao) {
       case 'listar': {
         const obra = exigir(a.obra_id, 'obra_id', a.acao)
-        const [servicos, aloc] = await Promise.all([
+        const [servicos, aloc, obras] = await Promise.all([
           ler<ItemLido>('item_orcamentario', {
             colunas: ITEM_COLS,
             filtros: [eq('obra_id', obra), eq('tipo', 'servico_grupo')],
             ordem: [{ coluna: 'codigo' }]
-          }).then((l) => l.sort((x, y) => compararCodigo(x.codigo, y.codigo))),
+          }).then((l) => l.sort(compararServicos)),
           ler('item_orc_alocacao', {
             colunas: 'id, grupo_id, receita_id, criterio, valor, compoe_qtd, fracao',
             filtros: [eq('obra_id', obra)]
+          }),
+          ler<{ servicos_ordem_manual: boolean }>('obras', {
+            colunas: 'servicos_ordem_manual',
+            filtros: [eq('id', obra)]
           })
         ])
-        return { servicos, alocacoes: aloc }
+        return {
+          ordem: obras[0]?.servicos_ordem_manual ? 'manual' : 'eap',
+          servicos,
+          alocacoes: aloc
+        }
       }
       case 'criar': {
         const [r] = await gravar('item_orcamentario', 'insert', {
@@ -400,6 +432,21 @@ export const agrupadores = ferramenta({
           _compoe: exigir(a.compoe, 'compoe', a.acao)
         })
         return { ok: true }
+      case 'reordenar':
+        return {
+          ordem: 'manual',
+          reposicionados: await rpc('servicos_reordenar', {
+            _obra: exigir(a.obra_id, 'obra_id', a.acao),
+            _ids: exigir(a.ids, 'ids', a.acao)
+          })
+        }
+      case 'ordem_eap':
+        return {
+          ordem: 'eap',
+          reposicionados: await rpc('servicos_ordem_eap', {
+            _obra: exigir(a.obra_id, 'obra_id', a.acao)
+          })
+        }
     }
   }
 })

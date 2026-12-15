@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
+import { ordenarServicos } from '@/lib/orcamento/ordem-servicos'
 import type { PlanejamentoTarefaCompleta } from '@/types/planejamento'
 import { producaoVivaPorServico } from './servico-vivo'
 
@@ -88,13 +89,12 @@ export function useItensSincronizaveis(
           supabase
             .from('item_orcamentario')
             .select(
-              'id, codigo, descricao, quantidade_referencia, indireto_id, venda_total_calc, custo_unitario_calc, unidade_referencia, servico_id, servico:servico_id(unidade), indireto:indireto_id(modo)'
+              'id, codigo, ordem, descricao, quantidade_referencia, indireto_id, venda_total_calc, custo_unitario_calc, unidade_referencia, servico_id, servico:servico_id(unidade), indireto:indireto_id(modo)'
             )
             .eq('obra_id', obra_id!)
             .eq('tipo', 'servico_grupo')
             // agrupamento sem composição (nem indireto) não entra na programação
-            .or('servico_id.not.is.null,indireto_id.not.is.null')
-            .order('codigo'),
+            .or('servico_id.not.is.null,indireto_id.not.is.null'),
           supabase
             .from('planejamento_tarefa')
             .select('item_orcamentario_id, quantidade_alocada')
@@ -115,7 +115,8 @@ export function useItensSincronizaveis(
         cur.count += 1
         stats.set(id, cur)
       }
-      return (itens ?? []).map((it) => {
+      // na ordem única dos serviços (EAP ou manual), com o código em ordem natural como desempate
+      return ordenarServicos(itens ?? []).map((it) => {
         const s = stats.get(it.id as string) ?? { alocado: 0, count: 0 }
         const total = Number(it.quantidade_referencia ?? 0)
         // supabase-js: relacionamento 1:1 retorna objeto OU array dependendo do

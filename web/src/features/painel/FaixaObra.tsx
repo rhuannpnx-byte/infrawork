@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatNumber } from '@/lib/format'
+import { compararCodigo } from '@/lib/ordenar-codigo'
 import type { ProducaoEnriquecida } from '@/types/acompanhamento'
 import type { ObraTrecho } from '@/types/gerencial'
 import type { FaixaPrevista } from './faixas-previstas'
 
 interface LinhaFaixa {
   codigo: string
+  /** posição na ordem única dos serviços (a do primeiro item do grupo) */
+  posicao: number
   nome: string
   trechos: Array<[number, number]>
   executado: number
@@ -39,6 +42,9 @@ function unir(intervalos: Array<[number, number]>): Array<[number, number]> {
 
 const km = (m: number): string => formatNumber(m / 1000, 1)
 
+/** Serviço fora da ordem única (ou sem ela): vai ao fim, pelo código. */
+const SEM_POSICAO = Number.MAX_SAFE_INTEGER
+
 /** Distância mínima entre duas marcas da régua: o rótulo ("km 230") com folga, mesmo com o do fim à esquerda da marca. */
 const ESPACO_MARCA_PX = 64
 /** Meio rótulo: a marca mais perto do fim que isso tem o rótulo alinhado à direita, para não passar da régua. */
@@ -63,11 +69,14 @@ const LINHA =
 export function FaixaObra({
   producao,
   trechos,
-  previsto = []
+  previsto = [],
+  ordem
 }: {
   producao: ProducaoEnriquecida[]
   trechos: ObraTrecho[]
   previsto?: FaixaPrevista[]
+  /** Posição de cada serviço na ordem única (`useOrdemServicos().porItem`); sem ela, pelo código. */
+  ordem?: Map<string, number>
 }): ReactNode {
   const eixos = useMemo(
     () => trechos.filter((t) => t.tipo === 'eixo' && Number(t.comprimento_m ?? 0) > 0),
@@ -118,6 +127,9 @@ export function FaixaObra({
       if (p.item_orcamentario_id) g.itens.add(p.item_orcamentario_id)
       grupos.set(codigo, g)
     }
+    // ordem única dos serviços (a posição do primeiro item do grupo); desempate pelo código
+    const posicaoDe = (itens: Set<string>): number =>
+      Math.min(SEM_POSICAO, ...[...itens].map((id) => ordem?.get(id) ?? SEM_POSICAO))
     return [...grupos.entries()]
       .map(([codigo, g]) => {
         const partes = unir(g.brutos)
@@ -129,6 +141,7 @@ export function FaixaObra({
         )
         return {
           codigo,
+          posicao: posicaoDe(g.itens),
           nome: g.nome,
           trechos: partes,
           executado: previstos.length ? sobreposicao(partes, previstos) : soma(partes),
@@ -137,8 +150,8 @@ export function FaixaObra({
         }
       })
       .filter((l) => l.trechos.length > 0)
-      .sort((a, b) => a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true }))
-  }, [producao, eixo, previsto])
+      .sort((a, b) => a.posicao - b.posicao || compararCodigo(a.codigo, b.codigo))
+  }, [producao, eixo, previsto, ordem])
 
   if (!eixo) return null
   const comprimento = Number(eixo.comprimento_m)
