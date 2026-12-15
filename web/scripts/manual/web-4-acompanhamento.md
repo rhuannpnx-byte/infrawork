@@ -275,6 +275,8 @@ A página **Valor agregado** mostra quanto a obra executou em valor e prepara a 
 
 O avanço de um serviço no período é a produção do período dividida pela quantidade do serviço. Esse percentual é aplicado à quantidade contratual de cada receita ligada ao serviço. O que passa de 100% do serviço não agrega valor até um aditivo, e aparece separado como **Executado além do contrato**.
 
+Quando o serviço tem **% a medir** abaixo de 100% na Parametrização, a quantidade medida e a receita executada saem multiplicadas por esse percentual. Por exemplo, com 80%, um avanço de 10% num item de 1.000 m³ mede 80 m³. O painel do app de campo usa a mesma conta.
+
 Os serviços ligados ao indireto são medidos pelo tempo da tarefa de indireto na linha de base, e não por produção. O percentual também é aplicado à quantidade contratual de cada receita do serviço:
 
 | Tarefa de indireto | Avanço no período |

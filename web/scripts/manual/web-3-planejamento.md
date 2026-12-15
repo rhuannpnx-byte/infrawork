@@ -71,6 +71,8 @@ Para cada serviço com composição, a tabela tem:
 | Observação | Mostra ou esconde o campo de observação no lançamento. |
 | Local obrigatório | Exige o local e as estacas em cada lançamento. |
 | Consumo | Compara o material lançado com o previsto. |
+| Fator de chuva | Marcado (o padrão), o fator mensal do calendário reduz a produção do serviço nos meses de chuva. Desmarque nos serviços que a chuva não atrapalha, como os de ambiente fechado ou de fornecimento. |
+| % a medir | Quanto do serviço será de fato medido, de 0 a 100% (padrão 100%). Abaixo de 100%, a venda prevista (cronograma e curva S) e a executada (valor agregado e medição) saem reduzidas nessa proporção. |
 
 As alterações são gravadas na hora, sem botão de salvar.
 
@@ -121,7 +123,7 @@ Em **Planejamento › Calendário** ficam os calendários de trabalho usados pel
    - **Feriados móveis**, como Carnaval, Sexta-feira Santa e Corpus Christi;
    - **Folga anual num dia da semana**;
    - **Horário excepcional**, outra semana de trabalho num período.
-5. Na aba **Fatores mensais**, informe os meses em que a produção cai, com o **Fator** e o motivo. Por exemplo, 0,6 num mês de chuvas significa 60% das horas produtivas.
+5. Na aba **Fatores mensais**, informe os meses em que a produção cai, com o **Fator** e o motivo. Por exemplo, 0,6 num mês de chuvas significa 60% das horas produtivas. O fator vale para os serviços marcados na coluna **Fator de chuva** da Parametrização; a aba lista os que ficam de fora, com o atalho para a Parametrização.
 
 A **Prévia** mostra o ano inteiro: dia cheio, jornada reduzida, dia de trabalho perdido e dia sem trabalho. Clique ou arraste sobre os dias da prévia para marcar um período sem trabalho, um horário diferente ou um fator.
 
@@ -311,6 +313,16 @@ Também é possível:
 - editar na grade o nome, o local, as equipes e a prioridade;
 - usar o menu da barra (botão direito) para dividir por estaca ou em partes, combinar tarefas do mesmo serviço, mudar de trecho ou criar dependências.
 
+### Trocar o serviço de uma tarefa
+
+Para mudar o serviço de uma tarefa sem refazê-la, abra as propriedades e clique em **Trocar serviço…**, ao lado do nome do serviço. Só aparece no plano em edição e em tarefa de serviço (não na de indireto nem na tarefa-resumo).
+
+1. Escolha o **Serviço novo**. A lista mostra a unidade e o saldo de cada serviço no orçamento.
+2. Se o serviço novo usa outra unidade, informe a **Quantidade da tarefa** na unidade dele. Na mesma unidade, a quantidade continua a mesma, e você pode mudá-la se quiser.
+3. Clique em [[Trocar serviço]].
+
+A tarefa mantém as dependências, as restrições de data, o número de equipes e os locais; a duração passa a vir da produção da composição do serviço novo. As quantidades por local que vêm da planilha de quantidades são recalculadas para o serviço novo; quando o local não tem quantidade desse serviço, a quantidade passa a ser digitada e o sistema avisa. A troca é recusada se passar do saldo do serviço novo no orçamento.
+
 ### Dividir uma tarefa em partes
 
 Use **Dividir em partes…** (botão direito na barra) para espalhar um serviço no tempo, por exemplo uma parte por mês. Cada parte nova sai da tarefa com a quantidade que você digitar, e a tarefa fica com o que sobrar, então a soma sempre fecha com o que ela tinha.
@@ -369,6 +381,8 @@ Nas abas de materiais, as linhas não são somadas, porque cada material tem a s
 ![Travar o plano como linha de base](travar-linha-de-base.jpg){pequena}
 
 O plano deixa de ser editável e passa a ser a referência do acompanhamento. O seletor do plano, no topo do cronograma, alterna entre o plano em edição e as linhas de base.
+
+A linha de base guarda também o **% a medir** e o **Fator de chuva** de cada serviço no momento de travar: mudar a Parametrização depois não muda a linha de base, e ela passa a mostrar o aviso **Premissas mudaram**.
 
 A linha de base guarda também a composição de cada indireto mês a mês: os insumos, o preço vigente e a quantidade de cada mês no momento de travar. Depois disso, mudar a grade ou o preço de um insumo no orçamento não muda o custo nem as curvas da linha de base. No plano em edição, cada gravação da grade marca o cronograma para recalcular: abra o cronograma e aguarde o cálculo antes de travar, senão o sistema recusa a linha de base.
 
