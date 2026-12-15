@@ -138,6 +138,25 @@ A página **Lucratividade** mostra o resultado previsto da obra: **Venda total**
 
 O lucro líquido é a venda menos o custo dos serviços da planilha e menos as taxas da taxa em vigor (a parte sobre a venda e a parte sobre o custo); é o mesmo resultado do rodapé da planilha orçamentária. O **Custo indireto** é só o indireto ligado a um serviço da planilha: o lançado em **Orçamento › Indireto** sem essa ligação não entra no resultado, e o cartão avisa quanto ficou de fora.
 
+### PI e PR
+
+Depois de um reajuste aplicado, a venda se divide em duas partes:
+
+- **PI** (preços iniciais): a venda pelo preço de cada item antes do primeiro reajuste;
+- **PR** (parcela do reajuste): o que os reajustes acrescentaram, ou seja, a venda menos o PI.
+
+O cartão **Venda total** mostra as duas partes, e a tabela **Resultado por etapa** ganha as colunas **Venda PI** e **PR**. Sem reajuste aplicado, a venda é toda PI e as colunas não aparecem.
+
+### Resultado por período
+
+A seção **Resultado por período** mostra a venda, o custo direto, o custo indireto, as taxas, o lucro e a margem de um intervalo de datas, lado a lado:
+
+- **Previsto:** o que a linha de base vigente programa para o período, a preço de venda;
+- **Executado:** a produção lançada no período, a preço de venda, com o indireto do período;
+- **Diferença:** executado menos previsto (na margem, em pontos percentuais).
+
+Escolha o intervalo no seletor da seção; sem escolha, vale o mês atual. Se o período passa de hoje, o executado conta até hoje e o previsto até o fim do período. As taxas usam a taxa em vigor. Sem linha de base vigente não há previsto, e a seção avisa.
+
 ## Recursos
 
 Em **Orçamento › Recursos** fica o catálogo de insumos da obra, agrupados em **Mão de obra**, **Equipamento**, **Combustível**, **Material** e **Administrativo**, cada um com código, unidade e preço vigente.
@@ -338,6 +357,8 @@ Em **Orçamento › Reajustes** é feita a correção anual dos preços de venda
 5. Confira o **Preço reajustado** e a variação da venda e clique em [[Aplicar reajuste]].
 
 O primeiro reajuste exige 12 meses desde a data-base, e os seguintes, 12 meses desde o anterior; a tela mostra a partir de quando o próximo é possível. Receitas sem grupo ficam sem reajuste, e o que foi executado antes da data do reajuste mantém o preço anterior.
+
+Depois do reajuste, a Lucratividade e a medição separam a venda em **PI** (a preços iniciais) e **PR** (a parcela do reajuste); veja a seção **PI e PR** em Lucratividade.
 
 ## Exportar
 

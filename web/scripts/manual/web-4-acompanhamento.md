@@ -268,10 +268,10 @@ A página **Valor agregado** mostra quanto a obra executou em valor e prepara a 
 
 ![Valor agregado e medição do período](valor-agregado.jpg)
 
-- **Indicadores:** receita executada, custo executado (produzido, indireto e impostos), margem e medição do período.
+- **Indicadores:** receita executada, custo executado (produzido, indireto e impostos), margem e medição do período. Com reajuste no que foi medido, a medição do período mostra quanto é a preços iniciais (PI) e quanto é de reajuste (PR).
 - **Curva S** da receita e do custo, previstos e executados.
 - **Previsto e executado por serviço** no período.
-- **Medição unitária do período:** para cada item da planilha, a quantidade contratual, o avanço no período, a quantidade medida, a venda unitária e o valor medido.
+- **Medição unitária do período:** para cada item da planilha, a quantidade contratual, o avanço no período, a quantidade medida, a venda unitária e o valor medido. Quando um reajuste aplicado mudou o preço do que foi medido, a tabela ganha as colunas **Valor PI** (o valor medido pelo preço de antes do primeiro reajuste) e **PR** (a parcela do reajuste), também no total.
 
 O avanço de um serviço no período é a produção do período dividida pela quantidade do serviço. Esse percentual é aplicado à quantidade contratual de cada receita ligada ao serviço. O que passa de 100% do serviço não agrega valor até um aditivo, e aparece separado como **Executado além do contrato**.
 
@@ -294,7 +294,7 @@ Na curva S do valor agregado, o indireto mês a mês segue o custo e a receita d
 
 A planilha da medição tem:
 
-- a aba **Medição**, com o resumo por serviço e o total medido;
+- a aba **Medição**, com o resumo por serviço e o total medido (e as colunas **Valor PI** e **PR** quando há reajuste no que foi medido);
 - uma aba de **memória de cálculo** por item, com a produção dia a dia, as estacas, os materiais, as equipes e as observações;
 - nos serviços lançados por viagens, a memória vira o **quadro de distribuição das viagens**: origem e destino com as estacas, número de viagens, volume, DMT, momento de transporte e faixa de DMT, com o resumo por faixa, o **Total por equipamento de carga** e a relação das viagens uma a uma, com o equipamento que carregou cada uma;
 - a aba **Equip. de carga**, quando há viagens no período, com o total de cada equipamento de carga por serviço;
