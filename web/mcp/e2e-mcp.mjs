@@ -353,6 +353,80 @@ try {
     const salRuim = await tentar('recursos', { acao: 'preco', id: r('MT-01').id, salario: SAL })
     check('salário só vale para mão de obra', salRuim.erro, salRuim.texto.slice(0, 100))
 
+    // importação com o salário (0124): a linha em JSON traz salario e o preço sai da mesma conta, com a memória
+    const impSal = await chamar('recursos', {
+      acao: 'importar',
+      obra_id: O,
+      linhas: [
+        {
+          row: 2,
+          grupo: 'MO',
+          codigo: 'MO-10',
+          nome: 'Encarregado de turma',
+          unidade: 'mês',
+          salario: { salario: 5000, encargos_perc: 80 }
+        }
+      ],
+      atualizar_precos: true,
+      confirmar: true
+    })
+    const mo10 = (await chamar('recursos', { acao: 'listar', obra_id: O })).find(
+      (x) => x.codigo === 'MO-10'
+    )
+    const precoMo10 = (
+      await chamar('consultar', {
+        tabela: 'recurso_preco',
+        filtros: [
+          { coluna: 'recurso_id', op: 'eq', valor: mo10?.id },
+          { coluna: 'is_vigente', op: 'eq', valor: true }
+        ]
+      })
+    ).linhas[0]
+    check(
+      'importação pelo salário: 5.000 × 1,8 = 9.000 por mês, com a memória (220 h por padrão)',
+      impSal.ok &&
+        Number(mo10?.preco_vigente) === 9000 &&
+        precoMo10?.memoria?.tipo === 'salario' &&
+        precoMo10?.memoria?.horas_normais === 220,
+      JSON.stringify({ stats: impSal.stats, mo10: mo10?.preco_vigente, mem: precoMo10?.memoria })
+    )
+    const impSalRuim = await tentar('recursos', {
+      acao: 'importar',
+      obra_id: O,
+      linhas: [
+        { row: 2, grupo: 'MATERIAL', nome: 'Areia', unidade: 'm³', salario: { salario: 1, encargos_perc: 0 } }
+      ],
+      confirmar: true
+    })
+    check('importação: salário fora da mão de obra é recusado', impSalRuim.erro, impSalRuim.texto.slice(0, 100))
+    await chamar('recursos', { acao: 'excluir', id: mo10.id, confirmar: true })
+
+    // código do órgão no item novo do aditivo (0124): grava no rascunho e volta em itens
+    const adRasc = await chamar('aditivos', {
+      acao: 'criar',
+      obra_id: O,
+      data: '2026-12-01',
+      descricao: 'Aditivo e2e (código do órgão)'
+    })
+    await chamar('aditivos', {
+      acao: 'salvar_item',
+      id: adRasc.id,
+      tipo: 'novo',
+      codigo: '09.01',
+      descricao: 'Item novo com código do órgão',
+      unidade: 'un',
+      quantidade_nova: 1,
+      venda_unitaria: 10,
+      codigo_referencia: 'SICRO 4011276'
+    })
+    const itensAd = await chamar('aditivos', { acao: 'itens', id: adRasc.id })
+    check(
+      'aditivo: o item novo guarda o código do órgão',
+      itensAd[0]?.codigo_referencia === 'SICRO 4011276',
+      JSON.stringify(itensAd[0])
+    )
+    await chamar('aditivos', { acao: 'excluir', id: adRasc.id, confirmar: true })
+
     // copiar na mesma obra (outro código), trocar o código e recusar código repetido ou fora do padrão
     const copia = await chamar('composicoes', {
       acao: 'copiar',

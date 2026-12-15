@@ -10,6 +10,7 @@ import {
 import { ARQUIVO, abrirPlanilha, blobBase64, resumoParse, validas } from '../lib/planilha'
 import {
   gerarModeloRecursos,
+  linhaRecursoComSalario,
   parseRecursos,
   recursosToPayload
 } from '@/lib/xlsx/templates/recursos'
@@ -49,7 +50,9 @@ export const recursos = ferramenta({
     'equipamento numa composição pela tela, o operador entra junto. Mão de obra por hora ou por mês: em preco, ' +
     'mande salario {salario, horas_normais, he50, he100, encargos_perc} em vez de custo_unitario e o preço sai ' +
     'da conta (hora normal = salário ÷ horas; custo mensal = (salário + HE50×hora×1,5 + HE100×hora×2) × ' +
-    '(1 + encargos); valor/hora = custo mensal ÷ horas pagas), guardada no preço (memoria).',
+    '(1 + encargos); valor/hora = custo mensal ÷ horas pagas), guardada no preço (memoria). Na importação, as ' +
+    'colunas Salário, Horas normais, Horas extras a 50% e a 100% e Encargos da planilha (ou salario na linha em ' +
+    'JSON) fazem a mesma conta e guardam a memória.',
   entrada: {
     acao: z.enum([
       'listar',
@@ -105,7 +108,9 @@ export const recursos = ferramenta({
       .optional()
       .describe(
         'importar em JSON: [{row, grupo, codigo, nome, unidade, preco, observacao, operador_codigo, ' +
-          'operador_quantidade}] (operador só em Equipamento; pode vir numa linha abaixo)'
+          'operador_quantidade, salario}] (operador só em Equipamento; pode vir numa linha abaixo; salario ' +
+          '{salario, horas_normais (padrão 220), he50, he100, encargos_perc} só em MO por hora ou mês: o preço ' +
+          'sai da conta)'
       ),
     atualizar_existentes: z.boolean().optional(),
     atualizar_precos: z.boolean().optional(),
@@ -229,7 +234,9 @@ export const recursos = ferramenta({
           previa = resumoParse(p)
           linhas = recursosToPayload(validas(p))
         } else {
-          linhas = exigir(a.linhas, 'linhas (ou arquivo_base64/url)', a.acao)
+          linhas = exigir(a.linhas, 'linhas (ou arquivo_base64/url)', a.acao).map(
+            linhaRecursoComSalario
+          )
           previa = { linhas: linhas.length }
         }
         const pedido = pedirConfirmacao(a.confirmar, 'importar recursos', previa)

@@ -536,6 +536,11 @@ function AditivoEditor({
                     <td className="px-2 py-1.5 text-text-dim whitespace-nowrap">{it.codigo}</td>
                     <td className="px-2 py-1.5 text-text">
                       {it.descricao}
+                      {it.codigo_referencia ? (
+                        <span className="ml-1.5 text-xs text-text-muted tabular">
+                          · código do órgão {it.codigo_referencia}
+                        </span>
+                      ) : null}
                       {it.tipo === 'novo' && it.alocacao?.destinos?.[0] ? (
                         <div className="text-xs text-text-muted">
                           Vai para {it.alocacao.destinos[0].servico ?? 'um serviço existente'}
@@ -782,6 +787,7 @@ function ItemNovoDialog({
   onSalvar: (v: Partial<AditivoItem> & { codigo: string }) => Promise<void>
 }): ReactNode {
   const [codigo, setCodigo] = useState('')
+  const [codigoOrgao, setCodigoOrgao] = useState('')
   const [descricao, setDescricao] = useState('')
   const [unidade, setUnidade] = useState('')
   const [qtd, setQtd] = useState('')
@@ -794,8 +800,12 @@ function ItemNovoDialog({
   const codigoOk = /^[0-9]+(\.[0-9]+)*$/.test(codigo.trim())
   const numeroOk = (texto: string): boolean =>
     NUMERO.test(texto.trim()) && Number.isFinite(parseBR(texto).toNumber())
+  const orgaoOk = codigoOrgao.trim().length <= 40
   const valido =
-    codigoOk && descricao.trim() && (etapa || (unidade.trim() && numeroOk(qtd) && numeroOk(preco)))
+    codigoOk &&
+    orgaoOk &&
+    descricao.trim() &&
+    (etapa || (unidade.trim() && numeroOk(qtd) && numeroOk(preco)))
   const existente = servicos.find((s) => s.nome.toLowerCase() === servico.trim().toLowerCase())
 
   const erro = (falta: boolean, msg: string): string | null => (tentou && falta ? msg : null)
@@ -812,6 +822,7 @@ function ItemNovoDialog({
     try {
       await onSalvar({
         codigo: codigo.trim(),
+        codigo_referencia: codigoOrgao.trim() || null,
         descricao: descricao.trim(),
         unidade: etapa ? null : unidade.trim(),
         quantidade_nova: etapa ? null : parseBR(qtd).toNumber(),
@@ -856,6 +867,17 @@ function ItemNovoDialog({
             <Input value={descricao} onChange={(e) => setDescricao(e.target.value)} />
           </Campo>
         </div>
+        <Campo
+          rotulo="Código do órgão (opcional)"
+          dica="Código do serviço na tabela de referência (SICRO, SINAPI, tabela estadual)."
+          erro={erro(!orgaoOk, 'Use até 40 caracteres.')}
+        >
+          <Input
+            value={codigoOrgao}
+            onChange={(e) => setCodigoOrgao(e.target.value)}
+            placeholder="Ex.: 4011276"
+          />
+        </Campo>
         <div className="grid grid-cols-3 gap-2">
           <Campo rotulo="Unidade" erro={erro(!etapa && !unidade.trim(), 'Informe a unidade.')}>
             <Input value={unidade} onChange={(e) => setUnidade(e.target.value)} placeholder="m³" />

@@ -12,7 +12,7 @@ import {
   type RecursoLinha
 } from '@/lib/xlsx/templates/recursos'
 import { RECURSO_GRUPO_LABEL } from '@/types/orcamento'
-import { fmtBRL4 } from '@/lib/money'
+import { fmtBRL, fmtBRL4 } from '@/lib/money'
 
 interface Props {
   open: boolean
@@ -72,6 +72,15 @@ export function ImportRecursosDialog({ open, onOpenChange, obraId }: Props): Rea
           render: (r) => (r.data.preco != null ? fmtBRL4(r.data.preco) : '—'),
           align: 'right',
           width: 110
+        },
+        {
+          key: 'salario',
+          header: 'Pelo salário',
+          render: (r) =>
+            r.data.memoria
+              ? `${fmtBRL(r.data.memoria.salario)} · ${r.data.memoria.encargos_perc}% de encargos`
+              : '—',
+          width: 190
         }
       ]}
       opcoes={{

@@ -1051,7 +1051,8 @@ await q('orcamento_aditivo_item', (t) =>
         descricao: 'Item novo em saldo',
         unidade: 'un',
         quantidade_nova: 2,
-        venda_unitaria: 300
+        venda_unitaria: 300,
+        codigo_referencia: 'SICRO 4011276'
       }
     ])
     .select()
@@ -1063,6 +1064,14 @@ check(
     Math.abs(apl.venda_depois - apl.venda_antes - 58850) < 0.01 &&
     Math.abs(apl.venda_antes - Number(vendaAntesAd.venda_total)) < 0.01,
   JSON.stringify(apl)
+)
+const [novoComOrgao] = await q('item_orcamentario', (t) =>
+  t.select('codigo_referencia').eq('obra_id', obraId).eq('codigo', '02.07')
+)
+check(
+  'item novo do aditivo chega à planilha com o código do órgão (0124)',
+  novoComOrgao?.codigo_referencia === 'SICRO 4011276',
+  String(novoComOrgao?.codigo_referencia)
 )
 const [ini] = await q('orcamento_planilha_inicial', (t) =>
   t.select('snapshot').eq('obra_id', obraId)
@@ -9261,6 +9270,16 @@ const med = { obra: obraMed.id }
       obras: { livre: obraCampo.id, travada: obraId },
       check,
       api: { url: URL, anon: ANON }
+    })
+  }
+
+  // fase 7 das demandas comerciais (migração 0124): importação de recursos pelo salário e código do órgão no aditivo
+  {
+    const { provarFase7 } = await import('./comercial/fase7-banco.mjs')
+    await provarFase7({
+      c: { admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c },
+      obras: { livre: obraCampo.id },
+      check
     })
   }
 

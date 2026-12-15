@@ -37,6 +37,8 @@ export interface AditivoItem {
   quantidade_nova: number | null
   venda_unitaria: number | null
   alocacao: AditivoAlocacao | null
+  /** Item novo: código do serviço na tabela do órgão (SICRO, SINAPI…), levado à planilha ao aplicar. */
+  codigo_referencia: string | null
 }
 
 const num = (v: unknown): number | null => (v == null ? null : Number(v))
@@ -75,7 +77,7 @@ export function useAditivoItens(
       const { data, error } = await supabase
         .from('orcamento_aditivo_item')
         .select(
-          'id, aditivo_id, ordem, tipo, receita_id, codigo, descricao, unidade, quantidade_antes, quantidade_nova, venda_unitaria, alocacao'
+          'id, aditivo_id, ordem, tipo, receita_id, codigo, descricao, unidade, quantidade_antes, quantidade_nova, venda_unitaria, alocacao, codigo_referencia'
         )
         .eq('aditivo_id', aditivoId!)
         .order('ordem')

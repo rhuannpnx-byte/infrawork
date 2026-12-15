@@ -581,7 +581,8 @@ export const aditivos = ferramenta({
     'Aditivos do contrato: depois do 1º aditivo, a planilha de venda só muda por aditivo. acao: listar | criar ' +
     '(data, descrição) | editar | excluir (rascunho) | itens | salvar_item (tipo quantidade: receita_id + ' +
     'quantidade_nova; tipo novo: codigo, descricao, unidade, quantidade_nova, venda_unitaria e opcionalmente ' +
-    'alocacao do novo item a serviços) | excluir_item | aplicar (efetiva no orçamento; a planilha inicial fica ' +
+    'codigo_referencia (código do órgão, até 40 caracteres, que vai para o item da planilha) e alocacao do novo ' +
+    'item a serviços) | excluir_item | aplicar (efetiva no orçamento; a planilha inicial fica ' +
     'arquivada; supressão abaixo do executado é recusada).',
   entrada: {
     acao: z.enum([
@@ -606,6 +607,12 @@ export const aditivos = ferramenta({
     quantidade_antes: z.number().nullable().optional(),
     quantidade_nova: z.number().nullable().optional(),
     venda_unitaria: z.number().nullable().optional(),
+    codigo_referencia: z
+      .string()
+      .max(40)
+      .nullable()
+      .optional()
+      .describe('item novo: código do serviço na tabela do órgão (SICRO, SINAPI…)'),
     alocacao: z.record(z.string(), z.any()).nullable().optional(),
     ordem: z.number().int().optional(),
     confirmar: CONFIRMAR
@@ -659,6 +666,7 @@ export const aditivos = ferramenta({
           'quantidade_antes',
           'quantidade_nova',
           'venda_unitaria',
+          'codigo_referencia',
           'alocacao',
           'ordem'
         ])

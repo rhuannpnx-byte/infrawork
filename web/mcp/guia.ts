@@ -110,7 +110,8 @@ o vínculo e os lançamentos de lá).
 - **Código do órgão**: cada item da planilha tem o número do item (codigo, 01.02.03) e, opcional, o código do
   serviço na tabela do órgão (codigo_referencia: SICRO, SINAPI, tabela estadual; até 40 caracteres). Ele não muda
   valor, então pode ser editado (orcamento_itens.editar) mesmo com a planilha travada ou com aditivo. Na planilha
-  modelo é a coluna "Código do órgão"; em branco na importação, mantém o que já está gravado.
+  modelo é a coluna "Código do órgão"; em branco na importação, mantém o que já está gravado. O item novo do
+  aditivo também tem codigo_referencia (aditivos.salvar_item), que vai para o item da planilha ao aplicar.
 - **Copiar composição e trocar o código** (composicoes): copiar leva a composição vigente com os insumos para a
   mesma obra (com outro código), para outra obra ou para a biblioteca; no destino, o recurso com o mesmo código
   fica com o preço de lá e o que falta é criado com o preço da origem. Depois de copiada, a composição é
@@ -130,7 +131,9 @@ o vínculo e os lançamentos de lá).
   hora normal = salário ÷ horas normais; custo mensal = (salário + HE50 × hora × 1,5 + HE100 × hora × 2) × (1 +
   encargos%); valor por hora = custo mensal ÷ (horas normais + horas extras). Recurso por hora grava o valor por
   hora; por mês, o custo mensal. A conta fica guardada no preço (recurso_preco.memoria). As composições não
-  aplicam encargos: o preço da MO já deve trazê-los.
+  aplicam encargos: o preço da MO já deve trazê-los. A planilha de importação de recursos tem as colunas Salário,
+  Horas normais (padrão 220), Horas extras a 50% e a 100% e Encargos: a linha de MO com salário recebe o preço
+  calculado (substitui o Preço unitário) e a memória; em recursos.importar por JSON, mande salario na linha.
 - **Modo do plano**: não se escolhe. Plano em edição = programação; plano travado (linha de base) = controle, em
   que a produção lançada vira executado e término previsto (cronograma, acao "controle"). Se a obra for terminar
   depois do planejado, o indireto contínuo é projetado até o término previsto ("indireto a mais") e o mês a mês

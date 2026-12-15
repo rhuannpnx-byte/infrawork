@@ -4,6 +4,12 @@ import type { ParseResult, ParsedRow, TemplateCtx, TemplateSpec } from '../types
 import { resumoDe } from '../types'
 import { buildTemplateWorkbook } from '../template-builder'
 import { getSheet, normalizeTxt, parseSheet } from '../parse-sheet'
+import {
+  errosDaMemoria,
+  precoPeloSalario,
+  unidadeDoSalario,
+  type MemoriaSalario
+} from '@/features/orcamento/lib/salario'
 
 export const GRUPO_RECURSO_ENUM = {
   values: ['Mão de obra', 'Equipamento', 'Combustível', 'Material', 'Administrativo'],
@@ -41,7 +47,12 @@ export interface RecursoLinha {
   /** Equipamento: código do operador ou motorista (mão de obra) que vai junto na composição. */
   operador_codigo: string | null
   operador_quantidade: number | null
+  /** Mão de obra pelo salário: a conta que deu o preço (fica guardada com ele). */
+  memoria: MemoriaSalario | null
 }
+
+/** Horas normais do mês quando a coluna fica em branco. */
+export const HORAS_NORMAIS_PADRAO = 220
 
 export const RECURSOS_SPEC: TemplateSpec = {
   fileName: 'modelo-recursos.xlsx',
@@ -114,6 +125,51 @@ export const RECURSOS_SPEC: TemplateSpec = {
           width: 14,
           numFmt: '#,##0.00',
           help: 'Quantos operadores por equipamento (em branco, 1).'
+        },
+        {
+          key: 'salario',
+          header: 'Salário (R$/mês)',
+          tipo: 'number',
+          min: 0,
+          width: 16,
+          numFmt: '#,##0.00',
+          help: 'Só para Mão de obra, opcional: com o salário, o preço é calculado como em "Calcular pelo salário" (hora ou mês, conforme a unidade) e substitui o Preço unitário.'
+        },
+        {
+          key: 'horas_normais',
+          header: 'Horas normais por mês',
+          tipo: 'number',
+          min: 0,
+          width: 14,
+          numFmt: '#,##0.00',
+          help: `Horas normais pagas no mês (em branco, ${HORAS_NORMAIS_PADRAO}).`
+        },
+        {
+          key: 'he50',
+          header: 'Horas extras a 50% por mês',
+          tipo: 'number',
+          min: 0,
+          width: 14,
+          numFmt: '#,##0.00',
+          help: 'Horas extras pagas com 50% no mês (em branco, 0).'
+        },
+        {
+          key: 'he100',
+          header: 'Horas extras a 100% por mês',
+          tipo: 'number',
+          min: 0,
+          width: 14,
+          numFmt: '#,##0.00',
+          help: 'Horas extras pagas com 100% no mês (em branco, 0).'
+        },
+        {
+          key: 'encargos_perc',
+          header: 'Encargos (%)',
+          tipo: 'number',
+          min: 0,
+          width: 12,
+          numFmt: '#,##0.00',
+          help: 'Encargos sobre a remuneração, em % (ex.: 85). Obrigatório quando houver salário.'
         }
       ]
     }
@@ -128,6 +184,7 @@ export const RECURSOS_SPEC: TemplateSpec = {
       'Digite números nas colunas numéricas (não texto). "1.500" como texto é ambíguo.',
       'Recursos já existentes (mesmo código, ou mesmo grupo + nome) são atualizados; o preço informado passa a ser o vigente.',
       'Operador (código) só vale para Equipamento e precisa ser o código de uma Mão de obra da obra ou do mesmo arquivo.',
+      'Mão de obra pelo salário: preencha Salário e Encargos (e, se houver, as horas normais e as extras). O preço é calculado por hora ou por mês, conforme a unidade, e a conta fica guardada no histórico de preços.',
       'Reimportar o mesmo arquivo não cria duplicados.'
     ]
   },
@@ -159,6 +216,18 @@ export const RECURSOS_SPEC: TemplateSpec = {
           observacao: 'Locação com operador excluído',
           operador_codigo: 'MO-002',
           operador_quantidade: 1
+        },
+        {
+          grupo: 'Mão de obra',
+          codigo: 'MO-003',
+          nome: 'Pedreiro',
+          unidade: 'h',
+          observacao: 'Preço calculado pelo salário',
+          salario: 2800,
+          horas_normais: 220,
+          he50: 20,
+          he100: 8,
+          encargos_perc: 85
         },
         {
           grupo: 'Equipamento',
@@ -204,10 +273,64 @@ export function parseRecursos(
       preco: (d.preco as number | null) ?? null,
       observacao: (d.observacao as string | null) ?? null,
       operador_codigo: (d.operador_codigo as string | null) ?? null,
-      operador_quantidade: (d.operador_quantidade as number | null) ?? null
+      operador_quantidade: (d.operador_quantidade as number | null) ?? null,
+      memoria: null
     }
     const erros = [...pr.erros]
     const avisos = [...pr.avisos]
+    const erro = (code: string, msg: string): void => {
+      erros.push({ sheet: spec.name, row: pr.row, code, msg, nivel: 'erro' })
+    }
+
+    // mão de obra pelo salário: a mesma conta da tela; o preço calculado substitui o digitado
+    const bruto = pr.data as Record<string, unknown>
+    const num = (k: string): number | undefined =>
+      bruto[k] == null ? undefined : (bruto[k] as number)
+    const salarioCampos = ['salario', 'horas_normais', 'he50', 'he100', 'encargos_perc']
+    if (salarioCampos.some((k) => bruto[k] != null)) {
+      if (data.grupo !== 'MO') {
+        erro('SALARIO_SO_MO', 'Salário e encargos só valem para Mão de obra.')
+      } else if (!unidadeDoSalario(data.unidade)) {
+        erro('SALARIO_UNIDADE', 'Com o salário, a unidade precisa ser hora (h) ou mês.')
+      } else {
+        const m = {
+          salario: num('salario'),
+          horas_normais: num('horas_normais') ?? HORAS_NORMAIS_PADRAO,
+          he50: num('he50') ?? 0,
+          he100: num('he100') ?? 0,
+          encargos_perc: num('encargos_perc')
+        }
+        const e = errosDaMemoria(m)
+        for (const msg of Object.values(e)) erro('SALARIO_INVALIDO', msg)
+        if (Object.keys(e).length === 0) {
+          const memoria: MemoriaSalario = {
+            tipo: 'salario',
+            ...(m as Omit<MemoriaSalario, 'tipo'>)
+          }
+          const preco = precoPeloSalario(memoria, data.unidade)!
+          if (data.preco != null && Math.abs(data.preco - preco) >= 0.00005) {
+            avisos.push({
+              sheet: spec.name,
+              row: pr.row,
+              code: 'PRECO_PELO_SALARIO',
+              msg: 'O preço unitário foi trocado pelo calculado pelo salário.',
+              nivel: 'aviso'
+            })
+          }
+          if (bruto.horas_normais == null) {
+            avisos.push({
+              sheet: spec.name,
+              row: pr.row,
+              code: 'HORAS_NORMAIS_PADRAO',
+              msg: `Horas normais em branco: ${HORAS_NORMAIS_PADRAO} por mês.`,
+              nivel: 'aviso'
+            })
+          }
+          data.preco = preco
+          data.memoria = memoria
+        }
+      }
+    }
     const chave = data.codigo
       ? `c:${normalizeTxt(data.codigo)}`
       : `n:${data.grupo}|${normalizeTxt(data.nome)}`
@@ -267,4 +390,34 @@ export function parseRecursos(
 
 export function recursosToPayload(rows: ParsedRow<RecursoLinha>[]): Record<string, unknown>[] {
   return rows.map((r) => ({ ...r.data }))
+}
+
+/**
+ * Linha em JSON (MCP) com `salario: {salario, horas_normais?, he50?, he100?, encargos_perc}`: calcula o preço pela
+ * mesma conta da tela e põe a memória. Linha sem salário volta como veio.
+ */
+export function linhaRecursoComSalario(l: Record<string, unknown>): Record<string, unknown> {
+  const s = l.salario
+  if (s == null) return l
+  if (typeof s !== 'object') throw new Error(`linha ${l.row ?? '?'}: salario deve ser um objeto`)
+  const grupo = String(l.grupo ?? '').toUpperCase()
+  if (grupo !== 'MO')
+    throw new Error(`linha ${l.row ?? '?'}: salário só vale para Mão de obra (grupo MO)`)
+  const unidade = String(l.unidade ?? '')
+  if (!unidadeDoSalario(unidade))
+    throw new Error(`linha ${l.row ?? '?'}: com o salário, a unidade precisa ser hora (h) ou mês`)
+  const v = s as Record<string, number | undefined>
+  const m = {
+    salario: v.salario,
+    horas_normais: v.horas_normais ?? HORAS_NORMAIS_PADRAO,
+    he50: v.he50 ?? 0,
+    he100: v.he100 ?? 0,
+    encargos_perc: v.encargos_perc
+  }
+  const e = Object.values(errosDaMemoria(m))
+  if (e.length > 0) throw new Error(`linha ${l.row ?? '?'}: ${e.join(' ')}`)
+  const memoria: MemoriaSalario = { tipo: 'salario', ...(m as Omit<MemoriaSalario, 'tipo'>) }
+  const resto = { ...l }
+  delete resto.salario
+  return { ...resto, preco: precoPeloSalario(memoria, unidade), memoria }
 }
