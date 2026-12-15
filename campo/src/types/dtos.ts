@@ -335,7 +335,7 @@ export interface FotoMetaDto {
   obs: string | null
   /** foto da correção de um item de demanda (migração 0082); só vai nessas fotos */
   demanda_item_id?: string
-  papel?: 'correcao'
+  papel?: 'correcao' | 'jornada'
   /** foto de um trecho programado (migração 0114); só vai nessas fotos */
   programacao_item_id?: string
   /**

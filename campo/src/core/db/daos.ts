@@ -435,6 +435,8 @@ export interface OutboxCounts {
   recusadosParteDiariaSiga: number
   recusadosDemandas: number
   recusadosTrechos: number
+  jornadas: number
+  recusadosJornadas: number
   total: number
 }
 
@@ -442,7 +444,7 @@ export interface OutboxCounts {
 export function useOutboxCounts(): OutboxCounts | undefined {
   return useLiveQuery(async () => {
     const fila = ['PENDING', 'SYNCING', 'FAILED']
-    const [p, f, fo, c, pd, d, t, rp, rf, rc, rpd, rd, rt] = await Promise.all([
+    const [p, f, fo, c, pd, d, t, rp, rf, rc, rpd, rd, rt, j, rj] = await Promise.all([
       db.out_producao.where('syncStatus').anyOf(fila).count(),
       db.out_ficha.where('syncStatus').anyOf(fila).count(),
       db.out_foto.where('syncStatus').anyOf(fila).count(),
@@ -456,6 +458,8 @@ export function useOutboxCounts(): OutboxCounts | undefined {
       db.out_parte_diaria_siga.where('syncStatus').equals('REJEITADA').count(),
       db.out_demanda.where('syncStatus').equals('REJEITADA').count(),
       db.out_programacao.where('syncStatus').equals('REJEITADA').count(),
+      db.out_jornada.where('syncStatus').anyOf(fila).count(),
+      db.out_jornada.where('syncStatus').equals('REJEITADA').count(),
     ])
     return {
       producao: p,
@@ -465,26 +469,29 @@ export function useOutboxCounts(): OutboxCounts | undefined {
       parteDiariaSiga: pd,
       demandas: d,
       trechos: t,
-      recusados: rp + rf + rc + rpd + rd + rt,
+      recusados: rp + rf + rc + rpd + rd + rt + rj,
       recusadosProducao: rp,
       recusadosFichas: rf,
       recusadosCarreteiroSiga: rc,
       recusadosParteDiariaSiga: rpd,
       recusadosDemandas: rd,
       recusadosTrechos: rt,
-      total: p + f + fo + c + pd + d + t,
+      jornadas: j,
+      recusadosJornadas: rj,
+      total: p + f + fo + c + pd + d + t + j,
     }
   }, [])
 }
 
 export async function contarNaoEnviados(): Promise<number> {
-  const [p, f, fo, c, pd, d] = await Promise.all([
+  const [p, f, fo, c, pd, d, j] = await Promise.all([
     db.out_producao.where('syncStatus').notEqual('SYNCED').count(),
     db.out_ficha.where('syncStatus').notEqual('SYNCED').count(),
     db.out_foto.where('syncStatus').notEqual('SYNCED').count(),
     db.out_carreteiro_siga.where('syncStatus').notEqual('SYNCED').count(),
     db.out_parte_diaria_siga.where('syncStatus').notEqual('SYNCED').count(),
     db.out_demanda.where('syncStatus').notEqual('SYNCED').count(),
+    db.out_jornada.where('syncStatus').notEqual('SYNCED').count(),
   ])
-  return p + f + fo + c + pd + d
+  return p + f + fo + c + pd + d + j
 }

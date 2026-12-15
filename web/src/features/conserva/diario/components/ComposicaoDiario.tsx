@@ -150,7 +150,11 @@ export function ComposicaoDiario({
                     {lista.map((e) => (
                       <option key={e.equipe_id} value={e.equipe_id}>
                         {e.nome}
-                        {e.sugerida ? ' · trabalhou no dia' : ''}
+                        {e.jornada
+                          ? ` · abriu a jornada às ${e.jornada.hora}`
+                          : e.sugerida
+                            ? ' · trabalhou no dia'
+                            : ''}
                       </option>
                     ))}
                   </optgroup>
@@ -222,6 +226,11 @@ function BlocoDoGrupo({
           <h4 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text">
             {g.titulo}
             {equipe?.sugerida ? <Badge variant="accent">trabalhou no dia</Badge> : null}
+            {equipe?.jornada ? (
+              <Badge variant="success">abriu a jornada às {equipe.jornada.hora}</Badge>
+            ) : equipe?.sem_jornada && equipe.sugerida ? (
+              <Badge variant="warn">sem abertura de jornada: efetivo padrão</Badge>
+            ) : null}
           </h4>
           {meta ? <p className="text-xs text-text-muted">{meta}</p> : null}
         </div>
@@ -258,16 +267,31 @@ function BlocoDoGrupo({
                 </Button>
               </>
             ) : g.tipo === 'equipe' && g.equipe_id ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  const f = tirarEquipe(form, g.equipe_id!)
-                  aoMudar({ efetivo: f.efetivo, equipamentos: f.equipamentos })
-                }}
-              >
-                <X size={12} /> Tirar a equipe
-              </Button>
+              <>
+                {equipe?.jornada ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title="Troca as linhas da equipe pelo efetivo que ela lançou na abertura de jornada"
+                    onClick={() => {
+                      const f = adicionarEquipe(tirarEquipe(form, g.equipe_id!), equipe)
+                      aoMudar({ efetivo: f.efetivo, equipamentos: f.equipamentos })
+                    }}
+                  >
+                    <RotateCcw size={12} /> Usar o efetivo da jornada
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    const f = tirarEquipe(form, g.equipe_id!)
+                    aoMudar({ efetivo: f.efetivo, equipamentos: f.equipamentos })
+                  }}
+                >
+                  <X size={12} /> Tirar a equipe
+                </Button>
+              </>
             ) : null}
           </div>
         ) : null}

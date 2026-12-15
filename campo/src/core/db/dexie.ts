@@ -5,6 +5,7 @@ import type {
   CatDemandas,
   CatEixo,
   CatEstoque,
+  CatJornada,
   CatObra,
   CatPainel,
   CatProgramacao,
@@ -15,6 +16,7 @@ import type {
   OutDemanda,
   OutFicha,
   OutFoto,
+  OutJornada,
   OutParteDiariaSiga,
   OutPosicao,
   OutProducao,
@@ -52,6 +54,8 @@ class CampoDatabase extends Dexie {
   cat_estoque!: EntityTable<CatEstoque, 'obraId'>
   out_programacao!: EntityTable<OutProgramacao, 'id'>
   out_posicao!: EntityTable<OutPosicao, 'id'>
+  cat_jornada!: EntityTable<CatJornada, 'obraId'>
+  out_jornada!: EntityTable<OutJornada, 'id'>
 
   constructor() {
     super('infrawork_campo')
@@ -132,6 +136,14 @@ class CampoDatabase extends Dexie {
     // pela hora. Tabela nova: as outras filas não são tocadas.
     this.version(13).stores({
       out_posicao: '&id, [userId+em], em',
+    })
+    // v14 — a abertura de jornada das equipes (migração 0122 do web): o padrão e a situação do dia por obra
+    // (`cat_jornada`), a fila das jornadas (`out_jornada`) e o índice da selfie na fila de fotos. Só acrescenta.
+    this.version(14).stores({
+      out_foto:
+        '&id, syncStatus, obraId, capturedAt, producaoId, demandaItemId, programacaoItemId, jornadaId',
+      cat_jornada: '&obraId',
+      out_jornada: '&id, syncStatus, obraId, [equipeId+data]',
     })
   }
 }

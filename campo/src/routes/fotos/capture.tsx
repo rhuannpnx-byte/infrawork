@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Loader2,
   RotateCcw,
+  SwitchCamera,
   Upload,
   X,
 } from 'lucide-react'
@@ -14,8 +15,9 @@ import { Button } from '@/core/ui/Button'
 import { useIsAuthenticated, useSession } from '@/core/auth/SessionStore'
 import {
   captureFrameFromVideo,
-  openRearCamera,
+  openCamera,
   type CameraStream,
+  type LadoDaCamera,
 } from '@/core/camera/cameraStream'
 import { cameraProvider } from '@/core/camera'
 import {
@@ -95,6 +97,11 @@ export interface ContextoFoto {
   /** o trecho programado da foto e a linha dele na marca d'água ("Programação 07/12 a 13/12") */
   programacao?: { itemId: string; linha: string } | null
   /**
+   * a selfie da abertura de jornada: o id da jornada e a linha dela na marca d'água ("Abertura de jornada · Roçada
+   * 02"). A câmera abre na da frente, com o botão de virar; a foto vai com o papel `jornada`, na pasta `jornada/`
+   */
+  jornada?: { id: string; linha: string } | null
+  /**
    * A foto de uma tarefa: o serviço, a equipe e o local são os da tarefa, então a conferência não pergunta nada —
    * mostra a foto com a marca d'água e só "Refazer" ou "Usar foto".
    */
@@ -134,6 +141,8 @@ export function FotosCaptureRoute() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [stream, setStream] = useState<CameraStream | null>(null)
   const streamRef = useRef<CameraStream | null>(null)
+  // a selfie da jornada abre na câmera da frente; as outras fotos, na de trás (sem o botão de virar)
+  const [lado, setLado] = useState<LadoDaCamera>(contexto?.jornada ? 'user' : 'environment')
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [shooting, setShooting] = useState(false)
 
@@ -170,7 +179,7 @@ export function FotosCaptureRoute() {
       else wakeLock = w
     })
 
-    openRearCamera()
+    openCamera(lado)
       .then((s) => {
         if (cancelled) {
           s.stop()
@@ -192,7 +201,7 @@ export function FotosCaptureRoute() {
       streamRef.current?.stop()
       streamRef.current = null
     }
-  }, [authed, mode, isNativeCamera])
+  }, [authed, mode, isNativeCamera, lado])
 
   useEffect(() => {
     if (mode !== 'live') return
@@ -366,7 +375,10 @@ export function FotosCaptureRoute() {
               autoPlay
               playsInline
               muted
-              className="h-full w-full object-contain"
+              // a câmera da frente aparece como espelho (a foto sai do jeito certo)
+              className={cn('h-full w-full object-contain', lado === 'user' && '-scale-x-100')}
+              data-testid="camera-ao-vivo"
+              data-lado={lado}
             />
           )}
         </div>
@@ -395,7 +407,22 @@ export function FotosCaptureRoute() {
               <span className="absolute inset-2 rounded-full bg-white" />
             </button>
 
-            <div className="h-12 w-12" />
+            {contexto?.jornada ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setStream(null)
+                  setLado((l) => (l === 'user' ? 'environment' : 'user'))
+                }}
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                aria-label={lado === 'user' ? 'Usar a câmera de trás' : 'Usar a câmera da frente'}
+                data-testid="virar-camera"
+              >
+                <SwitchCamera className="h-5 w-5" />
+              </button>
+            ) : (
+              <div className="h-12 w-12" />
+            )}
           </div>
         </div>
 
@@ -511,7 +538,8 @@ function FormMode({
   const renderSeqRef = useRef(0)
 
   // a linha da tarefa na marca d'água: o item de demanda (foto da correção) ou o trecho programado
-  const linhaDemanda = contexto?.demanda?.linha ?? contexto?.programacao?.linha ?? null
+  const linhaDemanda =
+    contexto?.demanda?.linha ?? contexto?.programacao?.linha ?? contexto?.jornada?.linha ?? null
 
   // Local e estaca da foto (migração 0098): o seletor do local, a estaca digitada e "Usar a posição da foto", como no
   // lançamento da conserva. A foto de um lançamento começa no local dele, com a estaca pela posição do celular no
@@ -619,6 +647,7 @@ function FormMode({
         demandaItemId: contexto?.demanda?.itemId ?? null,
         demandaRotulo: contexto?.demanda ? linhaDemanda : null,
         programacaoItemId: contexto?.programacao?.itemId ?? null,
+        jornadaId: contexto?.jornada?.id ?? null,
         servicoId,
         servicoNome,
         encarregadoId,

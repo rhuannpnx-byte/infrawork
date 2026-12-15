@@ -13,6 +13,7 @@ import type {
 } from '@/types/dtos'
 import type { CampoDemandasDto, DemandaRegistroDto } from '@/types/demandas'
 import type { CampoProgramacaoDto, ProgramacaoRegistroDto } from '@/types/programacao'
+import type { CampoJornadaDto, JornadaBatchResponse, JornadaRegistroDto } from '@/types/jornada'
 import type { AtivoEstoqueDto, ConsumoDto } from '@/types/estoque'
 import { lerAtivoEstoque, lerConsumo } from '@/features/estoque/lib'
 import type {
@@ -296,6 +297,9 @@ export const catalogEndpoints = {
   /** Se a obra registra a posição do aparelho desta conta, e com que intervalo e distância (migração 0115). */
   posicaoConfig: (obraId: string) =>
     rpc<PosicaoConfigDto>('campo_posicao_config', { _obra_id: obraId }, PRAZO_LEITURA),
+  /** A abertura de jornada (migração 0122): as equipes da conta, o padrão de cada uma e a jornada de hoje. */
+  jornada: (obraId: string) =>
+    rpc<CampoJornadaDto>('campo_jornada', { _obra_id: obraId }, PRAZO_LEITURA),
 }
 
 export const syncEndpoints = {
@@ -335,6 +339,10 @@ export const syncEndpoints = {
   /** O "concluir" dos trechos programados (idempotente pelo app_uuid; a produção e as fotos do trecho vão antes). */
   trechosConcluidos: (registros: ProgramacaoRegistroDto[]) =>
     rpc<ProducaoBatchResponse>('campo_sync_programacao', { _registros: registros }, PRAZO_ENVIO),
+
+  /** As jornadas abertas ou corrigidas (uma por equipe e dia; lote de até 50; a recusa de uma não segura as outras). */
+  jornadas: (registros: JornadaRegistroDto[]) =>
+    rpc<JornadaBatchResponse>('campo_sync_jornada', { _jornadas: registros }, PRAZO_ENVIO),
 
   /** As posições do aparelho (idempotente pelo app_uuid; lote de até 500). */
   posicoes: (registros: PosicaoRegistroDto[]) =>

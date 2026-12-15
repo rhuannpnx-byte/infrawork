@@ -465,6 +465,17 @@ export const MODULES: ModuleConfig[] = [
             modalidade: ['conserva']
           },
           {
+            // quem abriu a jornada no app em cada dia: a selfie da equipe e o efetivo lançado (o que vai ao diário);
+            // só com a abertura de jornada ligada para a empresa
+            icon: 'user-check',
+            label: 'Jornada das equipes',
+            route: '/acompanhamento/conserva/jornadas',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'jornada_equipes',
+            modalidade: ['conserva']
+          },
+          {
             icon: 'tractor',
             label: 'Lançamentos',
             route: '/acompanhamento/conserva',

@@ -11438,6 +11438,39 @@ const med = { obra: obraMed.id }
       await fn('revoke-obra-permissao', { obra_id: obraId, user_id: apt.id })
       await q('equipe', (t) => t.update({ user_id: null }).eq('id', rm.id).select('id'))
     }
+    // 0122: a abertura de jornada (scripts/conserva/jornada-banco.mjs). Só com a capacidade da empresa e na obra de
+    // conserva; a conta da equipe abre a dela e a do encarregado as das equipes dele; corrigir no dia não duplica; a
+    // selfie entra como foto 'jornada'; o escritório lê por jornadas_do_dia; o diário usa o efetivo lançado
+    {
+      const { provarJornada } = await import('./conserva/jornada-banco.mjs')
+      await provarJornada({
+        c: { apt: u.apt.c, admA: u.admA.c, cli: u.cli.c, admB: u.admB.c },
+        anonimo: novoCliente,
+        ids: { obra: OM, obraComum: obraId, empresa: empresa.id, apt: apt.id, rm, cq },
+        admin: {
+          capacidade: async (valor) => {
+            await q('empresa_capacidade', (t) =>
+              t.upsert({ empresa_id: empresa.id, chave: 'jornada_equipes', valor }).select()
+            )
+          },
+          equipeDaConta: async (equipe, user) => {
+            await q('equipe', (t) => t.update({ user_id: user }).eq('id', equipe).select('id'))
+          },
+          encarregadoDaConta: async (enc, user) => {
+            await q('encarregado', (t) => t.update({ user_id: user }).eq('id', enc).select('id'))
+          },
+          acesso: async (obra, user, dar) => {
+            await fn(dar ? 'grant-obra-permissao' : 'revoke-obra-permissao', { obra_id: obra, user_id: user })
+          },
+          // a jornada só sai pelo banco (a tabela é fechada para gravação); com a capacidade desligada ela não pesa
+          // em mais nada da obra de teste
+          limpar: async (_obra, foto) => {
+            await sb.from('acompanhamento_foto').delete().eq('app_uuid', foto)
+          }
+        },
+        check
+      })
+    }
     await fn('revoke-obra-permissao', { obra_id: OM, user_id: apt.id })
     const internas = await Promise.all(
       ['fn_login_equipes', 'fn_login_garante_acesso'].map((f) =>

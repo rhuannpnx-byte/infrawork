@@ -282,7 +282,8 @@ export const rotuloDiarioPeriodo = (p: string): string => ROTULO_DIARIO_PERIODO[
 /** Papel da foto no diário (`vw_obra_diario_foto.papel`). */
 export const ROTULO_DIARIO_FOTO_PAPEL: Record<string, string> = {
   producao: 'Foto da obra',
-  correcao: 'Correção de demanda'
+  correcao: 'Correção de demanda',
+  jornada: 'Abertura de jornada'
 }
 export const rotuloDiarioFotoPapel = (p: string): string => ROTULO_DIARIO_FOTO_PAPEL[p] ?? p
 

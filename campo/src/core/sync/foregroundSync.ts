@@ -6,6 +6,7 @@ import { pushCarreteiroSigaOutbox } from './carreteiroSigaSync'
 import { pushParteDiariaSigaOutbox } from './parteDiariaSigaSync'
 import { pushDemandaOutbox } from './demandaSync'
 import { pushTrechoConcluidoOutbox } from './trechoConcluidoSync'
+import { pushJornadaOutbox, sincronizarJornada, sincronizarJornadaDaObraAtual } from './jornadaSync'
 import { sincronizarDemandas, sincronizarDemandasDaObraAtual } from './demandaListaSync'
 import { sincronizarProgramacao, sincronizarProgramacaoDaObraAtual } from './programacaoSync'
 import { refreshAllCatalogs } from './catalogSync'
@@ -38,6 +39,8 @@ const COOLDOWN_MS = 20_000
 const DEMANDAS_MS = 3 * 60_000
 /** a programação semanal da obra atual também (o executado anda com os lançamentos de todos os aparelhos) */
 const PROGRAMACAO_MS = 3 * 60_000
+/** e a abertura de jornada (o encarregado vê as equipes que já abriram em outros aparelhos) */
+const JORNADA_MS = 3 * 60_000
 const LAST_SYNC_KEY = 'campo.lastSyncAt'
 
 let lastRunAt = 0
@@ -110,8 +113,9 @@ export async function enviarFilas() {
     pushCarreteiroSigaOutbox(),
     pushParteDiariaSigaOutbox(),
   ])
-  // os atendimentos de demanda e os trechos concluídos vão por último: esperam a produção e as fotos deles
-  const [demandas, trechos] = await Promise.all([
+  // os atendimentos de demanda e os trechos concluídos vão por último: esperam a produção e as fotos deles. A
+  // abertura de jornada vai junto (a selfie dela acabou de subir com as fotos)
+  const [demandas, trechos, jornadas] = await Promise.all([
     pushDemandaOutbox().catch((e) => {
       console.warn('[fgSync] demandas falharam:', e)
       return null
@@ -120,13 +124,17 @@ export async function enviarFilas() {
       console.warn('[fgSync] trechos concluídos falharam:', e)
       return null
     }),
+    pushJornadaOutbox().catch((e) => {
+      console.warn('[fgSync] jornadas falharam:', e)
+      return null
+    }),
   ])
-  return { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos }
+  return { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos, jornadas }
 }
 
 async function doSync(reason: string): Promise<void> {
   console.info('[fgSync] ciclo:', reason)
-  const { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos } = await enviarFilas()
+  const { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos, jornadas } = await enviarFilas()
   const nFichas = fichas.status === 'fulfilled' ? fichas.value.accepted : 0
   const nFotos = fotos.status === 'fulfilled' ? fotos.value.accepted : 0
   // Carreteiro do SIGA: a ficha de obra em simulação foi conferida, mas não gravada lá; o aviso diz qual é qual
@@ -151,6 +159,7 @@ async function doSync(reason: string): Promise<void> {
       ? contar(demandas.accepted, 'atendimento de demanda', 'atendimentos de demanda')
       : null,
     trechos?.accepted ? contar(trechos.accepted, 'trecho concluído', 'trechos concluídos') : null,
+    jornadas?.accepted ? contar(jornadas.accepted, 'abertura de jornada', 'aberturas de jornada') : null,
   ].filter((x): x is string => x != null)
   if (aceitos.length) dispatchToast('ok', `Enviado: ${listar(aceitos)}.`)
   const recusados =
@@ -159,7 +168,8 @@ async function doSync(reason: string): Promise<void> {
     (carr?.rejected ?? 0) +
     (pd?.rejected ?? 0) +
     (demandas?.rejected ?? 0) +
-    (trechos?.rejected ?? 0)
+    (trechos?.rejected ?? 0) +
+    (jornadas?.rejected ?? 0)
   if (recusados > 0)
     dispatchToast(
       'bad',
@@ -181,6 +191,12 @@ async function doSync(reason: string): Promise<void> {
     )
   void sincronizarProgramacaoDaObraAtual(forcar ? 0 : PROGRAMACAO_MS).catch((e) =>
     console.warn('[fgSync] programação falhou:', e),
+  )
+  // a abertura de jornada: a das obras com jornada aceita agora e a da obra atual a cada poucos minutos
+  for (const obraId of jornadas?.obras ?? [])
+    void sincronizarJornada(obraId).catch((e) => console.warn('[fgSync] jornada da obra:', e))
+  void sincronizarJornadaDaObraAtual(forcar ? 0 : JORNADA_MS).catch((e) =>
+    console.warn('[fgSync] jornada falhou:', e),
   )
   // os catálogos dizem quais módulos do SIGA cada obra tem: os pacotes vêm depois deles (e só os que venceram)
   void refreshAllCatalogs({ seMaisAntigoQueMs: forcar ? 0 : 10 * 60_000 })

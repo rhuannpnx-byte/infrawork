@@ -1724,6 +1724,7 @@ try {
     let trator = null
     let sbGod = null
     let ligouCapacidade = false
+    let ligouJornada = false
     try {
       const capAntes = await chamar('consultar', {
         tabela: 'empresa_capacidade',
@@ -1888,6 +1889,52 @@ try {
             equipamentos[0].equipe?.nome === 'Roçada 1',
           JSON.stringify(equipamentos[0])
         )
+
+        // abertura de jornada (0122): só com a capacidade jornada_equipes; a IA só lê (a equipe abre no app)
+        const jornadaAntes = await chamar('consultar', {
+          tabela: 'empresa_capacidade',
+          filtros: [
+            { coluna: 'empresa_id', op: 'eq', valor: EMP },
+            { coluna: 'chave', op: 'eq', valor: 'jornada_equipes' }
+          ]
+        })
+        const jaTemJornada = jornadaAntes.linhas.some((l) => l.valor === true)
+        if (!jaTemJornada) {
+          const semJornada = await tentar('conserva', { acao: 'jornadas', obra_id: OC })
+          check(
+            'conserva: jornadas sem a capacidade da empresa é recusada com o motivo',
+            semJornada.erro && /abertura de jornada/.test(semJornada.texto),
+            semJornada.texto.slice(0, 90)
+          )
+          if (sbGod) {
+            const { error } = await sbGod
+              .from('empresa_capacidade')
+              .upsert({ empresa_id: EMP, chave: 'jornada_equipes', valor: true })
+            ligouJornada = !error
+          }
+        }
+        if (jaTemJornada || ligouJornada) {
+          const hojeJ = await chamar('conserva', { acao: 'jornadas', obra_id: OC })
+          const r1 = hojeJ.equipes.find((e) => e.nome === 'Roçada 1')
+          const antigo = await chamar('conserva', {
+            acao: 'jornadas',
+            obra_id: OC,
+            dia: '2026-01-05'
+          })
+          check(
+            'conserva: jornadas lista as equipes ativas com a situação e o efetivo padrão; ninguém abriu (só a equipe abre, pelo app)',
+            /^\d{4}-\d{2}-\d{2}$/.test(hojeJ.dia) &&
+              !!r1 &&
+              r1.jornada === null &&
+              ['nao_abriu', 'trabalhou_sem_abrir'].includes(r1.situacao) &&
+              r1.faltas.length === 0 &&
+              hojeJ.resumo.abertas === 0 &&
+              hojeJ.resumo.equipes === hojeJ.equipes.length &&
+              antigo.dia === '2026-01-05' &&
+              antigo.equipes.some((e) => e.nome === 'Roçada 1' && e.situacao === 'nao_abriu'),
+            JSON.stringify({ r1, resumo: hojeJ.resumo }).slice(0, 220)
+          )
+        }
 
         // contrato, serviços com a forma de medir e frentes
         const contrato = await chamar('conserva', {
@@ -2560,6 +2607,12 @@ try {
       await chamar('obras', { acao: 'excluir', obra_id: OC, confirmar: true })
       if (trator) await tentar('frota', { acao: 'excluir', id: trator.id, confirmar: true })
       // sem signOut: sair derrubaria todas as sessões do usuário, inclusive a do servidor MCP deste roteiro
+      if (ligouJornada)
+        await sbGod
+          .from('empresa_capacidade')
+          .delete()
+          .eq('empresa_id', EMP)
+          .eq('chave', 'jornada_equipes')
       if (ligouCapacidade)
         await sbGod
           .from('empresa_capacidade')

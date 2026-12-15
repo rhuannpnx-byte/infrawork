@@ -36,6 +36,11 @@ vi.mock('./demandaSync', () => ({
 vi.mock('./trechoConcluidoSync', () => ({
   pushTrechoConcluidoOutbox: fila('trechos', { accepted: 1, rejected: 0, obras: ['o1'] }),
 }))
+vi.mock('./jornadaSync', () => ({
+  pushJornadaOutbox: fila('jornadas', { accepted: 1, rejected: 0, obras: ['o1'] }),
+  sincronizarJornada: vi.fn(),
+  sincronizarJornadaDaObraAtual: vi.fn(),
+}))
 vi.mock('./demandaListaSync', () => ({
   sincronizarDemandas: vi.fn(),
   sincronizarDemandasDaObraAtual: vi.fn(),
@@ -53,7 +58,7 @@ vi.mock('@/core/auth/SessionStore', () => ({ sessionStore: {} }))
 import { enviarFilas } from './foregroundSync'
 
 describe('ciclo de envio', () => {
-  it('produção → fotos (com fichas e SIGA) → demandas e trechos concluídos', async () => {
+  it('produção → fotos (com fichas e SIGA) → demandas, trechos concluídos e aberturas de jornada', async () => {
     const ciclo = enviarFilas()
     // deixa a produção terminar e as outras começarem
     for (let i = 0; i < 10; i++) await Promise.resolve()
@@ -69,8 +74,11 @@ describe('ciclo de envio', () => {
     expect(e.indexOf('fichas:fim')).toBeLessThan(e.indexOf('demandas:início'))
     expect(e.indexOf('fotos:fim')).toBeLessThan(e.indexOf('trechos:início'))
     expect(e.indexOf('produção:fim')).toBeLessThan(e.indexOf('trechos:início'))
-    expect(e.slice(-2).sort()).toEqual(['demandas:fim', 'trechos:fim'])
+    // a jornada vai com as últimas: a selfie dela sobe antes, com as fotos
+    expect(e.indexOf('fotos:fim')).toBeLessThan(e.indexOf('jornadas:início'))
+    expect(e.slice(-3).sort()).toEqual(['demandas:fim', 'jornadas:fim', 'trechos:fim'])
     expect(r.demandas).toMatchObject({ accepted: 2, obras: ['o1'] })
     expect(r.trechos).toMatchObject({ accepted: 1, obras: ['o1'] })
+    expect(r.jornadas).toMatchObject({ accepted: 1, obras: ['o1'] })
   })
 })

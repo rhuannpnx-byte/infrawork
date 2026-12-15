@@ -16,6 +16,13 @@ import {
 } from '@/lib/xlsx/conserva/dados'
 import { gerarPlanilhaConserva } from '@/lib/xlsx/conserva/exportar'
 import {
+  comparar,
+  faltas as faltasDaEquipe,
+  lerJornadas,
+  resumoDoDia,
+  situacao as situacaoDaEquipe
+} from '@/features/conserva/jornada/calculo'
+import {
   completarServicos,
   lerPlanilhaConserva,
   montarImportacao,
@@ -185,7 +192,11 @@ export const conserva = ferramenta({
     'executado pela união das faixas lançadas, a área da memória coberta, o % coberto, a última execução, os ' +
     'lançamentos e a quantidade por unidade — reincidência dos remendos; faixas: com_lancamento (padrão), todas ou ' +
     'nenhuma; ordem km ou lancamentos; limite_faixas). frente_salvar aceita ' +
-    'meta_diaria por lado ({"LD":960,"CC":5694,"LE":1248}, na unidade da forma de medir).',
+    'meta_diaria por lado ({"LD":960,"CC":5694,"LE":1248}, na unidade da forma de medir). ' +
+    'Abertura de jornada (empresa com a capacidade jornada_equipes): jornadas (dia, padrão hoje: cada equipe ativa ' +
+    'com a situação — completa, com_faltas, trabalhou_sem_abrir, nao_abriu —, a hora, quem abriu, o local, o ' +
+    'efetivo padrão × lançado e as faltas, com o resumo do dia). Só leitura: a equipe abre a jornada no app, com a ' +
+    'selfie; o efetivo de quem abriu é o que o diário usa.',
   entrada: {
     acao: z.enum([
       'contratos',
@@ -204,7 +215,8 @@ export const conserva = ferramenta({
       'planilha_importar',
       'memoria',
       'memoria_salvar',
-      'mapa'
+      'mapa',
+      'jornadas'
     ]),
     obra_id: OBRA,
     id: z
@@ -274,6 +286,7 @@ export const conserva = ferramenta({
       .optional()
       .describe('mapa: em ordem de km (padrão) ou das faixas com mais lançamentos (reincidência)'),
     limite_faixas: z.number().int().min(1).max(5000).optional().describe('mapa: padrão 300'),
+    dia: DATA.optional().describe('jornadas: o dia (padrão hoje, no fuso de Brasília)'),
     ...ARQUIVO,
     mapeamento: z
       .object({
@@ -320,7 +333,8 @@ export const conserva = ferramenta({
       'conserva_servico_salvar',
       'producao_salvar',
       'trecho_memoria_salvar',
-      'conserva_mapa'
+      'conserva_mapa',
+      'jornadas_do_dia'
     ]
   },
   async executar(a) {
@@ -720,6 +734,42 @@ export const conserva = ferramenta({
           faixas_no_mapa: m.faixas.length,
           faixas_devolvidas: Math.min(faixas.length, limite),
           faixas_modo: modo
+        }
+      }
+
+      // ── abertura de jornada ──
+      case 'jornadas': {
+        const dia =
+          a.dia ??
+          new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())
+        const j = lerJornadas(
+          await rpc<unknown>('jornadas_do_dia', { _obra_id: a.obra_id, _data: dia })
+        )
+        return {
+          dia,
+          resumo: resumoDoDia(j.equipes),
+          equipes: j.equipes.map((e) => ({
+            equipe_id: e.equipe_id,
+            nome: e.nome,
+            tipo: e.tipo,
+            encarregado: e.encarregado,
+            situacao: situacaoDaEquipe(e),
+            lancamentos: e.lancamentos,
+            demandas_atendidas: e.demandas,
+            jornada: e.jornada
+              ? {
+                  id: e.jornada.id,
+                  hora: e.jornada.hora,
+                  aberta_por: e.jornada.aberta_por,
+                  local: e.jornada.local_texto,
+                  corrigida_em: e.jornada.corrigida_em,
+                  corrigida_por: e.jornada.corrigida_por,
+                  tem_selfie: !!e.jornada.foto
+                }
+              : null,
+            efetivo: comparar(e),
+            faltas: faltasDaEquipe(e)
+          }))
         }
       }
     }

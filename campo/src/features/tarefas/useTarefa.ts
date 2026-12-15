@@ -204,7 +204,7 @@ export function useFotosDosLancamentos(ids: readonly string[]) {
 }
 
 /** As fotos com a miniatura de cada uma (o endereço vale enquanto a tela está aberta). */
-function useMiniaturas(fotos: OutFoto[] | undefined) {
+export function useMiniaturas(fotos: OutFoto[] | undefined) {
   const [urls, setUrls] = useState<Record<string, string>>({})
   useEffect(() => {
     const criadas: Record<string, string> = {}

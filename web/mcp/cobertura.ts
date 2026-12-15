@@ -24,6 +24,7 @@ export const LEGIVEIS: string[] = [
   'cpu_item',
   'empresas',
   'encargos_sociais_regime',
+  'equipe_jornada',
   'empresa_capacidade',
   'empresa_permissao',
   'empresa_marca',
@@ -174,6 +175,8 @@ export const TABELAS_IGNORADAS: Record<string, string> = {
     'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
   obra_diario_administracao:
     'PENDENTE da atualização do MCP desta rodada (composição do diário): vai para a ferramenta do diário',
+  equipe_jornada:
+    'a abertura de jornada: só a equipe grava, pelo app de campo (campo_sync_jornada, com a selfie); a IA lê por conserva.jornadas',
   equipe_tarefa_prioridade:
     'PENDENTE da atualização do MCP desta rodada (fila das equipes): a ordem da fila vai para a ferramenta da programação, por equipe_tarefas_ordenar'
 }
@@ -416,7 +419,17 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   posicoes_mapa:
     'PENDENTE da atualização do MCP desta rodada (posição dos aparelhos): a leitura das posições, das demandas e da programação do período vai para uma ferramenta da conserva',
   equipe_tarefas_ordenar:
-    'PENDENTE da atualização do MCP desta rodada (fila das equipes): a ordem das tarefas de uma equipe no app vai para a ferramenta da programação'
+    'PENDENTE da atualização do MCP desta rodada (fila das equipes): a ordem das tarefas de uma equipe no app vai para a ferramenta da programação',
+  campo_jornada:
+    'API do app de campo: as equipes da conta com o efetivo padrão e a jornada de hoje (a IA lê por conserva.jornadas)',
+  campo_sync_jornada:
+    'API do app de campo: a equipe abre ou corrige a jornada do dia com a selfie (idempotente); a IA não abre a jornada pela equipe',
+  fn_jornada_gravar:
+    'interna: grava uma jornada do lote de campo_sync_jornada (confere a conta, o dia e o efetivo)',
+  fn_obra_jornada:
+    'interna: a obra de conserva da empresa com a abertura de jornada ligada; usada pelas funções da jornada e por diario_montar',
+  fn_equipe_padrao: 'interna: o efetivo padrão do tipo da equipe, para a jornada',
+  fn_jornada_json: 'interna: a jornada como o app e o web a leem'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */

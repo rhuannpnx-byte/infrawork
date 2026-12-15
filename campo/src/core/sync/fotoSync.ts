@@ -17,16 +17,16 @@ import { handleFromFoto } from '@/core/storage/handleFromFoto'
  */
 const MAX_PER_RUN = 8
 /**
- * A foto de uma tarefa (a correção de um item de demanda, o trecho programado) fica no aparelho este tempo depois de
- * enviada: o operador a compartilha com o cliente (hoje pelo WhatsApp) depois de concluir. As outras saem do aparelho
- * assim que o servidor as registra.
+ * A foto de uma tarefa (a correção de um item de demanda, o trecho programado) e a selfie da abertura de jornada ficam
+ * no aparelho este tempo depois de enviadas: o operador as compartilha (hoje pelo WhatsApp) depois de concluir. As
+ * outras saem do aparelho assim que o servidor as registra.
  */
 export const GUARDAR_FOTO_DA_CORRECAO_MS = 3 * 86_400_000
 export const guardaDepoisDeEnviar = (
-  f: Pick<OutFoto, 'demandaItemId' | 'programacaoItemId' | 'capturedAt'>,
+  f: Pick<OutFoto, 'demandaItemId' | 'programacaoItemId' | 'jornadaId' | 'capturedAt'>,
   agora: number,
 ): boolean =>
-  (!!f.demandaItemId || !!f.programacaoItemId) &&
+  (!!f.demandaItemId || !!f.programacaoItemId || !!f.jornadaId) &&
   agora - new Date(f.capturedAt).getTime() < GUARDAR_FOTO_DA_CORRECAO_MS
 /** espera antes de tentar de novo uma foto recusada: 1, 2, 4… min, até 6 h */
 export function esperaFalhaMs(tentativas: number): number {
@@ -44,12 +44,14 @@ export interface PushSummary {
 export function storageKeyDaFoto(
   f: Pick<
     OutFoto,
-    'id' | 'empresaId' | 'obraId' | 'producaoId' | 'demandaItemId' | 'programacaoItemId'
+    'id' | 'empresaId' | 'obraId' | 'producaoId' | 'demandaItemId' | 'programacaoItemId' | 'jornadaId'
   >,
 ): string {
   const pasta = f.demandaItemId
     ? 'demanda'
-    : f.programacaoItemId
+    : f.jornadaId
+      ? 'jornada'
+      : f.programacaoItemId
       ? 'programacao'
       : f.producaoId
         ? 'campo'
@@ -143,6 +145,7 @@ async function doPush(): Promise<PushSummary> {
 export function meta(f: OutFoto): FotoMetaDto {
   return {
     ...(f.demandaItemId ? { demanda_item_id: f.demandaItemId, papel: 'correcao' as const } : {}),
+    ...(f.jornadaId && !f.demandaItemId ? { papel: 'jornada' as const } : {}),
     ...(f.programacaoItemId ? { programacao_item_id: f.programacaoItemId } : {}),
     app_uuid: f.id,
     obra_id: f.obraId,

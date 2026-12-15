@@ -211,7 +211,7 @@ export interface ObraDiarioResumo extends ObraDiario {
 }
 
 /** Papel da foto no diário: de produção (ou avulsa da obra) ou de correção de demanda. */
-export type DiarioFotoPapel = 'producao' | 'correcao'
+export type DiarioFotoPapel = 'producao' | 'correcao' | 'jornada'
 
 /** `vw_obra_diario_foto`: uma foto escolhida, com o arquivo (o PDF e a tela assinam a URL pelo storage_key). */
 export interface ObraDiarioFoto {
@@ -333,9 +333,23 @@ export interface DiarioEquipeDaObra {
   lancamentos: number
   demandas: number
   programacao: number
-  /** lançou ou atendeu demanda no dia */
+  /** lançou, atendeu demanda ou abriu a jornada no dia */
   sugerida: boolean
+  /** a abertura de jornada do dia (obra com a capacidade): os recursos vêm do efetivo lançado pela equipe */
+  jornada?: DiarioJornadaDaEquipe | null
+  /** obra com a capacidade e a equipe não abriu a jornada no dia: os recursos são o padrão do tipo */
+  sem_jornada?: boolean
   recursos: DiarioRecursoEquipe[]
+}
+
+/** A abertura de jornada da equipe no dia, como o diário a mostra. */
+export interface DiarioJornadaDaEquipe {
+  id: string
+  aberta_em: string
+  /** 'HH:MM' no fuso da obra */
+  hora: string
+  corrigida_em: string | null
+  local_texto: string | null
 }
 
 /** Um item da programação marcado para o dia. */

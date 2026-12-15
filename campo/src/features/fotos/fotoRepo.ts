@@ -17,6 +17,8 @@ export interface SaveFotoInput {
   demandaRotulo?: string | null
   /** foto de um trecho programado (vai na pasta `programacao/`, com o trecho) */
   programacaoItemId?: string | null
+  /** a selfie da abertura de jornada (vai na pasta `jornada/`, com o papel `jornada`) */
+  jornadaId?: string | null
   /** o local da foto e a posição no eixo (metros internos); a linha dele na marca d'água */
   trechoId?: string | null
   posicaoM?: number | null
@@ -59,6 +61,7 @@ export async function saveFoto(
       ? { demandaItemId: input.demandaItemId, demandaRotulo: input.demandaRotulo ?? null }
       : {}),
     ...(input.programacaoItemId ? { programacaoItemId: input.programacaoItemId } : {}),
+    ...(input.jornadaId ? { jornadaId: input.jornadaId } : {}),
     trechoId: input.trechoId ?? null,
     posicaoM: input.trechoId ? (input.posicaoM ?? null) : null,
     localRotulo: input.localRotulo ?? null,

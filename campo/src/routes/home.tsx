@@ -51,6 +51,8 @@ import { useAgora, useDemandasDaObra } from '@/features/demandas/useDemandas'
 import { useProgramacaoDaObra } from '@/features/programacao/useProgramacao'
 import { useTrechosConcluidos } from '@/features/tarefas/useTarefa'
 import { ParaFazer } from '@/routes/entrada/ParaFazer'
+import { CartaoJornada } from '@/features/jornada/CartaoJornada'
+import { useJornadaDaObra } from '@/features/jornada/useJornada'
 import { useEntradaDasTarefas } from '@/routes/entrada/useEntrada'
 import {
   chaveDoExecutor,
@@ -98,6 +100,8 @@ export function HomeRoute() {
   const andamento = usePacotesAndamento()
   const demandas = useDemandasDaObra(session?.obraAtualId)
   const programacao = useProgramacaoDaObra(session?.obraAtualId)
+  // a abertura de jornada da obra (vazia sem a capacidade: o cartão nem aparece)
+  const jornada = useJornadaDaObra(session?.obraAtualId)
   const trechosConcluidos = useTrechosConcluidos(session?.obraAtualId)
   const agora = useAgora(60_000)
   // obra montada pelo organograma: a entrada é a lista do que falta fazer (demandas e programação juntas)
@@ -295,6 +299,9 @@ export function HomeRoute() {
                 outbox.trechos > 0
                   ? contar(outbox.trechos, 'trecho concluído', 'trechos concluídos')
                   : null,
+                outbox.jornadas > 0
+                  ? contar(outbox.jornadas, 'abertura de jornada', 'aberturas de jornada')
+                  : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -311,6 +318,7 @@ export function HomeRoute() {
                       outbox.recusadosParteDiariaSiga > 0 ? 'Parte Diária' : null,
                       outbox.recusadosDemandas > 0 ? 'Demandas' : null,
                       outbox.recusadosTrechos > 0 ? 'Programação' : null,
+                      outbox.recusadosJornadas > 0 ? 'Jornada' : null,
                     ].filter((x): x is string => x != null),
                   )}
                   : abra e corrija
@@ -332,6 +340,9 @@ export function HomeRoute() {
               onAbrir={() => setShowDados(true)}
             />
           )}
+
+        {/* a abertura de jornada da equipe (obra de conserva com a capacidade): em destaque, antes das tarefas */}
+        {jornada && <CartaoJornada lista={jornada.lista} online={sync.online} />}
 
         {obraDasTarefas && (
           <ParaFazer

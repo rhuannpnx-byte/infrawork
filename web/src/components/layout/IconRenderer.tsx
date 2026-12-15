@@ -53,6 +53,7 @@ import {
   TrendingUp,
   Plug,
   Truck,
+  UserCheck,
   Users,
   type LucideIcon,
   type LucideProps
@@ -115,6 +116,7 @@ const ICONES: Record<string, LucideIcon> = {
   'trending-up': TrendingUp,
   plug: Plug,
   truck: Truck,
+  'user-check': UserCheck,
   users: Users
 }
 

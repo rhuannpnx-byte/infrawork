@@ -4,6 +4,7 @@ import { sessionStore } from '@/core/auth/SessionStore'
 import { apagarEixosDasObras, sincronizarEixos } from './eixoSync'
 import { apagarDemandasDasObras, sincronizarDemandas } from './demandaListaSync'
 import { apagarProgramacaoDasObras, sincronizarProgramacao } from './programacaoSync'
+import { apagarJornadaDasObras, sincronizarJornada } from './jornadaSync'
 
 /**
  * Catálogos do InfraWork Web: as obras liberadas ao usuário e, por obra, o snapshot de `campo_catalogo` (serviços
@@ -18,7 +19,15 @@ export async function refreshObras(): Promise<void> {
   const obras = await catalogEndpoints.obras()
   await db.transaction(
     'rw',
-    [db.cat_obra, db.cat_catalogo, db.cat_eixo, db.cat_demandas, db.cat_demanda_foto, db.cat_programacao],
+    [
+      db.cat_obra,
+      db.cat_catalogo,
+      db.cat_eixo,
+      db.cat_demandas,
+      db.cat_demanda_foto,
+      db.cat_programacao,
+      db.cat_jornada,
+    ],
     async () => {
       const ids = new Set(obras.map((o) => o.id))
       const antigas = (await db.cat_obra.toArray()).filter((o) => !ids.has(o.id)).map((o) => o.id)
@@ -28,6 +37,7 @@ export async function refreshObras(): Promise<void> {
         await apagarEixosDasObras(antigas)
         await apagarDemandasDasObras(antigas)
         await apagarProgramacaoDasObras(antigas)
+        await apagarJornadaDasObras(antigas)
       }
       await db.cat_obra.bulkPut(obras)
     },
@@ -57,6 +67,12 @@ export async function refreshCatalogo(obraId: string): Promise<boolean> {
     await sincronizarProgramacao(obraId)
   } catch (e) {
     console.warn('[catalogSync] programação da obra', obraId, 'falhou:', e)
+  }
+  // a abertura de jornada (o cartão da tela inicial, migração 0122)
+  try {
+    await sincronizarJornada(obraId)
+  } catch (e) {
+    console.warn('[catalogSync] jornada da obra', obraId, 'falhou:', e)
   }
   return mudou
 }

@@ -37,6 +37,12 @@ export const CAPACIDADES = {
     descricao:
       'Nas obras de conserva, o app de campo registra a posição do aparelho enquanto está aberto (a cada minuto ou a cada 100 m; sem rede, guarda e envia depois) e o Acompanhamento ganha a página Posições, com as equipes, as demandas e a programação no mapa e na linha do tempo.',
     padrao: false
+  },
+  jornada_equipes: {
+    rotulo: 'Abertura de jornada das equipes',
+    descricao:
+      'Nas obras de conserva, o app de campo pede a cada equipe, todo dia, a abertura da jornada: o efetivo do dia (o padrão do tipo de equipe, com a quantidade editável) e a selfie da equipe, que pode ser compartilhada. O Acompanhamento ganha a página Jornada das equipes, e o diário passa a usar o efetivo lançado pela equipe.',
+    padrao: false
   }
 } as const satisfies Record<string, DefinicaoCapacidade>
 

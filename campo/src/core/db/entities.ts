@@ -19,6 +19,7 @@ import type {
 import type { DemandaItemDto, SituacaoAtendimento, TipoDemandaDto } from '@/types/demandas'
 import type { SemanaProgramadaDto } from '@/types/programacao'
 import type { AtivoEstoqueDto, ConsumoDto } from '@/types/estoque'
+import type { EquipeJornadaDto, LinhaEfetivo } from '@/types/jornada'
 
 /**
  * Entidades do banco local (IndexedDB via Dexie).
@@ -211,6 +212,11 @@ export interface OutFoto {
   demandaRotulo?: string | null
   /** foto de um trecho programado (vai com `programacao_item_id`, na pasta `programacao/`). Ausente nas demais */
   programacaoItemId?: string | null
+  /**
+   * a selfie da abertura de jornada (migração 0122): o id da jornada no aparelho. Vai com o papel `jornada`, na pasta
+   * `jornada/`; a jornada aponta a foto pelo app_uuid. Ausente nas demais
+   */
+  jornadaId?: string | null
   /** o local da foto (obra_trecho) e a posição no eixo, em metros internos; ausentes nas fotos de antes */
   trechoId?: string | null
   posicaoM?: number | null
@@ -347,6 +353,49 @@ export interface OutProgramacao {
   rotulo: string
   /** o texto que acompanha as fotos ao compartilhar */
   texto: string | null
+  capturedAt: string
+  cadastradorNome: string
+  syncStatus: SyncStatus
+  lastSyncAttempt?: number | null
+  failureReason?: string | null
+  retryCount?: number
+}
+
+// ─── Abertura de jornada (obra que pede a jornada das equipes) ────────────────────────────────────────────────
+
+/** O que `campo_jornada` devolveu para a obra: as equipes da conta, o padrão e a jornada de hoje no servidor. */
+export interface CatJornada {
+  obraId: string
+  ligado: boolean
+  /** o dia de hoje no servidor quando a lista veio */
+  hoje: string
+  equipes: EquipeJornadaDto[]
+  fetchedAt: number
+  /** o servidor ainda não tem a jornada (anterior à migração 0122): sem cartão */
+  semSuporte?: boolean
+}
+
+/**
+ * Uma jornada esperando o envio (`campo_sync_jornada`). Uma por jornada (a chave é o id dela): corrigir no aparelho
+ * regrava o mesmo registro, que volta para a fila. A enviada fica, para a tela inicial e para compartilhar de novo.
+ */
+export interface OutJornada {
+  id: string // uuid (o id da jornada no servidor)
+  obraId: string
+  equipeId: string
+  equipeNome: string
+  encarregadoNome: string | null
+  data: string
+  abertaEm: string
+  efetivo: LinhaEfetivo[]
+  /** a selfie (app_uuid da foto); null = vale a que o servidor já tem */
+  fotoId: string | null
+  lat: number | null
+  lng: number | null
+  trechoId: string | null
+  posicaoM: number | null
+  /** "BR-452 km 196,4": o local na hora de abrir */
+  localTexto: string | null
   capturedAt: string
   cadastradorNome: string
   syncStatus: SyncStatus

@@ -16,7 +16,14 @@ export interface CameraStream {
   stop: () => void
 }
 
-export async function openRearCamera(): Promise<CameraStream> {
+/** A câmera de trás (a das fotos da obra) ou a da frente (a selfie da equipe na abertura de jornada). */
+export type LadoDaCamera = 'environment' | 'user'
+
+export function openRearCamera(): Promise<CameraStream> {
+  return openCamera('environment')
+}
+
+export async function openCamera(lado: LadoDaCamera): Promise<CameraStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('mediaDevices.getUserMedia indisponível')
   }
@@ -24,7 +31,7 @@ export async function openRearCamera(): Promise<CameraStream> {
   // saía 1080×1920, sem as laterais. Em retrato o celular entrega 1440×1920.
   const stream = await navigator.mediaDevices.getUserMedia({
     video: {
-      facingMode: { ideal: 'environment' },
+      facingMode: { ideal: lado },
       width: { ideal: 1920 },
       height: { ideal: 1440 },
     },

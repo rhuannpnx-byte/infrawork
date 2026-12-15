@@ -274,8 +274,15 @@ o vínculo e os lançamentos de lá).
   hora do GPS; sem hora, manhã e tarde), os equipamentos e as equipes com lançamento, as demandas atendidas no dia e as
   fotos candidatas (tiradas no dia, ligadas a um lançamento do dia ou de correção de item atendido no dia) com a
   legenda sugerida. O efetivo e o expediente vêm do último diário; sem ele, as equipes do dia (quantidade a informar)
-  e o calendário padrão da obra. Mostre a proposta, ajuste com o usuário (o número de pessoas não existe no sistema:
-  pergunte) e grave com diario.salvar (rascunho; "fotos" troca a lista inteira; todas as fotos do dia vão no diário,
+  e o calendário padrão da obra. **Abertura de jornada** (obra de conserva da empresa com a capacidade
+  jornada_equipes): toda manhã a equipe confirma no app o efetivo do dia (vem o padrão do tipo de equipe; ajusta quem
+  faltou) e tira a selfie da equipe; o encarregado abre pela equipe dele quando ela está sem celular. A IA só lê
+  (conserva.jornadas: quem abriu, a hora, o local, padrão × lançado e as faltas; quem trabalhou sem abrir). No
+  diário, a equipe que abriu a jornada entra com o efetivo lançado por ela (é o efetivo real do dia; equipes_da_obra
+  traz jornada com a hora) e a selfie fica entre as fotos candidatas ("Abertura de jornada · equipe"); a que
+  trabalhou sem abrir entra com o padrão do tipo, marcada sem_jornada, para conferir. Diário já salvo não muda
+  sozinho. Mostre a proposta, ajuste com o usuário (o número de pessoas, quando não veio da jornada, não existe no
+  sistema: pergunte) e grave com diario.salvar (rascunho; "fotos" troca a lista inteira; todas as fotos do dia vão no diário,
   até 300, salvo as que o usuário tirar — como na tela, que já monta o diário com todas). Aprovar trava conteúdo e fotos (o
   banco grava quem e quando e o retrato — obra, contratos das frentes do dia, demandas atendidas e quem aprovou —, de
   onde sai o PDF do aprovado para todos, sem mudar depois); reabrir volta a rascunho (o retrato fica até a próxima

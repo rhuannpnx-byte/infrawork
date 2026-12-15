@@ -4,8 +4,11 @@ import { moduloVisivel, visibleFor } from '@/types/module'
 import { MODULES } from './modules'
 
 // O menu que o administrador vê numa obra: módulos visíveis e, em cada um, as seções com os itens que sobram.
-function menu(modalidade: ObraModalidade): Record<string, Record<string, string[]>> {
-  const capacidades = { conserva: true, integracao_siga: true }
+function menu(
+  modalidade: ObraModalidade,
+  extras: Record<string, boolean> = {}
+): Record<string, Record<string, string[]>> {
+  const capacidades = { conserva: true, integracao_siga: true, ...extras }
   const saida: Record<string, Record<string, string[]>> = {}
   for (const mod of MODULES) {
     if (!moduloVisivel(mod, 'adm', null, modalidade)) continue
@@ -33,6 +36,21 @@ describe('menu por modalidade da obra', () => {
       CONSERVA: ['Dashboard', 'Lançamentos', 'Diário', 'Fotos e mapa', 'Alertas'],
       ADMINISTRAÇÃO: ['Vínculo com o SIGA', 'Lançamentos no SIGA']
     })
+  })
+
+  it('a jornada das equipes só aparece com a capacidade, logo depois do Dashboard', () => {
+    expect(menu('conserva', { jornada_equipes: true }).acompanhamento!.CONSERVA).toEqual([
+      'Dashboard',
+      'Jornada das equipes',
+      'Lançamentos',
+      'Diário',
+      'Fotos e mapa',
+      'Alertas'
+    ])
+    const comum = menu('obra', { jornada_equipes: true })
+    expect(Object.values(comum).flatMap((s) => Object.values(s).flat())).not.toContain(
+      'Jornada das equipes'
+    )
   })
 
   it('a obra comum segue com o orçamento e o cronograma, sem os itens da conserva', () => {

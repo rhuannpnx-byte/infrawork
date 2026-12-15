@@ -34,6 +34,7 @@ import { DemandaItemRoute } from '@/routes/demandas/item'
 import { ProgramacaoRoute } from '@/routes/programacao/index'
 import { TarefaDoTrechoRoute } from '@/routes/programacao/tarefa'
 import { FotosCaptureRoute } from '@/routes/fotos/capture'
+import { JornadaRoute } from '@/routes/jornada/tela'
 import { useIsAuthenticated, useSession, useTokenValid } from '@/core/auth/SessionStore'
 import { podeVerPainel } from '@/features/painel/papel'
 import { ReauthBanner } from '@/features/auth/ReauthBanner'
@@ -211,6 +212,7 @@ export function App() {
           <Route path="/programacao/:itemId" element={<TarefaDoTrechoRoute />} />
           <Route path="/fotos" element={<FotosListRoute />} />
           <Route path="/fotos/capture" element={<FotosCaptureRoute />} />
+          <Route path="/jornada/:equipeId" element={<JornadaRoute />} />
           <Route
             path="/painel"
             element={

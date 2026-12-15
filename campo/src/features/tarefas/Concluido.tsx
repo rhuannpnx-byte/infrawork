@@ -11,6 +11,7 @@ import { TEXTO_DO_ENVIO, type EnvioDaTarefa } from './regras'
  * nem confirma de novo. No aparelho que não compartilha, o botão abre a folha com o texto e as fotos para baixar.
  */
 export function Concluido({
+  titulo = 'Concluído',
   rotulo,
   envio,
   recusa,
@@ -21,6 +22,8 @@ export function Concluido({
   voltarRotulo,
   onFechar,
 }: {
+  /** "Concluído" (a tarefa) ou "Jornada aberta" */
+  titulo?: string
   rotulo: string
   envio: EnvioDaTarefa
   /** o motivo, quando o servidor recusou a conclusão */
@@ -82,7 +85,7 @@ export function Concluido({
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
         <CheckCircle2 className="h-20 w-20 text-ok" strokeWidth={1.6} aria-hidden />
         <h2 id={tituloId} className="text-2xl font-semibold text-on-surface">
-          Concluído
+          {titulo}
         </h2>
         <p className="tabular text-base text-on-surface">{rotulo}</p>
         {recusa ? (
