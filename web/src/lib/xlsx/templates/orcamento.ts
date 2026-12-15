@@ -49,6 +49,8 @@ export interface OrcamentoLinha {
   /** Quantidade manual do serviço do 1º destino (coluna "Qtd. manual do serviço"). */
   qtd_servico: number | null
   unid_servico: string | null
+  /** Código do serviço na tabela do órgão (SICRO, SINAPI, tabela estadual), além do número do item (0117). */
+  codigo_referencia: string | null
 }
 
 const ABA = 'Orçamento'
@@ -229,6 +231,15 @@ export const ORCAMENTO_SPEC: TemplateSpec = {
           width: 11,
           help: 'Unidade da quantidade manual (obrigatória junto com ela).',
           aliases: ['Unidade manual']
+        },
+        {
+          // por último: as abas calculadas usam as colunas de A a U pela letra
+          key: 'codigo_referencia',
+          header: 'Código do órgão',
+          tipo: 'code',
+          width: 16,
+          help: 'Opcional: o código do serviço na tabela do órgão (SICRO, SINAPI, tabela estadual), além do número do item. Até 40 caracteres. Em branco, mantém o que já está no sistema.',
+          aliases: ['Código da tabela', 'Código de referência', 'Cód. órgão']
         }
       ]
     }
@@ -581,7 +592,14 @@ export function exportarOrcamentoModelo(
   itens: Array<
     Pick<
       ItemOrcamentario,
-      'id' | 'codigo' | 'descricao' | 'tipo' | 'unidade' | 'quantidade' | 'venda_unitaria'
+      | 'id'
+      | 'codigo'
+      | 'codigo_referencia'
+      | 'descricao'
+      | 'tipo'
+      | 'unidade'
+      | 'quantidade'
+      | 'venda_unitaria'
     >
   >,
   servicos: Array<
@@ -638,7 +656,8 @@ export function exportarOrcamentoModelo(
       descricao: i.descricao,
       unidade: i.tipo === 'receita' ? i.unidade : null,
       quantidade: i.tipo === 'receita' ? Number(i.quantidade ?? 0) : null,
-      preco: i.tipo === 'receita' ? Number(i.venda_unitaria ?? 0) : null
+      preco: i.tipo === 'receita' ? Number(i.venda_unitaria ?? 0) : null,
+      codigo_referencia: i.codigo_referencia ?? null
     }
     const usadas = usadasPor.get(i.id)
     if (!usadas) return row
@@ -911,6 +930,17 @@ export function parseOrcamento(
         nivel: 'aviso'
       })
 
+    const codigoRef =
+      d.codigo_referencia != null ? String(d.codigo_referencia).trim() || null : null
+    if (codigoRef && codigoRef.length > 40)
+      erros.push({
+        ...base,
+        col: 'Código do órgão',
+        code: 'CODIGO_ORGAO_LONGO',
+        msg: 'O código do órgão tem no máximo 40 caracteres.',
+        nivel: 'erro'
+      })
+
     const existente = existentes.get(codigo)
     return {
       sheet: spec.name,
@@ -928,7 +958,8 @@ export function parseOrcamento(
         compoe_qtd: compoe,
         fracoes,
         qtd_servico: tipo === 'etapa' ? null : qtdServico,
-        unid_servico: tipo === 'etapa' ? null : unidServico
+        unid_servico: tipo === 'etapa' ? null : unidServico,
+        codigo_referencia: codigoRef
       },
       acao: erros.length > 0 ? 'erro' : existente ? 'atualizar' : 'criar',
       motivo: existente ? `já existe (${existente.tipo}): ${existente.descricao}` : undefined,
@@ -1025,7 +1056,8 @@ export function orcamentoToPayload(rows: ParsedRow<OrcamentoLinha>[]): Orcamento
       descricao: r.data.descricao,
       unidade: r.data.unidade,
       quantidade: r.data.quantidade,
-      venda_unitaria: r.data.venda_unitaria
+      venda_unitaria: r.data.venda_unitaria,
+      codigo_referencia: r.data.codigo_referencia
     })),
     alocacoes: rows
       .filter((r) => r.data.destinos.length > 0)

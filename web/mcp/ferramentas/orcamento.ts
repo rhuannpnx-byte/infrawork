@@ -35,7 +35,8 @@ interface ItemIndiretoLido {
   distribuicao_perc: number | null
 }
 const ITEM_COLS =
-  'id, parent_id, nivel, codigo, descricao, tipo, unidade, quantidade, venda_unitaria, venda_total_calc, ' +
+  'id, parent_id, nivel, codigo, codigo_referencia, descricao, tipo, unidade, quantidade, venda_unitaria, ' +
+  'venda_total_calc, ' +
   'servico_id, indireto_id, quantidade_referencia, unidade_referencia, qtd_ref_modo, ordem, ' +
   'custo_unitario_calc, custo_total_calc, lucratividade_perc_calc, aditivo_id'
 type ItemLido = Record<string, unknown> & { codigo: string }
@@ -73,7 +74,8 @@ export const orcamentoImportar = ferramenta({
       .array(z.record(z.string(), z.any()))
       .optional()
       .describe(
-        '[{row, codigo, descricao, unidade, quantidade, venda_unitaria}] — sem unidade = etapa'
+        '[{row, codigo, descricao, unidade, quantidade, venda_unitaria, codigo_referencia}] — sem unidade = ' +
+          'etapa; codigo_referencia = código do órgão (SICRO, SINAPI), opcional'
       ),
     alocacoes: z
       .array(z.record(z.string(), z.any()))
@@ -146,13 +148,20 @@ export const orcamentoItens = ferramenta({
     'Itens da planilha de venda: etapas (agrupam) e receitas (têm unidade, quantidade e preço de venda). ' +
     'acao: listar | criar | editar | excluir | mover. Os serviços (agrupadores de custo) ficam na ferramenta ' +
     'agrupadores. Totais e custos são recalculados no banco. Receita agrupada não pode ser excluída (remova a ' +
-    'alocação antes).',
+    'alocação antes). codigo é o número do item (01.02.03); codigo_referencia é o código do serviço na tabela do ' +
+    'órgão (SICRO, SINAPI, tabela estadual) e pode ser editado mesmo com a planilha travada (não muda valor).',
   entrada: {
     acao: z.enum(['listar', 'criar', 'editar', 'excluir', 'mover']),
     obra_id: OBRA.optional(),
     id: z.string().uuid().optional(),
     tipo: TIPO_ITEM.optional(),
     codigo: z.string().optional().describe('ex.: 01.02.03 (vazio = gerado)'),
+    codigo_referencia: z
+      .string()
+      .max(40)
+      .nullable()
+      .optional()
+      .describe('código do órgão (SICRO, SINAPI…), até 40 caracteres; null apaga'),
     descricao: z.string().optional(),
     unidade: z.string().nullable().optional(),
     quantidade: z.number().nullable().optional(),
@@ -187,6 +196,7 @@ export const orcamentoItens = ferramenta({
           obra_id: exigir(a.obra_id, 'obra_id', a.acao),
           tipo: exigir(a.tipo, 'tipo', a.acao),
           codigo: a.codigo ?? null,
+          codigo_referencia: a.codigo_referencia?.trim() || null,
           descricao: exigir(a.descricao, 'descricao', a.acao),
           unidade: a.unidade ?? null,
           quantidade: a.quantidade ?? null,
@@ -201,6 +211,8 @@ export const orcamentoItens = ferramenta({
         const patch: Record<string, unknown> = {}
         for (const k of ['codigo', 'descricao', 'unidade', 'quantidade', 'venda_unitaria'] as const)
           if (a[k] !== undefined) patch[k] = a[k]
+        if (a.codigo_referencia !== undefined)
+          patch.codigo_referencia = a.codigo_referencia?.trim() || null
         if (Object.keys(patch).length === 0) throw new Error('Nada para editar.')
         return (await gravar('item_orcamentario', 'update', patch, [eq('id', id)]))[0]
       }

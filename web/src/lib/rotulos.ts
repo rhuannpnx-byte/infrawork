@@ -89,7 +89,8 @@ export const rotuloIndiretoModo = (m: string): string => ROTULO_INDIRETO_MODO[m]
 /** Modalidade da obra (`obras.modalidade`). */
 export const ROTULO_OBRA_MODALIDADE: Record<string, string> = {
   obra: 'Obra',
-  conserva: 'Conserva'
+  conserva: 'Conserva',
+  biblioteca: 'Biblioteca de equipes'
 }
 export const rotuloObraModalidade = (m: string | null | undefined): string =>
   m ? (ROTULO_OBRA_MODALIDADE[m] ?? m) : ROTULO_OBRA_MODALIDADE.obra!

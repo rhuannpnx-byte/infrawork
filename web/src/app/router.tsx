@@ -5,12 +5,16 @@ import {
   createRouter,
   lazyRouteComponent,
   Outlet,
-  redirect
+  redirect,
+  type AsyncRouteComponent,
+  type RouteComponent
 } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 
 import { TabRoot } from './TabRoot'
 import { HomePage } from '@/app/routes/HomePage'
 import { RequireModulo } from '@/components/layout/RequireRole'
+import { ComFaixaBiblioteca, ForaDaBiblioteca } from '@/features/orcamento/components/Biblioteca'
 
 // galeria dos componentes: só no servidor de desenvolvimento (o build de produção descarta o import)
 const GaleriaPage = import.meta.env.DEV
@@ -70,6 +74,10 @@ const ComposicaoNovaPage = lazyRouteComponent(
   'ComposicaoNovaPage'
 )
 const TaxasPage = lazyRouteComponent(() => import('@/app/routes/orcamento/taxas'), 'TaxasPage')
+const BibliotecaPage = lazyRouteComponent(
+  () => import('@/app/routes/orcamento/biblioteca'),
+  'BibliotecaPage'
+)
 const ObraIndexPage = lazyRouteComponent(
   () => import('@/app/routes/orcamento/obra-index'),
   'ObraIndexPage'
@@ -248,6 +256,20 @@ const AcompanhamentoTransportePage = lazyRouteComponent(
  * `app/url-sync.ts` (deep link, F5, Back/Forward).
  */
 
+/**
+ * Página que não existe na biblioteca de equipes: a guarda explica e leva às Composições. A página continua sendo
+ * pré-carregada pelo roteador (o `preload` do componente preguiçoso passa para o embrulho); sem isso ela suspenderia
+ * no meio da renderização.
+ */
+function foraDaBiblioteca(Pagina: AsyncRouteComponent<unknown>, titulo: string): RouteComponent {
+  const ComGuarda = (): ReactNode => (
+    <ForaDaBiblioteca titulo={titulo}>
+      <Pagina />
+    </ForaDaBiblioteca>
+  )
+  return Object.assign(ComGuarda, { preload: Pagina.preload })
+}
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- árvore de rotas do TanStack tem tipo derivado complexo
 function buildRouteTree() {
   const rootRoute = createRootRoute({ component: TabRoot })
@@ -314,14 +336,21 @@ function buildRouteTree() {
     path: 'orcamento',
     component: () => (
       <RequireModulo modulo="orcamento">
-        <Outlet />
+        <ComFaixaBiblioteca>
+          <Outlet />
+        </ComFaixaBiblioteca>
       </RequireModulo>
     )
   })
+  // planilha, lucratividade, aditivos, reajustes e indireto não existem na biblioteca de equipes
   const orcamentoObraLayout = createRoute({
     getParentRoute: () => orcamentoLayout,
     path: 'obra',
-    component: () => <Outlet />
+    component: () => (
+      <ForaDaBiblioteca>
+        <Outlet />
+      </ForaDaBiblioteca>
+    )
   })
   const orcamentoObraTree = orcamentoObraLayout.addChildren([
     createRoute({ getParentRoute: () => orcamentoObraLayout, path: '/', component: ObraIndexPage }),
@@ -362,7 +391,16 @@ function buildRouteTree() {
     })
   ])
   const orcamentoTree = orcamentoLayout.addChildren([
-    createRoute({ getParentRoute: () => orcamentoLayout, path: '/', component: OrcamentoIndex }),
+    createRoute({
+      getParentRoute: () => orcamentoLayout,
+      path: '/',
+      component: foraDaBiblioteca(OrcamentoIndex, 'Orçamento')
+    }),
+    createRoute({
+      getParentRoute: () => orcamentoLayout,
+      path: 'biblioteca',
+      component: BibliotecaPage
+    }),
     createRoute({
       getParentRoute: () => orcamentoLayout,
       path: 'recursos',
@@ -388,7 +426,11 @@ function buildRouteTree() {
       path: 'composicoes/$id',
       component: ComposicaoEditorPage
     }),
-    createRoute({ getParentRoute: () => orcamentoLayout, path: 'taxas', component: TaxasPage }),
+    createRoute({
+      getParentRoute: () => orcamentoLayout,
+      path: 'taxas',
+      component: foraDaBiblioteca(TaxasPage, 'Taxas')
+    }),
     orcamentoObraTree
   ])
 
@@ -398,7 +440,9 @@ function buildRouteTree() {
     path: 'planejamento',
     component: () => (
       <RequireModulo modulo="planejamento">
-        <Outlet />
+        <ForaDaBiblioteca>
+          <Outlet />
+        </ForaDaBiblioteca>
       </RequireModulo>
     )
   })
@@ -520,7 +564,9 @@ function buildRouteTree() {
     path: 'acompanhamento',
     component: () => (
       <RequireModulo modulo="acompanhamento">
-        <Outlet />
+        <ForaDaBiblioteca>
+          <Outlet />
+        </ForaDaBiblioteca>
       </RequireModulo>
     )
   })

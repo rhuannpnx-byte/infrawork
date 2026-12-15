@@ -34,7 +34,13 @@ import { AlcaColuna } from '@/components/ui/alca-coluna'
 import { useLargurasColunas } from '@/lib/tabelas/useLargurasColunas'
 import { fmtBRL, fmtPct2, parseBR } from '@/lib/money'
 import { cn } from '@/lib/utils'
-import { useDeleteItem, useReorderItem, useUpsertItem } from '../hooks/plan-orc'
+import {
+  erroCodigoReferencia,
+  useDeleteItem,
+  useReorderItem,
+  useSalvarCodigoReferencia,
+  useUpsertItem
+} from '../hooks/plan-orc'
 import { PlanOrcInlineCell } from './PlanOrcInlineCell'
 import { AlocacaoGlyph } from './AlocacaoGlyph'
 import { DRAG_RECEITAS } from '../lib/alocacao-ui'
@@ -54,6 +60,8 @@ interface Props {
   estado?: 'carregando' | 'erro' | 'pronto'
   /** Editar a planilha de venda (quantidade, preço, itens). */
   podeEditar: boolean
+  /** Editar o código do órgão: só o perfil, porque ele não muda valor e vale com a planilha travada. */
+  podeEditarCodigo?: boolean
   /** Por que a planilha não pode ser editada (dica dos campos desabilitados). */
   motivoSomenteLeitura?: string
   /** Agrupar/ratear esta receita (com a cadeia travada: só receitas de aditivo). */
@@ -86,6 +94,7 @@ const ROW_HEIGHT = 28
 /** Larguras padrão das colunas da planilha; o usuário ajusta no cabeçalho e o navegador guarda. */
 const COLUNAS_PLANILHA = {
   item: 410,
+  codRef: 110,
   un: 60,
   qtd: 126,
   vendaUnit: 130,
@@ -103,6 +112,7 @@ export function PlanOrcTree({
   flat,
   estado = 'pronto',
   podeEditar,
+  podeEditarCodigo = false,
   motivoSomenteLeitura,
   podeAlocar,
   selectedIds,
@@ -342,6 +352,19 @@ export function PlanOrcTree({
             />
           </div>
           <div
+            className="px-2 py-1.5 relative shrink-0 overflow-hidden celula-ajustavel"
+            style={{ width: w.codRef }}
+            title="Código do serviço na tabela do órgão (SICRO, SINAPI, tabela estadual)"
+          >
+            Código
+            <AlcaColuna
+              rotulo="Código"
+              largura={w.codRef}
+              aoMudar={(v, f) => definir('codRef', v, f)}
+              aoRestaurar={restaurar}
+            />
+          </div>
+          <div
             className="px-2 py-1.5 text-center relative shrink-0 overflow-hidden celula-ajustavel"
             style={{ width: w.un }}
           >
@@ -438,6 +461,7 @@ export function PlanOrcTree({
                   node={node}
                   obraId={obraId}
                   podeEditar={podeEditar}
+                  podeEditarCodigo={podeEditarCodigo}
                   motivoSomenteLeitura={motivoSomenteLeitura}
                   podeAlocar={podeAlocar(node)}
                   selecao={
@@ -503,6 +527,7 @@ interface RowProps {
   node: ItemTreeNode
   obraId: string
   podeEditar: boolean
+  podeEditarCodigo: boolean
   motivoSomenteLeitura?: string
   podeAlocar: boolean
   /** Caixa de seleção: na etapa, quanto do grupo (o que está dentro dela) está marcado. */
@@ -531,6 +556,7 @@ const PlanOrcRow = memo(function PlanOrcRow({
   node,
   obraId,
   podeEditar,
+  podeEditarCodigo,
   motivoSomenteLeitura,
   podeAlocar,
   selecao,
@@ -550,6 +576,7 @@ const PlanOrcRow = memo(function PlanOrcRow({
   w
 }: RowProps): ReactNode {
   const upsert = useUpsertItem()
+  const salvarCodigo = useSalvarCodigoReferencia()
   const del = useDeleteItem()
   const reorder = useReorderItem()
   const confirm = useConfirm()
@@ -695,6 +722,32 @@ const PlanOrcRow = memo(function PlanOrcRow({
             {fmtPct2(destaque)}
           </span>
         ) : null}
+      </div>
+
+      {/* Código do órgão: edita mesmo com a planilha travada (não muda valor) */}
+      <div className="px-1 shrink-0 overflow-hidden" style={{ width: w.codRef }}>
+        <PlanOrcInlineCell
+          value={node.codigo_referencia ?? ''}
+          onCommit={async (val) => {
+            try {
+              await salvarCodigo.mutateAsync({
+                id: node.id,
+                obra_id: obraId,
+                codigo_referencia: val
+              })
+            } catch (err) {
+              const detalhe = (err as { message?: string } | null)?.message
+              throw new Error(
+                `Não foi possível salvar o código do órgão de ${node.codigo}.${detalhe ? ` ${detalhe}` : ''}`
+              )
+            }
+          }}
+          validar={erroCodigoReferencia}
+          rotulo={`Código do órgão de ${node.codigo}`}
+          className="tabular"
+          disabled={!podeEditarCodigo}
+          motivoDesabilitado={podeEditarCodigo ? undefined : 'Seu perfil não edita o orçamento.'}
+        />
       </div>
 
       {/* Unidade */}

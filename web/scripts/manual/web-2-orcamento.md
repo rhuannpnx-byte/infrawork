@@ -29,6 +29,8 @@ A venda vem da planilha e é gravada exatamente como foi informada. O sistema n�
 
 Para proteger o que já foi planejado, a planilha, os recursos, os serviços, as composições e o indireto ficam **somente leitura** quando a obra tem uma linha de base vigente ou quando não há nenhum plano em edição. A tela mostra uma faixa amarela com o motivo e o link **Ver linhas de base no cronograma**. Depois do primeiro aditivo, a venda só muda por meio de novos aditivos.
 
+O **código do órgão** dos itens da planilha continua editável nesses casos, porque não muda valor. Duplicar uma composição para outra obra também continua possível: quem barra a cópia é a trava da obra de destino.
+
 Quem edita o orçamento são o administrador e o engenheiro; o apoio apenas consulta.
 
 ## Visão geral
@@ -45,7 +47,7 @@ A **Planilha orçamentária** é a tela principal do módulo: à esquerda, a ár
 
 ![Planilha orçamentária com o painel de serviços](plan-orc.jpg)
 
-As colunas mostram item, unidade, quantidade, venda unitária, venda total, custo total e **Lucro %**, que fica vermelho abaixo de zero e amarelo abaixo de 10%. A faixa **Agrupado em serviços** mostra quanto da venda já está ligado a serviços, e o rodapé traz venda, custo, impostos, lucro e margem líquida.
+As colunas mostram item, **Código** do órgão, unidade, quantidade, venda unitária, venda total, custo total e **Lucro %**, que fica vermelho abaixo de zero e amarelo abaixo de 10%. A faixa **Agrupado em serviços** mostra quanto da venda já está ligado a serviços, e o rodapé traz venda, custo, impostos, lucro e margem líquida.
 
 ### Somar itens marcados
 
@@ -74,6 +76,7 @@ O modelo já permite indicar o **Serviço** de cada receita e o rateio entre ser
 
 - **Novo item:** clique em [[Novo item]], escolha o **Tipo** (Receita ou Índice), preencha descrição, unidade, quantidade e venda unitária e confirme. O botão **+** ao lado de um índice cria um item dentro dele.
 - **Editar:** a quantidade e a venda unitária são editadas direto na célula. Clicar no item abre o painel com as abas **Geral**, **Composição**, **Comentários**, **Memória** e **Anexos**.
+- **Código do órgão:** a coluna **Código** guarda o código do serviço na tabela de referência do órgão (SICRO, SINAPI ou outra), além do número do item (01.02.03). Digite direto na célula e confirme com Enter, ou preencha o campo **Código do órgão** ao criar o item. A busca da planilha também acha o item por esse código.
 - **Organizar:** o menu ⋮ de cada linha tem **Subir**, **Descer**, **Mover para…** e **Excluir**.
 
 Uma receita ligada a um serviço não pode ser excluída antes de remover a alocação. Excluir um índice apaga tudo o que está dentro dele.
@@ -133,9 +136,21 @@ Em **Orçamento › Recursos** fica o catálogo de insumos da obra, agrupados em
 
 - **Novo recurso:** clique em [[Novo recurso]] e informe nome, grupo, unidade, código e preço inicial. Mão de obra e equipamento têm preço por hora.
 - **Mudar o preço:** clique no ícone de relógio (**Histórico de preços**), em [[Novo preço]], informe o custo unitário e a data a partir da qual ele vale e marque-o como vigente. O histórico fica guardado.
+- **Operador ou motorista do equipamento:** no cadastro de um equipamento, escolha a mão de obra que o opera e quantos vão **Por equipamento** (em branco, 1). A lista de recursos mostra o operador ao lado do nome, como "com 2 × Motorista". Na composição, ao incluir esse equipamento, a linha do operador entra junto na mão de obra (seção 7.6).
 - **Desativar:** recursos fora de uso podem ser desativados sem perder o histórico.
 - **Importar:** [[Importar planilha]] cria e atualiza recursos e preços em lote (capítulo 11).
 
+### Preço da mão de obra pelo salário
+
+No [[Novo preço]] de uma mão de obra com preço por hora ou por mês, escolha **Calcular pelo salário** e informe o **Salário mensal**, as **Horas normais por mês** (220, se não houver outra jornada), as **Horas extras a 50%** e **a 100%** feitas no mês e os **Encargos (%)**. O diálogo mostra o resultado enquanto você digita:
+
+| Valor | Conta |
+|---|---|
+| Hora normal | salário ÷ horas normais |
+| Custo mensal | (salário + horas a 50% × hora normal × 1,5 + horas a 100% × hora normal × 2) × (1 + encargos) |
+| Valor por hora | custo mensal ÷ (horas normais + horas extras) |
+
+Por exemplo: salário de R$ 2.800,00, 220 horas normais, 20 horas a 50%, 8 horas a 100% e encargos de 85% dão custo mensal de R$ 6.263,09 e valor por hora de R$ 25,2544 (248 horas pagas no mês). O preço gravado é o valor por hora; se a unidade do recurso for mês, é o custo mensal. A conta fica no histórico de preços, na coluna **Origem**, e o próximo preço já abre com ela preenchida, para ajustar só o que mudou. Para digitar o preço pronto, escolha **Digitar o valor**.
 :::nota
 Mudar o preço de um recurso muda o custo de todas as composições que o usam e o total dos custos indiretos em composição mês a mês que o têm como insumo.
 :::
@@ -152,7 +167,7 @@ Em **Orçamento › Composições** ficam as composições de custo, com código
 
 1. Clique em [[Nova composição]], ou abra uma composição da lista.
 2. Preencha **Código**, **Nome do serviço**, **Unidade** e **Produção por dia**. A varinha ao lado do código sugere o próximo número.
-3. Em **Insumos**, use [[+ Equipamento]], [[+ Mão de obra]] e [[+ Material]] para incluir os recursos. Para cada um, informe a quantidade, as horas por dia, o consumo em litros por hora (equipamentos), o **Índice** produtivo e o consumo por unidade (materiais). Se o recurso não existir, use **Cadastrar recurso**.
+3. Em **Insumos**, use [[+ Equipamento]], [[+ Mão de obra]] e [[+ Material]] para incluir os recursos. Para cada um, informe a quantidade, as horas por dia, o consumo em litros por hora (equipamentos), o **Índice** produtivo e o consumo por unidade (materiais). Se o recurso não existir, use **Cadastrar recurso**. Quando o equipamento tem operador ou motorista no cadastro, a linha dele entra junto na mão de obra, com as mesmas horas por dia e a quantidade de equipamentos × operadores por equipamento, e um aviso confirma. Se essa mão de obra já estiver na composição, nada é duplicado; depois de incluída, a linha é comum e pode ser mudada ou removida.
 4. Em **Combustível**, escolha o combustível dos equipamentos. O consumo é calculado sozinho; marque **Informar os litros por dia** para digitar o valor.
 5. Confira o custo por dia e o custo unitário, calculados enquanto você digita.
 6. Clique em [[Criar composição]] ou [[Salvar]].
@@ -164,6 +179,26 @@ O **Índice** produtivo reduz só o consumo de combustível do equipamento; o cu
 :::
 
 As composições também podem ser importadas em lote por planilha, com os insumos de cada uma, pelo botão [[Importar planilha]] (capítulo 11).
+
+### Duplicar uma composição e trocar o código
+
+- **Duplicar:** na lista, marque uma composição e clique em [[Duplicar]], ou use [[Duplicar]] no editor, com tudo salvo. Escolha o **Destino**: esta obra, outra obra da empresa em que você edita o orçamento ou, para o administrador, a **Biblioteca de equipes**. O **Código no destino** vem sugerido (o próximo livre lá) e pode ser mudado, assim como o nome. Os insumos vão junto: no destino, o recurso com o mesmo código fica com o preço de lá; o que faltar é criado com o preço da origem. Depois de copiada, a composição é independente da original.
+- **Trocar o código:** no editor, o lápis ao lado do código abre **Trocar o código**. A composição continua a mesma, com as versões, a planilha orçamentária e o cronograma ligados a ela; só o código muda, e o grupo acompanha o código novo.
+
+:::nota
+O histórico de produtividade entre obras compara as composições pelo código. Ao trocar o código, a composição passa a ser comparada com as obras que usam o código novo.
+:::
+
+### Biblioteca de equipes
+
+Em **Orçamento › Biblioteca de equipes** ficam as equipes padrão da empresa, como "1 escavadeira e 4 caminhões", prontas para trazer para uma obra nova e adotar como estão ou adaptar. Cada equipe é uma composição: recursos, horas e produção por dia. O custo e o histograma da obra continuam saindo da composição vezes o número de equipes de cada tarefa do cronograma.
+
+- **Criar:** na primeira vez, o administrador clica em [[Criar a biblioteca]]. Há uma biblioteca por empresa, e ela não aparece na lista de obras nem no app de campo.
+- **Montar:** [[Abrir a biblioteca]] leva às **Composições** da biblioteca. Uma faixa no topo avisa onde você está e tem **Voltar para a obra**. Monte as equipes como numa obra, com **Recursos**, **Serviços** e **Composições**, ou envie uma composição pronta de uma obra pelo botão [[Enviar para a biblioteca]] do editor. Planilha, indireto, taxas, cronograma e acompanhamento não existem na biblioteca.
+- **Trazer para a obra:** em **Composições** da obra, clique em [[Trazer da biblioteca]]. A lista mostra cada equipe com a produção e o custo por dia; busque por código ou nome, marque uma ou várias, confira o **Código na obra** de cada uma e clique em **Trazer**. O recurso que a obra já tem, pelo código, fica com o preço da obra; o que faltar entra com o preço da biblioteca.
+- **Depois de trazida**, a equipe é da obra: mudar a obra não muda a biblioteca, e mudar a biblioteca não muda as obras que já trouxeram a equipe.
+
+Só o administrador edita a biblioteca. Engenheiro e apoio consultam as equipes; trazer uma equipe para a obra pede a permissão de editar o orçamento dela.
 
 ## Serviços (catálogo)
 

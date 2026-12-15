@@ -18,6 +18,9 @@ import { contar } from '@/lib/rotulos'
 import { useUpdateRecurso } from '../hooks/recursos'
 import { RECURSO_GRUPO_LABEL, type Recurso, type RecursoGrupo } from '@/types/orcamento'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
+import { numeroParaCampo } from '@/lib/mascara/numero'
+import { CampoOperador } from '../components/CampoOperador'
+import { erroOperadorQuantidade, quantidadeOperador } from '../lib/operador'
 
 interface Props {
   open: boolean
@@ -27,7 +30,7 @@ interface Props {
 
 const GRUPOS: RecursoGrupo[] = ['MO', 'MVE', 'COMBUSTIVEL', 'MATERIAL', 'ADM']
 
-type CampoComErro = 'nome' | 'unidade' | 'grupo'
+type CampoComErro = 'nome' | 'unidade' | 'grupo' | 'operadorQtd'
 
 export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): ReactNode {
   const update = useUpdateRecurso()
@@ -36,6 +39,8 @@ export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): React
   const [codigo, setCodigo] = useState('')
   const [unidade, setUnidade] = useState('')
   const [observacao, setObservacao] = useState('')
+  const [operadorId, setOperadorId] = useState<string | null>(null)
+  const [operadorQtd, setOperadorQtd] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [erroGrupo, setErroGrupo] = useState<string | null>(null)
   const [tentou, setTentou] = useState(false)
@@ -48,6 +53,10 @@ export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): React
     setCodigo(recurso.codigo ?? '')
     setUnidade(recurso.unidade)
     setObservacao(recurso.observacao ?? '')
+    setOperadorId(recurso.operador_recurso_id ?? null)
+    setOperadorQtd(
+      recurso.operador_recurso_id ? numeroParaCampo(recurso.operador_quantidade ?? 1, 2) : ''
+    )
     setError(null)
     setErroGrupo(null)
     setTentou(false)
@@ -56,6 +65,10 @@ export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): React
   const erros: Partial<Record<CampoComErro, string>> = {}
   if (nome.trim().length < 2) erros.nome = 'Informe o nome do recurso.'
   if (!unidade.trim()) erros.unidade = 'Informe a unidade, como h, L, m³ ou kg.'
+  if (grupo === 'MVE' && operadorId) {
+    const e = erroOperadorQuantidade(operadorQtd)
+    if (e) erros.operadorQtd = e
+  }
   const erro = (c: CampoComErro): string | undefined => (tentou ? erros[c] : undefined)
 
   const focarInvalido = (form: HTMLFormElement): void => {
@@ -97,7 +110,10 @@ export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): React
         nome: nome.trim(),
         codigo: codigo.trim() || null,
         unidade: unidade.trim(),
-        observacao: observacao.trim() || null
+        observacao: observacao.trim() || null,
+        // só o equipamento tem operador; trocar o grupo tira o vínculo
+        operador_recurso_id: grupo === 'MVE' ? operadorId : null,
+        operador_quantidade: grupo === 'MVE' && operadorId ? quantidadeOperador(operadorQtd) : 1
       })
       toast.success('Recurso atualizado.')
       onOpenChange(false)
@@ -155,6 +171,17 @@ export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): React
           <Campo rotulo="Código" dica="Opcional.">
             <Input value={codigo} onChange={(e) => setCodigo(e.target.value)} autoComplete="off" />
           </Campo>
+          {grupo === 'MVE' && recurso ? (
+            <CampoOperador
+              obraId={recurso.obra_id}
+              recursoId={recurso.id}
+              operadorId={operadorId}
+              quantidade={operadorQtd}
+              aoMudarOperador={setOperadorId}
+              aoMudarQuantidade={setOperadorQtd}
+              erroQuantidade={erro('operadorQtd')}
+            />
+          ) : null}
           <Campo rotulo="Observação" dica="Opcional.">
             <Input
               value={observacao}

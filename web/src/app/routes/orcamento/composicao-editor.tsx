@@ -7,7 +7,10 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Copy,
   GitBranch,
+  LibraryBig,
+  PenLine,
   Plus,
   Save,
   Trash2,
@@ -48,6 +51,16 @@ import {
   type Recurso
 } from '@/types/orcamento'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
+import { sincronizarOperador } from '@/features/orcamento/lib/operador'
+import {
+  CODIGO_COMPOSICAO_RE,
+  usePodeEditarBiblioteca
+} from '@/features/orcamento/hooks/biblioteca'
+import {
+  DuplicarComposicaoDialog,
+  type ComposicaoParaCopiar
+} from '@/features/orcamento/modals/DuplicarComposicaoDialog'
+import { TrocarCodigoComposicaoDialog } from '@/features/orcamento/modals/TrocarCodigoComposicaoDialog'
 
 interface ItemLocal {
   key: string
@@ -58,10 +71,11 @@ interface ItemLocal {
   consumo_lh: string
   indice: string
   consumo_mat: string
+  /** Linha de mão de obra que o equipamento desta chave pôs (operador ou motorista); some ao mexer nela. */
+  doEquipamento?: string
 }
 
 const GRUPOS_ITEM: Array<Exclude<CpuItemGrupo, 'COMBUSTIVEL'>> = ['EQUIPAMENTO', 'MO', 'MATERIAL']
-const CODIGO_RE = /^[0-9]{1,3}(\.[0-9]{1,3})*$/
 
 const ROTULO_GRUPO = 'text-2xs font-semibold uppercase tracking-[0.08em] text-text-dim'
 const TH = `px-2 py-1.5 first:pl-4 ${ROTULO_GRUPO}`
@@ -138,6 +152,12 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
   const [carregado, setCarregado] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [novoRecursoOpen, setNovoRecursoOpen] = useState(false)
+  const [copia, setCopia] = useState<{
+    composicao: ComposicaoParaCopiar
+    paraBiblioteca: boolean
+  } | null>(null)
+  const [trocarCodigoOpen, setTrocarCodigoOpen] = useState(false)
+  const podeBiblioteca = usePodeEditarBiblioteca()
   const [tentouSalvar, setTentouSalvar] = useState(false)
 
   // Carrega a composição existente no estado local (uma vez por cpuId).
@@ -224,40 +244,65 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
 
   const marcar = (): void => setDirty(true)
 
+  // o equipamento com operador ou motorista no cadastro põe a linha de mão de obra junto (lib/operador.ts)
+  const comOperador = (lista: ItemLocal[], chave: string): ItemLocal[] => {
+    const r = sincronizarOperador(lista, chave, recursosPorId, (c) => ({
+      key: novaKey(),
+      grupo: 'MO' as const,
+      consumo_lh: '',
+      indice: '1',
+      consumo_mat: '',
+      ...c
+    }))
+    if (r.entrou) toast.info(`${r.entrou} entrou na mão de obra, junto com o equipamento.`)
+    return r.lista
+  }
+
   const addItem = (grupo: ItemLocal['grupo']): void => {
     const elegiveis = recursos.filter(
       (r) => CPU_ITEM_GRUPO_TO_RECURSO_GRUPOS[grupo].includes(r.grupo) && r.ativo
     )
-    setItens((s) => [
-      ...s,
-      {
-        key: novaKey(),
-        grupo,
-        recurso_id: elegiveis[0]?.id ?? '',
-        quantidade: grupo === 'MATERIAL' ? '' : '1',
-        horas_dia: grupo === 'MATERIAL' ? '' : '8',
-        consumo_lh: '',
-        indice: '1',
-        consumo_mat: ''
-      }
-    ])
+    const nova: ItemLocal = {
+      key: novaKey(),
+      grupo,
+      recurso_id: elegiveis[0]?.id ?? '',
+      quantidade: grupo === 'MATERIAL' ? '' : '1',
+      horas_dia: grupo === 'MATERIAL' ? '' : '8',
+      consumo_lh: '',
+      indice: '1',
+      consumo_mat: ''
+    }
+    const lista = [...itens, nova]
+    setItens(grupo === 'EQUIPAMENTO' ? comOperador(lista, nova.key) : lista)
     marcar()
   }
 
   const patchItem = (key: string, patch: Partial<ItemLocal>): void => {
-    setItens((s) => s.map((it) => (it.key === key ? { ...it, ...patch } : it)))
+    // mexer na linha que o equipamento pôs faz dela uma linha comum
+    let lista = itens.map((it) =>
+      it.key === key ? { ...it, ...patch, doEquipamento: undefined } : it
+    )
+    const alvo = lista.find((it) => it.key === key)
+    if (
+      alvo?.grupo === 'EQUIPAMENTO' &&
+      ('recurso_id' in patch || 'quantidade' in patch || 'horas_dia' in patch)
+    ) {
+      lista = comOperador(lista, key)
+    }
+    setItens(lista)
     marcar()
   }
 
   const removeItem = (key: string): void => {
-    setItens((s) => s.filter((it) => it.key !== key))
+    // o equipamento excluído leva junto a linha de operador que ele pôs (e que ninguém mexeu)
+    setItens(itens.filter((it) => it.key !== key && it.doEquipamento !== key))
     marcar()
   }
 
   // Mesmas regras de antes, agora por campo, na ordem em que eram conferidas.
   const validar = (): ErrosCampos => {
     const e: ErrosCampos = {}
-    if (!CODIGO_RE.test(codigo.trim()))
+    if (!CODIGO_COMPOSICAO_RE.test(codigo.trim()))
       e.codigo = 'Use números separados por ponto, como 01, 01.02 ou 01.02.03.'
     if (!nome.trim()) e.nome = 'Informe o nome do serviço.'
     if (!unidade.trim()) e.unidade = 'Informe a unidade.'
@@ -442,6 +487,54 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
             ) : null}
             {dirty ? <Badge variant="warn">Alterações não salvas</Badge> : null}
             {voltar}
+            {!isNew && cpu?.servico_id && podeOrcamento ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={dirty}
+                title={
+                  dirty
+                    ? 'Salve antes: a cópia leva a versão vigente salva.'
+                    : 'Copia a composição para esta obra, outra obra da empresa ou a biblioteca'
+                }
+                onClick={() =>
+                  setCopia({
+                    composicao: {
+                      servico_id: cpu.servico_id!,
+                      codigo: cpu.servico?.codigo ?? codigo,
+                      nome: nome.trim() || cpu.servico?.nome || ''
+                    },
+                    paraBiblioteca: false
+                  })
+                }
+              >
+                <Copy size={12} aria-hidden /> Duplicar
+              </Button>
+            ) : null}
+            {!isNew && cpu?.servico_id && podeBiblioteca && !scope.ehBiblioteca ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={dirty}
+                title={
+                  dirty
+                    ? 'Salve antes: a cópia leva a versão vigente salva.'
+                    : 'Guarda uma cópia desta equipe na biblioteca da empresa, para as próximas obras'
+                }
+                onClick={() =>
+                  setCopia({
+                    composicao: {
+                      servico_id: cpu.servico_id!,
+                      codigo: cpu.servico?.codigo ?? codigo,
+                      nome: nome.trim() || cpu.servico?.nome || ''
+                    },
+                    paraBiblioteca: true
+                  })
+                }
+              >
+                <LibraryBig size={12} aria-hidden /> Enviar para a biblioteca
+              </Button>
+            ) : null}
             {!isNew && cpu && !cpu.is_vigente && podeEditar ? (
               <Button
                 variant="secondary"
@@ -500,7 +593,10 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
                   }}
                   readOnly={readOnly || !isNew}
                   title={
-                    motivoLeitura ?? (!isNew ? 'O código não muda depois de criado.' : undefined)
+                    motivoLeitura ??
+                    (!isNew
+                      ? 'Para mudar o código, use o botão Trocar o código, ao lado.'
+                      : undefined)
                   }
                   className="tabular"
                   placeholder="01.02"
@@ -519,6 +615,16 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
                     }}
                   >
                     <Wand2 size={14} aria-hidden />
+                  </IconButton>
+                ) : null}
+                {!isNew && !readOnly && cpu?.servico_id ? (
+                  <IconButton
+                    aria-label="Trocar o código"
+                    title="Trocar o código"
+                    className="shrink-0"
+                    onClick={() => setTrocarCodigoOpen(true)}
+                  >
+                    <PenLine size={14} aria-hidden />
                   </IconButton>
                 ) : null}
               </div>
@@ -857,6 +963,24 @@ function ComposicaoEditor({ cpuId }: { cpuId: string | undefined }): ReactNode {
       </div>
 
       <NewRecursoDialog open={novoRecursoOpen} onOpenChange={setNovoRecursoOpen} obraId={obraId} />
+      {copia ? (
+        <DuplicarComposicaoDialog
+          open
+          onOpenChange={(o) => (o ? undefined : setCopia(null))}
+          composicao={copia.composicao}
+          paraBiblioteca={copia.paraBiblioteca}
+        />
+      ) : null}
+      {!isNew && cpu?.servico_id && trocarCodigoOpen ? (
+        <TrocarCodigoComposicaoDialog
+          open={trocarCodigoOpen}
+          onOpenChange={setTrocarCodigoOpen}
+          servicoId={cpu.servico_id}
+          codigoAtual={codigo}
+          codigosDaObra={servicos.map((s) => s.codigo)}
+          aoTrocar={(novo) => setCodigo(novo)}
+        />
+      ) : null}
     </div>
   )
 }

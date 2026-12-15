@@ -10,6 +10,7 @@ import {
   type Permissoes
 } from '@/lib/permissoes'
 import { useAuthStore } from '@/stores/auth-store'
+import { useEstaNaBiblioteca } from '@/features/orcamento/hooks/biblioteca'
 
 /** Os níveis de quem está logado em cada módulo (a matriz da empresa; o padrão do perfil enquanto carrega). */
 export function usePermissoes(): Permissoes {
@@ -33,16 +34,26 @@ export interface Permissao {
 /** O que o usuário pode fazer no módulo. A regra que vale é a do banco; a tela só esconde e explica. */
 export function usePermissao(modulo: ModuloPermissao): Permissao {
   const nivel = usePermissoes()[modulo]
-  return useMemo(
-    () => ({
+  const role = useAuthStore((s) => s.profile?.role ?? null)
+  const naBiblioteca = useEstaNaBiblioteca()
+  return useMemo(() => {
+    const p = {
       nivel,
       ve: nivelVe(nivel),
       lanca: nivelLanca(nivel),
       edita: nivelEdita(nivel),
       motivo: motivoNivel(modulo, nivel)
-    }),
-    [modulo, nivel]
-  )
+    }
+    // a biblioteca de equipes da empresa é montada só pelo administrador (os demais leem e trazem para a obra)
+    if (modulo === 'orcamento' && naBiblioteca && p.edita && role !== 'adm' && role !== 'god') {
+      return {
+        ...p,
+        edita: false,
+        motivo: 'Só o administrador da empresa edita a biblioteca de equipes.'
+      }
+    }
+    return p
+  }, [modulo, nivel, naBiblioteca, role])
 }
 
 /**

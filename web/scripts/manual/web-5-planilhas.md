@@ -50,6 +50,7 @@ Arquivo **modelo-orcamento.xlsx**. A aba lida é **Orçamento**; a aba **Agrupam
 | Rateio por | %, Peso ou Venda. Obrigatório quando a receita vai para mais de um serviço. |
 | Parte 1 a 5 e Serviço 2 a 5 | Até cinco destinos do rateio. Em %, a parte é o percentual; em Peso, a quantidade física; em Venda, deixe vazio. |
 | Qtd. manual do serviço e Unidade do serviço | Quantidade fixa para o serviço da coluna Serviço, como 1 vb. Prevalece sobre a coluna Compõe. |
+| Código do órgão | Opcional, até 40 caracteres: o código do serviço na tabela de referência do órgão (SICRO, SINAPI). É a última coluna; ao atualizar um item, em branco mantém o código que ele já tem. |
 
 Na janela de importação, a opção **Códigos que já existem na planilha** decide entre ignorar os itens que já estão no sistema ou atualizar a descrição, a quantidade, o preço e os serviços deles.
 
@@ -105,6 +106,8 @@ Arquivo **modelo-recursos.xlsx**, aba **Recursos**.
 | Unidade * | h, L, m³, kg, t, un… |
 | Preço unitário | Passa a ser o preço vigente. Em branco, mantém o preço atual. |
 | Observação | Fonte da cotação, fornecedor. |
+| Operador (código) | Só em Equipamento, opcional: o código da mão de obra que opera o equipamento. A mão de obra pode estar numa linha abaixo, na mesma planilha. |
+| Operadores por equipamento | Quantos operadores vão por máquina, de mais de 0 a 99. Em branco, 1. |
 
 Opções: **Atualizar nome, unidade e código dos recursos que já existem** e **O preço informado vira o preço vigente**. O preço anterior fica no histórico do recurso.
 

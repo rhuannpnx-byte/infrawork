@@ -55,7 +55,12 @@ function RecursosInner(): ReactNode {
   const [openNew, setOpenNew] = useState(false)
   const [openImport, setOpenImport] = useState(false)
   const [editando, setEditando] = useState<Recurso | null>(null)
-  const [precosOpen, setPrecosOpen] = useState<{ id: string; nome: string } | null>(null)
+  const [precosOpen, setPrecosOpen] = useState<{
+    id: string
+    nome: string
+    grupo: Recurso['grupo']
+    unidade: string
+  } | null>(null)
   const [bulkDeleting, setBulkDeleting] = useState(false)
 
   const { data: cadeiaTrava, isLoading: travaCarregando } = useCadeiaTrava(obraId)
@@ -148,6 +153,7 @@ function RecursosInner(): ReactNode {
     }
   }
 
+  const recursosPorId = useMemo(() => new Map(recursos.map((r) => [r.id, r])), [recursos])
   const columns = useMemo<ColumnDef<Recurso, unknown>[]>(
     () => [
       {
@@ -174,7 +180,23 @@ function RecursosInner(): ReactNode {
       {
         accessorKey: 'nome',
         header: 'Nome',
-        cell: (info) => <span className="text-text font-medium">{String(info.getValue())}</span>,
+        cell: ({ row }) => {
+          const op = row.original.operador_recurso_id
+            ? recursosPorId.get(row.original.operador_recurso_id)
+            : undefined
+          const qtd = Number(row.original.operador_quantidade ?? 1)
+          return (
+            <span className="flex flex-col">
+              <span className="text-text font-medium">{row.original.nome}</span>
+              {op ? (
+                <span className="text-xs text-text-muted">
+                  com {qtd !== 1 ? `${qtd.toLocaleString('pt-BR')} × ` : ''}
+                  {op.nome}
+                </span>
+              ) : null}
+            </span>
+          )
+        },
         meta: { label: 'Nome' }
       },
       {
@@ -222,7 +244,12 @@ function RecursosInner(): ReactNode {
                 variant="accent"
                 onClick={(e) => {
                   e.stopPropagation()
-                  setPrecosOpen({ id: row.original.id, nome })
+                  setPrecosOpen({
+                    id: row.original.id,
+                    nome,
+                    grupo: row.original.grupo,
+                    unidade: row.original.unidade
+                  })
                 }}
                 aria-label={`Histórico de preços de ${nome}`}
                 title="Histórico de preços"
@@ -264,7 +291,7 @@ function RecursosInner(): ReactNode {
         meta: { label: 'Ações' }
       }
     ],
-    [alternarAtivo, alternandoAtivo, podeEditar]
+    [alternarAtivo, alternandoAtivo, podeEditar, recursosPorId]
   )
 
   const botoesNovo = podeEditar ? (
@@ -347,6 +374,8 @@ function RecursosInner(): ReactNode {
           onOpenChange={(o) => !o && setPrecosOpen(null)}
           recursoId={precosOpen.id}
           recursoNome={precosOpen.nome}
+          grupo={precosOpen.grupo}
+          unidade={precosOpen.unidade}
         />
       ) : null}
     </div>

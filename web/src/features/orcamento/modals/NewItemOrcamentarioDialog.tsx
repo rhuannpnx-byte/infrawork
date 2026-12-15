@@ -29,7 +29,7 @@ interface Props {
 /** Só algarismos, ponto e vírgula: o que o `parseBR` entende como número. */
 const NUMERO = /^\d[\d.,]*$/
 
-type CampoComErro = 'descricao' | 'unidade' | 'quantidade' | 'venda'
+type CampoComErro = 'descricao' | 'unidade' | 'quantidade' | 'venda' | 'codigoRef'
 
 export function NewItemOrcamentarioDialog({
   open,
@@ -42,6 +42,7 @@ export function NewItemOrcamentarioDialog({
 
   const [tipo, setTipo] = useState<'etapa' | 'receita'>(tipoInicial ?? 'receita')
   const [descricao, setDescricao] = useState('')
+  const [codigoRef, setCodigoRef] = useState('')
   const [unidade, setUnidade] = useState('')
   const [quantidade, setQuantidade] = useState('')
   const [vendaUnit, setVendaUnit] = useState('')
@@ -51,6 +52,7 @@ export function NewItemOrcamentarioDialog({
   const reset = (): void => {
     setTipo(tipoInicial ?? 'receita')
     setDescricao('')
+    setCodigoRef('')
     setUnidade('')
     setQuantidade('')
     setVendaUnit('')
@@ -69,6 +71,8 @@ export function NewItemOrcamentarioDialog({
 
   const erros: Partial<Record<CampoComErro, string>> = {}
   if (!descricao.trim()) erros.descricao = 'Informe a descrição do item.'
+  if (codigoRef.trim().length > 40)
+    erros.codigoRef = 'O código do órgão tem no máximo 40 caracteres.'
   if (tipo === 'receita') {
     if (!unidade.trim()) erros.unidade = 'Informe a unidade, como m³, t ou km.'
     if (!quantidade.trim()) erros.quantidade = 'Informe a quantidade.'
@@ -96,6 +100,7 @@ export function NewItemOrcamentarioDialog({
           parent_id: parentId,
           tipo: 'receita',
           descricao: descricao.trim() || 'Sem descrição',
+          codigo_referencia: codigoRef.trim() || null,
           unidade: unidade.trim(),
           quantidade: qtd,
           venda_unitaria: venda
@@ -105,7 +110,8 @@ export function NewItemOrcamentarioDialog({
           obra_id: obraId,
           parent_id: parentId,
           tipo: 'etapa',
-          descricao: descricao.trim() || 'Sem descrição'
+          descricao: descricao.trim() || 'Sem descrição',
+          codigo_referencia: codigoRef.trim() || null
         })
       }
 
@@ -152,15 +158,29 @@ export function NewItemOrcamentarioDialog({
             </p>
           </div>
 
-          <Campo rotulo="Descrição" obrigatorio erro={erro('descricao')}>
-            <Input
-              value={descricao}
-              onChange={(e) => setDescricao(e.target.value)}
-              autoComplete="off"
-              data-foco-inicial=""
-              placeholder={tipo === 'etapa' ? 'Ex.: PAVIMENTAÇÃO' : 'Ex.: Aplicação de CBUQ'}
-            />
-          </Campo>
+          <div className="grid grid-cols-[minmax(0,1fr)_10rem] gap-3">
+            <Campo rotulo="Descrição" obrigatorio erro={erro('descricao')}>
+              <Input
+                value={descricao}
+                onChange={(e) => setDescricao(e.target.value)}
+                autoComplete="off"
+                data-foco-inicial=""
+                placeholder={tipo === 'etapa' ? 'Ex.: PAVIMENTAÇÃO' : 'Ex.: Aplicação de CBUQ'}
+              />
+            </Campo>
+            <Campo
+              rotulo="Código do órgão"
+              erro={erro('codigoRef')}
+              dica="Opcional. Ex.: SICRO 4011276."
+            >
+              <Input
+                value={codigoRef}
+                onChange={(e) => setCodigoRef(e.target.value)}
+                autoComplete="off"
+                className="tabular"
+              />
+            </Campo>
+          </div>
 
           {tipo === 'receita' ? (
             <div className="grid grid-cols-3 gap-3">

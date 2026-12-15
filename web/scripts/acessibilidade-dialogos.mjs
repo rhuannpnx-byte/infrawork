@@ -2,6 +2,7 @@
 // (o foco entra no diálogo, o Esc fecha e o foco volta ao botão). Não grava nada.
 //   E2E_EMAIL=… E2E_PASSWORD=… E2E_EMPRESA_ID=… E2E_OBRA_ID=… [E2E_URL=…] [E2E_TEMA=light|dark]
 //   [E2E_SAIDA=pasta-das-capturas] [E2E_INDIRETO_ID=indireto analítico da obra] [E2E_TAREFA_DIVIDIR=nome da tarefa]
+//   [E2E_CPU_ID=composição da obra, para os diálogos do editor]
 //   [E2E_ROTAS=/planejamento/parametrizacao,/planejamento/trechos] (só os diálogos dessas rotas)
 //   node scripts/acessibilidade-dialogos.mjs
 import { mkdirSync } from 'node:fs'
@@ -23,6 +24,15 @@ const CENARIOS = [
   ['/orcamento/taxas', 'Nova taxa'],
   // orçamento: só abre em obra sem linha de base vigente (rode também com E2E_OBRA_ID de uma obra destravada)
   ['/orcamento/recursos', 'Novo recurso'],
+  // equipamento com o operador ou motorista; preço da mão de obra pelo salário (por cima do histórico)
+  ['/orcamento/recursos', 'Editar equipamento', { estado: 'editar-equipamento' }],
+  ['/orcamento/recursos', 'Novo preço pelo salário', { estado: 'preco-pelo-salario', esc: 2 }],
+  ['/orcamento/composicoes', 'Trazer da biblioteca'],
+  // editor de uma composição da obra (E2E_CPU_ID): duplicar, trocar o código e, para o adm, enviar à biblioteca
+  ...['Duplicar', 'Trocar o código', 'Enviar para a biblioteca'].map((botao) => [
+    `/orcamento/composicoes/${process.env.E2E_CPU_ID ?? '00000000-0000-0000-0000-000000000000'}`,
+    botao
+  ]),
   ['/orcamento/servicos', 'Novo serviço'],
   ['/orcamento/obra/plan-orc', 'Novo item'],
   ['/orcamento/obra/plan-orc', 'Importar planilha'],
@@ -110,8 +120,16 @@ const CENARIOS = [
   ['/acompanhamento/conserva/painel', 'Ver o dia a dia de ', { exato: false, aba: 'Equipes' }],
   ['/planejamento/trechos', 'Quantidades de ', { exato: false }],
   // a importação abre por cima das quantidades: o 1º Esc volta à lista, o 2º fecha
-  ['/planejamento/trechos', 'Quantidades › importar o modelo', { estado: 'quantidades-modelo', esc: 2 }],
-  ['/planejamento/trechos', 'Quantidades › planilha do cliente', { estado: 'quantidades-cliente', esc: 2 }],
+  [
+    '/planejamento/trechos',
+    'Quantidades › importar o modelo',
+    { estado: 'quantidades-modelo', esc: 2 }
+  ],
+  [
+    '/planejamento/trechos',
+    'Quantidades › planilha do cliente',
+    { estado: 'quantidades-cliente', esc: 2 }
+  ],
   // demandas: a importação com a árvore TRO › aba › itens (equipe e serviço por item)
   ['/planejamento/rotinas/demandas', 'Importar planilha › árvore', { estado: 'importar-demandas' }],
   // lados e marcos de km de um eixo

@@ -3,6 +3,7 @@ import { invalidarCadeia } from '@/lib/query/cadeia'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
 import type { Recurso, RecursoGrupo, RecursoPreco } from '@/types/orcamento'
+import type { MemoriaSalario } from '../lib/salario'
 
 // ─── Recursos ────────────────────────────────────────────────────────────
 
@@ -17,7 +18,7 @@ export function useRecursos(
         supabase
           .from('vw_recurso_com_preco')
           .select(
-            'id, obra_id, codigo, grupo, nome, unidade, ativo, fonte, observacao, created_at, updated_at, preco_vigente'
+            'id, obra_id, codigo, grupo, nome, unidade, ativo, fonte, observacao, created_at, updated_at, preco_vigente, operador_recurso_id, operador_quantidade'
           )
           .eq('obra_id', obraId!)
           .order('grupo')
@@ -41,6 +42,11 @@ export interface CreateRecursoInput {
   /** Se informado, cria o primeiro preço vigente junto. */
   preco_inicial?: number
   preco_vigencia_inicio?: string
+  /** Memória do primeiro preço (mão de obra calculada pelo salário). */
+  preco_memoria?: MemoriaSalario | null
+  /** Equipamento: operador ou motorista que vai junto na composição. */
+  operador_recurso_id?: string | null
+  operador_quantidade?: number | null
 }
 
 export function useCreateRecurso(): ReturnType<
@@ -56,7 +62,13 @@ export function useCreateRecurso(): ReturnType<
         nome: body.nome.trim(),
         unidade: body.unidade.trim(),
         fonte: body.fonte?.trim() || null,
-        observacao: body.observacao?.trim() || null
+        observacao: body.observacao?.trim() || null,
+        ...(body.grupo === 'MVE' && body.operador_recurso_id
+          ? {
+              operador_recurso_id: body.operador_recurso_id,
+              operador_quantidade: body.operador_quantidade ?? 1
+            }
+          : {})
       }
       const { data: rec, error: errRec } = await supabase
         .from('recurso')
@@ -71,7 +83,8 @@ export function useCreateRecurso(): ReturnType<
           recurso_id: rec.id,
           custo_unitario: body.preco_inicial,
           vigencia_inicio: body.preco_vigencia_inicio || new Date().toISOString().slice(0, 10),
-          is_vigente: true
+          is_vigente: true,
+          memoria: body.preco_memoria ?? null
         })
         if (errPreco) throw errPreco
       }
@@ -93,6 +106,8 @@ export interface UpdateRecursoInput {
   ativo?: boolean
   fonte?: string | null
   observacao?: string | null
+  operador_recurso_id?: string | null
+  operador_quantidade?: number
 }
 
 export function useUpdateRecurso(): ReturnType<
@@ -145,7 +160,7 @@ export function useRecursoPrecos(
       const { data, error } = await supabase
         .from('recurso_preco')
         .select(
-          'id, recurso_id, custo_unitario, vigencia_inicio, vigencia_fim, is_vigente, origem, documento_url, observacao, criado_por, created_at'
+          'id, recurso_id, custo_unitario, vigencia_inicio, vigencia_fim, is_vigente, origem, documento_url, observacao, criado_por, created_at, memoria'
         )
         .eq('recurso_id', recursoId!)
         // Histórico ordenado pela data de inserção (mais recente primeiro).
@@ -163,6 +178,8 @@ export interface AddRecursoPrecoInput {
   vigencia_fim?: string | null
   origem?: string
   observacao?: string
+  /** Mão de obra calculada pelo salário: a conta fica guardada com o preço. */
+  memoria?: MemoriaSalario | null
   /** Se true (default), o novo preço passa a ser o vigente do recurso. */
   marcar_vigente?: boolean
 }
@@ -183,7 +200,8 @@ export function useAddRecursoPreco(): ReturnType<
           vigencia_inicio: body.vigencia_inicio,
           vigencia_fim: body.vigencia_fim ?? null,
           origem: body.origem?.trim() || null,
-          observacao: body.observacao?.trim() || null
+          observacao: body.observacao?.trim() || null,
+          memoria: body.memoria ?? null
         })
         .select('id')
         .single()

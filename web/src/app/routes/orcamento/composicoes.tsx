@@ -3,7 +3,7 @@ import { CadeiaTravaBanner } from '@/features/orcamento/components/CadeiaTravaBa
 import { useCadeiaTrava } from '@/features/planejamento/hooks/planejamentos'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
-import { FileUp, Plus, Trash2 } from 'lucide-react'
+import { Copy, FileUp, LibraryBig, Plus, Trash2 } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { useNavigate } from '@tanstack/react-router'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -27,6 +27,11 @@ import type { CpuComServico } from '@/types/orcamento'
 import { nomeDaCpu } from '@/features/orcamento/lib/nomeDaCpu'
 import { ImportComposicoesDialog } from '@/features/orcamento/modals/ImportComposicoesDialog'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
+import {
+  DuplicarComposicaoDialog,
+  type ComposicaoParaCopiar
+} from '@/features/orcamento/modals/DuplicarComposicaoDialog'
+import { TrazerDaBibliotecaDialog } from '@/features/orcamento/modals/TrazerDaBibliotecaDialog'
 
 export function ComposicoesPage(): ReactNode {
   return (
@@ -47,6 +52,8 @@ function ComposicoesInner(): ReactNode {
   const qc = useQueryClient()
   const [openImport, setOpenImport] = useState(false)
   const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [duplicar, setDuplicar] = useState<ComposicaoParaCopiar | null>(null)
+  const [openTrazer, setOpenTrazer] = useState(false)
 
   const { data: cadeiaTrava, isLoading: travaCarregando } = useCadeiaTrava(obraId)
   const podeEditar = podeOrcamento && !travaCarregando && !cadeiaTrava
@@ -180,6 +187,11 @@ function ComposicoesInner(): ReactNode {
 
   const botoesNovo = podeEditar ? (
     <div className="flex items-center gap-2">
+      {scope.ehBiblioteca ? null : (
+        <Button variant="secondary" size="sm" onClick={() => setOpenTrazer(true)}>
+          <LibraryBig size={12} aria-hidden /> Trazer da biblioteca
+        </Button>
+      )}
       <Button variant="secondary" size="sm" onClick={() => setOpenImport(true)}>
         <FileUp size={12} aria-hidden /> Importar planilha
       </Button>
@@ -236,28 +248,63 @@ function ComposicoesInner(): ReactNode {
           onRowClick={(row) =>
             navigate({ to: '/orcamento/composicoes/$id', params: { id: row.id } })
           }
-          enableRowSelection={podeEditar}
+          // duplicar vale mesmo com a obra travada (a cópia pode ir para outra obra); excluir, só com a obra livre
+          enableRowSelection={podeOrcamento}
           selectionActions={
-            podeEditar
-              ? (rows, clear) => (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => void handleBulkDelete(rows, clear)}
-                    disabled={bulkDeleting}
-                  >
-                    <Trash2 size={12} aria-hidden />{' '}
-                    {bulkDeleting
-                      ? 'Excluindo…'
-                      : `Excluir ${contar(rows.length, 'composição', 'composições')}`}
-                  </Button>
-                )
+            podeOrcamento
+              ? (rows, clear) => {
+                  const umaSo = rows.length === 1 && rows[0]!.servico_id && rows[0]!.servico?.codigo
+                  return (
+                    <>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={!umaSo}
+                        title={umaSo ? undefined : 'Marque uma composição só para duplicar.'}
+                        onClick={() => {
+                          const r = rows[0]!
+                          setDuplicar({
+                            servico_id: r.servico_id!,
+                            codigo: r.servico!.codigo,
+                            nome: r.nome?.trim() || r.servico?.nome || nomeDaCpu(r)
+                          })
+                          clear()
+                        }}
+                      >
+                        <Copy size={12} aria-hidden /> Duplicar
+                      </Button>
+                      {podeEditar ? (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => void handleBulkDelete(rows, clear)}
+                          disabled={bulkDeleting}
+                        >
+                          <Trash2 size={12} aria-hidden />{' '}
+                          {bulkDeleting
+                            ? 'Excluindo…'
+                            : `Excluir ${contar(rows.length, 'composição', 'composições')}`}
+                        </Button>
+                      ) : null}
+                    </>
+                  )
+                }
               : undefined
           }
         />
       )}
 
       <ImportComposicoesDialog open={openImport} onOpenChange={setOpenImport} obraId={obraId} />
+      {duplicar ? (
+        <DuplicarComposicaoDialog
+          open
+          onOpenChange={(o) => (o ? undefined : setDuplicar(null))}
+          composicao={duplicar}
+        />
+      ) : null}
+      {openTrazer ? (
+        <TrazerDaBibliotecaDialog open onOpenChange={setOpenTrazer} obraId={obraId} />
+      ) : null}
     </div>
   )
 }

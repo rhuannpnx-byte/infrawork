@@ -24,6 +24,10 @@ export interface Recurso {
   updated_at: string
   /** Preenchido por hooks que fazem join com recurso_preco — preço vigente em current_date. */
   preco_vigente?: number | null
+  /** Equipamento (MVE): a mão de obra que vai junto na composição — operador ou motorista (0117). */
+  operador_recurso_id?: string | null
+  /** Quantos operadores por equipamento (padrão 1). */
+  operador_quantidade?: number | null
 }
 
 export interface RecursoPreco {
@@ -39,6 +43,8 @@ export interface RecursoPreco {
   observacao: string | null
   criado_por: string | null
   created_at: string
+  /** Como o preço foi calculado (0117): pelo salário e horas extras da mão de obra, para reabrir e ajustar. */
+  memoria?: import('@/features/orcamento/lib/salario').MemoriaSalario | null
 }
 
 export interface Servico {
@@ -211,6 +217,8 @@ export interface ItemOrcamentario {
   parent_id: string | null
   nivel: number
   codigo: string
+  /** Código do serviço na tabela do órgão (SICRO, SINAPI, tabela estadual), além do número do item (0117). */
+  codigo_referencia?: string | null
   descricao: string
   tipo: ItemTipo
   /** Receita: NOT NULL. servico_grupo/etapa: NULL. */

@@ -59,7 +59,11 @@ export const obras = ferramenta({
       case 'prontidao':
         return rpc('obra_prontidao', { _obra_id: obra() })
       case 'listar':
-        return ler('obras', { ordem: [{ coluna: 'codigo' }] })
+        // a biblioteca de equipes (0117) é da empresa, não uma obra: fica de fora
+        return ler('obras', {
+          filtros: [{ coluna: 'modalidade', op: 'neq', valor: 'biblioteca' }],
+          ordem: [{ coluna: 'codigo' }]
+        })
       case 'detalhe': {
         const [o] = await ler('obras', { filtros: [eq('id', obra())] })
         const [trechos, planos, resumo] = await Promise.all([

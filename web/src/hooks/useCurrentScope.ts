@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useAuthStore } from '@/stores/auth-store'
 import { useObraStore } from '@/stores/obra-store'
 import { useEmpresas } from '@/features/gerencial/hooks'
+import { NOME_BIBLIOTECA, useBibliotecaId } from '@/features/orcamento/hooks/biblioteca'
 import type { AuthObra } from '@/types/auth'
 
 interface ScopeInfo {
@@ -12,6 +13,8 @@ interface ScopeInfo {
   obra: AuthObra | null
   /** Lista de obras visíveis ao caller, já filtrada pela empresa atual (relevante p/ God). */
   obrasNaEmpresa: AuthObra[]
+  /** A obra do escopo é a biblioteca de equipes da empresa (fica fora de `obrasNaEmpresa`). */
+  ehBiblioteca: boolean
   isGod: boolean
   precisaSelecionarEmpresa: boolean
   precisaSelecionarObra: boolean
@@ -41,14 +44,18 @@ export function useCurrentScope(): ScopeInfo {
     [obras, empresaId]
   )
 
+  // A biblioteca de equipes não vem na lista de obras (é inativa): vale como obra do escopo à parte.
+  const biblioteca = useBibliotecaId()
+  const ehBiblioteca = !!currentObraId && currentObraId === biblioteca.id
+
   // Sanitização: se a obra selecionada não existe mais na lista visível
-  // (revogação, troca de empresa, etc.), zera.
+  // (revogação, troca de empresa, etc.), zera. Espera saber qual é a biblioteca.
   useEffect(() => {
-    if (!currentObraId) return
+    if (!currentObraId || biblioteca.carregando || ehBiblioteca) return
     if (!obrasNaEmpresa.some((o) => o.id === currentObraId)) {
       setObraId(null)
     }
-  }, [currentObraId, obrasNaEmpresa, setObraId])
+  }, [currentObraId, obrasNaEmpresa, setObraId, biblioteca.carregando, ehBiblioteca])
 
   // Para God: se a empresa selecionada não existe mais (excluída/inativa), zera.
   // Confere no cadastro de empresas — não nas obras: empresa recém-criada, ainda
@@ -62,13 +69,29 @@ export function useCurrentScope(): ScopeInfo {
     }
   }, [isGod, currentEmpresaId, catalogoCarregado, empresasCatalogo, obras, setEmpresaId])
 
-  const obra = currentObraId ? (obrasNaEmpresa.find((o) => o.id === currentObraId) ?? null) : null
+  const obraBiblioteca = useMemo<AuthObra | null>(
+    () =>
+      ehBiblioteca && empresaId
+        ? {
+            id: currentObraId!,
+            nome: NOME_BIBLIOTECA,
+            codigo: 'BIBLIOTECA',
+            status: 'em_andamento',
+            empresa_id: empresaId
+          }
+        : null,
+    [ehBiblioteca, empresaId, currentObraId]
+  )
+  const obra = currentObraId
+    ? (obraBiblioteca ?? obrasNaEmpresa.find((o) => o.id === currentObraId) ?? null)
+    : null
 
   return {
     empresaId,
     obraId: obra?.id ?? null,
     obra,
     obrasNaEmpresa,
+    ehBiblioteca,
     isGod,
     precisaSelecionarEmpresa: isGod && !empresaId,
     precisaSelecionarObra: !!empresaId && !obra

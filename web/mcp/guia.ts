@@ -81,6 +81,30 @@ o vínculo e os lançamentos de lá).
   ligado_a_planilha. Para o indireto passar a contar, ligue-o a um serviço (agrupadores.editar com indireto_id).
 - **Travas**: com LB vigente o orçamento fica travado; depois do 1º aditivo a planilha de venda só muda por
   **aditivos**. Reajuste por índices em **reajustes** (12 meses da data-base e entre reajustes).
+- **Código do órgão**: cada item da planilha tem o número do item (codigo, 01.02.03) e, opcional, o código do
+  serviço na tabela do órgão (codigo_referencia: SICRO, SINAPI, tabela estadual; até 40 caracteres). Ele não muda
+  valor, então pode ser editado (orcamento_itens.editar) mesmo com a planilha travada ou com aditivo. Na planilha
+  modelo é a coluna "Código do órgão"; em branco na importação, mantém o que já está gravado.
+- **Copiar composição e trocar o código** (composicoes): copiar leva a composição vigente com os insumos para a
+  mesma obra (com outro código), para outra obra ou para a biblioteca; no destino, o recurso com o mesmo código
+  fica com o preço de lá e o que falta é criado com o preço da origem. Depois de copiada, a composição é
+  independente. trocar_codigo muda o código sem criar outra (versões, planilha e cronograma continuam ligados); o
+  grupo do código novo é criado se faltar. O histórico de produtividade entre obras compara pelo código.
+- **Biblioteca de equipes**: cada empresa pode ter uma biblioteca (composicoes.biblioteca devolve o obra_id dela),
+  uma obra especial que só tem Recursos, Serviços e Composições, fora das listas de obras. Todos da empresa
+  (administrador, engenheiro, apoio) leem; só o administrador edita e cria. Para trazer uma equipe padrão para a
+  obra: composicoes.copiar com servico_id da biblioteca e obra_destino = a obra. Para guardar uma equipe da obra:
+  composicoes.copiar com para_biblioteca=true. Custo e histograma continuam pela composição × nº de equipes da
+  tarefa.
+- **Operador do equipamento**: o recurso Equipamento (MVE) pode ter operador_recurso_id (uma Mão de obra da mesma
+  obra) e operador_quantidade (padrão 1). Na tela, ao incluir o equipamento numa composição, a linha do operador
+  entra junto com as mesmas horas por dia e quantidade × operadores; pelo MCP, inclua você mesmo a linha de MO ao
+  salvar a composição.
+- **Mão de obra pelo salário**: preço de MO por hora ou por mês pode sair do salário (recursos.preco com salario):
+  hora normal = salário ÷ horas normais; custo mensal = (salário + HE50 × hora × 1,5 + HE100 × hora × 2) × (1 +
+  encargos%); valor por hora = custo mensal ÷ (horas normais + horas extras). Recurso por hora grava o valor por
+  hora; por mês, o custo mensal. A conta fica guardada no preço (recurso_preco.memoria). As composições não
+  aplicam encargos: o preço da MO já deve trazê-los.
 - **Modo do plano**: não se escolhe. Plano em edição = programação; plano travado (linha de base) = controle, em
   que a produção lançada vira executado e término previsto (cronograma, acao "controle"). Se a obra for terminar
   depois do planejado, o indireto contínuo é projetado até o término previsto ("indireto a mais") e o mês a mês

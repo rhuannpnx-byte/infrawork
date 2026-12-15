@@ -1,7 +1,12 @@
 import { z } from 'zod'
-import { rpc } from '../contexto'
+import { ctxAtual, rpc } from '../contexto'
 import { CONFIRMAR, exigir, ferramenta, pedirConfirmacao } from '../ferramenta'
 import { contar, eq, gravar, ler } from '../lib/banco'
+import {
+  precoPeloSalario,
+  unidadeDoSalario,
+  type MemoriaSalario
+} from '@/features/orcamento/lib/salario'
 import { ARQUIVO, abrirPlanilha, blobBase64, resumoParse, validas } from '../lib/planilha'
 import {
   gerarModeloRecursos,
@@ -39,7 +44,12 @@ export const recursos = ferramenta({
     'Insumos da obra: mão de obra (MO), máquinas e veículos (MVE), combustível, material e administração (ADM), ' +
     'com histórico de preços. acao: listar | criar | editar | excluir | preco (novo preço; vigente por padrão) | ' +
     'vigente (marca um preço existente como vigente) | modelo (xlsx do modelo) | importar (xlsx ou JSON; sem ' +
-    'confirmar=true devolve a prévia). Mudar preço recalcula composições e orçamento no banco.',
+    'confirmar=true devolve a prévia). Mudar preço recalcula composições e orçamento no banco. Equipamento (MVE) ' +
+    'pode ter operador_recurso_id (uma MO da mesma obra) e operador_quantidade (padrão 1): ao incluir o ' +
+    'equipamento numa composição pela tela, o operador entra junto. Mão de obra por hora ou por mês: em preco, ' +
+    'mande salario {salario, horas_normais, he50, he100, encargos_perc} em vez de custo_unitario e o preço sai ' +
+    'da conta (hora normal = salário ÷ horas; custo mensal = (salário + HE50×hora×1,5 + HE100×hora×2) × ' +
+    '(1 + encargos); valor/hora = custo mensal ÷ horas pagas), guardada no preço (memoria).',
   entrada: {
     acao: z.enum([
       'listar',
@@ -64,12 +74,39 @@ export const recursos = ferramenta({
     vigencia_inicio: z.string().optional().describe('AAAA-MM-DD (padrão hoje)'),
     marcar_vigente: z.boolean().optional(),
     preco_id: z.string().uuid().optional(),
+    operador_recurso_id: z
+      .string()
+      .uuid()
+      .nullable()
+      .optional()
+      .describe('equipamento (MVE): a mão de obra que vai junto (null tira)'),
+    operador_quantidade: z
+      .number()
+      .positive()
+      .max(99)
+      .optional()
+      .describe('operadores por equipamento'),
+    salario: z
+      .object({
+        salario: z.number().positive(),
+        horas_normais: z.number().positive().max(744),
+        he50: z.number().min(0).optional(),
+        he100: z.number().min(0).optional(),
+        encargos_perc: z.number().min(0).max(500)
+      })
+      .optional()
+      .describe(
+        'preco de mão de obra por hora ou mês: calcula o preço pelo salário e horas extras'
+      ),
     busca: z.string().optional().describe('listar: filtra por nome (ilike)'),
     ...ARQUIVO,
     linhas: z
       .array(z.record(z.string(), z.any()))
       .optional()
-      .describe('importar em JSON: [{row, grupo, codigo, nome, unidade, preco, observacao}]'),
+      .describe(
+        'importar em JSON: [{row, grupo, codigo, nome, unidade, preco, observacao, operador_codigo, ' +
+          'operador_quantidade}] (operador só em Equipamento; pode vir numa linha abaixo)'
+      ),
     atualizar_existentes: z.boolean().optional(),
     atualizar_precos: z.boolean().optional(),
     confirmar: CONFIRMAR
@@ -98,7 +135,13 @@ export const recursos = ferramenta({
           nome: exigir(a.nome, 'nome', a.acao).trim(),
           unidade: exigir(a.unidade, 'unidade', a.acao).trim(),
           fonte: a.fonte?.trim() || null,
-          observacao: a.observacao?.trim() || null
+          observacao: a.observacao?.trim() || null,
+          ...(a.grupo === 'MVE' && a.operador_recurso_id
+            ? {
+                operador_recurso_id: a.operador_recurso_id,
+                operador_quantidade: a.operador_quantidade ?? 1
+              }
+            : {})
         })
         if (a.custo_unitario != null)
           await gravar('recurso_preco', 'insert', {
@@ -118,7 +161,9 @@ export const recursos = ferramenta({
           'unidade',
           'ativo',
           'fonte',
-          'observacao'
+          'observacao',
+          'operador_recurso_id',
+          'operador_quantidade'
         ] as const)
           if (a[k] !== undefined) patch[k] = a[k]
         return (await gravar('recurso', 'update', patch, [eq('id', exigir(a.id, 'id', a.acao))]))[0]
@@ -135,14 +180,31 @@ export const recursos = ferramenta({
         return { excluido: id }
       }
       case 'preco': {
+        const recursoId = exigir(a.id, 'id', a.acao)
+        let custo = a.custo_unitario
+        let memoria: MemoriaSalario | null = null
+        if (a.salario) {
+          // mão de obra pelo salário: a mesma conta da tela (lib/salario.ts)
+          const [r] = await ler<{ grupo: string; unidade: string }>('recurso', {
+            colunas: 'grupo, unidade',
+            filtros: [eq('id', recursoId)]
+          })
+          if (!r) throw new Error('Recurso não encontrado.')
+          if (r.grupo !== 'MO' || !unidadeDoSalario(r.unidade))
+            throw new Error('O cálculo pelo salário vale para mão de obra por hora ou por mês.')
+          memoria = { tipo: 'salario', he50: 0, he100: 0, ...a.salario }
+          custo = precoPeloSalario(memoria, r.unidade) ?? undefined
+        }
         const [p] = await gravar<{ id: string }>('recurso_preco', 'insert', {
-          recurso_id: exigir(a.id, 'id', a.acao),
-          custo_unitario: exigir(a.custo_unitario, 'custo_unitario', a.acao),
+          recurso_id: recursoId,
+          custo_unitario: exigir(custo, 'custo_unitario (ou salario)', a.acao),
           vigencia_inicio: a.vigencia_inicio ?? hoje,
-          observacao: a.observacao ?? null
+          observacao: a.observacao ?? null,
+          origem: memoria ? 'Calculado pelo salário' : null,
+          memoria
         })
         if (a.marcar_vigente !== false) await rpc('set_recurso_preco_vigente', { _preco_id: p!.id })
-        return p
+        return { ...p, custo_unitario: custo, memoria }
       }
       case 'vigente':
         await rpc('set_recurso_preco_vigente', {
@@ -207,9 +269,25 @@ export const composicoes = ferramenta({
     'indice_produtividade, consumo_material_por_unid}]; modo: erro=nova, substituir_itens=editar, ' +
     'nova_versao) | excluir | modelo | importar (xlsx ou JSON no formato da RPC importar_composicoes; prévia ' +
     'sem confirmar; item com recurso_ref em código leva o nome em recurso_nome, senão o recurso fica só com o ' +
-    'código). Para ligar a composição ao orçamento use agrupadores.editar com servico_id.',
+    'código). Para ligar a composição ao orçamento use agrupadores.editar com servico_id. ' +
+    'copiar: duplica a composição vigente (servico_id) na mesma obra com outro codigo, em outra obra ' +
+    '(obra_destino) ou na biblioteca de equipes da empresa (para_biblioteca=true); os insumos vão junto, o ' +
+    'recurso com o mesmo código no destino fica com o preço de lá e o que falta é criado com o preço da origem. ' +
+    'trocar_codigo: muda o código (servico_id + codigo) sem criar outra composição. biblioteca: devolve o ' +
+    'obra_id da biblioteca de equipes da empresa (criar=true cria, só administrador); use listar/detalhe com ' +
+    'esse obra_id para ver as equipes padrão e copiar com obra_destino = obra da pessoa para trazer uma.',
   entrada: {
-    acao: z.enum(['listar', 'detalhe', 'salvar', 'excluir', 'modelo', 'importar']),
+    acao: z.enum([
+      'listar',
+      'detalhe',
+      'salvar',
+      'excluir',
+      'modelo',
+      'importar',
+      'copiar',
+      'trocar_codigo',
+      'biblioteca'
+    ]),
     obra_id: OBRA.optional(),
     servico_id: z.string().uuid().optional().describe('composição (tabela servico)'),
     codigo: z.string().optional(),
@@ -227,10 +305,33 @@ export const composicoes = ferramenta({
     modo_existente: z.enum(['substituir_itens', 'nova_versao', 'pular', 'erro']).optional(),
     criar_recursos_faltantes: z.boolean().optional(),
     busca: z.string().optional(),
+    obra_destino: z
+      .string()
+      .uuid()
+      .optional()
+      .describe('copiar: obra que recebe a cópia (padrão: a mesma)'),
+    para_biblioteca: z
+      .boolean()
+      .optional()
+      .describe('copiar: enviar para a biblioteca de equipes da empresa'),
+    empresa_id: z
+      .string()
+      .uuid()
+      .optional()
+      .describe('biblioteca: empresa (padrão: a da obra_id ou a do perfil)'),
+    criar: z.boolean().optional().describe('biblioteca: cria se ainda não existir (administrador)'),
     confirmar: CONFIRMAR
   },
   destrutiva: true,
-  cobre: { tabelas: ['servico', 'cpu', 'cpu_item'], rpcs: ['importar_composicoes'] },
+  cobre: {
+    tabelas: ['servico', 'cpu', 'cpu_item'],
+    rpcs: [
+      'importar_composicoes',
+      'composicao_copiar',
+      'composicao_trocar_codigo',
+      'biblioteca_da_empresa'
+    ]
+  },
   async executar(a) {
     switch (a.acao) {
       case 'listar': {
@@ -313,6 +414,8 @@ export const composicoes = ferramenta({
           servicos_do_orcamento_que_usam: usos
         })
         if (pedido) return pedido
+        // as versões (cpu) saem junto: sem o serviço, ficariam soltas na lista de Composições, sem código
+        await gravar('cpu', 'delete', null, [eq('servico_id', id)])
         await gravar('servico', 'delete', null, [eq('id', id)])
         return { excluido: id }
       }
@@ -353,9 +456,81 @@ export const composicoes = ferramenta({
           }
         })
       }
+      case 'biblioteca': {
+        const empresa = await empresaDe(a.empresa_id, a.obra_id)
+        const id = await rpc<string | null>('biblioteca_da_empresa', {
+          _empresa_id: empresa,
+          _criar: a.criar ?? false
+        })
+        if (!id)
+          return {
+            obra_id: null,
+            aviso:
+              'A empresa ainda não tem biblioteca de equipes. O administrador cria com criar=true.'
+          }
+        const n = await contar('cpu', [
+          eq('obra_id', id),
+          eq('is_vigente', true),
+          { coluna: 'servico_id', op: 'not_is', valor: null }
+        ])
+        return { obra_id: id, nome: 'Biblioteca de equipes', composicoes_vigentes: n }
+      }
+      case 'copiar': {
+        const servico = exigir(a.servico_id, 'servico_id', a.acao)
+        let destino = a.obra_destino ?? null
+        if (a.para_biblioteca) {
+          const [s] = await ler<{ obra_id: string }>('servico', {
+            colunas: 'obra_id',
+            filtros: [eq('id', servico)]
+          })
+          if (!s) throw new Error('Composição não encontrada ou sem acesso.')
+          destino = await rpc<string | null>('biblioteca_da_empresa', {
+            _empresa_id: await empresaDe(undefined, s.obra_id),
+            _criar: true
+          })
+          if (!destino) throw new Error('A empresa ainda não tem biblioteca de equipes.')
+        }
+        if (!destino) {
+          const [s] = await ler<{ obra_id: string }>('servico', {
+            colunas: 'obra_id',
+            filtros: [eq('id', servico)]
+          })
+          if (!s) throw new Error('Composição não encontrada ou sem acesso.')
+          destino = s.obra_id
+        }
+        return rpc('composicao_copiar', {
+          _servico_id: servico,
+          _obra_destino: destino,
+          _codigo: a.codigo?.trim() || null,
+          _nome: a.nome?.trim() || null
+        })
+      }
+      case 'trocar_codigo':
+        return rpc('composicao_trocar_codigo', {
+          _servico_id: exigir(a.servico_id, 'servico_id', a.acao),
+          _codigo: exigir(a.codigo, 'codigo', a.acao).trim()
+        })
     }
   }
 })
+
+/** Empresa da biblioteca: a informada, a da obra ou a do perfil de quem chama. */
+async function empresaDe(
+  empresaId: string | undefined,
+  obraId: string | undefined
+): Promise<string> {
+  if (empresaId) return empresaId
+  if (obraId) {
+    const [o] = await ler<{ empresa_id: string }>('obras', {
+      colunas: 'empresa_id',
+      filtros: [eq('id', obraId)]
+    })
+    if (o) return o.empresa_id
+  }
+  const doPerfil = ctxAtual().perfil.empresa_id
+  if (!doPerfil) throw new Error('Informe empresa_id ou obra_id.')
+  return doPerfil
+}
 
 export const servicosCatalogo = ferramenta({
   nome: 'servicos_catalogo',

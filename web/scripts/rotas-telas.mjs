@@ -18,6 +18,7 @@ export const ROTAS = [
   '/orcamento/obra/aditivos',
   '/orcamento/obra/planilha-inicial',
   '/orcamento/obra/reajustes',
+  '/orcamento/biblioteca',
   '/orcamento/recursos',
   '/orcamento/servicos',
   '/orcamento/composicoes',

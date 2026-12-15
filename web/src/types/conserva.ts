@@ -6,7 +6,8 @@ import type { ModoMedicao } from '@/lib/medida/calculo'
 
 export type { ModoMedicao }
 
-export type ObraModalidade = 'obra' | 'conserva'
+/** `biblioteca`: a biblioteca de equipes da empresa (0117), só com Recursos, Serviços e Composições. */
+export type ObraModalidade = 'obra' | 'conserva' | 'biblioteca'
 
 /** Lado do local: direito, canteiro central, esquerdo. */
 export type Lado = 'LD' | 'CC' | 'LE'

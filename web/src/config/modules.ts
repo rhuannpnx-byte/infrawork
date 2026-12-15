@@ -88,18 +88,21 @@ export const MODULES: ModuleConfig[] = [
             icon: 'layout-dashboard',
             label: 'Visão geral',
             route: '/orcamento/obra',
+            ocultoNaModalidade: ['biblioteca'],
             requiresObra: true
           },
           {
             icon: 'list-tree',
             label: 'Planilha orçamentária',
             route: '/orcamento/obra/plan-orc',
+            ocultoNaModalidade: ['biblioteca'],
             requiresObra: true
           },
           {
             icon: 'trending-up',
             label: 'Lucratividade',
             route: '/orcamento/obra/lucratividade',
+            ocultoNaModalidade: ['biblioteca'],
             requiresObra: true
           }
         ]
@@ -111,18 +114,21 @@ export const MODULES: ModuleConfig[] = [
             icon: 'file-plus',
             label: 'Aditivos',
             route: '/orcamento/obra/aditivos',
+            ocultoNaModalidade: ['biblioteca'],
             requiresObra: true
           },
           {
             icon: 'percent',
             label: 'Reajustes',
             route: '/orcamento/obra/reajustes',
+            ocultoNaModalidade: ['biblioteca'],
             requiresObra: true
           },
           {
             icon: 'file-lock',
             label: 'Planilha inicial',
             route: '/orcamento/obra/planilha-inicial',
+            ocultoNaModalidade: ['biblioteca'],
             requiresObra: true
           }
         ]
@@ -152,15 +158,29 @@ export const MODULES: ModuleConfig[] = [
             icon: 'briefcase',
             label: 'Indireto',
             route: '/orcamento/obra/indireto',
+            ocultoNaModalidade: ['biblioteca'],
             requiresObra: true
           },
           {
             icon: 'percent',
             label: 'Taxas',
             route: '/orcamento/taxas',
+            ocultoNaModalidade: ['biblioteca'],
             requiresObra: true,
             requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
             nivelMinimo: { modulo: 'orcamento', nivel: 'editar' }
+          }
+        ]
+      },
+      {
+        // as equipes padrão da empresa, para trazer para a obra (0117); dentro da biblioteca, a faixa do topo volta
+        title: 'EMPRESA',
+        items: [
+          {
+            icon: 'library-big',
+            label: 'Biblioteca de equipes',
+            route: '/orcamento/biblioteca',
+            ocultoNaModalidade: ['biblioteca']
           }
         ]
       }
@@ -173,6 +193,8 @@ export const MODULES: ModuleConfig[] = [
     shortcut: 'g p',
     routePrefix: '/planejamento',
     category: 'engineering',
+    // a biblioteca de equipes só tem o cadastro do orçamento
+    ocultoNaModalidade: ['biblioteca'],
     requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
     sections: [
       {
@@ -319,6 +341,8 @@ export const MODULES: ModuleConfig[] = [
     routePrefix: '/acompanhamento',
     category: 'engineering',
     alerta: 'alertas-da-obra',
+    // a biblioteca de equipes só tem o cadastro do orçamento
+    ocultoNaModalidade: ['biblioteca'],
     requiredRoles: ['god', 'adm', 'engenheiro', 'apoio', 'cliente'],
     sections: [
       {

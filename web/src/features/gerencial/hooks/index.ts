@@ -196,6 +196,8 @@ export function useObras(): ReturnType<typeof useQuery<ObraComEmpresa[]>> {
         .select(
           'id, empresa_id, nome, codigo, status, ativa, created_at, modalidade, empresa:empresa_id(id, nome)'
         )
+        // a biblioteca de equipes (0117) é da empresa, não uma obra: fica fora das listas e contagens
+        .neq('modalidade', 'biblioteca')
         .order('created_at', { ascending: false })
       if (error) throw error
       return (data ?? []) as unknown as ObraComEmpresa[]

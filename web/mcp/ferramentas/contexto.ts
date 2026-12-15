@@ -18,8 +18,10 @@ export const quemSou = ferramenta({
   cobre: { tabelas: ['profiles', 'empresas', 'obras'], rpcs: ['minhas_permissoes'] },
   async executar() {
     const c = ctxAtual()
+    // a biblioteca de equipes (0117) não é obra: chega por composicoes.biblioteca
     const obras = await ler('obras', {
       colunas: 'id, codigo, nome, empresa_id, ativa, status',
+      filtros: [{ coluna: 'modalidade', op: 'neq', valor: 'biblioteca' }],
       ordem: [{ coluna: 'codigo' }]
     })
     const [empresas, permissoes] = await Promise.all([

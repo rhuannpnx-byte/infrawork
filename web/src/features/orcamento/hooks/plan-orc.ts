@@ -16,7 +16,7 @@ import type {
 } from '@/types/orcamento'
 
 const ITEM_COLUNAS =
-  'id, obra_id, parent_id, nivel, codigo, descricao, tipo, unidade, servico_id, quantidade, ' +
+  'id, obra_id, parent_id, nivel, codigo, codigo_referencia, descricao, tipo, unidade, servico_id, quantidade, ' +
   'venda_unitaria, indireto_id, quantidade_referencia, unidade_referencia, ' +
   'qtd_ref_modo, qtd_ref_filhos, ordem, custo_unitario_calc, custo_total_calc, ' +
   'venda_total_calc, lucratividade_perc_calc, aditivo_id, created_at, updated_at'
@@ -230,6 +230,7 @@ export interface UpsertItemInput {
   unidade_referencia?: string | null
   qtd_ref_modo?: QtdRefModo | null
   ordem?: number
+  codigo_referencia?: string | null
 }
 
 export function useUpsertItem(): ReturnType<
@@ -256,7 +257,8 @@ export function useUpsertItem(): ReturnType<
         quantidade_referencia: body.quantidade_referencia ?? null,
         unidade_referencia: body.unidade_referencia ?? null,
         qtd_ref_modo: body.qtd_ref_modo ?? null,
-        ordem: body.ordem ?? 0
+        ordem: body.ordem ?? 0,
+        codigo_referencia: body.codigo_referencia?.trim() || null
       }
       const { data, error } = await supabase
         .from('item_orcamentario')
@@ -270,6 +272,34 @@ export function useUpsertItem(): ReturnType<
       invalidarCadeia(qc)
     }
   })
+}
+
+/**
+ * Código do órgão do item (0117). Não muda valor, então vale também com a planilha travada (plano vigente ou
+ * aditivo): o banco deixa passar a gravação que só mexe nele.
+ */
+export function useSalvarCodigoReferencia(): ReturnType<
+  typeof useMutation<void, Error, { id: string; obra_id: string; codigo_referencia: string | null }>
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, codigo_referencia }) => {
+      const { error } = await supabase
+        .from('item_orcamentario')
+        .update({ codigo_referencia: codigo_referencia?.trim() || null })
+        .eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: (_d, vars) => {
+      void qc.invalidateQueries({ queryKey: ['orcamento', 'plan-orc', vars.obra_id] })
+      void qc.invalidateQueries({ queryKey: ['orcamento', 'item-detalhe', vars.id] })
+    }
+  })
+}
+
+/** Erro do código do órgão digitado (até 40 caracteres); null quando serve. */
+export function erroCodigoReferencia(texto: string): string | null {
+  return texto.trim().length > 40 ? 'O código do órgão tem no máximo 40 caracteres.' : null
 }
 
 export function useDeleteItem(): ReturnType<

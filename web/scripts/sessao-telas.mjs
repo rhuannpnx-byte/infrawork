@@ -116,17 +116,49 @@ export const ESTADOS = {
       for (const l of linhas) ws.addRow(l)
     }
     const buffer = Buffer.from(await wb.xlsx.writeBuffer())
+    await page.getByRole('dialog').last().locator('input[type="file"]').setInputFiles({
+      name: 'TROs-axe.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer
+    })
+    await page.getByRole('dialog').last().getByRole('table').first().waitFor({ timeout: 15000 })
+    await page.waitForTimeout(500)
+    return true
+  },
+  // edição de um equipamento: o campo do operador ou motorista (só aparece em recurso do grupo Equipamento)
+  'editar-equipamento': async (page) => {
+    const linha = page.getByRole('row').filter({ hasText: 'Equipamento' }).first()
+    await linha.waitFor({ timeout: 20000 }).catch(() => {})
+    const editar = linha.getByRole('button', { name: 'Editar ', exact: false }).first()
+    if (!(await editar.count())) return false
+    await editar.click()
     await page
       .getByRole('dialog')
       .last()
-      .locator('input[type="file"]')
-      .setInputFiles({
-        name: 'TROs-axe.xlsx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        buffer
-      })
-    await page.getByRole('dialog').last().getByRole('table').first().waitFor({ timeout: 15000 })
-    await page.waitForTimeout(500)
+      .getByText('Operador ou motorista')
+      .first()
+      .waitFor({ timeout: 10000 })
+    return true
+  },
+  // novo preço de uma mão de obra por hora, no modo "Calcular pelo salário" (abre por cima do histórico)
+  'preco-pelo-salario': async (page) => {
+    const linha = page.getByRole('row').filter({ hasText: 'Mão de obra' }).first()
+    await linha.waitFor({ timeout: 20000 }).catch(() => {})
+    const historico = linha.getByRole('button', { name: 'Histórico de preços de ', exact: false })
+    if (!(await historico.count())) return false
+    await historico.first().click()
+    const novo = page.getByRole('dialog').last().getByRole('button', { name: 'Novo preço' })
+    await novo.waitFor({ timeout: 10000 })
+    if (!(await novo.isEnabled().catch(() => false))) return false
+    await novo.click()
+    const modo = page
+      .getByRole('dialog')
+      .last()
+      .getByRole('radio', { name: 'Calcular pelo salário' })
+    await modo.waitFor({ timeout: 10000 }).catch(() => {})
+    if (!(await modo.count())) return false
+    await modo.click()
+    await page.waitForTimeout(300)
     return true
   },
   // a janela de quantidades de um eixo, aberta num dos modos de importação ('Importar modelo…' ou 'Planilha do cliente…')

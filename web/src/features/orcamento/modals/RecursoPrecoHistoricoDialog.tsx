@@ -13,32 +13,52 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { EstadoConsulta } from '@/components/ui/estado'
 import { useRecursoPrecos, useSetRecursoPrecoVigente } from '../hooks/recursos'
-import { fmtBRL4 } from '@/lib/money'
+import { fmtBRL, fmtBRL4 } from '@/lib/money'
 import { formatDate } from '@/lib/format'
 import { dataBR } from '@/lib/format/local-date'
 import { cn } from '@/lib/utils'
 import { NewRecursoPrecoDialog } from './NewRecursoPrecoDialog'
+import { memoriaDoPreco, type MemoriaSalario } from '../lib/salario'
+import type { RecursoGrupo } from '@/types/orcamento'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
 
 /** Origem gravada pela importação da planilha; as demais são texto digitado pelo usuário. */
 const rotuloOrigem = (origem: string | null): string =>
   origem === 'importacao_modelo' ? 'Importação da planilha' : (origem ?? '—')
 
+/** "Salário R$ 2.800,00, 220 h + 20 h a 50% + 8 h a 100%, encargos 85%". */
+function resumoMemoria(m: MemoriaSalario): string {
+  const n = (v: number): string => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+  const extras = [m.he50 ? `${n(m.he50)} h a 50%` : '', m.he100 ? `${n(m.he100)} h a 100%` : '']
+    .filter(Boolean)
+    .join(' + ')
+  return `Salário ${fmtBRL(m.salario)}, ${n(m.horas_normais)} h${extras ? ` + ${extras}` : ''}, encargos ${n(m.encargos_perc)}%`
+}
+
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   recursoId: string
   recursoNome: string
+  grupo?: RecursoGrupo
+  unidade?: string
 }
 
 export function RecursoPrecoHistoricoDialog({
   open,
   onOpenChange,
   recursoId,
-  recursoNome
+  recursoNome,
+  grupo,
+  unidade
 }: Props): ReactNode {
   const consulta = useRecursoPrecos(open ? recursoId : null)
   const precos = consulta.data ?? []
+  // a conta do preço vigente (ou do mais recente calculado pelo salário) abre o Novo preço já preenchido
+  const memoriaInicial =
+    memoriaDoPreco(precos.find((p) => p.is_vigente)?.memoria) ??
+    precos.map((p) => memoriaDoPreco(p.memoria)).find((m) => m) ??
+    null
   const setVigente = useSetRecursoPrecoVigente()
   const [openNew, setOpenNew] = useState(false)
 
@@ -124,7 +144,14 @@ export function RecursoPrecoHistoricoDialog({
                           ? `${dataBR(p.vigencia_inicio)} a ${dataBR(p.vigencia_fim)}`
                           : `desde ${dataBR(p.vigencia_inicio)}`}
                       </td>
-                      <td className="px-2 py-1.5 text-text-muted">{rotuloOrigem(p.origem)}</td>
+                      <td className="px-2 py-1.5 text-text-muted">
+                        {rotuloOrigem(p.origem)}
+                        {memoriaDoPreco(p.memoria) ? (
+                          <span className="block text-xs">
+                            {resumoMemoria(memoriaDoPreco(p.memoria)!)}
+                          </span>
+                        ) : null}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -141,12 +168,17 @@ export function RecursoPrecoHistoricoDialog({
           </Button>
         </DialogFooter>
       </Dialog>
-      <NewRecursoPrecoDialog
-        open={openNew}
-        onOpenChange={setOpenNew}
-        recursoId={recursoId}
-        recursoNome={recursoNome}
-      />
+      {openNew ? (
+        <NewRecursoPrecoDialog
+          open
+          onOpenChange={setOpenNew}
+          recursoId={recursoId}
+          recursoNome={recursoNome}
+          grupo={grupo}
+          unidade={unidade}
+          memoriaInicial={memoriaInicial}
+        />
+      ) : null}
     </>
   )
 }

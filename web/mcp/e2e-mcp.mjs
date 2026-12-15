@@ -10,6 +10,8 @@
 // aprovação, reabertura e exclusão; o conector do sistema de diário contra a API falsa, com god e E2E_ANON). E as
 // permissões por perfil (Gerencial › Permissões): os níveis no quem_sou, a matriz da empresa, definir com
 // confirmação (e voltar ao que estava) e, com o apontador, a ferramenta de módulo sem acesso recusada.
+// E o cadastro do orçamento: o operador do equipamento, o preço da mão de obra pelo salário, copiar e trocar o
+// código da composição, a biblioteca de equipes da empresa e o código do órgão editado com a planilha travada.
 //
 //   node mcp/build.mjs --modo=local
 //   E2E_EMAIL=<adm> E2E_PASSWORD=<senha> [E2E_APONTADOR=<email> E2E_APONTADOR_SENHA=<senha>] [E2E_ANON=<chave>] //     node mcp/e2e-mcp.mjs
@@ -282,6 +284,178 @@ try {
     itens: [{ grupo: 'MO', recurso_id: rid('MO-01'), quantidade: 2, horas_dia: 8 }]
   })
   check('composição Escavação', !!escav.servico_id)
+
+  // ── 2a. Cadastro do orçamento (0117): operador, salário, copiar, trocar código e biblioteca ─────────
+  {
+    // o operador vem numa linha abaixo do equipamento: a planilha liga os dois numa segunda passada
+    const impOp = await chamar('recursos', {
+      acao: 'importar',
+      obra_id: O,
+      linhas: [
+        {
+          row: 2,
+          grupo: 'MVE',
+          codigo: 'EQ-09',
+          nome: 'Caminhão basculante',
+          unidade: 'h',
+          preco: 150,
+          operador_codigo: 'MO-09',
+          operador_quantidade: 1
+        },
+        {
+          row: 3,
+          grupo: 'MO',
+          codigo: 'MO-09',
+          nome: 'Motorista de caminhão',
+          unidade: 'h',
+          preco: 20
+        }
+      ],
+      confirmar: true
+    })
+    const lista = await chamar('recursos', { acao: 'listar', obra_id: O })
+    const r = (cod) => lista.find((x) => x.codigo === cod)
+    check(
+      'planilha de recursos liga o operador ao equipamento',
+      impOp.ok &&
+        r('EQ-09')?.operador_recurso_id === r('MO-09')?.id &&
+        Number(r('EQ-09')?.operador_quantidade) === 1,
+      JSON.stringify(impOp.stats)
+    )
+    const opRuim = await tentar('recursos', {
+      acao: 'editar',
+      id: r('EQ-02').id,
+      operador_recurso_id: r('MT-01').id
+    })
+    check('operador que não é mão de obra é recusado', opRuim.erro, opRuim.texto.slice(0, 100))
+
+    // mão de obra pelo salário: 2.800 + 20 h a 50% + 8 h a 100%, encargos de 85% → R$ 25,2544 por hora
+    const SAL = { salario: 2800, horas_normais: 220, he50: 20, he100: 8, encargos_perc: 85 }
+    const sal = await chamar('recursos', { acao: 'preco', id: r('MO-09').id, salario: SAL })
+    check(
+      'preço pelo salário (25,2544 por hora), com a memória guardada',
+      Math.abs(Number(sal.custo_unitario) - 25.2544) < 0.0001 && sal.memoria?.salario === 2800,
+      JSON.stringify({ custo: sal.custo_unitario, memoria: sal.memoria })
+    )
+    const salRuim = await tentar('recursos', { acao: 'preco', id: r('MT-01').id, salario: SAL })
+    check('salário só vale para mão de obra', salRuim.erro, salRuim.texto.slice(0, 100))
+
+    // copiar na mesma obra (outro código), trocar o código e recusar código repetido ou fora do padrão
+    const copia = await chamar('composicoes', {
+      acao: 'copiar',
+      servico_id: base.servico_id,
+      codigo: '01.02'
+    })
+    const det = await chamar('composicoes', { acao: 'detalhe', servico_id: copia.servico_id })
+    check(
+      'copiar na mesma obra: outro código, os mesmos insumos e o mesmo custo',
+      copia.codigo === '01.02' &&
+        copia.recursos_criados === 0 &&
+        det.itens.length === 7 &&
+        Math.abs(Number(det.custo_ao_vivo?.custo_unit) - 128.0172) < 0.001,
+      JSON.stringify({
+        codigo: copia.codigo,
+        itens: det.itens.length,
+        custo: det.custo_ao_vivo?.custo_unit
+      })
+    )
+    const dup = await tentar('composicoes', {
+      acao: 'copiar',
+      servico_id: base.servico_id,
+      codigo: '01.01'
+    })
+    check('copiar com código já usado na obra é recusado', dup.erro, dup.texto.slice(0, 100))
+    const troca = await chamar('composicoes', {
+      acao: 'trocar_codigo',
+      servico_id: copia.servico_id,
+      codigo: '01.03'
+    })
+    const depois = await chamar('composicoes', { acao: 'listar', obra_id: O })
+    check(
+      'trocar_codigo muda o código sem criar outra composição',
+      troca.codigo_antigo === '01.02' &&
+        troca.codigo === '01.03' &&
+        depois.some((s) => s.id === copia.servico_id && s.codigo === '01.03') &&
+        !depois.some((s) => s.codigo === '01.02'),
+      JSON.stringify(troca)
+    )
+    const codRuim = await tentar('composicoes', {
+      acao: 'trocar_codigo',
+      servico_id: copia.servico_id,
+      codigo: 'Base nova'
+    })
+    check('código fora do padrão é recusado', codRuim.erro, codRuim.texto.slice(0, 100))
+
+    // copiar para outra obra: os recursos que faltam nascem lá com o preço da origem
+    const obraB = await chamar('obras', {
+      acao: 'criar',
+      nome: `MCP E2E ${STAMP} cópia`,
+      codigo: `MCP-${STAMP}-B`,
+      empresa_id: eu.usuario.empresa_id ?? eu.empresas[0]?.id
+    })
+    const outra = await chamar('composicoes', {
+      acao: 'copiar',
+      servico_id: base.servico_id,
+      obra_destino: obraB.id
+    })
+    const detB = await chamar('composicoes', { acao: 'detalhe', servico_id: outra.servico_id })
+    check(
+      'copiar para outra obra cria os 7 recursos que faltam, com o mesmo custo',
+      outra.obra_id === obraB.id &&
+        outra.codigo === '01.01' &&
+        outra.recursos_criados === 7 &&
+        Math.abs(Number(detB.custo_ao_vivo?.custo_unit) - 128.0172) < 0.001,
+      JSON.stringify({ ...outra, custo: detB.custo_ao_vivo?.custo_unit })
+    )
+    await chamar('obras', { acao: 'excluir', obra_id: obraB.id, confirmar: true })
+
+    // biblioteca de equipes: o administrador cria; fica fora da lista de obras; enviar e trazer de volta
+    const bib = await chamar('composicoes', { acao: 'biblioteca', obra_id: O, criar: true })
+    const obrasVis = await chamar('obras', { acao: 'listar' })
+    check(
+      'biblioteca de equipes da empresa, fora da lista de obras',
+      !!bib.obra_id && !JSON.stringify(obrasVis).includes(bib.obra_id),
+      JSON.stringify(bib)
+    )
+    const limparBiblioteca = async () => {
+      const doBib = await chamar('composicoes', { acao: 'listar', obra_id: bib.obra_id })
+      for (const cod of ['99.01', '99']) {
+        const s = doBib.find((x) => x.codigo === cod)
+        if (s) await chamar('composicoes', { acao: 'excluir', servico_id: s.id, confirmar: true })
+      }
+    }
+    await limparBiblioteca() // sobra de uma rodada interrompida
+    const env = await chamar('composicoes', {
+      acao: 'copiar',
+      servico_id: base.servico_id,
+      para_biblioteca: true,
+      codigo: '99.01',
+      nome: `Base padrão ${STAMP}`
+    })
+    check(
+      'enviar para a biblioteca',
+      env.obra_id === bib.obra_id && env.codigo === '99.01',
+      JSON.stringify(env)
+    )
+    const trazida = await chamar('composicoes', {
+      acao: 'copiar',
+      servico_id: env.servico_id,
+      obra_destino: O,
+      codigo: '01.04'
+    })
+    check(
+      'trazer da biblioteca: usa os recursos da obra (nenhum criado)',
+      trazida.obra_id === O && trazida.codigo === '01.04' && trazida.recursos_criados === 0,
+      JSON.stringify(trazida)
+    )
+    await limparBiblioteca()
+
+    // desfaz, para o resto do roteiro conferir os totais de antes
+    for (const s of [copia, trazida])
+      await chamar('composicoes', { acao: 'excluir', servico_id: s.servico_id, confirmar: true })
+    for (const cod of ['EQ-09', 'MO-09'])
+      await chamar('recursos', { acao: 'excluir', id: r(cod).id, confirmar: true })
+  }
 
   // ── 3. Orçamento com rateio ────────────────────────────────────────────────────────────────────
   const pct = (d) => d.map(([servico, valor]) => ({ servico, valor }))
@@ -914,6 +1088,26 @@ try {
   )
   const trava = await chamar('planos', { acao: 'trava', obra_id: O })
   check('trava da cadeia cita o plano vigente', String(trava).includes('vigente'), String(trava))
+  {
+    // o código do órgão não muda valor: pode ser editado com a planilha travada (a descrição não)
+    const itens = await chamar('orcamento_itens', { acao: 'listar', obra_id: O })
+    const it = itens.itens.find((i) => i.codigo === '01.01')
+    const cr = await chamar('orcamento_itens', {
+      acao: 'editar',
+      id: it.id,
+      codigo_referencia: 'SICRO 4011276'
+    })
+    const desc = await tentar('orcamento_itens', {
+      acao: 'editar',
+      id: it.id,
+      descricao: 'Outra descrição'
+    })
+    check(
+      'código do órgão muda com a planilha travada (a descrição não)',
+      cr.codigo_referencia === 'SICRO 4011276' && desc.erro,
+      JSON.stringify({ codigo: cr.codigo_referencia, desc: desc.texto?.slice(0, 80) })
+    )
+  }
   const diff = await chamar('planos', { acao: 'premissas_diff', planejamento_id: plano.id })
   check('premissas da linha de base sem mudança', diff.mudou === false, JSON.stringify(diff))
   const orcRecalc = await chamar('orcamento_resumo', { acao: 'recalcular', obra_id: O })

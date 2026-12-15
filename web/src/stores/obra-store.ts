@@ -15,6 +15,8 @@ import { create } from 'zustand'
 
 const EMPRESA_KEY = storageKey('scope.empresaId')
 const OBRA_KEY = storageKey('scope.obraId')
+// obra de onde o usuário abriu a biblioteca de equipes (o "Voltar para a obra" da biblioteca)
+const ANTES_BIBLIOTECA_KEY = storageKey('scope.obraAntesDaBiblioteca')
 
 function read(key: string): string | null {
   if (typeof window === 'undefined') return null
@@ -29,27 +31,36 @@ function write(key: string, value: string | null): void {
 interface ObraStore {
   currentEmpresaId: string | null
   currentObraId: string | null
+  obraAntesDaBiblioteca: string | null
   setEmpresaId: (id: string | null) => void
   setObraId: (id: string | null) => void
+  setObraAntesDaBiblioteca: (id: string | null) => void
   clear: () => void
 }
 
 export const useObraStore = create<ObraStore>((set) => ({
   currentEmpresaId: read(EMPRESA_KEY),
   currentObraId: read(OBRA_KEY),
+  obraAntesDaBiblioteca: read(ANTES_BIBLIOTECA_KEY),
   setEmpresaId: (id) => {
     write(EMPRESA_KEY, id)
     // Trocar empresa invalida a obra anterior
     write(OBRA_KEY, null)
-    set({ currentEmpresaId: id, currentObraId: null })
+    write(ANTES_BIBLIOTECA_KEY, null)
+    set({ currentEmpresaId: id, currentObraId: null, obraAntesDaBiblioteca: null })
   },
   setObraId: (id) => {
     write(OBRA_KEY, id)
     set({ currentObraId: id })
   },
+  setObraAntesDaBiblioteca: (id) => {
+    write(ANTES_BIBLIOTECA_KEY, id)
+    set({ obraAntesDaBiblioteca: id })
+  },
   clear: () => {
     write(EMPRESA_KEY, null)
     write(OBRA_KEY, null)
-    set({ currentEmpresaId: null, currentObraId: null })
+    write(ANTES_BIBLIOTECA_KEY, null)
+    set({ currentEmpresaId: null, currentObraId: null, obraAntesDaBiblioteca: null })
   }
 }))

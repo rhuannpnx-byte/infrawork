@@ -16,6 +16,8 @@ import { parseBR } from '@/lib/money'
 import { useCreateRecurso } from '../hooks/recursos'
 import { RECURSO_GRUPO_LABEL, type RecursoGrupo } from '@/types/orcamento'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
+import { CampoOperador } from '../components/CampoOperador'
+import { erroOperadorQuantidade, quantidadeOperador } from '../lib/operador'
 
 interface Props {
   open: boolean
@@ -42,7 +44,7 @@ const GRUPOS: RecursoGrupo[] = ['MO', 'MVE', 'COMBUSTIVEL', 'MATERIAL', 'ADM']
 /** Só algarismos, ponto e vírgula: o que o `parseBR` entende como número. */
 const NUMERO = /^\d[\d.,]*$/
 
-type CampoComErro = 'nome' | 'unidade' | 'preco'
+type CampoComErro = 'nome' | 'unidade' | 'preco' | 'operadorQtd'
 
 export function NewRecursoDialog({
   open,
@@ -58,6 +60,8 @@ export function NewRecursoDialog({
   const [unidade, setUnidade] = useState('')
   const [precoInicial, setPrecoInicial] = useState('')
   const [observacao, setObservacao] = useState('')
+  const [operadorId, setOperadorId] = useState<string | null>(null)
+  const [operadorQtd, setOperadorQtd] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [tentou, setTentou] = useState(false)
 
@@ -68,6 +72,8 @@ export function NewRecursoDialog({
     setUnidade('')
     setPrecoInicial('')
     setObservacao('')
+    setOperadorId(null)
+    setOperadorQtd('')
     setError(null)
     setTentou(false)
   }
@@ -84,6 +90,10 @@ export function NewRecursoDialog({
   if (!unidade.trim()) erros.unidade = 'Informe a unidade, como h, L, m³ ou kg.'
   if (preco !== undefined && (!NUMERO.test(precoInicial.trim()) || isNaN(preco) || preco < 0))
     erros.preco = 'Digite o preço como um número, por exemplo 1.250,50.'
+  if (grupo === 'MVE' && operadorId) {
+    const e = erroOperadorQuantidade(operadorQtd)
+    if (e) erros.operadorQtd = e
+  }
   const erro = (c: CampoComErro): string | undefined => (tentou ? erros[c] : undefined)
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -103,7 +113,9 @@ export function NewRecursoDialog({
         codigo: codigo.trim() || undefined,
         unidade: unidade.trim(),
         observacao: observacao.trim() || undefined,
-        preco_inicial: preco
+        preco_inicial: preco,
+        operador_recurso_id: grupo === 'MVE' ? operadorId : null,
+        operador_quantidade: grupo === 'MVE' && operadorId ? quantidadeOperador(operadorQtd) : null
       })
       toast.success(`Recurso "${nome}" criado.`)
       aoCriar?.({
@@ -170,7 +182,11 @@ export function NewRecursoDialog({
             </Campo>
             <Campo
               rotulo="Preço inicial (R$ por unidade)"
-              dica="Opcional. Pode ser informado depois, no histórico de preços."
+              dica={
+                grupo === 'MO'
+                  ? 'Opcional. Para calcular pelo salário e pelas horas extras, crie o recurso e use Novo preço no histórico de preços.'
+                  : 'Opcional. Pode ser informado depois, no histórico de preços.'
+              }
               erro={erro('preco')}
             >
               <Input
@@ -185,6 +201,17 @@ export function NewRecursoDialog({
               />
             </Campo>
           </div>
+
+          {grupo === 'MVE' ? (
+            <CampoOperador
+              obraId={obraId}
+              operadorId={operadorId}
+              quantidade={operadorQtd}
+              aoMudarOperador={setOperadorId}
+              aoMudarQuantidade={setOperadorQtd}
+              erroQuantidade={erro('operadorQtd')}
+            />
+          ) : null}
 
           <Campo rotulo="Observação" dica="Opcional. Fonte do preço, contexto.">
             <Input

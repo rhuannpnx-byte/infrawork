@@ -38,6 +38,9 @@ export interface RecursoLinha {
   unidade: string
   preco: number | null
   observacao: string | null
+  /** Equipamento: código do operador ou motorista (mão de obra) que vai junto na composição. */
+  operador_codigo: string | null
+  operador_quantidade: number | null
 }
 
 export const RECURSOS_SPEC: TemplateSpec = {
@@ -95,6 +98,22 @@ export const RECURSOS_SPEC: TemplateSpec = {
           tipo: 'text',
           width: 36,
           help: 'Fonte da cotação, fornecedor, contexto.'
+        },
+        {
+          key: 'operador_codigo',
+          header: 'Operador (código)',
+          tipo: 'code',
+          width: 16,
+          help: 'Só para Equipamento, opcional: o código da mão de obra que opera ou dirige o equipamento. Ao incluir o equipamento numa composição, o operador entra junto. Pode ser uma linha mais abaixo no mesmo arquivo.'
+        },
+        {
+          key: 'operador_quantidade',
+          header: 'Operadores por equipamento',
+          tipo: 'number',
+          min: 0,
+          width: 14,
+          numFmt: '#,##0.00',
+          help: 'Quantos operadores por equipamento (em branco, 1).'
         }
       ]
     }
@@ -108,6 +127,7 @@ export const RECURSOS_SPEC: TemplateSpec = {
     regras: [
       'Digite números nas colunas numéricas (não texto). "1.500" como texto é ambíguo.',
       'Recursos já existentes (mesmo código, ou mesmo grupo + nome) são atualizados; o preço informado passa a ser o vigente.',
+      'Operador (código) só vale para Equipamento e precisa ser o código de uma Mão de obra da obra ou do mesmo arquivo.',
       'Reimportar o mesmo arquivo não cria duplicados.'
     ]
   },
@@ -136,7 +156,9 @@ export const RECURSOS_SPEC: TemplateSpec = {
           nome: 'Rolo compactador pé de carneiro',
           unidade: 'h',
           preco: 95,
-          observacao: 'Locação com operador excluído'
+          observacao: 'Locação com operador excluído',
+          operador_codigo: 'MO-002',
+          operador_quantidade: 1
         },
         {
           grupo: 'Equipamento',
@@ -180,7 +202,9 @@ export function parseRecursos(
       nome: (d.nome as string) ?? '',
       unidade: (d.unidade as string) ?? '',
       preco: (d.preco as number | null) ?? null,
-      observacao: (d.observacao as string | null) ?? null
+      observacao: (d.observacao as string | null) ?? null,
+      operador_codigo: (d.operador_codigo as string | null) ?? null,
+      operador_quantidade: (d.operador_quantidade as number | null) ?? null
     }
     const erros = [...pr.erros]
     const avisos = [...pr.avisos]
@@ -197,6 +221,27 @@ export function parseRecursos(
         nivel: 'erro'
       })
     } else vistos.set(chave, pr.row)
+    if (data.operador_codigo && data.grupo !== 'MVE') {
+      erros.push({
+        sheet: spec.name,
+        row: pr.row,
+        code: 'OPERADOR_SO_EQUIPAMENTO',
+        msg: 'Operador (código) só vale para Equipamento.',
+        nivel: 'erro'
+      })
+    }
+    if (
+      data.operador_quantidade != null &&
+      (data.operador_quantidade <= 0 || data.operador_quantidade > 99)
+    ) {
+      erros.push({
+        sheet: spec.name,
+        row: pr.row,
+        code: 'OPERADOR_QUANTIDADE',
+        msg: 'Operadores por equipamento: maior que zero e até 99.',
+        nivel: 'erro'
+      })
+    }
 
     // também o recurso que a importação de composições criou só com o código, guardado no nome
     const existente =

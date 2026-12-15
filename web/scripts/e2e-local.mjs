@@ -3540,6 +3540,17 @@ const med = { obra: obraMed.id }
   await fn('grant-obra-permissao', { obra_id: obraId, user_id: eng.id })
   await fn('grant-obra-permissao', { obra_id: obraId, user_id: cli.id })
 
+  // fase 2 das demandas comerciais (migração 0117): código do órgão, operador, salário, cópia e biblioteca de equipes
+  {
+    const { provarFase2 } = await import('./comercial/fase2-banco.mjs')
+    await provarFase2({
+      c: { admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c },
+      empresaA: empresa.id,
+      obras: { livre: obraCampo.id, outra: obraTr.id, travada: obraId },
+      check
+    })
+  }
+
   // autopromoção e promoção pelo adm, direto no banco
   for (const k of ['apt', 'cli', 'eng', 'admA']) {
     const me = { apt, cli, eng, admA }[k].id

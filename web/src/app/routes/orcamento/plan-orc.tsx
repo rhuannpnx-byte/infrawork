@@ -456,6 +456,7 @@ function PlanilhaOrcamentaria(): ReactNode {
             flat={plan?.flat ?? []}
             estado={isLoading ? 'carregando' : error && !plan ? 'erro' : 'pronto'}
             podeEditar={podePlanilha}
+            podeEditarCodigo={podeRole}
             motivoSomenteLeitura={motivoSomenteLeitura}
             podeAlocar={podeAlocar}
             selectedIds={selectedIds}
