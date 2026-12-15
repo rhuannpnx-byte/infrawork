@@ -26,6 +26,10 @@ export interface MedicaoExportRow {
   medicao_qtd: number
   venda_unitaria: number
   medicao_valor: number
+  /** Valor medido a preços iniciais (PI), antes dos reajustes aplicados. */
+  valor_pi?: number
+  /** Parcela do reajuste (PR): valor medido − PI. */
+  valor_pr?: number
 }
 
 export interface MemoriaDia {
@@ -158,9 +162,13 @@ function abaMedicao(wb: ExcelJS.Workbook, p: MedicaoExportPayload): void {
     { key: 'medir', width: 11 },
     { key: 'qtd_medida', width: 16 },
     { key: 'venda_unit', width: 16 },
-    { key: 'valor', width: 18 }
+    { key: 'valor', width: 18 },
+    { key: 'valor_pi', width: 18 },
+    { key: 'valor_pr', width: 16 }
   ]
   const ini = escreverCabecalho(ws, p.obraNome, p.periodoLabel, 'Medição unitária do período')
+  // PI e PR só entram quando algum reajuste aplicado mudou o preço do que foi medido
+  const comPr = p.medicao.some((x) => Math.abs(x.valor_pr ?? 0) >= 0.005)
 
   const header = [
     'Cód. agregador',
@@ -172,7 +180,8 @@ function abaMedicao(wb: ExcelJS.Workbook, p: MedicaoExportPayload): void {
     '% a medir',
     'Qtd medida',
     'Venda unit.',
-    'Valor medido'
+    'Valor medido',
+    ...(comPr ? ['Valor PI', 'PR'] : [])
   ]
   const hr = ws.getRow(ini)
   header.forEach((h, i) => (hr.getCell(i + 1).value = h))
@@ -210,6 +219,12 @@ function abaMedicao(wb: ExcelJS.Workbook, p: MedicaoExportPayload): void {
       l.getCell(10).value = row.medicao_valor
       l.getCell(10).numFmt = MOEDA
     }
+    if (comPr) {
+      l.getCell(11).value = row.valor_pi ?? row.medicao_valor
+      l.getCell(11).numFmt = MOEDA
+      l.getCell(12).value = row.valor_pr ?? 0
+      l.getCell(12).numFmt = MOEDA
+    }
     r++
   }
 
@@ -221,6 +236,15 @@ function abaMedicao(wb: ExcelJS.Workbook, p: MedicaoExportPayload): void {
   tr.getCell(10).value = p.medicao.reduce((a, x) => a + x.medicao_valor, 0)
   tr.getCell(10).numFmt = MOEDA
   tr.getCell(10).font = { bold: true }
+  if (comPr) {
+    const totalPi = p.medicao.reduce((a, x) => a + (x.valor_pi ?? x.medicao_valor), 0)
+    tr.getCell(11).value = totalPi
+    tr.getCell(12).value = p.medicao.reduce((a, x) => a + x.medicao_valor, 0) - totalPi
+    for (const c of [11, 12]) {
+      tr.getCell(c).numFmt = MOEDA
+      tr.getCell(c).font = { bold: true }
+    }
+  }
 
   ws.views = [{ state: 'frozen', ySplit: ini }]
 }

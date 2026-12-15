@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import type { LucratividadeResumo } from '@/types/orcamento'
+import { lerTodas } from '@/lib/supabase/paginar'
 
 /**
  * Lucratividade da obra, lida de `vw_orcamento_consolidado` (a regra fica no banco, igual para a tela, o relatório
@@ -17,7 +18,7 @@ export async function carregarLucratividade(obraId: string): Promise<Lucrativida
     .from('vw_orcamento_consolidado')
     .select(
       'venda_total, custo_direto_real, custo_indireto_standalone, custo_indireto_vinculado, ' +
-        'aliquota_total_perc, aliquota_custo_perc, impostos, lucro_liquido, lucratividade_perc'
+        'aliquota_total_perc, aliquota_custo_perc, impostos, lucro_liquido, lucratividade_perc, venda_pi, venda_pr'
     )
     .eq('obra_id', obraId)
     .maybeSingle()
@@ -34,6 +35,8 @@ export async function carregarLucratividade(obraId: string): Promise<Lucrativida
     impostos: number | null
     lucro_liquido: number | null
     lucratividade_perc: number | null
+    venda_pi: number | null
+    venda_pr: number | null
   } | null
 
   const standalone = Number(data?.custo_indireto_standalone ?? 0)
@@ -49,8 +52,36 @@ export async function carregarLucratividade(obraId: string): Promise<Lucrativida
     aliquota_custo_perc: Number(data?.aliquota_custo_perc ?? 0),
     impostos: Number(data?.impostos ?? 0),
     lucro_liquido: Number(data?.lucro_liquido ?? 0),
-    margem_perc: data?.lucratividade_perc != null ? Number(data.lucratividade_perc) : null
+    margem_perc: data?.lucratividade_perc != null ? Number(data.lucratividade_perc) : null,
+    venda_pi: Number(data?.venda_pi ?? data?.venda_total ?? 0),
+    venda_pr: Number(data?.venda_pr ?? 0)
   }
+}
+
+/** Venda a preços iniciais (PI) de cada item de venda da obra (`vw_receita_preco_inicial`, migração 0121). */
+export async function carregarVendaPi(obraId: string): Promise<Map<string, number>> {
+  const linhas = await lerTodas<{ receita_id: string; venda_pi: number | string | null }>(
+    (de, ate) =>
+      supabase
+        .from('vw_receita_preco_inicial')
+        .select('receita_id, venda_pi')
+        .eq('obra_id', obraId)
+        .order('receita_id')
+        .range(de, ate)
+  )
+  return new Map(linhas.map((l) => [l.receita_id, Number(l.venda_pi ?? 0)]))
+}
+
+/** PI por item de venda, só quando a obra tem reajuste (sem ele, o PI é a própria venda). */
+export function useVendaPi(
+  obraId: string | null | undefined,
+  comReajuste: boolean
+): ReturnType<typeof useQuery<Map<string, number>>> {
+  return useQuery({
+    queryKey: ['orcamento', 'venda-pi', obraId],
+    enabled: !!obraId && comReajuste,
+    queryFn: () => carregarVendaPi(obraId!)
+  })
 }
 
 export function useLucratividade(

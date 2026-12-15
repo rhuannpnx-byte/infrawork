@@ -70,6 +70,18 @@ export function precoReceitaEm(
 }
 
 /**
+ * Preço inicial (PI) de uma receita: o de antes do primeiro reajuste aplicado; sem reajuste, o atual. É a mesma
+ * regra da `vw_receita_preco_inicial` (0121), que dá o PI da planilha na Lucratividade.
+ */
+export function precoInicialReceita(
+  receitaId: string,
+  precoAtual: number,
+  hist: HistoricoPrecos
+): number {
+  return hist.get(receitaId)?.[0]?.preco_antes ?? precoAtual
+}
+
+/**
  * Valoração por serviço e por dia, a partir da EAP atual e do histórico de
  * reajustes. `unitExec` = valor do serviço no dia ÷ quantidade do serviço, já × o % a medir do serviço (0120);
  * `fatorPlan` = valor no dia ÷ valor na data em que a LB foi travada.
@@ -198,6 +210,10 @@ export interface MedicaoRow {
   venda_unitaria: number
   /** Valor medido no período = medicao_qtd × venda_unitaria. */
   medicao_valor: number
+  /** Parte do valor medido a preços iniciais (PI): medicao_qtd × preço de antes do primeiro reajuste. */
+  valor_pi: number
+  /** Parcela do reajuste (PR): medicao_valor − valor_pi. */
+  valor_pr: number
 }
 
 function num(v: number | string | null | undefined): number {
@@ -360,6 +376,136 @@ export function montarCurvaValorAgregado(input: MontarCurvaInput): ValorAgregado
   return out
 }
 
+/** Venda, custos, taxas e lucro de um intervalo (previsto ou executado). */
+export interface ResultadoValores {
+  venda: number
+  custo_direto: number
+  custo_indireto: number
+  taxas: number
+  lucro: number
+  /** lucro ÷ venda; null sem venda. */
+  margem: number | null
+}
+
+export interface ResultadoPeriodo {
+  previsto: ResultadoValores
+  executado: ResultadoValores
+  /** Último dia que conta no executado (o fim do período ou hoje, o que vier antes). */
+  executado_ate: string
+}
+
+export interface MontarResultadoPeriodoInput {
+  /** Tarefas da linha de base de referência. */
+  tarefas: PlanejamentoTarefaCompleta[]
+  curvaSRows: CurvaSDiaRow[]
+  valorizacao: Valorizacao
+  de: string
+  ate: string
+  hoje: string
+  /** Taxa vigente da obra (frações sobre a venda e sobre o custo), a mesma da Lucratividade. */
+  aliquotas: { venda: number; custo: number }
+}
+
+/** Dias da semana (segunda a domingo) que caem em [de, ate], em ISO. */
+export function diasDaSemanaNoPeriodo(segunda: string, de: string, ate: string): number {
+  if (ate < de) return 0
+  const base = new Date(`${segunda}T00:00:00Z`).getTime()
+  let n = 0
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(base + i * 86400000).toISOString().slice(0, 10)
+    if (d >= de && d <= ate) n++
+  }
+  return n
+}
+
+function fecharResultado(
+  venda: number,
+  custoDireto: number,
+  custoIndireto: number,
+  aliquotas: { venda: number; custo: number }
+): ResultadoValores {
+  const custo = custoDireto + custoIndireto
+  const taxas = venda * aliquotas.venda + custo * aliquotas.custo
+  const lucro = venda - custo - taxas
+  return {
+    venda,
+    custo_direto: custoDireto,
+    custo_indireto: custoIndireto,
+    taxas,
+    lucro,
+    margem: venda > 0 ? lucro / venda : null
+  }
+}
+
+/**
+ * Resultado de um período: previsto (linha de base) × executado (produção lançada até hoje), com as mesmas
+ * regras da curva do valor agregado, dia a dia:
+ *   - venda direta prevista = quantidade planejada do dia × venda da premissa × reajuste do dia; executada =
+ *     produção do dia (até 100% do serviço) × valor do serviço no contrato atual ao preço do dia (× % a medir);
+ *   - custo direto = quantidade × custo unitário (premissa no previsto, composição atual no executado);
+ *   - indireto pelo tempo da barra, igual nos dois (o executado só conta os dias até hoje); a receita do indireto
+ *     no ritmo das diretas segue a venda direta (prevista ou executada) ÷ a venda direta total prevista;
+ *   - taxas pela taxa vigente (venda × % da venda + custo × % do custo); lucro = venda − custo − taxas.
+ */
+export function montarResultadoPeriodo(input: MontarResultadoPeriodoInput): ResultadoPeriodo {
+  const { tarefas, curvaSRows, valorizacao: val, de, ate, hoje, aliquotas } = input
+  const ateExec = ate < hoje ? ate : hoje
+  const precos = mapaPrecosDiretas(tarefas)
+
+  let vendaPrev = 0
+  let custoPrev = 0
+  let vendaPlanTotal = 0
+  for (const r of curvaSRows) {
+    const plan = num(r.planejado_dia)
+    if (plan <= 0) continue
+    const p = precos.get(r.item_orcamentario_id)
+    if (!p) continue
+    const v = plan * p.venda * val.fatorPlan(r.item_orcamentario_id, r.data)
+    vendaPlanTotal += v
+    if (r.data < de || r.data > ate) continue
+    vendaPrev += v
+    custoPrev += plan * p.custo
+  }
+
+  let vendaExec = 0
+  let custoExec = 0
+  const { porLinha } = producaoLimitada(curvaSRows, val.qtdServico)
+  for (const [r, real] of porLinha) {
+    if (real <= 0 || r.data < de || r.data > ateExec || !precos.has(r.item_orcamentario_id)) continue
+    vendaExec += real * val.unitExec(r.item_orcamentario_id, r.data)
+    custoExec += real * val.custoUnit(r.item_orcamentario_id)
+  }
+
+  let indCustoPrev = 0
+  let indCustoExec = 0
+  let indRecPrev = 0
+  let indRecExec = 0
+  for (const t of tarefas) {
+    if (!t.is_indireto) continue
+    const peloRitmo = receitaPeloFaturamento(t)
+    for (const sem of perfilIndireto(t)) {
+      const fPrev = diasDaSemanaNoPeriodo(sem.semana, de, ate) / 7
+      const fExec = diasDaSemanaNoPeriodo(sem.semana, de, ateExec) / 7
+      indCustoPrev += sem.custo * fPrev
+      indCustoExec += sem.custo * fExec
+      if (peloRitmo) continue
+      indRecPrev += sem.receita * fPrev
+      indRecExec += sem.receita * fExec
+    }
+    if (peloRitmo && vendaPlanTotal > 0) {
+      const rec = num(t.receita_total_calc)
+      indRecPrev += (rec * vendaPrev) / vendaPlanTotal
+      indRecExec += (rec * vendaExec) / vendaPlanTotal
+    }
+  }
+
+  return {
+    previsto: fecharResultado(vendaPrev + indRecPrev, custoPrev, indCustoPrev, aliquotas),
+    executado: fecharResultado(vendaExec + indRecExec, custoExec, indCustoExec, aliquotas),
+    executado_ate: ateExec
+  }
+}
+
 export interface MontarComparativoInput {
   tarefas: PlanejamentoTarefaCompleta[]
   curvaSRows: CurvaSDiaRow[]
@@ -468,6 +614,7 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
               0
             )
           : 0
+      const pi = medQtd * precoInicialReceita(f.id, f.venda_unitaria, input.hist)
       rows.push({
         tipo: 'servico',
         grupo_codigo: g.codigo,
@@ -480,7 +627,9 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
         medicao_perc: frac * 100,
         medicao_qtd: medQtd,
         venda_unitaria: medQtd > 0 ? valor / medQtd : f.venda_unitaria,
-        medicao_valor: valor
+        medicao_valor: valor,
+        valor_pi: pi,
+        valor_pr: valor - pi
       })
     }
   }
@@ -526,6 +675,7 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
       if (filhos.length > 0) {
         for (const f of filhos) {
           const medQtd = fracPeriodo * f.quantidade
+          const pi = medQtd * precoInicialReceita(f.id, f.venda_unitaria, input.hist)
           rows.push({
             tipo: 'indireto',
             grupo_codigo: grupoCod,
@@ -538,7 +688,9 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
             medicao_perc: 100,
             medicao_qtd: medQtd,
             venda_unitaria: f.venda_unitaria,
-            medicao_valor: medQtd * f.venda_unitaria
+            medicao_valor: medQtd * f.venda_unitaria,
+            valor_pi: pi,
+            valor_pr: medQtd * f.venda_unitaria - pi
           })
         }
       } else {
@@ -557,7 +709,9 @@ export function montarMedicao(input: MontarMedicaoInput): MedicaoRow[] {
           medicao_perc: 100,
           medicao_qtd: 0,
           venda_unitaria: 0,
-          medicao_valor: receitaPeriodo
+          medicao_valor: receitaPeriodo,
+          valor_pi: receitaPeriodo,
+          valor_pr: 0
         })
       }
     }

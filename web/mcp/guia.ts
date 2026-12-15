@@ -100,6 +100,13 @@ o vínculo e os lançamentos de lá).
   plano em edição e só em tarefa de serviço (não em resumo nem em indireto).
 - **Travas**: com LB vigente o orçamento fica travado; depois do 1º aditivo a planilha de venda só muda por
   **aditivos**. Reajuste por índices em **reajustes** (12 meses da data-base e entre reajustes).
+- **PI e PR**: com reajuste aplicado, a venda se divide em PI (a preços iniciais: o preço de cada item antes do
+  primeiro reajuste aplicado) e PR (a parcela do reajuste = venda − PI). orcamento_resumo devolve venda_pi e
+  venda_pr; a medição (analises.valor_agregado e medicao_xlsx) traz valor_pi e valor_pr por linha e total_pi e
+  total_pr; por item da planilha, vw_receita_preco_inicial. Sem reajuste aplicado, PI = venda e PR = 0.
+- **Resultado por período** (analises.resultado_periodo, de/ate): venda, custo direto, custo indireto, taxas,
+  lucro e margem do intervalo, previsto pela linha de base vigente × executado pela produção lançada (até hoje,
+  se o período passa de hoje), a preço de venda e com a taxa vigente. Sem linha de base vigente não há previsto.
 - **Código do órgão**: cada item da planilha tem o número do item (codigo, 01.02.03) e, opcional, o código do
   serviço na tabela do órgão (codigo_referencia: SICRO, SINAPI, tabela estadual; até 40 caracteres). Ele não muda
   valor, então pode ser editado (orcamento_itens.editar) mesmo com a planilha travada ou com aditivo. Na planilha

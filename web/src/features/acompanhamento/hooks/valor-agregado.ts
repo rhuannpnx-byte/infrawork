@@ -10,6 +10,7 @@ import {
   montarCurvaValorAgregado,
   montarComparativoPorServico,
   montarMedicao,
+  montarResultadoPeriodo,
   criarValorizacao,
   producaoLimitada,
   type HistoricoPrecos,
@@ -17,7 +18,8 @@ import {
   type EapGrupo,
   type ValorAgregadoBucket,
   type ComparativoServico,
-  type MedicaoRow
+  type MedicaoRow,
+  type ResultadoPeriodo
 } from '../lib/valor-agregado-calc'
 
 function todayIso(): string {
@@ -372,6 +374,78 @@ export function useValorAgregado(
     referenciaProvisoria: !!baseline?.provisoria,
     isLoading: loadingBaseline || loadingTarefas || loadingCurva || loadingEap || loadingHist,
     semBaseline: !loadingBaseline && !cBaseline.error && !baseline,
+    error: consultas.find((c) => c.error)?.error ?? null,
+    refetch: () => {
+      for (const c of consultas) if (c.error) void c.refetch()
+    }
+  }
+}
+
+export interface ResultadoPeriodoConsulta {
+  resultado: ResultadoPeriodo | null
+  semBaseline: boolean
+  referenciaProvisoria: boolean
+  isLoading: boolean
+  error: unknown
+  refetch: () => void
+}
+
+/**
+ * Resultado do período (venda, custos, taxas e lucro, previsto × executado) pela linha de base vigente, com a
+ * taxa vigente da obra. Usa as mesmas leituras do valor agregado (o React Query não repete a consulta).
+ */
+export function useResultadoPeriodo(
+  obraId: string | null | undefined,
+  filtros: { de: string; ate: string; aliquotas: { venda: number; custo: number } }
+): ResultadoPeriodoConsulta {
+  const cBaseline = useBaseline(obraId)
+  const baseline = cBaseline.data
+  const cTarefas = useTarefas(baseline?.id)
+  const cCurva = useCurvaSDia(obraId)
+  const cEap = useEapGrupos(obraId)
+  const cHist = useHistoricoPrecos(obraId)
+  const consultas = [cBaseline, cTarefas, cCurva, cEap, cHist]
+  const { de, ate } = filtros
+  const aVenda = filtros.aliquotas.venda
+  const aCusto = filtros.aliquotas.custo
+  const hoje = todayIso()
+  const carregando = consultas.some((c) => c.isLoading)
+
+  const resultado = useMemo(() => {
+    if (carregando || !baseline) return null
+    const valorizacao = criarValorizacao(
+      cEap.data ?? [],
+      cHist.data ?? (new Map() as HistoricoPrecos),
+      baseline.travada_em?.slice(0, 10) ?? null
+    )
+    return montarResultadoPeriodo({
+      tarefas: cTarefas.data ?? [],
+      curvaSRows: cCurva.data ?? [],
+      valorizacao,
+      de,
+      ate,
+      hoje,
+      aliquotas: { venda: aVenda, custo: aCusto }
+    })
+  }, [
+    carregando,
+    baseline,
+    cEap.data,
+    cHist.data,
+    cTarefas.data,
+    cCurva.data,
+    de,
+    ate,
+    hoje,
+    aVenda,
+    aCusto
+  ])
+
+  return {
+    resultado,
+    semBaseline: !cBaseline.isLoading && !cBaseline.error && !baseline,
+    referenciaProvisoria: !!baseline?.provisoria,
+    isLoading: carregando,
     error: consultas.find((c) => c.error)?.error ?? null,
     refetch: () => {
       for (const c of consultas) if (c.error) void c.refetch()

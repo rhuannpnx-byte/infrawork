@@ -2,6 +2,7 @@ import { type ReactNode } from 'react'
 import { FaixaIndicadores, Indicador } from '@/components/ui/indicador'
 import { fmtBRL, fmtPct2 } from '@/lib/money'
 import { descreverAliquotas } from '@/lib/orcamento/taxas'
+import { temReajuste } from '@/features/orcamento/lib/pi-pr'
 import type { LucratividadeResumo } from '@/types/orcamento'
 
 interface Props {
@@ -13,7 +14,11 @@ export function LucratividadeCards({ data }: Props): ReactNode {
   return (
     <FaixaIndicadores rotulo="Resumo da lucratividade">
       <Indicador rotulo="Venda total" valor={fmtBRL(data.venda_total)} tamanho="sm">
-        <span>Planilha orçamentária</span>
+        <span>
+          {temReajuste(data.venda_pr)
+            ? `${fmtBRL(data.venda_pi)} a preços iniciais (PI) + ${fmtBRL(data.venda_pr)} de reajuste (PR)`
+            : 'Planilha orçamentária'}
+        </span>
       </Indicador>
       <Indicador rotulo="Custo direto" valor={fmtBRL(data.custo_direto)} tamanho="sm">
         <span>Serviços, sem os indiretos</span>

@@ -9253,6 +9253,17 @@ const med = { obra: obraMed.id }
     })
   }
 
+  // fase 6 das demandas comerciais (migração 0121): venda a preços iniciais (PI) e parcela do reajuste (PR)
+  {
+    const { provarFase6 } = await import('./comercial/fase6-banco.mjs')
+    await provarFase6({
+      c: { admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c },
+      obras: { livre: obraCampo.id, travada: obraId },
+      check,
+      api: { url: URL, anon: ANON }
+    })
+  }
+
   // autopromoção e promoção pelo adm, direto no banco
   for (const k of ['apt', 'cli', 'eng', 'admA']) {
     const me = { apt, cli, eng, admA }[k].id

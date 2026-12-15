@@ -351,6 +351,10 @@ export interface LucratividadeResumo {
   impostos: number
   lucro_liquido: number
   margem_perc: number | null
+  /** Venda a preços iniciais (PI): quantidade × preço de antes do primeiro reajuste aplicado. */
+  venda_pi: number
+  /** Parcela do reajuste (PR): venda_total − venda_pi. */
+  venda_pr: number
 }
 
 // ─── Fase 3: Comentários + Memória + Anexos ───────────────────

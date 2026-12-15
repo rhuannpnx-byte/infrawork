@@ -13,7 +13,8 @@ import {
   criarValorizacao,
   montarComparativoPorServico,
   montarCurvaValorAgregado,
-  montarMedicao
+  montarMedicao,
+  montarResultadoPeriodo
 } from '@/features/acompanhamento/lib/valor-agregado-calc'
 import {
   carregarFotosExport,
@@ -31,6 +32,14 @@ const DATA = z.string().describe('AAAA-MM-DD')
 const hoje = () => new Date().toISOString().slice(0, 10)
 const inicioDoMes = () => `${hoje().slice(0, 8)}01`
 const br = (iso: string) => iso.split('-').reverse().join('/')
+const reais = (v: number) => Math.round(v * 100) / 100
+
+/** Valor medido a preços iniciais (PI) e parcela do reajuste (PR) do período. */
+function totaisPiPr(medicao: { medicao_valor: number; valor_pi: number }[]) {
+  const total = medicao.reduce((s, x) => s + x.medicao_valor, 0)
+  const pi = medicao.reduce((s, x) => s + x.valor_pi, 0)
+  return { total_pi: reais(pi), total_pr: reais(total - pi) }
+}
 
 /** Linha de base de referência do previsto (a vigente; sem vigente, a última que foi vigente). */
 async function baseline(obraId: string) {
@@ -77,6 +86,8 @@ async function valorAgregado(obraId: string, de: string, ate: string, servico: s
     lb,
     grupos,
     curvaSRows,
+    tarefas,
+    valorizacao,
     curva: montarCurvaValorAgregado({
       tarefas: tarefasF,
       curvaSRows: curvaSF,
@@ -110,7 +121,11 @@ export const analises = ferramenta({
     'planejado, realizado, % avanço, status e desvio) | curva_s (dia a dia, planejado × realizado por serviço) | ' +
     'valor_agregado (medição do período, comparativo por serviço e curva de receita/custo projetados; a ' +
     'referência é a linha de base vigente) | medicao_xlsx (a planilha de medição do período em base64: aba ' +
-    'Medição, memória por serviço — QDM de viagens nos serviços por viagens — e fotos) | performance (produção ' +
+    'Medição, memória por serviço — QDM de viagens nos serviços por viagens — e fotos; total_pi = valor medido a ' +
+    'preços iniciais, antes dos reajustes aplicados, e total_pr = a parcela do reajuste) | resultado_periodo ' +
+    '(de, ate: venda, custo direto, custo indireto, taxas, lucro e margem do período, previsto pela linha de base ' +
+    'vigente × executado pela produção lançada até hoje, com a taxa vigente; é a seção "Resultado por período" da ' +
+    'Lucratividade) | performance (produção ' +
     'por equipe/encarregado e histórico de produtividade de outras obras para os códigos de serviço) | painel ' +
     '(retrato da visão estratégica do app, engenheiro/adm/god; producao.servicos[id].meta = produção diária ' +
     'da composição de uma equipe) | cliente (visões do papel cliente) | ' +
@@ -125,6 +140,7 @@ export const analises = ferramenta({
       'curva_s',
       'valor_agregado',
       'medicao_xlsx',
+      'resultado_periodo',
       'performance',
       'painel',
       'cliente',
@@ -203,6 +219,7 @@ export const analises = ferramenta({
           referencia: r.lb,
           medicao: r.medicao,
           total_medido: r.medicao.reduce((s, x) => s + x.medicao_valor, 0),
+          ...totaisPiPr(r.medicao),
           comparativo: r.comparativo,
           curva: r.curva
         }
@@ -246,7 +263,43 @@ export const analises = ferramenta({
         return {
           arquivo: `Medição ${nome} ${dmy(de)} - ${dmy(ate)}.xlsx`,
           total_medido: r.medicao.reduce((s, x) => s + x.medicao_valor, 0),
+          ...totaisPiPr(r.medicao),
           base64: Buffer.from(await blob.arrayBuffer()).toString('base64')
+        }
+      }
+      case 'resultado_periodo': {
+        const r = await valorAgregado(a.obra_id, de, ate, null)
+        if (!r.lb) throw new Error('Sem linha de base vigente: trave um plano e torne-o vigente.')
+        const [c] = await ler<{ aliquota_total_perc: number | null; aliquota_custo_perc: number | null }>(
+          'vw_orcamento_consolidado',
+          { colunas: 'aliquota_total_perc, aliquota_custo_perc', filtros: [eq('obra_id', a.obra_id)] }
+        )
+        const res = montarResultadoPeriodo({
+          tarefas: r.tarefas,
+          curvaSRows: r.curvaSRows,
+          valorizacao: r.valorizacao,
+          de,
+          ate,
+          hoje: hoje(),
+          aliquotas: {
+            venda: Number(c?.aliquota_total_perc ?? 0),
+            custo: Number(c?.aliquota_custo_perc ?? 0)
+          }
+        })
+        const fmt = (v: typeof res.previsto) => ({
+          venda: reais(v.venda),
+          custo_direto: reais(v.custo_direto),
+          custo_indireto: reais(v.custo_indireto),
+          taxas: reais(v.taxas),
+          lucro: reais(v.lucro),
+          margem_perc: v.margem == null ? null : Math.round(v.margem * 1e4) / 100
+        })
+        return {
+          periodo: { de, ate },
+          referencia: r.lb,
+          executado_ate: res.executado_ate,
+          previsto: fmt(res.previsto),
+          executado: fmt(res.executado)
         }
       }
       case 'performance': {

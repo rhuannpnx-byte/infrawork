@@ -1682,6 +1682,41 @@ try {
     `${wb.worksheets.map((w) => w.name).join(', ')}`
   )
 
+  // PI e PR (0121): a medição e o resumo separam a venda a preços iniciais da parcela do reajuste
+  const perto = (x, y) => Math.abs(Number(x) - Number(y)) < 0.011
+  check(
+    'medição: valor a preços iniciais (PI) + reajuste (PR) = total medido',
+    typeof med.total_pi === 'number' && perto(med.total_pi + med.total_pr, med.total_medido),
+    JSON.stringify({ t: med.total_medido, pi: med.total_pi, pr: med.total_pr })
+  )
+  const resPi = await chamar('orcamento_resumo', { obra_id: O })
+  check(
+    'orcamento_resumo: venda_pi + venda_pr = venda',
+    typeof resPi.venda_pi === 'number' && perto(resPi.venda_pi + resPi.venda_pr, resPi.venda),
+    JSON.stringify({ v: resPi.venda, pi: resPi.venda_pi, pr: resPi.venda_pr })
+  )
+  // resultado por período (0121): previsto pela linha de base × executado pela produção, com a taxa vigente
+  const rp = await chamar('analises', { acao: 'resultado_periodo', obra_id: O, de: '2026-11-01', ate: ontem })
+  const fecha = (v) =>
+    perto(v.lucro, v.venda - v.custo_direto - v.custo_indireto - v.taxas) &&
+    (v.venda > 0 ? perto(v.margem_perc, Math.round((v.lucro / v.venda) * 1e4) / 100) : v.margem_perc === null)
+  check(
+    'resultado_periodo: lucro = venda − custos − taxas, no previsto e no executado',
+    !!rp.previsto && !!rp.executado && fecha(rp.previsto) && fecha(rp.executado) && rp.executado.venda > 0,
+    JSON.stringify({ p: rp.previsto, e: rp.executado })
+  )
+  const rpFuturo = await chamar('analises', {
+    acao: 'resultado_periodo',
+    obra_id: O,
+    de: '2099-01-01',
+    ate: '2099-01-31'
+  })
+  check(
+    'resultado_periodo: período futuro não tem executado',
+    rpFuturo.executado.venda === 0 && rpFuturo.executado.margem_perc === null,
+    JSON.stringify(rpFuturo.executado)
+  )
+
   // consumo de materiais e combustível (0091): tanque de diesel pela ferramenta estoque e a ação consumo_materiais.
   // Base: (1 × 8 h × 18 L/h × 0,8 + 1 × 8 h × 12 L/h) ÷ 200 m³/dia = 1,056 L/m³ × 150 m³ = 158,4 L
   const dieselRec = recursos.find((r) => r.codigo === 'CB-01')

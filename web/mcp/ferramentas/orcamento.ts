@@ -28,6 +28,9 @@ interface Consolidado {
   impostos: number | null
   lucro_liquido: number | null
   lucratividade_perc: number | null
+  /** 0121: venda a preços iniciais (antes dos reajustes aplicados) e a parcela do reajuste */
+  venda_pi: number | null
+  venda_pr: number | null
 }
 
 interface ItemIndiretoLido {
@@ -464,7 +467,9 @@ export const orcamentoResumo = ferramenta({
     'serviço), separado em custo_direto e indireto_ligado_a_planilha; impostos = as taxas da taxa vigente ' +
     '(venda × aliquota_impostos_perc + custo_da_planilha × aliquota_sobre_custo_perc); lucro = venda − ' +
     'custo_da_planilha − impostos; margem_perc; e indireto_sem_ligacao, o indireto lançado sem ligação com a ' +
-    'planilha, que NÃO entra no custo nem no lucro (só aviso: não some nem subtraia).',
+    'planilha, que NÃO entra no custo nem no lucro (só aviso: não some nem subtraia). venda_pi = venda a ' +
+    'preços iniciais (o preço de cada item antes do primeiro reajuste aplicado) e venda_pr = venda − venda_pi, ' +
+    'a parcela que veio dos reajustes; por item, consulte vw_receita_preco_inicial.',
   entrada: { acao: z.enum(['ler', 'recalcular']).optional(), obra_id: OBRA },
   cobre: { tabelas: ['indireto_item', 'item_orcamentario'], rpcs: ['recalcular_orcamento'] },
   async executar(a) {
@@ -482,6 +487,8 @@ export const orcamentoResumo = ferramenta({
     return {
       regra: REGRA_LUCRO,
       venda: reais(c.venda_total),
+      venda_pi: reais(c.venda_pi ?? c.venda_total),
+      venda_pr: reais(c.venda_pr ?? 0),
       custo_da_planilha: reais(c.custo_direto_calc),
       custo_direto: reais(c.custo_direto_real),
       indireto_ligado_a_planilha: reais(c.custo_indireto_vinculado),

@@ -19,6 +19,16 @@ const pct = (v: number): string => `${formatNumber(v * 100, 1)}%`
 /** Tabela de medição unitária do período, com o botão de exportar para Excel. */
 export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode {
   const total = rows.reduce((acc, r) => acc + r.medicao_valor, 0)
+  const totalPi = rows.reduce((acc, r) => acc + r.valor_pi, 0)
+  // PI e PR só aparecem quando algum reajuste aplicado mudou o preço do que foi medido
+  const comPr = rows.some((r) => Math.abs(r.valor_pr) >= 0.005)
+  const celPi = (r: MedicaoRow): ReactNode =>
+    comPr ? (
+      <>
+        <td className="px-3 py-1.5 text-right tabular text-text-muted">{fmtBRL(r.valor_pi)}</td>
+        <td className="px-3 py-1.5 text-right tabular text-text-muted">{fmtBRL(r.valor_pr)}</td>
+      </>
+    ) : null
 
   return (
     <section
@@ -55,7 +65,7 @@ export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode
                 <th scope="col" className={cn(TH, 'text-left')}>
                   Agregador
                 </th>
-                <th scope="col" className={cn(TH, 'text-left')}>
+                <th scope="col" className={cn(TH, 'text-left min-w-[14rem]')}>
                   Serviço
                 </th>
                 <th scope="col" className={cn(TH, 'text-left')}>
@@ -83,6 +93,24 @@ export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode
                 <th scope="col" className={cn(TH, 'text-right')}>
                   Valor medido
                 </th>
+                {comPr ? (
+                  <>
+                    <th
+                      scope="col"
+                      className={cn(TH, 'text-right')}
+                      title="Valor medido a preços iniciais, antes dos reajustes"
+                    >
+                      Valor PI
+                    </th>
+                    <th
+                      scope="col"
+                      className={cn(TH, 'text-right')}
+                      title="Parcela do valor medido que vem dos reajustes"
+                    >
+                      PR
+                    </th>
+                  </>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -101,6 +129,7 @@ export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode
                     <td className="px-3 py-1.5 text-right tabular text-success">
                       {fmtBRL(r.medicao_valor)}
                     </td>
+                    {celPi(r)}
                   </tr>
                 ) : (
                   <tr
@@ -136,6 +165,7 @@ export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode
                     <td className="px-3 py-1.5 text-right tabular text-success">
                       {fmtBRL(r.medicao_valor)}
                     </td>
+                    {celPi(r)}
                   </tr>
                 )
               )}
@@ -148,6 +178,16 @@ export function MedicaoTable({ rows, onExportar, exportando }: Props): ReactNode
                 <td className="px-3 py-2 text-right tabular font-semibold text-success">
                   {fmtBRL(total)}
                 </td>
+                {comPr ? (
+                  <>
+                    <td className="px-3 py-2 text-right tabular font-semibold text-text">
+                      {fmtBRL(totalPi)}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular font-semibold text-text">
+                      {fmtBRL(total - totalPi)}
+                    </td>
+                  </>
+                ) : null}
               </tr>
             </tfoot>
           </table>

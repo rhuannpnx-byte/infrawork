@@ -2,9 +2,11 @@ import { type ReactNode } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { RequireObra } from '@/components/layout/RequireObra'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
-import { useLucratividade } from '@/features/orcamento/hooks/lucratividade'
+import { useLucratividade, useVendaPi } from '@/features/orcamento/hooks/lucratividade'
 import { usePlanOrc } from '@/features/orcamento/hooks/plan-orc'
 import { LucratividadeCards } from '@/features/orcamento/components/LucratividadeCards'
+import { ResultadoPeriodoSecao } from '@/features/orcamento/components/ResultadoPeriodoSecao'
+import { temReajuste, vendaPiDoItem } from '@/features/orcamento/lib/pi-pr'
 import { fmtBRL, fmtPct2 } from '@/lib/money'
 import { descreverAliquotas, valorDasTaxas, type AliquotasTaxa } from '@/lib/orcamento/taxas'
 import { EstadoConsulta } from '@/components/ui/estado'
@@ -32,6 +34,9 @@ function Lucratividade(): ReactNode {
     venda: lucr?.aliquota_total_perc ?? 0,
     custo: lucr?.aliquota_custo_perc ?? 0
   }
+  const comPr = !!lucr && temReajuste(lucr.venda_pr)
+  const piConsulta = useVendaPi(obraId, comPr)
+  const piPorReceita = piConsulta.data
 
   return (
     <div className="flex flex-col h-full">
@@ -85,6 +90,24 @@ function Lucratividade(): ReactNode {
                         <th scope="col" className={`${TH} text-right`}>
                           Venda
                         </th>
+                        {comPr ? (
+                          <>
+                            <th
+                              scope="col"
+                              className={`${TH} text-right`}
+                              title="Venda a preços iniciais, antes dos reajustes"
+                            >
+                              Venda PI
+                            </th>
+                            <th
+                              scope="col"
+                              className={`${TH} text-right`}
+                              title="Parcela da venda que vem dos reajustes"
+                            >
+                              PR
+                            </th>
+                          </>
+                        ) : null}
                         <th scope="col" className={`${TH} text-right`}>
                           Custo
                         </th>
@@ -111,6 +134,7 @@ function Lucratividade(): ReactNode {
                         const lucroRs = venda - custo - taxa
                         const lucroPerc = venda > 0 ? lucroRs / venda : null
                         const negativo = lucroRs < 0
+                        const pi = piPorReceita ? vendaPiDoItem(raiz, piPorReceita) : null
                         return (
                           <tr key={raiz.id} className="border-b border-border last:border-b-0">
                             <td className="px-3 py-2 text-text-dim whitespace-nowrap">
@@ -120,6 +144,16 @@ function Lucratividade(): ReactNode {
                             <td className="px-3 py-2 text-right text-text whitespace-nowrap">
                               {fmtBRL(venda)}
                             </td>
+                            {comPr ? (
+                              <>
+                                <td className="px-3 py-2 text-right text-text-muted whitespace-nowrap">
+                                  {pi !== null ? fmtBRL(pi) : '…'}
+                                </td>
+                                <td className="px-3 py-2 text-right text-text-muted whitespace-nowrap">
+                                  {pi !== null ? fmtBRL(venda - pi) : '…'}
+                                </td>
+                              </>
+                            ) : null}
                             <td className="px-3 py-2 text-right text-text-muted whitespace-nowrap">
                               {fmtBRL(custo)}
                             </td>
@@ -150,6 +184,8 @@ function Lucratividade(): ReactNode {
                 </div>
               </EstadoConsulta>
             </Secao>
+
+            <ResultadoPeriodoSecao obraId={obraId} aliquotas={aliquotas} />
           </>
         )}
       </div>

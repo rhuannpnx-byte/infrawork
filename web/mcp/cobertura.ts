@@ -121,6 +121,7 @@ export const LEGIVEIS: string[] = [
   'vw_siga_pendencias',
   'vw_orcamento_consolidado',
   'vw_planejamento_tarefa_completa',
+  'vw_receita_preco_inicial',
   'vw_recurso_com_preco',
   'vw_servico_consumo_material',
   'vw_servico_vivo'

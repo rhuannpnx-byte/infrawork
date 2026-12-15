@@ -85,7 +85,8 @@ function ValorAgregadoInner(): ReactNode {
       if (b.custo_projetado_acum != null) custProj = b.custo_projetado_acum
     }
     const totalMedicao = medicao.reduce((a, r) => a + r.medicao_valor, 0)
-    return { recProj, custProj, margem: recProj - custProj, totalMedicao }
+    const totalPi = medicao.reduce((a, r) => a + r.valor_pi, 0)
+    return { recProj, custProj, margem: recProj - custProj, totalMedicao, totalPi }
   }, [curva, medicao])
 
   async function exportar(): Promise<void> {
@@ -228,7 +229,14 @@ function ValorAgregadoInner(): ReactNode {
                   carregando={isLoading}
                   valor={fmtBRL(kpis.totalMedicao)}
                 >
-                  <span>pelas quantidades do período</span>
+                  {Math.abs(kpis.totalMedicao - kpis.totalPi) >= 0.005 ? (
+                    <span>
+                      {fmtBRL(kpis.totalPi)} a preços iniciais (PI) +{' '}
+                      {fmtBRL(kpis.totalMedicao - kpis.totalPi)} de reajuste (PR)
+                    </span>
+                  ) : (
+                    <span>pelas quantidades do período</span>
+                  )}
                 </Indicador>
               </FaixaIndicadores>
 
