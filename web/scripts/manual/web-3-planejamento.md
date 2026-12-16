@@ -325,12 +325,13 @@ A tarefa mantém as dependências, as restrições de data, o número de equipes
 
 ### Dividir uma tarefa em partes
 
-Use **Dividir em partes…** (botão direito na barra) para espalhar um serviço no tempo, por exemplo uma parte por mês. Cada parte nova sai da tarefa com a quantidade que você digitar, e a tarefa fica com o que sobrar, então a soma sempre fecha com o que ela tinha.
+Use **Dividir em partes…** (botão direito na barra) para espalhar um serviço no tempo, por exemplo uma parte por mês. Você digita quanto fica na tarefa, e a última parte nova recebe o que sobrar, então a soma sempre fecha com o que a tarefa tinha.
 
-1. Digite a quantidade de cada parte nova e, se quiser, o início dela. Use **Adicionar parte** para mais linhas.
-2. Ou use um atalho: **Partes iguais** divide em N partes contando a própria tarefa; **Uma por mês** cria uma parte para cada mês do intervalo, começando no dia 1, e a tarefa fica com o primeiro mês.
-3. Escolha como começa a parte sem início: **depois da anterior** (uma em seguida da outra) ou **junto com a tarefa**.
-4. Confira o total no rodapé e clique em **Dividir**.
+1. Na linha **1 · Esta tarefa**, digite a quantidade que fica nela. A parte nova mostra o que sobra.
+2. Para mais partes, use **Adicionar parte**: a parte que era a última passa a ter quantidade digitada (começa com a metade do que recebia) e a nova recebe o resto. Digite o início de cada parte, se quiser.
+3. Ou use um atalho: **Partes iguais** divide em N partes contando a própria tarefa; **Uma por mês** cria uma parte para cada mês do intervalo, começando no dia 1, e a tarefa fica com o primeiro mês.
+4. Escolha como começa a parte sem início: **depois da anterior** (uma em seguida da outra) ou **junto com a tarefa**.
+5. Confira o total no rodapé e clique em **Dividir**.
 
 A duração de cada parte continua vindo da produção das equipes. Se a tarefa tem vários locais, cada parte leva a mesma fração de cada um. Local com quantidades da planilha se divide por estaca. Para desfazer, selecione as partes e use **Combinar**.
 

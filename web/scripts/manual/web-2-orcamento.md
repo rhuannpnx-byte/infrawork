@@ -122,7 +122,7 @@ Um serviço **sem composição** soma a venda, mas fica fora do custo, do cronog
 
 ### Ordem dos serviços
 
-Os serviços aparecem na mesma ordem em todo o sistema: no painel **Serviços**, nas composições, no cronograma, no lançamento da produção, na medição, nos relatórios e no app de campo.
+Os serviços aparecem na mesma ordem em todo o sistema: no painel **Serviços**, nas composições (enquanto você não mudar a ordem delas), no cronograma, no lançamento da produção, na medição, nos relatórios e no app de campo.
 
 - **Ordem da EAP (padrão):** cada serviço fica na posição da primeira receita agrupada nele, de cima para baixo na planilha de venda. Serviço sem receita vai para o fim, pelo código. Quando a planilha muda de ordem ([[Subir]], [[Descer]]) ou uma receita passa para outro serviço, a ordem acompanha sozinha.
 - **Mudar à mão:** no painel **Serviços**, arraste o serviço pela alça ⋮⋮ à esquerda do código, ou clique na alça e use as setas para cima e para baixo (Home e End levam ao começo e ao fim). Daí em diante a ordem é a sua: a planilha não reordena mais e um serviço novo entra no fim.
@@ -191,6 +191,15 @@ Mudar o preço de um recurso muda o custo de todas as composições que o usam e
 Em **Orçamento › Composições** ficam as composições de custo, com código, serviço, unidade, **Produção/dia**, **Custo unitário** e versão.
 
 ![Lista de composições](composicoes.jpg)
+
+### Ordem das composições
+
+Por padrão, a lista segue a ordem dos serviços: cada composição fica na posição do primeiro serviço que a usa, e as que nenhum serviço usa vão para o fim, pelo código. Na biblioteca de equipes, que não tem serviços, a ordem é pelo código.
+
+- **Mudar à mão:** arraste a composição pela alça ⋮⋮ no começo da linha, ou clique na alça e use as setas para cima e para baixo (Home e End levam ao começo e ao fim). Daí em diante a ordem é a sua, e uma composição nova entra no fim.
+- **Voltar ao automático:** clique em [[Ordem dos serviços]], ao lado da busca.
+
+Mudar a ordem não altera nenhum valor e funciona mesmo com o orçamento somente leitura por causa da linha de base. Para mudar a ordem, a busca precisa estar vazia e a tabela sem ordenação por coluna.
 
 ### Criar ou editar uma composição
 
