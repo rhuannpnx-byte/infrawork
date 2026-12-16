@@ -112,6 +112,10 @@ o vínculo e os lançamentos de lá).
   valor, então pode ser editado (orcamento_itens.editar) mesmo com a planilha travada ou com aditivo. Na planilha
   modelo é a coluna "Código do órgão"; em branco na importação, mantém o que já está gravado. O item novo do
   aditivo também tem codigo_referencia (aditivos.salvar_item), que vai para o item da planilha ao aplicar.
+- **Ordem das composições**: a lista de Composições segue a ordem dos serviços (cada composição na posição do
+  primeiro serviço que a usa; as demais no fim, pelo código) até alguém mudar à mão (composicoes.reordenar com
+  servico_ids). Daí em diante vale a ordem escolhida e a composição nova entra no fim; composicoes.ordem_servicos
+  volta ao automático. Não muda valor e vale com o orçamento travado. composicoes.listar já vem nessa ordem.
 - **Copiar composição e trocar o código** (composicoes): copiar leva a composição vigente com os insumos para a
   mesma obra (com outro código), para outra obra ou para a biblioteca; no destino, o recurso com o mesmo código
   fica com o preço de lá e o que falta é criado com o preço da origem. Depois de copiada, a composição é

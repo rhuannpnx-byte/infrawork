@@ -26,7 +26,7 @@ export function useCpus(
       let q = supabase
         .from('cpu')
         .select(
-          'id, obra_id, servico_id, nome, versao, producao_diaria_qtde, producao_diaria_unidade, encargos_sociais_id, notas, custo_eq_dia_calc, custo_comb_dia_calc, custo_mo_dia_calc, custo_mat_dia_calc, custo_unit_calc, is_vigente, criado_por, created_at, servico:servico_id(id, codigo, nome, unidade)'
+          'id, obra_id, servico_id, nome, versao, producao_diaria_qtde, producao_diaria_unidade, encargos_sociais_id, notas, custo_eq_dia_calc, custo_comb_dia_calc, custo_mo_dia_calc, custo_mat_dia_calc, custo_unit_calc, is_vigente, criado_por, created_at, servico:servico_id(id, codigo, nome, unidade, ordem)'
         )
         .eq('obra_id', obraId!)
       if (servicoId) {

@@ -8,6 +8,8 @@ import {
   type MemoriaSalario
 } from '@/features/orcamento/lib/salario'
 import { ARQUIVO, abrirPlanilha, blobBase64, resumoParse, validas } from '../lib/planilha'
+import { ordemDosServicos } from '../lib/ordem-servicos'
+import { ordenarComposicoes } from '@/features/orcamento/lib/ordem-composicoes'
 import {
   gerarModeloRecursos,
   linhaRecursoComSalario,
@@ -282,7 +284,10 @@ export const composicoes = ferramenta({
     'recurso com o mesmo código no destino fica com o preço de lá e o que falta é criado com o preço da origem. ' +
     'trocar_codigo: muda o código (servico_id + codigo) sem criar outra composição. biblioteca: devolve o ' +
     'obra_id da biblioteca de equipes da empresa (criar=true cria, só administrador); use listar/detalhe com ' +
-    'esse obra_id para ver as equipes padrão e copiar com obra_destino = obra da pessoa para trazer uma.',
+    'esse obra_id para ver as equipes padrão e copiar com obra_destino = obra da pessoa para trazer uma. ' +
+    'listar vem na ordem da tela de Composições (a escolhida à mão ou a ordem dos serviços). reordenar: servico_ids na ordem desejada (as demais vão depois) liga a ordem manual; ' +
+    'ordem_servicos volta a seguir a ordem dos serviços. Mudar a ordem não muda valor e vale com o ' +
+    'orçamento travado.',
   entrada: {
     acao: z.enum([
       'listar',
@@ -293,10 +298,16 @@ export const composicoes = ferramenta({
       'importar',
       'copiar',
       'trocar_codigo',
-      'biblioteca'
+      'biblioteca',
+      'reordenar',
+      'ordem_servicos'
     ]),
     obra_id: OBRA.optional(),
     servico_id: z.string().uuid().optional().describe('composição (tabela servico)'),
+    servico_ids: z
+      .array(z.string().uuid())
+      .optional()
+      .describe('reordenar: composições (tabela servico) na ordem desejada'),
     codigo: z.string().optional(),
     nome: z.string().optional(),
     unidade: z.string().optional(),
@@ -336,17 +347,19 @@ export const composicoes = ferramenta({
       'importar_composicoes',
       'composicao_copiar',
       'composicao_trocar_codigo',
-      'biblioteca_da_empresa'
+      'biblioteca_da_empresa',
+      'composicoes_reordenar',
+      'composicoes_ordem_servicos'
     ]
   },
   async executar(a) {
     switch (a.acao) {
       case 'listar': {
         const obra = exigir(a.obra_id, 'obra_id', a.acao)
-        const [servs, vivos] = await Promise.all([
-          ler<{ id: string }>('servico', {
+        const [servs, vivos, obraRow, mapa] = await Promise.all([
+          ler<{ id: string; codigo: string; ordem: number | null }>('servico', {
             colunas:
-              'id, codigo, nome, unidade, parent_id, nivel, ativo, producao_diaria_qtde, producao_diaria_unidade',
+              'id, codigo, nome, unidade, parent_id, nivel, ativo, producao_diaria_qtde, producao_diaria_unidade, ordem',
             filtros: [
               eq('obra_id', obra),
               ...(a.busca ? [{ coluna: 'nome', op: 'ilike' as const, valor: `%${a.busca}%` }] : [])
@@ -357,10 +370,29 @@ export const composicoes = ferramenta({
             colunas:
               'servico_id, cpu_id, custo_unit, producao_diaria_qtde, producao_diaria_unidade, modo',
             filtros: [eq('obra_id', obra)]
-          })
+          }),
+          ler<{ composicoes_ordem_manual: boolean }>('obras', {
+            colunas: 'composicoes_ordem_manual',
+            filtros: [eq('id', obra)]
+          }),
+          ordemDosServicos(obra)
         ])
         const viva = new Map(vivos.map((v) => [v.servico_id, v]))
-        return servs.map((x) => ({ ...x, custo_ao_vivo: viva.get(x.id) ?? null }))
+        const manual = !!obraRow[0]?.composicoes_ordem_manual
+        // a mesma ordem da tela de Composições
+        const ordenados = ordenarComposicoes(
+          servs.map((x) => ({
+            ...x,
+            servico_id: x.id,
+            servico: { codigo: x.codigo, ordem: x.ordem }
+          })),
+          manual,
+          mapa.porComposicao
+        )
+        return ordenados.map(({ servico_id: _s, servico: _sv, ...x }) => ({
+          ...x,
+          custo_ao_vivo: viva.get(x.id) ?? null
+        }))
       }
       case 'detalhe': {
         const id = exigir(a.servico_id, 'servico_id', a.acao)
@@ -462,6 +494,17 @@ export const composicoes = ferramenta({
             tudo_ou_nada: true
           }
         })
+      }
+      case 'reordenar': {
+        const obra = exigir(a.obra_id, 'obra_id', a.acao)
+        const ids = exigir(a.servico_ids, 'servico_ids', a.acao)
+        const n = await rpc<number>('composicoes_reordenar', { _obra: obra, _ids: ids })
+        return { ok: true, ordem_manual: true, renumeradas: n }
+      }
+      case 'ordem_servicos': {
+        const obra = exigir(a.obra_id, 'obra_id', a.acao)
+        await rpc<boolean>('composicoes_ordem_servicos', { _obra: obra })
+        return { ok: true, ordem_manual: false }
       }
       case 'biblioteca': {
         const empresa = await empresaDe(a.empresa_id, a.obra_id)

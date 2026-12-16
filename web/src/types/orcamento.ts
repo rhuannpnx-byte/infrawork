@@ -142,7 +142,14 @@ export interface Cpu {
 }
 
 export interface CpuComServico extends Cpu {
-  servico?: { id: string; codigo: string; nome: string; unidade: string | null }
+  servico?: {
+    id: string
+    codigo: string
+    nome: string
+    unidade: string | null
+    /** posição na lista de Composições com a ordem manual (0125) */
+    ordem?: number | null
+  }
 }
 
 export interface CpuItem {

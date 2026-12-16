@@ -9283,6 +9283,16 @@ const med = { obra: obraMed.id }
     })
   }
 
+  // ordem das composições escolhida à mão (migração 0125)
+  {
+    const { provarFase8 } = await import('./comercial/fase8-banco.mjs')
+    await provarFase8({
+      c: { admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c },
+      obras: { livre: obraCampo.id, travada: obraId },
+      check
+    })
+  }
+
   // autopromoção e promoção pelo adm, direto no banco
   for (const k of ['apt', 'cli', 'eng', 'admA']) {
     const me = { apt, cli, eng, admA }[k].id

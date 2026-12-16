@@ -3,7 +3,7 @@ import { CadeiaTravaBanner } from '@/features/orcamento/components/CadeiaTravaBa
 import { useCadeiaTrava } from '@/features/planejamento/hooks/planejamentos'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
-import { Copy, FileUp, LibraryBig, Plus, Trash2 } from 'lucide-react'
+import { Copy, FileUp, LibraryBig, Plus, Trash2, Undo2 } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { useNavigate } from '@tanstack/react-router'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -11,13 +11,18 @@ import { EmptyState } from '@/components/layout/EmptyState'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ErroConsulta } from '@/components/ui/estado'
-import { DataTable } from '@/components/data-table/DataTable'
+import { DataTable, type ReordenarLinhas } from '@/components/data-table/DataTable'
 import { RequireObra } from '@/components/layout/RequireObra'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { usePermissao } from '@/hooks/usePermissao'
 import { useOrdemServicos } from '@/hooks/useOrdemServicos'
-import { compararPorMapa } from '@/lib/orcamento/ordem-servicos'
+import { ordenarComposicoes } from '@/features/orcamento/lib/ordem-composicoes'
+import {
+  useOrdemManualComposicoes,
+  useOrdemServicosComposicoes,
+  useReordenarComposicoes
+} from '@/features/orcamento/hooks/ordem-composicoes'
 import { useCpus } from '@/features/orcamento/hooks/cpus'
 import { previewCascadeCpus } from '@/features/orcamento/hooks/cascade'
 import { supabase } from '@/lib/supabase/client'
@@ -50,20 +55,16 @@ function ComposicoesInner(): ReactNode {
   const obraId = scope.obraId!
 
   const { data: cpusLidas = [], isLoading, error, refetch } = useCpus(obraId, null)
-  // na ordem única dos serviços: cada composição na posição do primeiro serviço que a usa; as que nenhum serviço
-  // usa vão ao fim, pelo código
+  // na ordem escolhida à mão ou na ordem única dos serviços (cada composição na posição do primeiro serviço que a
+  // usa; as que nenhum serviço usa vão ao fim, pelo código)
   const { porComposicao } = useOrdemServicos(obraId)
+  const { data: ordemManual = false } = useOrdemManualComposicoes(obraId)
   const cpus = useMemo(
-    () =>
-      [...cpusLidas].sort(
-        compararPorMapa(
-          porComposicao,
-          (c) => c.servico_id,
-          (c) => c.servico?.codigo
-        )
-      ),
-    [cpusLidas, porComposicao]
+    () => ordenarComposicoes(cpusLidas, ordemManual, porComposicao),
+    [cpusLidas, ordemManual, porComposicao]
   )
+  const reordenar = useReordenarComposicoes()
+  const voltarOrdem = useOrdemServicosComposicoes()
   const confirm = useConfirm()
   const qc = useQueryClient()
   const [openImport, setOpenImport] = useState(false)
@@ -201,6 +202,71 @@ function ComposicoesInner(): ReactNode {
     []
   )
 
+  // mudar a ordem não muda valor: vale mesmo com o orçamento travado pela linha de base
+  const ordemPadrao = scope.ehBiblioteca ? 'Ordem pelo código' : 'Ordem dos serviços'
+  const reordenarLinhas = useMemo<ReordenarLinhas<CpuComServico>>(
+    () => ({
+      idDe: (c) => c.id,
+      rotuloDe: (c) => `${c.servico?.codigo ?? ''} ${nomeDaCpu(c)}`.trim(),
+      pode: podeOrcamento,
+      motivo: 'Sem permissão para mudar a ordem das composições',
+      aoMudar: async (ids) => {
+        const servicoDe = new Map(cpus.map((c) => [c.id, c.servico_id]))
+        const servicos = ids.map((id) => servicoDe.get(id)).filter((s): s is string => !!s)
+        try {
+          await reordenar.mutateAsync({ obra_id: obraId, ids: servicos })
+          return true
+        } catch (err) {
+          toast.error(`Não foi possível mudar a ordem. ${detalheDoErro(err) ?? 'Tente de novo.'}`)
+          return false
+        }
+      }
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cpus, podeOrcamento, obraId]
+  )
+
+  const voltarAOrdemPadrao = async (): Promise<void> => {
+    try {
+      await voltarOrdem.mutateAsync(obraId)
+      toast.success(
+        scope.ehBiblioteca
+          ? 'As composições voltaram à ordem pelo código.'
+          : 'As composições voltaram à ordem dos serviços.'
+      )
+    } catch (err) {
+      toast.error(
+        `Não foi possível voltar à ordem automática. ${detalheDoErro(err) ?? 'Tente de novo.'}`
+      )
+    }
+  }
+
+  const indicadorOrdem =
+    cpus.length > 1 ? (
+      ordemManual ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => void voltarAOrdemPadrao()}
+          disabled={!podeOrcamento || voltarOrdem.isPending}
+          title={
+            podeOrcamento
+              ? `A ordem foi definida à mão. Clique para voltar à ${ordemPadrao.toLowerCase()}`
+              : 'Ordem definida à mão. Sem permissão para mudar a ordem das composições'
+          }
+        >
+          <Undo2 size={12} aria-hidden /> {ordemPadrao}
+        </Button>
+      ) : (
+        <span
+          className="text-xs text-text-dim"
+          title="Arraste pela alça ⋮⋮ ou use as setas para mudar a ordem"
+        >
+          {ordemPadrao}
+        </span>
+      )
+    ) : null
+
   const botoesNovo = podeEditar ? (
     <div className="flex items-center gap-2">
       {scope.ehBiblioteca ? null : (
@@ -259,6 +325,8 @@ function ComposicoesInner(): ReactNode {
           columns={columns}
           loading={isLoading}
           globalSearchPlaceholder="Buscar composição…"
+          toolbarLeft={indicadorOrdem}
+          reordenar={reordenarLinhas}
           emptyMessage="Nenhuma composição encontrada"
           emptyDescription="Confira a busca ou crie uma nova composição."
           onRowClick={(row) =>

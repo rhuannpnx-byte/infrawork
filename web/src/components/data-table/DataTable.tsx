@@ -1,4 +1,12 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode
+} from 'react'
 import {
   flexRender,
   getCoreRowModel,
@@ -25,9 +33,12 @@ import {
   Download,
   Check,
   Minus,
-  Rows3
+  Rows3,
+  GripVertical
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/ui/IconButton'
+import { moverNaLista } from '@/lib/orcamento/ordem-servicos'
 import { normalizar, termosDaBusca } from '@/lib/texto/busca'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -52,6 +63,26 @@ function valorExport(v: unknown): string | number | null {
     if (typeof o.codigo === 'string') return o.codigo
   }
   return String(v)
+}
+
+/** Tipo do arrasto de uma linha para mudar a ordem. */
+const DRAG_LINHA = 'application/x-infrawork-linha'
+
+/**
+ * Mudar a ordem das linhas pela alça ⋮⋮ (arrastar, ou setas para cima e para baixo; Home e End vão às pontas). Só
+ * vale sem busca, filtro nem ordenação por coluna: a tabela mostra a ordem que vem em `data`.
+ */
+export interface ReordenarLinhas<T> {
+  /** id estável da linha (é o que vai para `aoMudar`) */
+  idDe: (row: T) => string
+  /** nome da linha para o leitor de tela */
+  rotuloDe: (row: T) => string
+  /** a pessoa pode mudar a ordem (permissão) */
+  pode: boolean
+  /** por que não pode, quando `pode` é falso */
+  motivo?: string | null
+  /** grava a ordem nova (todos os ids, na ordem); devolve false se não gravou (a tabela volta à ordem de `data`) */
+  aoMudar: (ids: string[]) => Promise<boolean>
 }
 
 interface DataTableProps<T> {
@@ -81,6 +112,8 @@ interface DataTableProps<T> {
   enableColumnVisibility?: boolean
   enableDensity?: boolean
   enableExport?: boolean
+  /** Alça para mudar a ordem das linhas (arrastar ou setas). */
+  reordenar?: ReordenarLinhas<T>
 }
 
 export function DataTable<T>({
@@ -100,7 +133,8 @@ export function DataTable<T>({
   enableColumnVisibility = true,
   enableDensity = true,
   enableExport = true,
-  exportTitulo
+  exportTitulo,
+  reordenar
 }: DataTableProps<T>): ReactNode {
   const [sorting, setSorting] = useState<SortingState>([])
   const [globalFilter, setGlobalFilter] = useState('')
@@ -112,11 +146,51 @@ export function DataTable<T>({
   const openModal = useUIStore((s) => s.openModal)
   const scope = useCurrentScope()
 
+  // ordem nova na tela até `data` chegar com ela gravada (as setas gravam quando a pessoa para)
+  const [local, setLocal] = useState<string[] | null>(null)
+  const [arrastando, setArrastando] = useState<number | null>(null)
+  const [alvo, setAlvo] = useState<number | null>(null)
+  const [anuncio, setAnuncio] = useState('')
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const gravando = useRef(false)
+  const focar = useRef<string | null>(null)
+  const alcas = useRef(new Map<string, HTMLButtonElement>())
+  const idDe = reordenar?.idDe
+
+  const dados = useMemo(() => {
+    if (!idDe || !local) return data
+    const pos = new Map(local.map((id, i) => [id, i]))
+    return [...data].sort((a, b) => (pos.get(idDe(a)) ?? Infinity) - (pos.get(idDe(b)) ?? Infinity))
+  }, [data, local, idDe])
+
+  // `data` chegou de novo (com a ordem gravada): a ordem provisória sai
+  useEffect(() => {
+    if (!timer.current && !gravando.current) setLocal(null)
+  }, [data])
+  useEffect(() => {
+    if (!focar.current) return
+    alcas.current.get(focar.current)?.focus()
+    focar.current = null
+  })
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+    },
+    []
+  )
+
   // Pré-pende coluna de checkbox quando enableRowSelection. Mantém memoização
   // estável: o array de columns recebido como prop não muda, então o spread
   // só recalcula se enableRowSelection mudar.
   const effectiveColumns = useMemo<ColumnDef<T, unknown>[]>(() => {
-    if (!enableRowSelection) return columns
+    const ordemCol: ColumnDef<T, unknown> = {
+      id: '__ordem__',
+      size: 32,
+      enableSorting: false,
+      enableHiding: false,
+      header: () => <span className="sr-only">Ordem</span>
+    }
+    if (!enableRowSelection) return reordenar ? [ordemCol, ...columns] : columns
     const selectCol: ColumnDef<T, unknown> = {
       id: '__select__',
       size: 36,
@@ -176,8 +250,8 @@ export function DataTable<T>({
         </button>
       )
     }
-    return [selectCol, ...columns]
-  }, [columns, enableRowSelection])
+    return [...(reordenar ? [ordemCol] : []), selectCol, ...columns]
+  }, [columns, enableRowSelection, reordenar])
 
   // Busca da tabela sem acento e com várias palavras: cada palavra pode estar numa coluna diferente da linha.
   const buscaSemAcento = useMemo<FilterFn<T>>(() => {
@@ -204,8 +278,11 @@ export function DataTable<T>({
   }, [data, effectiveColumns])
 
   const table = useReactTable({
-    data,
+    data: dados,
     columns: effectiveColumns,
+    // com a alça de ordem, a seleção segue a linha (não a posição) e mover não volta à primeira página
+    getRowId: idDe ? (row) => idDe(row) : undefined,
+    autoResetPageIndex: reordenar ? false : undefined,
     globalFilterFn: buscaSemAcento,
     enableRowSelection,
     state: { sorting, globalFilter, columnFilters, columnVisibility, rowSelection },
@@ -229,6 +306,74 @@ export function DataTable<T>({
     [rowSelection]
   )
   const clearSelection = (): void => setRowSelection({})
+
+  // ── alça de ordem ──
+  const semRecorte = !globalFilter.trim() && columnFilters.length === 0 && sorting.length === 0
+  const ordenavel = !!reordenar && reordenar.pode && semRecorte && dados.length > 1
+  const motivoOrdem = !reordenar
+    ? null
+    : !reordenar.pode
+      ? (reordenar.motivo ?? 'Sem permissão para mudar a ordem')
+      : !globalFilter.trim() && columnFilters.length === 0
+        ? sorting.length
+          ? 'Tire a ordenação por coluna para mudar a ordem'
+          : null
+        : 'Limpe a busca para mudar a ordem'
+
+  const gravarOrdem = async (ids: string[]): Promise<void> => {
+    if (!reordenar) return
+    gravando.current = true
+    try {
+      if (!(await reordenar.aoMudar(ids))) setLocal(null)
+    } finally {
+      gravando.current = false
+    }
+  }
+
+  const moverLinha = (de: number, para: number): string[] | null => {
+    if (!reordenar || para === de || para < 0 || para >= dados.length) return null
+    const ids = moverNaLista(dados.map(reordenar.idDe), de, para)
+    const linha = dados[de]!
+    setLocal(ids)
+    setAnuncio(`${reordenar.rotuloDe(linha)} na posição ${para + 1} de ${ids.length}.`)
+    return ids
+  }
+
+  const soltarLinha = (de: number, vao: number): void => {
+    setArrastando(null)
+    setAlvo(null)
+    // `vao` é o espaço antes da linha `vao`: levando para baixo, a própria linha sai de cima
+    const ids = moverLinha(de, vao > de ? vao - 1 : vao)
+    if (ids) void gravarOrdem(ids)
+  }
+
+  const teclaNaAlca = (e: KeyboardEvent<HTMLButtonElement>, i: number): void => {
+    const passo = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
+    const ponta = e.key === 'Home' ? 0 : e.key === 'End' ? dados.length - 1 : null
+    if (!passo && ponta == null) return
+    e.preventDefault()
+    e.stopPropagation()
+    const destino = ponta ?? i + passo
+    const ids = moverLinha(i, destino)
+    if (!ids) return
+    focar.current = reordenar!.idDe(dados[i]!)
+    const tamanho = table.getState().pagination.pageSize
+    if (Math.floor(destino / tamanho) !== table.getState().pagination.pageIndex)
+      table.setPageIndex(Math.floor(destino / tamanho))
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      timer.current = null
+      void gravarOrdem(ids)
+    }, 800)
+  }
+
+  const sobreLinha = (e: DragEvent<HTMLTableRowElement>, i: number): void => {
+    if (arrastando == null || !e.dataTransfer.types.includes(DRAG_LINHA)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const r = e.currentTarget.getBoundingClientRect()
+    setAlvo(e.clientY < r.top + r.height / 2 ? i : i + 1)
+  }
 
   const rowHeight = density === 'compact' ? 'h-7' : 'h-9'
   const cellPad = density === 'compact' ? 'px-2 py-1' : 'px-3 py-1.5'
@@ -274,7 +419,10 @@ export function DataTable<T>({
           />
           <Input
             value={globalFilter}
-            onChange={(e) => setGlobalFilter(e.target.value)}
+            onChange={(e) => {
+              setGlobalFilter(e.target.value)
+              if (reordenar) table.setPageIndex(0)
+            }}
             placeholder={globalSearchPlaceholder}
             aria-label={(globalSearchPlaceholder ?? 'Buscar').replace(/…$/, '')}
             className="pl-7 w-[240px] max-w-full"
@@ -385,8 +533,23 @@ export function DataTable<T>({
         ) : null}
       </div>
 
+      {reordenar ? (
+        <span role="status" aria-live="polite" className="sr-only">
+          {anuncio}
+        </span>
+      ) : null}
+
       {/* Table */}
-      <div className="flex-1 overflow-auto">
+      <div
+        className="flex-1 overflow-auto"
+        onDragLeave={
+          reordenar
+            ? (e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAlvo(null)
+              }
+            : undefined
+        }
+      >
         <table className="w-full text-sm tabular">
           <thead className="sticky top-0 bg-bg-panel z-10 border-b border-border-strong">
             {table.getHeaderGroups().map((hg) => (
@@ -462,6 +625,9 @@ export function DataTable<T>({
             ) : (
               table.getRowModel().rows.map((row) => {
                 const isSelected = row.getIsSelected()
+                const i = row.index
+                const vaoAcima = arrastando != null && alvo === i
+                const vaoAbaixo = arrastando != null && alvo === i + 1 && i === dados.length - 1
                 return (
                   <tr
                     key={row.id}
@@ -471,8 +637,20 @@ export function DataTable<T>({
                       onRowClick &&
                         'cursor-pointer focus-visible:outline-none focus-visible:bg-bg-active',
                       isSelected && 'bg-accent-glow',
+                      arrastando === i && 'opacity-40',
                       rowHeight
                     )}
+                    onDragOver={reordenar ? (e) => sobreLinha(e, i) : undefined}
+                    onDrop={
+                      reordenar
+                        ? (e) => {
+                            if (arrastando == null || !e.dataTransfer.types.includes(DRAG_LINHA))
+                              return
+                            e.preventDefault()
+                            if (alvo != null) soltarLinha(arrastando, alvo)
+                          }
+                        : undefined
+                    }
                     onClick={() => onRowClick?.(row.original)}
                     onKeyDown={
                       onRowClick
@@ -490,10 +668,46 @@ export function DataTable<T>({
                           'border-r border-border last:border-r-0',
                           cellPad,
                           'text-text',
-                          aDireita.has(cell.column.id) && 'text-right'
+                          aDireita.has(cell.column.id) && 'text-right',
+                          vaoAcima && 'border-t-2 border-t-accent',
+                          vaoAbaixo && 'border-b-2 border-b-accent'
                         )}
                       >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {cell.column.id === '__ordem__' && reordenar ? (
+                          <IconButton
+                            ref={(el) => {
+                              const id = reordenar.idDe(row.original)
+                              if (el) alcas.current.set(id, el)
+                              else alcas.current.delete(id)
+                            }}
+                            size="sm"
+                            draggable={ordenavel}
+                            disabled={!ordenavel}
+                            onDragStart={(e) => {
+                              e.stopPropagation()
+                              e.dataTransfer.effectAllowed = 'move'
+                              e.dataTransfer.setData(DRAG_LINHA, reordenar.idDe(row.original))
+                              setArrastando(i)
+                            }}
+                            onDragEnd={() => {
+                              setArrastando(null)
+                              setAlvo(null)
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => teclaNaAlca(e, i)}
+                            aria-label={`Mover ${reordenar.rotuloDe(row.original)}: use as setas para cima e para baixo`}
+                            title={
+                              ordenavel
+                                ? 'Arraste ou use as setas para mudar a ordem'
+                                : (motivoOrdem ?? undefined)
+                            }
+                            className="h-5 w-5 cursor-grab text-text-dim disabled:cursor-default"
+                          >
+                            <GripVertical size={12} />
+                          </IconButton>
+                        ) : (
+                          flexRender(cell.column.columnDef.cell, cell.getContext())
+                        )}
                       </td>
                     ))}
                   </tr>

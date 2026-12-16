@@ -1,7 +1,8 @@
 /**
- * Dividir em partes: cada parte nova sai da tarefa com a quantidade digitada (e, se quiser, o seu início); a tarefa fica
- * com o que sobra, então a soma sempre fecha. A duração de cada parte continua vindo da produção das equipes. Com
- * locais, cada parte leva a mesma fração de cada local; locais "do template" se dividem por estaca.
+ * Dividir em partes: a pessoa digita quanto fica na tarefa (e em cada parte nova, quando são várias) e a última parte
+ * nova recebe o que sobra, então a soma sempre fecha. Cada parte pode ter o seu início. A duração de cada parte
+ * continua vindo da produção das equipes. Com locais, cada parte leva a mesma fração de cada local; locais "do
+ * template" se dividem por estaca.
  */
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
@@ -25,7 +26,7 @@ import { traduzirErro, useDividirPartes } from '../hooks/edicao'
 import { segParaData } from '../motor/tempo'
 import type { TarefaEntrada } from '../motor/tipos'
 import { fmtData, fmtNum } from '../visoes/formato'
-import { partesIguais, partesPorMes, resumoPartes, type ParteNova } from '../visoes/partes'
+import { partesIguais, partesPorMes, resumoPartes, truncar, type ParteNova } from '../visoes/partes'
 import { lerNumero } from './campos-util'
 
 const MAX_PARTES = 120
@@ -84,7 +85,11 @@ function Conteudo({
       ? e.plano.prazo.slice(0, 7)
       : somarMeses(mesInicial, 11)
 
-  const [linhas, setLinhas] = useState<Linha[]>(() => partesIguais(total, 2).map(paraLinha))
+  const inicial = partesIguais(total, 2)
+  const [fica, setFica] = useState(() => (inicial ? numeroParaCampo(inicial.fica, 4) : ''))
+  const [linhas, setLinhas] = useState<Linha[]>(() =>
+    inicial ? inicial.partes.map(paraLinha) : [{ quantidade: '', inicio: '' }]
+  )
   const [inicioTarefa, setInicioTarefa] = useState('')
   const [modo, setModo] = useState<'sequencia' | 'junto'>('sequencia')
   const [nIguais, setNIguais] = useState('2')
@@ -97,7 +102,10 @@ function Conteudo({
     () => linhas.map((l) => (l.quantidade.trim() ? lerNumero(l.quantidade) : null)),
     [linhas]
   )
-  const resumo = resumoPartes(total, quantidades)
+  const ficaNum = fica.trim() ? lerNumero(fica) : null
+  const resumo = resumoPartes(total, ficaNum, quantidades)
+  const ultimaIdx = linhas.length - 1
+  const ficaInvalida = fica.trim() !== '' && (ficaNum === null || !(ficaNum > 0))
   const motivo = doTemplate
     ? 'Esta tarefa tem local com quantidades da planilha (do template): divida por estaca.'
     : resumo.motivo
@@ -107,11 +115,23 @@ function Conteudo({
 
   const preencherIguais = (): void => {
     const n = lerNumero(nIguais)
-    const p = n !== null ? partesIguais(total, n) : []
-    if (!p.length || p.length > MAX_PARTES)
+    const d = n !== null ? partesIguais(total, n) : null
+    if (!d || d.partes.length > MAX_PARTES)
       return setErro(`Informe de 2 a ${MAX_PARTES + 1} partes.`)
     setErro(null)
-    setLinhas(p.map(paraLinha))
+    setFica(numeroParaCampo(d.fica, 4))
+    setLinhas(d.partes.map(paraLinha))
+  }
+
+  // a parte nova entra no fim e passa a receber o que sobra; a que era a última fica com a metade do que recebia
+  const adicionarParte = (): void => {
+    const metade = resumo.ultima > 0 ? truncar(resumo.ultima / 2) : 0
+    setLinhas([
+      ...linhas.map((l, j) =>
+        j === ultimaIdx ? { ...l, quantidade: metade > 0 ? numeroParaCampo(metade, 4) : '' } : l
+      ),
+      { quantidade: '', inicio: '' }
+    ])
   }
 
   const preencherMeses = (): void => {
@@ -120,6 +140,7 @@ function Conteudo({
       return setErro('Escolha um mês final depois do inicial (até 10 anos).')
     setErro(null)
     setInicioTarefa(r.inicioTarefa)
+    setFica(numeroParaCampo(r.fica, 4))
     setLinhas(r.partes.map(paraLinha))
   }
 
@@ -132,7 +153,7 @@ function Conteudo({
         planejamentoId: e.plano.id,
         tarefaId: t.id,
         partes: linhas.map((l, i) => ({
-          quantidade: quantidades[i]!,
+          quantidade: i === ultimaIdx ? resumo.ultima : quantidades[i]!,
           inicio_em: l.inicio || null
         })),
         inicioEm: inicioTarefa || null,
@@ -153,8 +174,8 @@ function Conteudo({
       <DialogHeader>
         <DialogTitle>Dividir em partes: {t.nome}</DialogTitle>
         <DialogDescription>
-          Cada parte nova sai desta tarefa com a quantidade que você digitar, e a tarefa fica com o
-          que sobrar. A duração de cada parte continua vindo da produção das equipes.
+          Digite quanto fica nesta tarefa (e em cada parte nova, se forem várias): a última parte
+          recebe o que sobrar. A duração de cada parte continua vindo da produção das equipes.
         </DialogDescription>
       </DialogHeader>
       <DialogBody className="space-y-4">
@@ -228,13 +249,18 @@ function Conteudo({
                     </span>
                   ) : null}
                 </td>
-                <td
-                  className={
-                    'px-2 py-1.5 text-right tabular-nums ' +
-                    (resumo.fica > 0 ? 'text-text' : 'font-medium text-danger')
-                  }
-                >
-                  fica {fmtNum(resumo.fica, 'auto')}
+                <td className="px-2 py-1">
+                  <Input
+                    mascara="decimal"
+                    casas={4}
+                    value={fica}
+                    onChange={(x) => setFica(x.target.value)}
+                    disabled={doTemplate}
+                    aria-label="Quantidade que fica nesta tarefa"
+                    aria-invalid={ficaInvalida || undefined}
+                    aria-describedby={ficaInvalida ? idMotivo : undefined}
+                    className="h-7 px-1.5 text-right text-xs tabular"
+                  />
                 </td>
                 <td className="px-2 py-1">
                   <Input
@@ -250,23 +276,40 @@ function Conteudo({
               </tr>
               {linhas.map((l, i) => {
                 const q = quantidades[i]
-                const invalida = l.quantidade.trim() !== '' && (q === null || !(q > 0))
+                const ultima = i === ultimaIdx
+                const invalida = !ultima && l.quantidade.trim() !== '' && (q === null || !(q > 0))
                 return (
                   <tr key={i} className="border-t border-border">
-                    <td className="px-2 py-1.5 text-text">{i + 2} · Parte nova</td>
-                    <td className="px-2 py-1">
-                      <Input
-                        mascara="decimal"
-                        casas={4}
-                        value={l.quantidade}
-                        onChange={(x) => mudar(i, 'quantidade', x.target.value)}
-                        disabled={doTemplate}
-                        aria-label={`Quantidade da parte ${i + 2}`}
-                        aria-invalid={invalida || undefined}
-                        aria-describedby={invalida ? idMotivo : undefined}
-                        className="h-7 px-1.5 text-right text-xs tabular"
-                      />
+                    <td className="px-2 py-1.5 text-text">
+                      {i + 2} · Parte nova
+                      {ultima ? (
+                        <span className="block text-text-muted">recebe o que sobrar</span>
+                      ) : null}
                     </td>
+                    {ultima ? (
+                      <td
+                        className={
+                          'px-2 py-1.5 text-right tabular-nums ' +
+                          (resumo.ultima > 0 ? 'text-text' : 'font-medium text-danger')
+                        }
+                      >
+                        {fmtNum(resumo.ultima, 'auto')}
+                      </td>
+                    ) : (
+                      <td className="px-2 py-1">
+                        <Input
+                          mascara="decimal"
+                          casas={4}
+                          value={l.quantidade}
+                          onChange={(x) => mudar(i, 'quantidade', x.target.value)}
+                          disabled={doTemplate}
+                          aria-label={`Quantidade da parte ${i + 2}`}
+                          aria-invalid={invalida || undefined}
+                          aria-describedby={invalida ? idMotivo : undefined}
+                          className="h-7 px-1.5 text-right text-xs tabular"
+                        />
+                      </td>
+                    )}
                     <td className="px-2 py-1">
                       <Input
                         type="date"
@@ -298,7 +341,7 @@ function Conteudo({
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => setLinhas([...linhas, { quantidade: '', inicio: '' }])}
+            onClick={adicionarParte}
             disabled={doTemplate || linhas.length >= MAX_PARTES}
             title={linhas.length >= MAX_PARTES ? `No máximo ${MAX_PARTES} partes` : undefined}
           >
@@ -322,8 +365,8 @@ function Conteudo({
       <DialogFooter className="flex-wrap">
         <p className="mr-auto text-xs tabular-nums text-text-muted">
           Total {fmtNum(total, 'auto')}
-          {un} · nas partes novas {fmtNum(resumo.nasNovas, 'auto')} · fica{' '}
-          {fmtNum(resumo.fica, 'auto')}
+          {un} · fica na tarefa {fmtNum(resumo.fica, 'auto')} · nas partes novas{' '}
+          {fmtNum(resumo.nasNovas, 'auto')}
           {motivo ? (
             <span id={idMotivo} role="status" className="block font-medium text-danger">
               {motivo}

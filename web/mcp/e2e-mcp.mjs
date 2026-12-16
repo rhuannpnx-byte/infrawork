@@ -394,11 +394,21 @@ try {
       acao: 'importar',
       obra_id: O,
       linhas: [
-        { row: 2, grupo: 'MATERIAL', nome: 'Areia', unidade: 'm³', salario: { salario: 1, encargos_perc: 0 } }
+        {
+          row: 2,
+          grupo: 'MATERIAL',
+          nome: 'Areia',
+          unidade: 'm³',
+          salario: { salario: 1, encargos_perc: 0 }
+        }
       ],
       confirmar: true
     })
-    check('importação: salário fora da mão de obra é recusado', impSalRuim.erro, impSalRuim.texto.slice(0, 100))
+    check(
+      'importação: salário fora da mão de obra é recusado',
+      impSalRuim.erro,
+      impSalRuim.texto.slice(0, 100)
+    )
     await chamar('recursos', { acao: 'excluir', id: mo10.id, confirmar: true })
 
     // código do órgão no item novo do aditivo (0124): grava no rascunho e volta em itens
@@ -472,6 +482,39 @@ try {
       codigo: 'Base nova'
     })
     check('código fora do padrão é recusado', codRuim.erro, codRuim.texto.slice(0, 100))
+
+    // ordem das composições escolhida à mão (0125): listar segue a ordem nova; ordem_servicos volta ao automático
+    const antesOrdem = await chamar('composicoes', { acao: 'listar', obra_id: O })
+    const ultima = antesOrdem.at(-1)
+    const reord = await chamar('composicoes', {
+      acao: 'reordenar',
+      obra_id: O,
+      servico_ids: [ultima.id]
+    })
+    const aposOrdem = await chamar('composicoes', { acao: 'listar', obra_id: O })
+    check(
+      'reordenar põe a composição escolhida no começo da lista',
+      antesOrdem.length > 1 && reord.ordem_manual === true && aposOrdem[0]?.id === ultima.id,
+      JSON.stringify(aposOrdem.map((s) => s.codigo))
+    )
+    const volta = await chamar('composicoes', { acao: 'ordem_servicos', obra_id: O })
+    const automatica = await chamar('composicoes', { acao: 'listar', obra_id: O })
+    check(
+      'ordem_servicos volta a lista à ordem automática',
+      volta.ordem_manual === false &&
+        JSON.stringify(automatica.map((s) => s.id)) === JSON.stringify(antesOrdem.map((s) => s.id)),
+      JSON.stringify(automatica.map((s) => s.codigo))
+    )
+    const ordRuim = await tentar('composicoes', {
+      acao: 'reordenar',
+      obra_id: O,
+      servico_ids: [crypto.randomUUID()]
+    })
+    check(
+      'reordenar com composição de fora da obra é recusado',
+      ordRuim.erro,
+      ordRuim.texto.slice(0, 100)
+    )
 
     // copiar para outra obra: os recursos que faltam nascem lá com o preço da origem
     const obraB = await chamar('obras', {
@@ -1300,7 +1343,10 @@ try {
         par.sofre_fator_mes === false &&
         Number(comPerc?.medicao_perc) === 80 &&
         comPerc?.sofre_fator_mes === false,
-      JSON.stringify({ par: [par.medicao_perc, par.sofre_fator_mes], t: [comPerc?.medicao_perc, comPerc?.sofre_fator_mes] })
+      JSON.stringify({
+        par: [par.medicao_perc, par.sofre_fator_mes],
+        t: [comPerc?.medicao_perc, comPerc?.sofre_fator_mes]
+      })
     )
     const fora = await tentar('parametros_servico', {
       acao: 'salvar',
@@ -1770,13 +1816,24 @@ try {
     JSON.stringify({ v: resPi.venda, pi: resPi.venda_pi, pr: resPi.venda_pr })
   )
   // resultado por período (0121): previsto pela linha de base × executado pela produção, com a taxa vigente
-  const rp = await chamar('analises', { acao: 'resultado_periodo', obra_id: O, de: '2026-11-01', ate: ontem })
+  const rp = await chamar('analises', {
+    acao: 'resultado_periodo',
+    obra_id: O,
+    de: '2026-11-01',
+    ate: ontem
+  })
   const fecha = (v) =>
     perto(v.lucro, v.venda - v.custo_direto - v.custo_indireto - v.taxas) &&
-    (v.venda > 0 ? perto(v.margem_perc, Math.round((v.lucro / v.venda) * 1e4) / 100) : v.margem_perc === null)
+    (v.venda > 0
+      ? perto(v.margem_perc, Math.round((v.lucro / v.venda) * 1e4) / 100)
+      : v.margem_perc === null)
   check(
     'resultado_periodo: lucro = venda − custos − taxas, no previsto e no executado',
-    !!rp.previsto && !!rp.executado && fecha(rp.previsto) && fecha(rp.executado) && rp.executado.venda > 0,
+    !!rp.previsto &&
+      !!rp.executado &&
+      fecha(rp.previsto) &&
+      fecha(rp.executado) &&
+      rp.executado.venda > 0,
     JSON.stringify({ p: rp.previsto, e: rp.executado })
   )
   const rpFuturo = await chamar('analises', {
