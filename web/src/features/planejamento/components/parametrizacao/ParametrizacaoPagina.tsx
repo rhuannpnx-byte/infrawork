@@ -262,6 +262,12 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
                     <th className="px-2 py-2 font-semibold">Material controlado</th>
                     <th className="min-w-[6.5rem] px-2 py-2 font-semibold">Unidade do material</th>
                     <th className="px-2 py-2 text-center font-semibold">Material obrigatório</th>
+                    <th
+                      className="px-2 py-2 text-center font-semibold"
+                      title="O material é lançado com a mesma quantidade do serviço, sem digitar. Use quando o serviço é medido na unidade do material (toneladas de massa asfáltica, por exemplo)."
+                    >
+                      Material = quantidade
+                    </th>
                     <th className="px-2 py-2 text-center font-semibold">Observação</th>
                     <th
                       className="px-2 py-2 text-center font-semibold"
@@ -303,7 +309,7 @@ export function ParametrizacaoPagina({ obraId }: { obraId: string }): ReactNode 
                   ))}
                   {!lista.length ? (
                     <tr>
-                      <td colSpan={16} className="px-3 py-4 text-sm text-text-muted">
+                      <td colSpan={17} className="px-3 py-4 text-sm text-text-muted">
                         {total
                           ? 'Nenhum serviço neste filtro. Apague o texto do filtro para ver todos.'
                           : 'O orçamento ainda não tem serviço com composição. Vincule as composições aos serviços no orçamento para definir como cada um é lançado.'}
@@ -536,10 +542,33 @@ function Linha({
       <td className="px-2 py-1.5 text-center">
         <Marca
           rotulo={`Material obrigatório no serviço ${s.codigo}`}
-          checked={p.controla_material && p.material_obrigatorio}
+          checked={p.controla_material && p.material_obrigatorio && !p.material_pela_quantidade}
+          disabled={ro || !p.controla_material || p.material_pela_quantidade}
+          title={
+            ro
+              ? undefined
+              : !p.controla_material
+                ? 'Marque "Controla material" antes'
+                : p.material_pela_quantidade
+                  ? 'O material é igual à quantidade do serviço: ninguém digita'
+                  : undefined
+          }
+          onChange={(v) => set({ material_obrigatorio: v })}
+        />
+      </td>
+      <td className="px-2 py-1.5 text-center">
+        <Marca
+          rotulo={`Material igual à quantidade no serviço ${s.codigo}`}
+          checked={p.controla_material && p.material_pela_quantidade}
           disabled={ro || !p.controla_material}
           title={!ro && !p.controla_material ? 'Marque "Controla material" antes' : undefined}
-          onChange={(v) => set({ material_obrigatorio: v })}
+          onChange={(v) =>
+            set(
+              v
+                ? { material_pela_quantidade: true, material_obrigatorio: false }
+                : { material_pela_quantidade: false }
+            )
+          }
         />
       </td>
       <td className="px-2 py-1.5 text-center">

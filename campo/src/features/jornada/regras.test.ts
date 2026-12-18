@@ -3,8 +3,10 @@ import type { CatJornada, OutJornada } from '@/core/db/entities'
 import type { EquipeJornadaDto, LinhaPadraoDto } from '@/types/jornada'
 import {
   efetivoInicial,
+  efetivoVazio,
   faltas,
   jornadasDoDia,
+  modoDaJornada,
   quantidadeValida,
   resumoDasEquipes,
   resumoDoEfetivo,
@@ -60,6 +62,41 @@ describe('efetivo da jornada', () => {
     const lancado = [{ ...e[1], quantidade: 6 }]
     expect(efetivoInicial(padrao, lancado)).toEqual(lancado)
     expect(efetivoInicial(padrao, lancado)).not.toBe(lancado)
+  })
+
+  it('equipe que começa em zero: nada sugerido, o padrão segue junto para o escritório ver as faltas', () => {
+    const e = efetivoInicial(padrao, null, 'zero')
+    expect(e.map((l) => [l.descricao, l.quantidade, l.padrao])).toEqual([
+      ['Encarregado', 0, 1],
+      ['Roçador', 0, 8],
+      ['Trator roçadeira', 0, 1],
+    ])
+    expect(efetivoVazio(e)).toBe(true)
+    expect(efetivoVazio(e.map((l, i) => (i === 1 ? { ...l, quantidade: 5 } : l)))).toBe(false)
+    // corrigindo no mesmo dia, volta o que foi lançado (não o zero)
+    const lancado = [{ ...e[1]!, quantidade: 6 }]
+    expect(efetivoInicial(padrao, lancado, 'zero')).toEqual(lancado)
+  })
+
+  it('equipe de composição fixa: sempre o cadastro, mesmo com algo lançado antes', () => {
+    const lancado = [
+      { categoria: 'mao_de_obra' as const, descricao: 'Roçador', quantidade: 2, padrao: 8 },
+    ]
+    expect(
+      efetivoInicial(padrao, lancado, 'automatica').map((l) => [l.descricao, l.quantidade]),
+    ).toEqual([
+      ['Encarregado', 1],
+      ['Roçador', 8],
+      ['Trator roçadeira', 1],
+    ])
+  })
+
+  it('o modo da equipe: resposta antiga do servidor (sem o campo) vale o padrão', () => {
+    expect(modoDaJornada({})).toBe('padrao')
+    expect(modoDaJornada(null)).toBe('padrao')
+    expect(modoDaJornada({ modo: 'zero' })).toBe('zero')
+    expect(modoDaJornada({ modo: 'automatica' })).toBe('automatica')
+    expect(modoDaJornada({ modo: 'outro' as never })).toBe('padrao')
   })
 
   it('conta pessoas e equipamentos e aponta quem faltou', () => {

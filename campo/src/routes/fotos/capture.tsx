@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Loader2,
   RotateCcw,
+  RotateCw,
   SwitchCamera,
   Upload,
   X,
@@ -20,6 +21,12 @@ import {
   type LadoDaCamera,
 } from '@/core/camera/cameraStream'
 import { cameraProvider } from '@/core/camera'
+import {
+  giroDaFoto,
+  giroDoIcone,
+  girarFoto,
+  useOrientacaoDoAparelho,
+} from '@/core/camera/orientacao'
 import {
   GPS_ACCURACY_MAX_METERS,
   GPS_ACCURACY_THRESHOLD_METERS,
@@ -145,6 +152,9 @@ export function FotosCaptureRoute() {
   const [lado, setLado] = useState<LadoDaCamera>(contexto?.jornada ? 'user' : 'environment')
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [shooting, setShooting] = useState(false)
+  // a foto segue a posição do celular: deitado, sai em paisagem (o app instalado não gira a tela)
+  const orientacao = useOrientacaoDoAparelho(authed && mode === 'live' && !isNativeCamera)
+  const giroIcone = giroDoIcone(orientacao.aparelho, orientacao.tela)
 
   // GPS sempre ativo em mode=live (qualquer provider) — gate do botão shutter.
   useEffect(() => {
@@ -234,7 +244,11 @@ export function FotosCaptureRoute() {
     if (!videoRef.current) return
     setShooting(true)
     try {
-      const blob = await captureFrameFromVideo(videoRef.current)
+      const blob = await captureFrameFromVideo(
+        videoRef.current,
+        0.92,
+        giroDaFoto(orientacao.aparelho, orientacao.tela, lado),
+      )
       stream?.stop()
       setStream(null)
       setRawBlob(blob)
@@ -284,6 +298,12 @@ export function FotosCaptureRoute() {
     setOrigem(null)
     setRawBlob(null)
     setMode('live')
+  }
+
+  /** "Girar" na conferência: a foto vira 90° de cada vez (para quando o aparelho não disse de que lado estava). */
+  async function handleGirar() {
+    if (!rawBlob) return
+    setRawBlob(await girarFoto(rawBlob))
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -357,6 +377,16 @@ export function FotosCaptureRoute() {
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <h1 className="sr-only">Tirar foto</h1>
+          {orientacao.autorizar && (
+            <button
+              type="button"
+              onClick={() => void orientacao.autorizar?.()}
+              className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white"
+              data-testid="autorizar-orientacao"
+            >
+              Ativar foto deitada
+            </button>
+          )}
           <GeoBadge geo={geo} />
         </header>
 
@@ -394,7 +424,11 @@ export function FotosCaptureRoute() {
               className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-30"
               aria-label="Enviar foto da galeria"
             >
-              <Upload className="h-5 w-5" />
+              {/* os ícones giram com o aparelho: é o sinal de que a foto vai sair deitada */}
+              <Upload
+                className="h-5 w-5 transition-transform duration-200"
+                style={{ transform: `rotate(${giroIcone}deg)` }}
+              />
             </button>
 
             <button
@@ -403,8 +437,16 @@ export function FotosCaptureRoute() {
               disabled={!stream || shooting || !podeFotografar}
               className="relative h-16 w-16 rounded-full border-4 border-white disabled:cursor-not-allowed disabled:opacity-30"
               aria-label={podeFotografar ? 'Tirar foto' : 'Aguarde GPS'}
+              data-testid="disparar-foto"
+              data-giro={giroIcone}
             >
-              <span className="absolute inset-2 rounded-full bg-white" />
+              <span className="absolute inset-2 flex items-center justify-center rounded-full bg-white">
+                <CameraIcon
+                  className="h-6 w-6 text-black/70 transition-transform duration-200"
+                  style={{ transform: `rotate(${giroIcone}deg)` }}
+                  aria-hidden
+                />
+              </span>
             </button>
 
             {contexto?.jornada ? (
@@ -418,7 +460,10 @@ export function FotosCaptureRoute() {
                 aria-label={lado === 'user' ? 'Usar a câmera de trás' : 'Usar a câmera da frente'}
                 data-testid="virar-camera"
               >
-                <SwitchCamera className="h-5 w-5" />
+                <SwitchCamera
+                  className="h-5 w-5 transition-transform duration-200"
+                  style={{ transform: `rotate(${giroIcone}deg)` }}
+                />
               </button>
             ) : (
               <div className="h-12 w-12" />
@@ -456,6 +501,7 @@ export function FotosCaptureRoute() {
       obraCodigo={obra?.codigo ?? '—'}
       contexto={contexto}
       onRetake={handleRetake}
+      onGirar={handleGirar}
       onSaved={() => (contexto ? navigate(-1) : navigate('/fotos', { replace: true }))}
     />
   )
@@ -475,6 +521,8 @@ interface FormModeProps {
   obraCodigo: string
   contexto: ContextoFoto | null
   onRetake: () => void
+  /** gira a foto 90° no sentido horário */
+  onGirar: () => Promise<void>
   onSaved: () => void
 }
 
@@ -486,8 +534,10 @@ function FormMode({
   obraCodigo,
   contexto,
   onRetake,
+  onGirar,
   onSaved,
 }: FormModeProps) {
+  const [girando, setGirando] = useState(false)
   const [quando] = useState(() => dataFoto ?? new Date())
   const catalogo = useCatalogo(obraId)
   const eixos = useEixos(obraId)
@@ -766,6 +816,20 @@ function FormMode({
               Atualizando…
             </div>
           )}
+          {/* a foto saiu virada (o aparelho não disse de que lado estava): gira 90° de cada vez */}
+          <button
+            type="button"
+            onClick={() => {
+              setGirando(true)
+              void onGirar().finally(() => setGirando(false))
+            }}
+            disabled={girando || rendering || saving}
+            className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            data-testid="girar-foto"
+          >
+            <RotateCw className="h-4 w-4" aria-hidden />
+            Girar
+          </button>
         </div>
 
         <div className="mx-auto max-w-2xl space-y-3 p-4">

@@ -52,6 +52,8 @@ export interface ServicoDto {
   controla_material: boolean
   material: MaterialServicoDto | null
   material_obrigatorio: boolean
+  /** o material é lançado com a mesma quantidade do serviço: o app mostra e não pede (ausente = digitado) */
+  material_pela_quantidade?: boolean
   habilita_obs: boolean
   exige_local: boolean
   /** viagem medida por volume ou por peso (peso exige o ticket); ausente em catálogos antigos = volume */

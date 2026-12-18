@@ -34,7 +34,14 @@ import {
   rotuloModoMedicao
 } from '@/lib/rotulos'
 import { LAYOUTS } from '@/lib/xlsx/conserva/layouts'
-import { FRENTE_LAYOUTS, type FrenteExecutor, type FrenteLayout } from '@/types/conserva'
+import {
+  FRENTE_LAYOUTS,
+  JORNADA_MODOS,
+  type FrenteExecutor,
+  type FrenteLayout,
+  type JornadaModo
+} from '@/types/conserva'
+import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
 import { DIARIO_VINCULOS, type DiarioVinculo } from '@/types/diario'
 import { useExcluirFrente, type FrenteComServicos, type ServicoConserva } from '../../hooks'
 import {
@@ -249,6 +256,18 @@ interface RecursoForm {
   vinculo: DiarioVinculo
 }
 
+const ROTULO_JORNADA_MODO: Record<JornadaModo, string> = {
+  padrao: 'Vem com a composição (a equipe ajusta quem faltou)',
+  zero: 'Começa em zero (a equipe informa quem veio)',
+  automatica: 'Só a selfie (composição fixa)'
+}
+const DICA_JORNADA_MODO: Record<JornadaModo, string> = {
+  padrao: 'Se ninguém faltou, a equipe só tira a selfie e salva.',
+  zero: 'Nenhuma quantidade vem sugerida: a equipe conta e informa cada função e equipamento.',
+  automatica:
+    'Para a equipe de um operador com a máquina dele: o efetivo é sempre a composição abaixo, sem digitar nada.'
+}
+
 export function TipoEquipeDialog({
   obraId,
   tipo,
@@ -268,6 +287,9 @@ export function TipoEquipeDialog({
   const [nome, setNome] = useState(tipo?.nome ?? '')
   const [layout, setLayout] = useState<FrenteLayout>(tipo?.layout ?? 'contagem')
   const [executor, setExecutor] = useState<FrenteExecutor>(tipo?.executor ?? 'equipe')
+  // a abertura de jornada é de quem tem a capacidade: sem ela o campo não aparece e nada é enviado
+  const temJornada = !!useCapacidadesDoEscopo()?.jornada_equipes
+  const [jornadaModo, setJornadaModo] = useState<JornadaModo>(tipo?.jornada_modo ?? 'padrao')
   const [ordem, setOrdem] = useState(String(tipo?.ordem ?? proximaOrdem))
   const [ativa, setAtiva] = useState(tipo?.ativa ?? true)
   const [escolhidos, setEscolhidos] = useState<{ item_orcamentario_id: string; rotulo: string }[]>(
@@ -331,6 +353,7 @@ export function TipoEquipeDialog({
           executor,
           ordem: Number(ordem) || 0,
           ativa,
+          ...(temJornada ? { jornada_modo: jornadaModo } : {}),
           servicos: escolhidos.map((s) => ({
             item_orcamentario_id: s.item_orcamentario_id,
             rotulo: s.rotulo.trim() || null
@@ -590,6 +613,21 @@ export function TipoEquipeDialog({
               Tipo ativo
             </label>
           </div>
+          {temJornada && (
+            <Campo rotulo="Abertura de jornada no app" dica={DICA_JORNADA_MODO[jornadaModo]}>
+              <Select
+                value={jornadaModo}
+                onChange={(x) => setJornadaModo(x.target.value as JornadaModo)}
+                data-testid="tipo-jornada-modo"
+              >
+                {JORNADA_MODOS.map((m) => (
+                  <option key={m} value={m}>
+                    {ROTULO_JORNADA_MODO[m]}
+                  </option>
+                ))}
+              </Select>
+            </Campo>
+          )}
           {rec.length ? (
             <p className="text-xs text-text-muted">
               {CATEGORIAS_RECURSO.map((c) => {

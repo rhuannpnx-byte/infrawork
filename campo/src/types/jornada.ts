@@ -22,6 +22,14 @@ export interface LinhaEfetivo {
   vinculo?: 'propria' | 'terceiros'
 }
 
+/**
+ * Como a equipe abre a jornada, pelo tipo dela (migração 0127 do web):
+ *  - `padrao`: o efetivo vem com a composição do tipo e a equipe ajusta quem faltou;
+ *  - `zero`: tudo começa em zero e a equipe informa quem veio (não dá para só confirmar);
+ *  - `automatica`: a composição é fixa (um operador e a máquina dele), a equipe só tira a selfie.
+ */
+export type ModoDaJornada = 'padrao' | 'zero' | 'automatica'
+
 /** A jornada como o servidor guarda. */
 export interface JornadaDto {
   id: string
@@ -48,6 +56,8 @@ export interface EquipeJornadaDto {
   nome: string
   tipo: string | null
   encarregado: string | null
+  /** ausente em respostas antigas = padrao */
+  modo?: ModoDaJornada
   padrao: LinhaPadraoDto[]
   jornada: JornadaDto | null
 }

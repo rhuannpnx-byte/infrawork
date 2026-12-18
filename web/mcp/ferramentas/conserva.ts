@@ -45,6 +45,11 @@ const LAYOUT = z.enum([
   'contagem'
 ])
 
+const META_LADO = z.number().positive().optional()
+const META_DIARIA = z
+  .object({ LD: META_LADO, CC: META_LADO, LE: META_LADO, total: META_LADO })
+  .strict()
+
 // estrito: chave que a função do banco não conhece (preço de venda, por exemplo) é recusada, não descartada
 const SERVICO = z
   .object({
@@ -72,7 +77,20 @@ const SERVICO = z
     controla_material: z.boolean().optional(),
     material_recurso_id: z.string().uuid().nullable().optional(),
     material_unidade: z.string().nullable().optional(),
-    material_obrigatorio: z.boolean().optional()
+    material_obrigatorio: z.boolean().optional(),
+    material_pela_quantidade: z
+      .boolean()
+      .optional()
+      .describe(
+        'o material é lançado com a mesma quantidade do serviço (serviço medido na unidade do material, como a massa asfáltica em toneladas): ninguém digita, o banco grava'
+      ),
+    meta_diaria: z
+      .union([META_DIARIA, z.number().positive()])
+      .nullable()
+      .optional()
+      .describe(
+        'meta por dia de trabalho, por lado ou total, na unidade da forma de medir (m² na área, m na extensão); um número vira o total; null apaga'
+      )
   })
   .strict()
 
@@ -84,11 +102,6 @@ const SERVICO_DA_FRENTE = z.union([
     ordem: z.number().int().optional()
   })
 ])
-
-const META_LADO = z.number().positive().optional()
-const META_DIARIA = z
-  .object({ LD: META_LADO, CC: META_LADO, LE: META_LADO, total: META_LADO })
-  .strict()
 
 // memória de quantidades: uma faixa por linha (as abas de memória dão um km por linha, com a área de cada lado)
 const LINHA_MEMORIA = z.object({
@@ -191,8 +204,12 @@ export const conserva = ferramenta({
     'local nos serviços que vieram — pede confirmação) | mapa (trecho_id + filtro: o local em faixas × lados com o ' +
     'executado pela união das faixas lançadas, a área da memória coberta, o % coberto, a última execução, os ' +
     'lançamentos e a quantidade por unidade — reincidência dos remendos; faixas: com_lancamento (padrão), todas ou ' +
-    'nenhuma; ordem km ou lancamentos; limite_faixas). frente_salvar aceita ' +
-    'meta_diaria por lado ({"LD":960,"CC":5694,"LE":1248}, na unidade da forma de medir). ' +
+    'nenhuma; ordem km ou lancamentos; limite_faixas). servico_salvar aceita ' +
+    'meta_diaria por lado ({"LD":960,"CC":5694,"LE":1248}, na unidade da forma de medir) e ' +
+    'material_pela_quantidade (o material controlado é lançado com a quantidade do serviço, sem digitar). ' +
+    'frente_salvar aceita jornada_modo (empresa com a abertura de jornada): padrao (o efetivo vem com a composição ' +
+    'do tipo e a equipe ajusta), zero (a equipe informa tudo a partir do zero) ou automatica (composição fixa: a ' +
+    'equipe só tira a selfie). ' +
     'Abertura de jornada (empresa com a capacidade jornada_equipes): jornadas (dia, padrão hoje: cada equipe ativa ' +
     'com a situação — completa, com_faltas, trabalhou_sem_abrir, nao_abriu —, a hora, quem abriu, o local, o ' +
     'efetivo padrão × lançado e as faltas, a origem — app ou escritório — e a última edição, com o resumo do dia). ' +
@@ -246,12 +263,11 @@ export const conserva = ferramenta({
     ativo: z.boolean().optional().describe('contrato ou equipamento'),
     ordem: z.number().int().optional(),
     contrato_id: z.string().uuid().nullable().optional().describe('frente: o contrato dela'),
-    meta_diaria: z
-      .union([META_DIARIA, z.number().positive()])
-      .nullable()
+    jornada_modo: z
+      .enum(['padrao', 'zero', 'automatica'])
       .optional()
       .describe(
-        'frente: meta por dia de trabalho por lado, na unidade da forma de medir (m² na área, m na extensão); um número vira o total'
+        'frente (tipo de equipe): como a equipe abre a jornada no app — padrao (vem com a composição), zero (informa tudo) ou automatica (só a selfie)'
       ),
     layout: LAYOUT.optional(),
     executor: z
@@ -447,7 +463,7 @@ export const conserva = ferramenta({
           'executor',
           'ordem',
           'ativa',
-          'meta_diaria'
+          'jornada_modo'
         ])
         if (a.id) return (await gravar('obra_frente', 'update', p, [eq('id', a.id), ...daObra]))[0]
         return (

@@ -31,6 +31,7 @@ import {
   resumoDoInstante,
   type MapaPosicoes as Dados
 } from '../calculo'
+import { useCamadasPosicoes } from '../camadas-store'
 import { usePosicoesMapa } from '../hooks'
 import { BarraDoTempo } from './BarraDoTempo'
 import { ListaPosicoes, type AbaLista } from './ListaPosicoes'
@@ -71,7 +72,9 @@ export function PaginaPosicoes(): ReactNode {
   const [hoje] = useState(hojeLocalISO)
   const [modo, setModo] = useState<Modo>('agora')
   const [filtro, setFiltro] = useState<FiltroPainel>(() => filtroVazio(hoje, hoje))
-  const [ligadas, setLigadas] = useState<Camada[]>(['equipes', 'rastro', 'demandas', 'programacao'])
+  // as camadas ligadas são de cada pessoa e ficam guardadas; o rastro vem desligado
+  const ligadas = useCamadasPosicoes((x) => x.ligadas)
+  const setLigadas = useCamadasPosicoes((x) => x.definir)
   const [selecao, setSelecao] = useState<SelecaoPosicoes>(null)
   const [aba, setAba] = useState<AbaLista>('equipes')
   const [foco, setFoco] = useState<{ lat: number; lng: number; vez: number } | null>(null)

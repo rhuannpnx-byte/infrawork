@@ -1,5 +1,5 @@
 import type { CatJornada, OutJornada } from '@/core/db/entities'
-import type { EquipeJornadaDto, LinhaEfetivo, LinhaPadraoDto } from '@/types/jornada'
+import type { EquipeJornadaDto, LinhaEfetivo, LinhaPadraoDto, ModoDaJornada } from '@/types/jornada'
 import { formatBR } from '@/lib/datas'
 import { contar } from '@/lib/texto'
 
@@ -11,20 +11,35 @@ import { contar } from '@/lib/texto'
 /** O maior número que uma linha aceita (o banco recusa acima disso). */
 export const QUANTIDADE_MAXIMA = 999
 
-/** O efetivo que a tela abre: o já lançado hoje (correção) ou o padrão do tipo de equipe, todo presente. */
+/**
+ * O efetivo que a tela abre: o já lançado hoje (correção), senão o do tipo de equipe conforme o modo dele — todo
+ * presente (`padrao`), tudo em zero para a equipe informar (`zero`) ou a composição fixa (`automatica`, que não se
+ * edita e ignora o que foi lançado). O padrão de cada linha vai junto nos três: é com ele que o escritório vê as
+ * faltas.
+ */
 export function efetivoInicial(
   padrao: LinhaPadraoDto[],
   lancado?: LinhaEfetivo[] | null,
+  modo: ModoDaJornada = 'padrao',
 ): LinhaEfetivo[] {
-  if (lancado?.length) return lancado.map((l) => ({ ...l }))
+  if (modo !== 'automatica' && lancado?.length) return lancado.map((l) => ({ ...l }))
   return padrao.map((p) => ({
     categoria: p.categoria,
     descricao: p.descricao,
-    quantidade: Math.round(p.quantidade),
+    quantidade: modo === 'zero' ? 0 : Math.round(p.quantidade),
     padrao: Math.round(p.quantidade),
     vinculo: p.vinculo,
   }))
 }
+
+/** O modo da equipe (respostas antigas do servidor não dizem: vale o padrão). */
+export const modoDaJornada = (
+  e: Pick<EquipeJornadaDto, 'modo'> | null | undefined,
+): ModoDaJornada => (e?.modo === 'zero' || e?.modo === 'automatica' ? e.modo : 'padrao')
+
+/** Ninguém no efetivo (todas as quantidades em zero): a jornada não pode ser aberta assim. */
+export const efetivoVazio = (efetivo: LinhaEfetivo[]): boolean =>
+  !efetivo.some((l) => l.quantidade > 0)
 
 export function quantidadeValida(q: number): boolean {
   return Number.isInteger(q) && q >= 0 && q <= QUANTIDADE_MAXIMA

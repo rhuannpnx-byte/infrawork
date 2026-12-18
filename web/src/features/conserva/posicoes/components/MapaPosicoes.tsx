@@ -35,6 +35,7 @@ import {
   avancoDoTrecho,
   estadoDaDemanda,
   haQuanto,
+  horaDoRegistro,
   rotuloCurto,
   trechoVigenteEm,
   trilhaAte,
@@ -352,9 +353,12 @@ export function MapaPosicoes({
         const escolhido = sel('aparelho', a.id)
         const cor = cores.get(a.id) ?? '#1d4ed8'
         const idade = haQuanto(p.idade)
+        // a hora do registro que o marcador mostra: a referência é agora (ao vivo) ou o instante da linha do tempo
+        const referencia = aoVivo ? dados.agora : instante
+        const quando = horaDoRegistro(referencia - p.idade, referencia)
         const [marcador] = manter(
           `apa:${a.id}`,
-          `${semSinal}|${semSinal ? idade : ''}|${escolhido}|${cor}`,
+          `${semSinal}|${semSinal ? idade : ''}|${quando}|${escolhido}|${cor}`,
           () => [
             L.marker([p.lat, p.lng], {
               icon: icone(
@@ -364,6 +368,7 @@ export function MapaPosicoes({
                   cor,
                   semSinal,
                   idade,
+                  quando,
                   selecionado: escolhido
                 })
               ),

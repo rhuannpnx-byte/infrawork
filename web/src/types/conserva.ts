@@ -52,6 +52,13 @@ export const FRENTE_LAYOUTS: readonly FrenteLayout[] = [
 /** Quem o lançamento da frente escolhe: a equipe ou o equipamento (a equipe vem dele). */
 export type FrenteExecutor = 'equipe' | 'equipamento'
 
+/**
+ * Como a equipe do tipo abre a jornada no app: com a composição já preenchida (`padrao`), informando tudo a partir
+ * do zero (`zero`) ou só com a selfie, na equipe de composição fixa (`automatica`).
+ */
+export type JornadaModo = 'padrao' | 'zero' | 'automatica'
+export const JORNADA_MODOS: readonly JornadaModo[] = ['padrao', 'zero', 'automatica']
+
 export interface ObraFrente {
   id: string
   obra_id: string
@@ -59,6 +66,7 @@ export interface ObraFrente {
   nome: string
   layout: FrenteLayout
   executor: FrenteExecutor
+  jornada_modo: JornadaModo
   ordem: number
   ativa: boolean
   created_at: string
@@ -131,6 +139,8 @@ export interface ServicoConservaInput {
   material_recurso_id?: string | null
   material_unidade?: string | null
   material_obrigatorio?: boolean
+  /** o material é lançado com a mesma quantidade do serviço (0127) */
+  material_pela_quantidade?: boolean
   /** meta por dia de trabalho, por lado ou total, na unidade da forma de medir (0102); null apaga */
   meta_diaria?: Partial<Record<Lado | 'total', number>> | null
   /** parágrafo padrão do serviço no diário de obra (0109); null ou vazio apaga */

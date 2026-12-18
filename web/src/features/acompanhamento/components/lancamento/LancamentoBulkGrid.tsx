@@ -144,7 +144,12 @@ export function LancamentoBulkGrid({ obraId, dataInicial }: Props): ReactNode {
         continue
       }
       const m = parseQtd(l.mat)
-      if (par.controla_material && par.material_obrigatorio && m == null) {
+      if (
+        par.controla_material &&
+        !par.material_pela_quantidade &&
+        par.material_obrigatorio &&
+        m == null
+      ) {
         errs.push(`${cod}: informe o material aplicado`)
         continue
       }
@@ -162,7 +167,7 @@ export function LancamentoBulkGrid({ obraId, dataInicial }: Props): ReactNode {
         posicao_inicio_m: loc.posicao_inicio_m,
         posicao_fim_m: loc.posicao_fim_m,
         materiais:
-          par.controla_material && m != null
+          par.controla_material && !par.material_pela_quantidade && m != null
             ? [
                 {
                   nome: '',
@@ -427,7 +432,12 @@ export function LancamentoBulkGrid({ obraId, dataInicial }: Props): ReactNode {
                     {qtdInvalida ? (
                       <p className={msgErro}>Digite um número, como 1.250,5.</p>
                     ) : null}
-                    {par.controla_material ? (
+                    {par.controla_material && par.material_pela_quantidade ? (
+                      <p className="mt-1 text-xs text-text-muted">
+                        Material igual à quantidade
+                        {par.material_unidade ? ` (${par.material_unidade})` : ''}
+                      </p>
+                    ) : par.controla_material ? (
                       <>
                         <div className="relative mt-1">
                           <InputMascara

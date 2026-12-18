@@ -31,8 +31,8 @@ export const corDaEquipe = (indice: number): string =>
 export const COR_SEM_SINAL = '#4b5563'
 
 /**
- * O aparelho no mapa: um disco com o rótulo curto da equipe e, embaixo, o nome. Sem sinal, o disco fica cinza e
- * tracejado, com o tempo desde a última posição.
+ * O aparelho no mapa: um disco com o rótulo curto da equipe e, embaixo, o nome e a hora do último registro. Sem
+ * sinal, o disco fica cinza e tracejado, com o tempo desde a última posição.
  */
 export function htmlAparelho(a: {
   curto: string
@@ -41,12 +41,17 @@ export function htmlAparelho(a: {
   semSinal: boolean
   /** "há 12 min", quando sem sinal */
   idade?: string
+  /** a hora do último registro ("14:35", ou "09/12 14:35" quando foi em outro dia) */
+  quando?: string
   selecionado: boolean
 }): string {
   const cor = a.semSinal ? COR_SEM_SINAL : a.cor
   const borda = a.semSinal ? `2px dashed ${FOLHA}` : `2px solid ${FOLHA}`
   const anel = a.selecionado ? `;outline:3px solid ${TINTA};outline-offset:1px` : ''
-  const legenda = `${escapar(a.nome)}${a.semSinal && a.idade ? ` · ${escapar(a.idade)}` : ''}`
+  const legenda = [a.nome, a.quando, a.semSinal ? a.idade : null]
+    .filter((x): x is string => !!x)
+    .map(escapar)
+    .join(' · ')
   return (
     `<div style="position:absolute;left:0;top:0;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;pointer-events:auto">` +
     `<div style="min-width:30px;height:30px;padding:0 6px;box-sizing:border-box;border-radius:15px;background:${cor};border:${borda};box-shadow:${SOMBRA};color:${FOLHA};font:700 11px/26px system-ui,sans-serif;text-align:center;white-space:nowrap${anel}">${escapar(a.curto)}</div>` +

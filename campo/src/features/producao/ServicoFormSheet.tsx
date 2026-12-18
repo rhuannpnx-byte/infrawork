@@ -18,7 +18,7 @@ import {
 import { nomeNaFrente, temFormaDeMedir } from '@/lib/frentes'
 import type { FrenteDto, LadoChave, LocalDto, ModoMedicao, ServicoDto } from '@/types/dtos'
 import { novoApontamento, type ApontamentoDraft } from './producaoStore'
-import { MedidaFields, QuantidadeCalculada } from './MedidaFields'
+import { MaterialCalculado, MedidaFields, QuantidadeCalculada } from './MedidaFields'
 import { useFormularioMedida } from './useFormularioMedida'
 
 interface Props {
@@ -284,7 +284,7 @@ function FormularioQuantidade({
     const r = resolverLocal(local, estIni, estFim)
     const novos: Erros = {}
     if (q == null || q < 0) novos.qtd = 'Informe a quantidade executada.'
-    if (mat && servico.material_obrigatorio && m == null)
+    if (mat && !servico.material_pela_quantidade && servico.material_obrigatorio && m == null)
       novos.material = `Informe a quantidade de ${mat.nome}.`
     if (servico.exige_local && !local) novos.local = 'Escolha o local: este serviço exige.'
     if (!r.ok) {
@@ -299,7 +299,7 @@ function FormularioQuantidade({
         ...base,
         servico,
         qtd: q,
-        materialQtd: mat ? m : null,
+        materialQtd: mat ? (servico.material_pela_quantidade ? q : m) : null,
         localId: local?.id ?? null,
         localNome: local ? rotuloLocal(local) : null,
         estacaInicial: local?.tipo === 'eixo' ? estIni.trim() : '',
@@ -350,15 +350,19 @@ function FormularioQuantidade({
               label="Material"
               value={`${mat.nome}${mat.unidade ? ` (${mat.unidade})` : ''}`}
             />
-            <NumericField
-              label={`Quantidade de material${mat.unidade ? ` (${mat.unidade})` : ''}${servico.material_obrigatorio ? ' *' : ''}`}
-              value={materialQtd}
-              onChange={(v) => {
-                setMaterialQtd(v)
-                limpar('material')
-              }}
-              erro={erros.material}
-            />
+            {servico.material_pela_quantidade ? (
+              <MaterialCalculado unidade={mat.unidade} quantidade={parseNum(qtd)} />
+            ) : (
+              <NumericField
+                label={`Quantidade de material${mat.unidade ? ` (${mat.unidade})` : ''}${servico.material_obrigatorio ? ' *' : ''}`}
+                value={materialQtd}
+                onChange={(v) => {
+                  setMaterialQtd(v)
+                  limpar('material')
+                }}
+                erro={erros.material}
+              />
+            )}
           </>
         )}
         <PickerField

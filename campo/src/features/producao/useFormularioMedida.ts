@@ -194,7 +194,8 @@ export function useFormularioMedida({
       if (q == null || q < 0) e.qtd = 'Informe a quantidade.'
     }
     const m = parseNum(materialQtd)
-    if (mat && servico.material_obrigatorio && m == null) e.material = `Informe a quantidade de ${mat.nome}.`
+    if (mat && !servico.material_pela_quantidade && servico.material_obrigatorio && m == null)
+      e.material = `Informe a quantidade de ${mat.nome}.`
     // tudo preenchido e a conta ainda sem número (não deveria acontecer): avisa no km
     if (!Object.values(e).some(Boolean) && porLado.some((x) => x.r.quantidade == null))
       e[campos.faixa ? 'kmFim' : 'km'] = 'Confira as medidas: a quantidade não pôde ser calculada.'
@@ -213,7 +214,8 @@ export function useFormularioMedida({
       estacaFinal: local?.tipo === 'eixo' && campos.faixa ? kmFim.trim() : '',
       posicaoInicioM: posicoes.ini,
       posicaoFimM: posicoes.fim,
-      materialQtd: mat ? m : null,
+      // material igual à quantidade do serviço: vai a calculada (o banco confere e grava a mesma)
+      materialQtd: mat ? (servico.material_pela_quantidade ? x.r.quantidade : m) : null,
       obs: servico.habilita_obs ? obs.trim() || null : null,
       lado: x.lado,
       ladoNome: x.lado ? nomeDoLado(local, x.lado) : null,

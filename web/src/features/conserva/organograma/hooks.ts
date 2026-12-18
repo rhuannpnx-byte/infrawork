@@ -4,7 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
-import type { FrenteExecutor, FrenteLayout } from '@/types/conserva'
+import type { FrenteExecutor, FrenteLayout, JornadaModo } from '@/types/conserva'
 import type { DiarioVinculo } from '@/types/diario'
 
 export type CategoriaRecurso = 'mao_de_obra' | 'equipamento' | 'material'
@@ -202,6 +202,8 @@ export interface TipoInput {
   executor?: FrenteExecutor
   ordem?: number
   ativa?: boolean
+  /** como a equipe do tipo abre a jornada no app (só faz efeito na empresa com a abertura de jornada) */
+  jornada_modo?: JornadaModo
   servicos?: { item_orcamentario_id: string; rotulo?: string | null }[]
   recursos?: {
     categoria: CategoriaRecurso

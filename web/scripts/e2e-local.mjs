@@ -2576,6 +2576,58 @@ const obraCampo = await fn('create-obra', {
     Number(consumo?.media_por_unidade) === 1.3 && Number(consumo?.lancamentos) === 1,
     JSON.stringify(consumo)
   )
+  // 0127: material igual à quantidade do serviço (o serviço medido na unidade do material). Ninguém digita: o banco
+  // grava o material com a quantidade do lançamento, na criação e na correção; a marca desliga o "obrigatório"
+  {
+    await q('servico_parametro', (t) =>
+      t
+        .update({ material_pela_quantidade: true, material_obrigatorio: true })
+        .eq('item_orcamentario_id', svBase.id)
+        .select()
+    )
+    const [parIgual] = await q('servico_parametro', (t) =>
+      t.select('material_obrigatorio, material_pela_quantidade').eq('item_orcamentario_id', svBase.id)
+    )
+    const catIgual = (
+      await sbAp.rpc('campo_catalogo', { _obra_id: obraCampo.id })
+    ).data?.servicos?.find((x) => x.id === svBase.id)
+    const uIgual = uuid()
+    const envioIgual = (
+      await sbAp.rpc('campo_sync_producao', { _registros: [regBase(uIgual, { quantidade: 7 })] })
+    ).data
+    const materialDe = async () => {
+      const [l] = await q('acompanhamento_producao', (t) => t.select('id').eq('app_uuid', uIgual))
+      if (!l) return null
+      const m = await q('acompanhamento_producao_material', (t) =>
+        t.select('quantidade, recurso_id').eq('producao_id', l.id)
+      )
+      return m.map((x) => Number(x.quantidade)).join('+')
+    }
+    const aoCriar = await materialDe()
+    // a correção muda a quantidade e ainda manda um material digitado: vale a quantidade do serviço
+    await sbAp.rpc('campo_sync_producao', {
+      _registros: [regBase(uIgual, { quantidade: 9, material_qtd: 3 })]
+    })
+    const aoCorrigir = await materialDe()
+    check(
+      'material igual à quantidade (0127): a marca desliga o obrigatório, o catálogo do app avisa, o lançamento sem material é aceito e o banco grava o material com a quantidade do serviço, também na correção',
+      parIgual?.material_pela_quantidade === true &&
+        parIgual?.material_obrigatorio === false &&
+        catIgual?.material_pela_quantidade === true &&
+        envioIgual?.aceitos?.length === 1 &&
+        aoCriar === '7' &&
+        aoCorrigir === '9',
+      JSON.stringify({ parIgual, cat: catIgual?.material_pela_quantidade, envioIgual, aoCriar, aoCorrigir })
+    )
+    // volta ao que era: os testes seguintes contam os lançamentos e o material deste serviço
+    await q('acompanhamento_producao', (t) => t.delete().eq('app_uuid', uIgual).select('id'))
+    await q('servico_parametro', (t) =>
+      t
+        .update({ material_pela_quantidade: false, material_obrigatorio: true })
+        .eq('item_orcamentario_id', svBase.id)
+        .select()
+    )
+  }
   const apAlteraOutro = await sbAp
     .from('acompanhamento_producao')
     .update({ quantidade: 1 })
@@ -11576,6 +11628,37 @@ const med = { obra: obraMed.id }
               .eq('data', data)
               .maybeSingle()
             return r.data?.id ?? null
+          },
+          excluirJornada: async (id) => {
+            await sb.from('equipe_jornada').delete().eq('id', id)
+          }
+        },
+        check
+      })
+    }
+    // 0127: como a equipe do tipo abre a jornada — começando em zero ou só com a selfie (composição fixa)
+    {
+      const { provarModoDaJornada } = await import('./conserva/jornada-banco.mjs')
+      await provarModoDaJornada({
+        c: { apt: u.apt.c, admA: u.admA.c, cli: u.cli.c },
+        ids: { obra: OM, apt: apt.id, rm },
+        admin: {
+          capacidade: async (valor) => {
+            await q('empresa_capacidade', (t) =>
+              t.upsert({ empresa_id: empresa.id, chave: 'jornada_equipes', valor }).select()
+            )
+          },
+          equipeDaConta: async (equipe, user) => {
+            await q('equipe', (t) => t.update({ user_id: user }).eq('id', equipe).select('id'))
+          },
+          jornadaDoDia: async (equipe, data) => {
+            const r = await sb
+              .from('equipe_jornada')
+              .select('id, efetivo')
+              .eq('equipe_id', equipe)
+              .eq('data', data)
+              .maybeSingle()
+            return r.data ?? null
           },
           excluirJornada: async (id) => {
             await sb.from('equipe_jornada').delete().eq('id', id)

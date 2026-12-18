@@ -10,6 +10,8 @@
  * `<input type="file" accept="image/*" capture="environment">` — que sempre funciona.
  */
 
+import { desenharGirado, dimensoesGiradas, type Giro } from './orientacao'
+
 export interface CameraStream {
   stream: MediaStream
   track: MediaStreamTrack
@@ -65,11 +67,13 @@ function esperarImagem(video: HTMLVideoElement, ms = 4000): Promise<void> {
 
 /**
  * Captura um frame do `<video>` em JPEG. Width/height vêm do videoWidth real
- * (não do tamanho exibido), garantindo resolução nativa.
+ * (não do tamanho exibido), garantindo resolução nativa. `giro`: quanto girar o quadro (anti-horário) para a foto
+ * ficar em pé quando o celular está deitado e a tela não girou (`giroDaFoto`, em `orientacao.ts`).
  */
 export async function captureFrameFromVideo(
   video: HTMLVideoElement,
   quality = 0.92,
+  giro: Giro = 0,
 ): Promise<Blob> {
   // o toque veio antes de a câmera mostrar a imagem (acabou de abrir): espera um pouco em vez de falhar
   await esperarImagem(video)
@@ -78,10 +82,11 @@ export async function captureFrameFromVideo(
   if (!w || !h) throw new Error('A câmera ainda está abrindo. Toque de novo em instantes.')
 
   const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
+  const d = dimensoesGiradas(w, h, giro)
+  canvas.width = d.largura
+  canvas.height = d.altura
   const ctx = canvas.getContext('2d')!
-  ctx.drawImage(video, 0, 0, w, h)
+  desenharGirado(ctx, video, w, h, giro)
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (b) => (b ? resolve(b) : reject(new Error('toBlob retornou null'))),

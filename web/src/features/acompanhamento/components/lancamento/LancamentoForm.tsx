@@ -377,7 +377,12 @@ function FormInner({
   if (data > hojeLocalISO()) erros.data = 'A data não pode ser no futuro.'
   if (par.exige_local && !trecho) erros.local = 'Este serviço exige o local do lançamento.'
   else if (!loc.ok) erros.estacas = loc.erro
-  if (par.controla_material && par.material_obrigatorio && matQtdNum == null)
+  if (
+    par.controla_material &&
+    !par.material_pela_quantidade &&
+    par.material_obrigatorio &&
+    matQtdNum == null
+  )
     erros.material = `Informe a quantidade de ${matControlado?.nome ?? 'material'} aplicada.`
   const erro = (c: CampoComErro): string | undefined => (tentou ? erros[c] : undefined)
 
@@ -421,24 +426,26 @@ function FormInner({
           }
         : {}),
       obs: par.habilita_obs ? obs || null : null,
-      materiais: par.controla_material
-        ? matQtdNum != null && par.material_recurso_id
-          ? [
-              {
-                nome: matControlado?.nome ?? '',
-                quantidade: matQtdNum,
-                unidade: par.material_unidade,
-                recurso_id: par.material_recurso_id
-              }
-            ]
-          : []
-        : materiais
-            .filter((m) => m.nome.trim())
-            .map((m) => ({
-              nome: m.nome,
-              quantidade: parseQtd(m.quantidade),
-              unidade: m.unidade || null
-            }))
+      // material igual à quantidade: não vai daqui; o banco grava com a quantidade do lançamento
+      materiais:
+        par.controla_material && !par.material_pela_quantidade
+          ? matQtdNum != null && par.material_recurso_id
+            ? [
+                {
+                  nome: matControlado?.nome ?? '',
+                  quantidade: matQtdNum,
+                  unidade: par.material_unidade,
+                  recurso_id: par.material_recurso_id
+                }
+              ]
+            : []
+          : materiais
+              .filter((m) => m.nome.trim())
+              .map((m) => ({
+                nome: m.nome,
+                quantidade: parseQtd(m.quantidade),
+                unidade: m.unidade || null
+              }))
     }
     try {
       let id: string
@@ -641,7 +648,13 @@ function FormInner({
           </div>
         ) : null}
 
-        {par.controla_material && itemId ? (
+        {par.controla_material && par.material_pela_quantidade && itemId ? (
+          <div data-campo="material" className="text-sm text-text-muted">
+            Material aplicado: {matControlado?.nome ?? 'material'}. É a mesma quantidade do serviço
+            {par.material_unidade ? `, em ${par.material_unidade}` : ''}: o sistema registra
+            sozinho.
+          </div>
+        ) : par.controla_material && itemId ? (
           <div data-campo="material">
             <Label htmlFor="lc-mat">
               Material aplicado: {matControlado?.nome ?? 'material'}

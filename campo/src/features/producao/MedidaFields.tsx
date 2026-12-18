@@ -235,15 +235,28 @@ export function MedidaFields({
             label="Material"
             value={`${f.mat.nome}${f.mat.unidade ? ` (${f.mat.unidade})` : ''}`}
           />
-          <NumericField
-            label={`Quantidade de material${f.mat.unidade ? ` (${f.mat.unidade})` : ''}${servico.material_obrigatorio ? ' *' : ''}`}
-            value={f.materialQtd}
-            onChange={(v) => {
-              f.setMaterialQtd(v)
-              f.limpar('material')
-            }}
-            erro={erros.material}
-          />
+          {servico.material_pela_quantidade ? (
+            <MaterialCalculado
+              unidade={f.mat.unidade}
+              quantidade={
+                f.campos.quantidade
+                  ? parseNum(f.qtd)
+                  : f.porLado.every((x) => x.r.quantidade != null)
+                    ? f.porLado.reduce((s, x) => s + (x.r.quantidade ?? 0), 0)
+                    : null
+              }
+            />
+          ) : (
+            <NumericField
+              label={`Quantidade de material${f.mat.unidade ? ` (${f.mat.unidade})` : ''}${servico.material_obrigatorio ? ' *' : ''}`}
+              value={f.materialQtd}
+              onChange={(v) => {
+                f.setMaterialQtd(v)
+                f.limpar('material')
+              }}
+              erro={erros.material}
+            />
+          )}
         </>
       )}
       {servico.habilita_obs && (
@@ -276,6 +289,28 @@ export function MedidaFields({
         />
       )}
     </>
+  )
+}
+
+/**
+ * A quantidade de material quando ela é a do serviço (serviço medido na unidade do material): o app mostra o número
+ * que vai ser registrado e não deixa digitar.
+ */
+export function MaterialCalculado({
+  unidade,
+  quantidade,
+}: {
+  unidade: string | null
+  quantidade: number | null
+}) {
+  return (
+    <div data-testid="material-calculado" data-quantidade={quantidade ?? ''}>
+      <ReadOnlyRow
+        label={`Quantidade de material${unidade ? ` (${unidade})` : ''}`}
+        value={quantidade != null ? formatarQuantidade(quantidade) : '—'}
+        hint="Calculada: é a mesma quantidade do serviço"
+      />
+    </div>
   )
 }
 

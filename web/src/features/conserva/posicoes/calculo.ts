@@ -466,6 +466,24 @@ export function dataHoraDoInstante(t: number): string {
   return `${(p.weekday ?? '').replace('.', '')} ${p.day}/${p.month} · ${p.hour}:${p.minute}`
 }
 
+/**
+ * Quando o aparelho registrou a posição, para o marcador: só a hora quando foi no dia da referência ("14:35"); em
+ * outro dia, com a data ("09/12 14:35"). O dia é o do horário da obra.
+ */
+export function horaDoRegistro(t: number, referencia: number): string {
+  const partes = (x: number): Record<string, string> => {
+    const p: Record<string, string> = {}
+    for (const y of PARTES_DATA_HORA.formatToParts(new Date(x * 1000))) p[y.type] = y.value
+    return p
+  }
+  const a = partes(t)
+  const b = partes(referencia)
+  const hora = `${a.hour}:${a.minute}`
+  return a.day === b.day && a.month === b.month && Math.abs(referencia - t) < 86_400
+    ? hora
+    : `${a.day}/${a.month} ${hora}`
+}
+
 /** Rótulo curto do marcador: as iniciais e o número ("ROÇADA MANUAL 01" → "RM 01"; "José Lima" → "JL"). */
 export function rotuloCurto(nome: string): string {
   const partes = nome.trim().split(/\s+/).filter(Boolean)

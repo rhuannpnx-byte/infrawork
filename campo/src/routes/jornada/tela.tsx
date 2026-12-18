@@ -21,8 +21,10 @@ import {
 } from '@/features/jornada/useJornada'
 import {
   efetivoInicial,
+  efetivoVazio,
   faltas,
   horaDe,
+  modoDaJornada,
   quantidadeValida,
   resumoDoEfetivo,
   textoDaJornada,
@@ -97,7 +99,7 @@ export function JornadaRoute() {
     setRascunho(
       lerRascunho(chave) ?? {
         id: j.id ?? uuidv7(),
-        efetivo: efetivoInicial(j.equipe.padrao, j.efetivo),
+        efetivo: efetivoInicial(j.equipe.padrao, j.efetivo, modoDaJornada(j.equipe)),
       },
     )
   }, [rascunho, j, chave])
@@ -135,16 +137,24 @@ export function JornadaRoute() {
   const miniatura = selfieNova ? (miniaturas.find((m) => m.id === selfieNova.id) ?? null) : null
   const fotoId = selfieNova?.id ?? j.fotoId
   const correcao = j.situacao !== 'pendente'
-  const efetivo = rascunho.efetivo
+  // como o tipo da equipe abre a jornada: com o padrão, do zero, ou só a selfie (composição fixa)
+  const modo = modoDaJornada(equipe)
+  const fixa = modo === 'automatica'
+  // a composição fixa é sempre a do cadastro, mesmo que o rascunho guardado seja de antes
+  const efetivo = fixa ? efetivoInicial(equipe.padrao, null, 'automatica') : rascunho.efetivo
   const t = totais(efetivo)
   const invalidas = efetivo.filter((l) => !quantidadeValida(l.quantidade))
   const falta = !efetivo.length
     ? 'O tipo desta equipe não tem efetivo padrão. Peça ao escritório para cadastrar'
     : invalidas.length
       ? 'Corrija as quantidades'
-      : !fotoId
-        ? 'Tire a selfie da equipe'
-        : null
+      : efetivoVazio(efetivo)
+        ? fixa
+          ? 'A composição desta equipe está zerada. Peça ao escritório para cadastrar'
+          : 'Informe quem veio hoje: todas as quantidades estão em zero'
+        : !fotoId
+          ? 'Tire a selfie da equipe'
+          : null
 
   // aberta agora (ou para compartilhar de novo pela tela inicial): a tela que fecha
   const fechada: { hora: string; efetivo: LinhaEfetivo[]; localTexto: string | null; fotoId: string | null } | null =
@@ -257,7 +267,8 @@ export function JornadaRoute() {
     { titulo: 'Pessoas', linhas: efetivo.map((l, i) => ({ l, i })).filter((x) => x.l.categoria === 'mao_de_obra') },
     { titulo: 'Equipamentos', linhas: efetivo.map((l, i) => ({ l, i })).filter((x) => x.l.categoria === 'equipamento') },
   ].filter((g) => g.linhas.length)
-  const nFaltas = faltas(efetivo).length
+  // na equipe que começa em zero não há "falta" na tela: ela informa quem veio, sem número sugerido
+  const nFaltas = modo === 'padrao' ? faltas(efetivo).length : 0
 
   return (
     <TelaTarefa
@@ -314,10 +325,20 @@ export function JornadaRoute() {
         numero={1}
         titulo="Efetivo de hoje"
         detalhe={`${contar(t.pessoas, 'pessoa', 'pessoas')}${nFaltas ? ` · ${contar(nFaltas, 'falta', 'faltas')}` : ''}`}
-        feito={efetivo.length > 0 && !invalidas.length}
-        atual={false}
+        feito={efetivo.length > 0 && !invalidas.length && !efetivoVazio(efetivo)}
+        atual={modo === 'zero' && efetivoVazio(efetivo)}
         testId="passo-efetivo"
       >
+        {modo === 'zero' && efetivo.length > 0 && (
+          <p className="mb-2 text-sm text-on-surface-dim" data-testid="aviso-efetivo-zero">
+            Informe quantas pessoas e quantos equipamentos vieram hoje.
+          </p>
+        )}
+        {fixa && efetivo.length > 0 && (
+          <p className="mb-2 text-sm text-on-surface-dim" data-testid="aviso-efetivo-fixo">
+            A composição desta equipe é fixa: só tire a selfie.
+          </p>
+        )}
         {efetivo.length === 0 ? (
           <p className="text-sm text-on-surface-dim">
             O tipo desta equipe ainda não tem as funções e os equipamentos cadastrados no escritório.
@@ -329,7 +350,7 @@ export function JornadaRoute() {
                 <h3 className="rotulo">{g.titulo}</h3>
                 <ul className="mt-1 divide-y divide-border">
                   {g.linhas.map(({ l, i }) => {
-                    const mudou = l.padrao != null && l.quantidade !== l.padrao
+                    const mudou = modo === 'padrao' && l.padrao != null && l.quantidade !== l.padrao
                     return (
                       <li key={`${l.categoria}-${l.descricao}-${i}`} className="flex items-center gap-2 py-1.5" data-testid="linha-efetivo">
                         <span className="min-w-0 flex-1">
@@ -340,13 +361,22 @@ export function JornadaRoute() {
                             </span>
                           )}
                         </span>
-                        <ContadorInteiro
-                          id={`efetivo-${i}`}
-                          rotulo={l.descricao}
-                          valor={l.quantidade}
-                          destaque={mudou}
-                          onChange={(v) => mudar(i, v)}
-                        />
+                        {fixa ? (
+                          <span
+                            className="tabular w-10 flex-shrink-0 text-right text-base font-semibold text-on-surface"
+                            data-testid="quantidade-fixa"
+                          >
+                            {l.quantidade}
+                          </span>
+                        ) : (
+                          <ContadorInteiro
+                            id={`efetivo-${i}`}
+                            rotulo={l.descricao}
+                            valor={l.quantidade}
+                            destaque={mudou}
+                            onChange={(v) => mudar(i, v)}
+                          />
+                        )}
                       </li>
                     )
                   })}
@@ -361,7 +391,7 @@ export function JornadaRoute() {
         titulo="Selfie da equipe"
         detalhe={selfieNova ? 'tirada agora' : j.fotoId ? 'a de hoje vale' : null}
         feito={!!fotoId}
-        atual={!fotoId && efetivo.length > 0}
+        atual={!fotoId && efetivo.length > 0 && !efetivoVazio(efetivo)}
         testId="passo-selfie"
       >
         <div className="flex items-center gap-3">

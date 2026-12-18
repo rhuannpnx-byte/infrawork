@@ -2,7 +2,15 @@ import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, ChevronRight, Clock, Flag, Pencil, Share2, TriangleAlert } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { cn } from '@/lib/cn'
-import { resumoDasEquipes, resumoDoEfetivo, type JornadaDoDia } from './regras'
+import { modoDaJornada, resumoDasEquipes, resumoDoEfetivo, type JornadaDoDia } from './regras'
+import type { ModoDaJornada } from '@/types/jornada'
+
+/** O que o cartão pede, conforme o tipo da equipe abre a jornada. */
+const TEXTO_DO_MODO: Record<ModoDaJornada, string> = {
+  padrao: 'Confirme o efetivo e tire a selfie da equipe.',
+  zero: 'Informe quem veio hoje e tire a selfie da equipe.',
+  automatica: 'Tire a selfie para abrir a jornada.',
+}
 
 const DA_ENTRADA = { origem: '/' }
 
@@ -43,7 +51,7 @@ export function CartaoJornada({ lista, online }: { lista: JornadaDoDia[]; online
               </h2>
               <p className="mt-0.5 truncate text-base font-semibold text-on-surface">{j.equipe.nome}</p>
               <p className={cn('mt-0.5 text-sm', recusada ? 'text-bad' : 'text-on-surface-dim')}>
-                {recusada ? j.recusa : 'Confirme o efetivo e tire a selfie da equipe.'}
+                {recusada ? j.recusa : TEXTO_DO_MODO[modoDaJornada(j.equipe)]}
               </p>
             </div>
           </div>

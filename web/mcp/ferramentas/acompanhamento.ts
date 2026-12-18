@@ -352,6 +352,12 @@ export const parametrosServico = ferramenta({
     material_recurso_id: z.string().uuid().nullable().optional(),
     material_unidade: z.string().nullable().optional(),
     material_obrigatorio: z.boolean().optional(),
+    material_pela_quantidade: z
+      .boolean()
+      .optional()
+      .describe(
+        'o material controlado é lançado com a mesma quantidade do serviço (ninguém digita; o banco grava). Desliga o material_obrigatorio'
+      ),
     habilita_obs: z.boolean().optional(),
     exige_local: z.boolean().optional(),
     medicao_viagem: z.enum(['volume', 'peso']).optional(),
@@ -372,6 +378,7 @@ export const parametrosServico = ferramenta({
       material_recurso_id: null,
       material_unidade: null,
       material_obrigatorio: true,
+      material_pela_quantidade: false,
       habilita_obs: true,
       exige_local: false,
       medicao_viagem: 'volume',
@@ -393,6 +400,7 @@ export const parametrosServico = ferramenta({
       'material_recurso_id',
       'material_unidade',
       'material_obrigatorio',
+      'material_pela_quantidade',
       'habilita_obs',
       'exige_local',
       'medicao_viagem',

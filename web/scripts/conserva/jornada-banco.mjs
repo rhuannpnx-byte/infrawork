@@ -796,6 +796,29 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     },
     check
   })
+  await provarModoDaJornada({
+    c,
+    ids: { obra, apt: aptId, rm: { id: rmId, frente_id: rmFrente } },
+    admin: {
+      capacidade: async (ligada) => {
+        sql(`insert into empresa_capacidade (empresa_id, chave, valor) values (${lit(empresa)}, 'jornada_equipes', '${ligada}'::jsonb)
+             on conflict (empresa_id, chave) do update set valor = excluded.valor`)
+      },
+      equipeDaConta: async (equipe, user) => {
+        sql(`update equipe set user_id = ${lit(user)} where id = ${lit(equipe)}`)
+      },
+      jornadaDoDia: async (equipe, data) => {
+        const r = sql(
+          `select json_build_object('id', id, 'efetivo', efetivo) from equipe_jornada where equipe_id = ${lit(equipe)} and data = ${lit(data)}`
+        )
+        return r ? JSON.parse(r) : null
+      },
+      excluirJornada: async (id) => {
+        sql(`delete from equipe_jornada where id = ${lit(id)}`)
+      }
+    },
+    check
+  })
   sql(
     `delete from empresa_capacidade where empresa_id = ${lit(empresa)} and chave = 'jornada_equipes'`
   )
@@ -915,6 +938,115 @@ export async function provarItemZero({ c, ids, admin, check }) {
       _recursos: antes
     })
     if (aberta && !jornadaAntes) await admin.excluirJornada(aberta)
+    await admin.equipeDaConta(rm.id, null)
+    await admin.capacidade(false)
+  }
+}
+
+/**
+ * Modo da abertura de jornada por tipo de equipe (migração 0127). `zero`: nada vem sugerido e a jornada toda em zero
+ * é recusada. `automatica`: a composição é fixa, a equipe só tira a selfie e o banco grava a composição do tipo, seja
+ * o que for que o app mande. Só quem gere o acompanhamento muda o modo.
+ *
+ * @param {object} ctx
+ * @param {Record<'apt'|'admA'|'cli', import('@supabase/supabase-js').SupabaseClient>} ctx.c
+ * @param {{ obra: string, apt: string, rm: { id: string, frente_id: string } }} ctx.ids
+ * @param {{ capacidade: (ligada: boolean) => Promise<void>, equipeDaConta: (equipe: string, user: string|null) => Promise<void>,
+ *   jornadaDoDia: (equipe: string, data: string) => Promise<{ id: string, efetivo: unknown[] }|null>,
+ *   excluirJornada: (id: string) => Promise<void> }} ctx.admin
+ * @param {(nome: string, cond: boolean, info?: string) => void} ctx.check
+ */
+export async function provarModoDaJornada({ c, ids, admin, check }) {
+  const { apt, admA, cli } = c
+  const { obra: OM, rm } = ids
+  const hojeSP = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10)
+  const modo = (m) =>
+    admA.rpc('conserva_tipo_salvar', { _obra_id: OM, _tipo: { id: rm.frente_id, jornada_modo: m } })
+  const doApp = async () =>
+    ((await apt.rpc('campo_jornada', { _obra_id: OM })).data?.equipes ?? []).find(
+      (e) => e.equipe_id === rm.id
+    )
+  const enviar = async (id, efetivo) =>
+    (
+      await apt.rpc('campo_sync_jornada', {
+        _jornadas: [
+          {
+            id,
+            obra_id: OM,
+            equipe_id: rm.id,
+            data: hojeSP,
+            aberta_em: new Date().toISOString(),
+            efetivo,
+            foto_app_uuid: crypto.randomUUID()
+          }
+        ]
+      })
+    ).data
+  const resumo = (l) => (l ?? []).map((x) => `${x.descricao}=${Number(x.quantidade)}`).join(', ')
+  const antes = await admin.jornadaDoDia(rm.id, hojeSP)
+  let criada = null
+  try {
+    await admin.capacidade(true)
+    await admin.equipeDaConta(rm.id, ids.apt)
+    const padrao = (await doApp())?.padrao ?? []
+    const invalido = await modo('qualquer')
+    const semPermissao = await cli.rpc('conserva_tipo_salvar', {
+      _obra_id: OM,
+      _tipo: { id: rm.frente_id, jornada_modo: 'zero' }
+    })
+    // ── começa em zero ──
+    const paraZero = await modo('zero')
+    const modoZero = (await doApp())?.modo
+    const idJornada = antes?.id ?? crypto.randomUUID()
+    const tudoZero = await enviar(
+      idJornada,
+      padrao.map((p) => ({ ...p, quantidade: 0, padrao: Number(p.quantidade) }))
+    )
+    const comGente = await enviar(
+      idJornada,
+      padrao.map((p, i) => ({ ...p, quantidade: i === 0 ? 2 : 0, padrao: Number(p.quantidade) }))
+    )
+    criada = comGente?.aceitos?.[0]?.id ?? null
+    const gravadaZero = resumo((await admin.jornadaDoDia(rm.id, hojeSP))?.efetivo)
+    // ── só a selfie: o que o app mandar é trocado pela composição do tipo ──
+    const paraFixa = await modo('automatica')
+    const modoFixa = (await doApp())?.modo
+    const fixa = await enviar(idJornada, [
+      { categoria: 'mao_de_obra', descricao: 'Função que não existe', quantidade: 9, padrao: 0 }
+    ])
+    criada = fixa?.aceitos?.[0]?.id ?? criada
+    const gravadaFixa = resumo((await admin.jornadaDoDia(rm.id, hojeSP))?.efetivo)
+    check(
+      'modo da jornada (0127): só quem gere muda e o modo inválido é recusado; em zero a jornada toda zerada é recusada e a informada entra; na composição fixa o banco grava a composição do tipo',
+      !!invalido.error &&
+        !!semPermissao.error &&
+        !paraZero.error &&
+        modoZero === 'zero' &&
+        (tudoZero?.aceitos ?? []).length === 0 &&
+        /zero/.test(tudoZero?.rejeitados?.[0]?.motivo ?? '') &&
+        (comGente?.aceitos ?? []).length === 1 &&
+        /=2/.test(gravadaZero) &&
+        !paraFixa.error &&
+        modoFixa === 'automatica' &&
+        (fixa?.aceitos ?? []).length === 1 &&
+        padrao.length > 0 &&
+        gravadaFixa === resumo(padrao),
+      JSON.stringify({
+        invalido: invalido.error?.message ?? 'passou',
+        semPermissao: semPermissao.error?.code ?? 'passou',
+        modoZero,
+        tudoZero,
+        comGente,
+        gravadaZero,
+        modoFixa,
+        fixa,
+        gravadaFixa,
+        padrao: resumo(padrao)
+      })
+    )
+  } finally {
+    await modo('padrao')
+    if (criada && !antes) await admin.excluirJornada(criada)
     await admin.equipeDaConta(rm.id, null)
     await admin.capacidade(false)
   }

@@ -298,7 +298,11 @@ o vínculo e os lançamentos de lá).
   fotos candidatas (tiradas no dia, ligadas a um lançamento do dia ou de correção de item atendido no dia) com a
   legenda sugerida. O efetivo e o expediente vêm do último diário; sem ele, as equipes do dia (quantidade a informar)
   e o calendário padrão da obra. **Abertura de jornada** (obra de conserva da empresa com a capacidade
-  jornada_equipes): toda manhã a equipe confirma no app o efetivo do dia (vem o padrão do tipo de equipe; ajusta quem
+  jornada_equipes): toda manhã a equipe confirma no app o efetivo do dia. O tipo de equipe diz como
+  (conserva.frente_salvar, jornada_modo): padrao — vem a composição do tipo e a equipe ajusta quem faltou; zero —
+  nada vem sugerido e a equipe informa cada função e equipamento (jornada toda em zero é recusada); automatica — a
+  composição é fixa (o operador com a máquina dele) e a equipe só tira a selfie, o banco grava a composição do tipo.
+  No modo padrao: vem o padrão do tipo de equipe; ajusta quem
   faltou; o item de padrão zero é o que a equipe usa só às vezes, como a retroescavadeira no lugar da minicarregadeira,
   e só conta quando lançado acima de zero — no diário de quem não abriu ele fica de fora) e tira a selfie da equipe; o encarregado abre pela equipe dele quando ela está sem celular. O escritório
   (quem gere o acompanhamento) lança pelo web a jornada de quem não abriu e edita qualquer uma — efetivo, hora, local
@@ -373,7 +377,9 @@ o vínculo e os lançamentos de lá).
   arqueação, calculada das medidas internas. Nota em toneladas: lance a entrada com unidade "t" e a densidade.
   O estoque não baixa sozinho pela produção nem pelas viagens.
 - **Consumo de materiais e combustível** (analises, acao consumo_materiais; bloco "Materiais e combustível" do
-  dashboard): para o material dos serviços com controle de material (parametros_servico), compara no período o que o
+  dashboard): para o material dos serviços com controle de material (parametros_servico; com
+  material_pela_quantidade o material lançado é sempre a quantidade do serviço, gravada pelo banco — use quando o
+  serviço é medido na unidade do material, como a massa asfáltica em toneladas), compara no período o que o
   produzido pede pela composição, o material lançado na produção e as saídas do estoque daquele material. Produzido =
   quantidade × fator de conversão; composição = as vinculadas ao serviço (fator e operação) ou a vigente; por unidade,
   a conta do custo: material = consumo por unidade ou quantidade ÷ produção diária; combustível = litros por dia do

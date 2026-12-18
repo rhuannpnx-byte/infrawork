@@ -9,6 +9,7 @@ import {
   filtrarPosicoes,
   filtroPosicoesVazio,
   haQuanto,
+  horaDoRegistro,
   indiceAte,
   inicioDaLinhaDoTempo,
   instantesDosEventos,
@@ -385,6 +386,16 @@ describe('textos', () => {
     expect(haQuanto(7200)).toBe('há 2 h')
     expect(haQuanto(86_400)).toBe('há 1 dia')
     expect(haQuanto(4 * 86_400)).toBe('há 4 dias')
+  })
+
+  it('hora do registro no marcador', () => {
+    // 18/12/2026 14:35 no horário da obra (UTC-3)
+    const t = Date.UTC(2026, 11, 18, 17, 35) / 1000
+    expect(horaDoRegistro(t, t + 600)).toBe('14:35')
+    // no dia seguinte, o marcador diz de que dia é a posição
+    expect(horaDoRegistro(t, t + 20 * 3600)).toBe('18/12 14:35')
+    // um mês depois, no mesmo dia do mês: também com a data
+    expect(horaDoRegistro(t, t + 31 * 86_400)).toBe('18/12 14:35')
   })
 
   it('rótulo curto do marcador', () => {

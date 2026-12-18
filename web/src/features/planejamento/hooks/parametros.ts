@@ -21,6 +21,8 @@ export interface ServicoParametro {
   material_recurso_id: string | null
   material_unidade: string | null
   material_obrigatorio: boolean
+  /** o material é lançado com a mesma quantidade do serviço (0127): ninguém digita, o banco grava */
+  material_pela_quantidade: boolean
   habilita_obs: boolean
   exige_local: boolean
   medicao_viagem: MedicaoViagem
@@ -44,6 +46,7 @@ export const PARAMETRO_PADRAO: Omit<ServicoParametro, 'item_orcamentario_id'> = 
   material_recurso_id: null,
   material_unidade: null,
   material_obrigatorio: true,
+  material_pela_quantidade: false,
   habilita_obs: true,
   exige_local: false,
   medicao_viagem: 'volume',
@@ -130,7 +133,7 @@ export function useParametrosServicos(
       const { data, error } = await supabase
         .from('servico_parametro')
         .select(
-          'item_orcamentario_id, modo_lancamento, controla_material, material_recurso_id, material_unidade, material_obrigatorio, habilita_obs, exige_local, medicao_viagem, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps, sofre_fator_mes, medicao_perc'
+          'item_orcamentario_id, modo_lancamento, controla_material, material_recurso_id, material_unidade, material_obrigatorio, material_pela_quantidade, habilita_obs, exige_local, medicao_viagem, modo_medicao, medida_fator, pede_lado, pede_faixa, pede_chuva, pede_gps, sofre_fator_mes, medicao_perc'
         )
         .eq('obra_id', obraId!)
       if (error) throw error
