@@ -138,10 +138,23 @@ export function ListaRecursosTipo({
           <ul aria-label={`${g.rotulo} do tipo ${tipo.nome}`} className="mt-1 text-sm">
             {g.itens.map((r) => (
               <li key={r.id} className="flex items-baseline gap-2 py-0.5">
-                <span className="w-7 shrink-0 text-right font-medium tabular text-text">
+                <span
+                  className={cn(
+                    'w-7 shrink-0 text-right font-medium tabular',
+                    r.quantidade === 0 ? 'text-text-muted' : 'text-text'
+                  )}
+                >
                   {formatNumber(r.quantidade)}
                 </span>
-                <span className="min-w-0 flex-1 text-text">{r.descricao}</span>
+                <span
+                  className={cn(
+                    'min-w-0 flex-1',
+                    r.quantidade === 0 ? 'text-text-muted' : 'text-text'
+                  )}
+                >
+                  {r.descricao}
+                  {r.quantidade === 0 ? <span className="text-xs"> · quando usar</span> : null}
+                </span>
               </li>
             ))}
           </ul>

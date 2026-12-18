@@ -175,7 +175,8 @@ const chave = (c: CategoriaEfetivo, d: string): string =>
 /**
  * Padrão × lançado, linha a linha. Com jornada valem as linhas dela, cada uma com o padrão da época em que a equipe
  * abriu (o app manda todas as linhas do padrão, também as que ficaram em zero); a linha sem esse registro usa o
- * padrão de hoje. Sem jornada, o padrão de hoje com o lançado em zero.
+ * padrão de hoje. Sem jornada, o padrão de hoje com o lançado em zero. O item com padrão zero que a equipe não usou
+ * no dia (a retroescavadeira da multifuncional que veio com a minicarregadeira) não aparece.
  */
 export function comparar(e: EquipeDoDia): Comparacao[] {
   const padraoDeHoje = new Map<string, number>()
@@ -202,11 +203,13 @@ export function comparar(e: EquipeDoDia): Comparacao[] {
         l.quantidade
       )
   else for (const p of e.padrao) somar(p.categoria, p.descricao, p.quantidade, 0)
-  return [...out.values()].sort(
-    (a, b) =>
-      (a.categoria === b.categoria ? 0 : a.categoria === 'mao_de_obra' ? -1 : 1) ||
-      a.descricao.localeCompare(b.descricao, 'pt-BR')
-  )
+  return [...out.values()]
+    .filter((c) => c.padrao > 0 || c.lancado > 0)
+    .sort(
+      (a, b) =>
+        (a.categoria === b.categoria ? 0 : a.categoria === 'mao_de_obra' ? -1 : 1) ||
+        a.descricao.localeCompare(b.descricao, 'pt-BR')
+    )
 }
 
 export interface Totais {

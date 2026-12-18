@@ -6,6 +6,7 @@ import type { DemandaItemDto } from '@/types/demandas'
 import { contar } from '@/lib/texto'
 import { arquivosDaCorrecao } from './demandaRepo'
 import { comoCompartilhar } from './regras'
+import { AVISO_TEXTO_COPIADO, compartilharNoAparelho } from '@/features/common/compartilhar'
 
 /**
  * Compartilhar o atendimento com o cliente (hoje pelo WhatsApp): a foto da correção e o texto do item, pelo
@@ -64,9 +65,10 @@ export function CompartilharSheet({
 
   async function compartilhar() {
     setAviso(null)
+    if (modo === 'nenhum') return
     try {
-      if (modo === 'arquivos') await navigator.share({ files: arquivos ?? [], text: texto })
-      else await navigator.share({ text: texto })
+      const r = await compartilharNoAparelho(navigator, modo, arquivos ?? [], texto)
+      if (r.copiado) setAviso(AVISO_TEXTO_COPIADO)
     } catch (e) {
       if (e instanceof Error && e.name === 'AbortError') return
       setAviso(

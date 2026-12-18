@@ -299,7 +299,8 @@ o vínculo e os lançamentos de lá).
   legenda sugerida. O efetivo e o expediente vêm do último diário; sem ele, as equipes do dia (quantidade a informar)
   e o calendário padrão da obra. **Abertura de jornada** (obra de conserva da empresa com a capacidade
   jornada_equipes): toda manhã a equipe confirma no app o efetivo do dia (vem o padrão do tipo de equipe; ajusta quem
-  faltou) e tira a selfie da equipe; o encarregado abre pela equipe dele quando ela está sem celular. O escritório
+  faltou; o item de padrão zero é o que a equipe usa só às vezes, como a retroescavadeira no lugar da minicarregadeira,
+  e só conta quando lançado acima de zero — no diário de quem não abriu ele fica de fora) e tira a selfie da equipe; o encarregado abre pela equipe dele quando ela está sem celular. O escritório
   (quem gere o acompanhamento) lança pelo web a jornada de quem não abriu e edita qualquer uma — efetivo, hora, local
   e a selfie (troca por foto enviada ou remove) — e exclui; vale para qualquer dia passado e cada mudança fica no
   histórico (equipe_jornada_historico). A IA lê por conserva.jornadas (quem abriu, a hora, o local, padrão ×

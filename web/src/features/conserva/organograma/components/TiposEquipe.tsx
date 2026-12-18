@@ -311,7 +311,8 @@ export function TipoEquipeDialog({
   rec.forEach((r, i) => {
     if (!r.descricao.trim()) erros[`rd_${i}`] = 'Informe o recurso.'
     const q = parseNumero(r.quantidade)
-    if (q == null || q <= 0) erros[`rq_${i}`] = 'Maior que zero.'
+    if (q == null) erros[`rq_${i}`] = 'Informe a quantidade (zero vale).'
+    else if (q < 0) erros[`rq_${i}`] = 'Não pode ser negativa.'
   })
   const e = (k: string): string | undefined => (tentou ? erros[k] : undefined)
 
@@ -389,12 +390,12 @@ export function TipoEquipeDialog({
 
           <fieldset className="rounded border border-border">
             <legend className="px-2 text-sm font-medium text-text">Recursos da equipe</legend>
-            {rec.length === 0 ? (
-              <p className="px-3 pb-2 text-sm text-text-muted">
-                A estrutura padrão da equipe: quantas pessoas de cada função, os equipamentos e os
-                materiais.
-              </p>
-            ) : (
+            <p className="px-3 pb-2 text-xs text-text-muted">
+              {rec.length === 0
+                ? 'A estrutura padrão da equipe: quantas pessoas de cada função, os equipamentos e os materiais.'
+                : 'Quantidade zero é o item que a equipe usa só às vezes (a retroescavadeira no lugar da minicarregadeira, por exemplo): aparece na abertura de jornada para lançar no dia e não entra no diário enquanto ficar em zero.'}
+            </p>
+            {rec.length === 0 ? null : (
               <ul className="divide-y divide-border">
                 {rec.map((r, i) => (
                   <li

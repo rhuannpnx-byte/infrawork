@@ -67,8 +67,7 @@ export function resumoDoEfetivo(efetivo: LinhaEfetivo[]): string {
     .join(' · ')
 }
 
-const linhaDoTexto = (l: LinhaEfetivo): string =>
-  `${l.descricao}: ${l.quantidade}${l.padrao != null && l.padrao !== l.quantidade ? ` (padrão ${l.padrao})` : ''}`
+const linhaDoTexto = (l: LinhaEfetivo): string => `${l.descricao}: ${l.quantidade}`
 
 /**
  * O texto que vai junto da selfie no WhatsApp:
@@ -77,8 +76,9 @@ const linhaDoTexto = (l: LinhaEfetivo): string =>
  *   Local: BR-452 km 196,4
  *   Efetivo: 8 pessoas
  *   • Encarregado: 1
- *   • Roçador: 6 (padrão 8)
+ *   • Roçador: 6
  *   Equipamentos: Trator roçadeira: 1
+ * Curto de propósito (celular antigo perde a legenda longa): sem o padrão e sem as linhas em zero.
  */
 export function textoDaJornada(j: {
   data: string
@@ -88,8 +88,8 @@ export function textoDaJornada(j: {
   local: string | null
   efetivo: LinhaEfetivo[]
 }): string {
-  const pessoas = j.efetivo.filter((l) => l.categoria === 'mao_de_obra')
-  const equipamentos = j.efetivo.filter((l) => l.categoria === 'equipamento')
+  const pessoas = j.efetivo.filter((l) => l.categoria === 'mao_de_obra' && l.quantidade > 0)
+  const equipamentos = j.efetivo.filter((l) => l.categoria === 'equipamento' && l.quantidade > 0)
   const t = totais(j.efetivo)
   return [
     `Abertura de jornada · ${formatBR(j.data)} ${j.hora}`,

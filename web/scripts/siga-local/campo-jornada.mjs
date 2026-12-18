@@ -232,8 +232,16 @@ try {
     permissions: ['geolocation', 'camera'],
     geolocation: POSICAO
   })
-  // o compartilhamento do aparelho (Web Share) como num celular: guarda o que o app mandou
+  // o compartilhamento do aparelho (Web Share) como num celular: guarda o que o app mandou e o que copiou antes
   await ctx.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (t) => {
+          window.__copiado = { texto: t, antesDoCompartilhar: !window.__compartilhado }
+        }
+      }
+    })
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: (d) => !!d })
     Object.defineProperty(navigator, 'share', {
       configurable: true,
@@ -358,15 +366,25 @@ try {
   await page.getByRole('button', { name: /^Compartilhar/ }).click()
   await esperar(() => page.evaluate(() => !!window.__compartilhado), 10000)
   const comp = await page.evaluate(() => window.__compartilhado)
+  const copia = await page.evaluate(() => window.__copiado)
   check(
-    'compartilhar: a selfie (1 imagem) com o texto da abertura, a equipe e a falta sobre o padrão',
+    'compartilhar: a selfie (1 imagem) com o texto da abertura, a equipe e a quantidade do dia, sem o padrão',
     comp?.arquivos?.length === 1 &&
       /image\/jpeg/.test(comp.arquivos[0].tipo) &&
       /Abertura de jornada/.test(comp.texto) &&
       comp.texto.includes(fx.equipe.nome) &&
-      comp.texto.includes(`${pessoa.descricao}: ${menos} (padrão ${Number(pessoa.quantidade)})`),
+      comp.texto.includes(`${pessoa.descricao}: ${menos}`) &&
+      !comp.texto.includes('padrão'),
     curto(comp?.texto, 400)
   )
+  check(
+    'compartilhar: o texto foi copiado antes de abrir o compartilhar, e a tela avisa que dá para colar',
+    copia?.texto === comp?.texto &&
+      copia?.antesDoCompartilhar === true &&
+      (await page.getByTestId('texto-copiado').count()) === 1,
+    curto(copia, 200)
+  )
+  await temas(page, '04b_texto_copiado')
   await page.getByRole('button', { name: 'Voltar ao início' }).click()
   await page.waitForURL(`${BASE}/`)
   await esperar(async () => /Jornada aberta às \d{2}:\d{2}/.test(await texto(cartao)), 15000)

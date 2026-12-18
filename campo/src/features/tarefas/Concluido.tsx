@@ -3,6 +3,7 @@ import { CheckCircle2, Loader2, Share2 } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import { useFolha } from '@/features/common/useFolha'
 import { comoCompartilhar } from '@/features/demandas/regras'
+import { AVISO_TEXTO_COPIADO, compartilharNoAparelho } from '@/features/common/compartilhar'
 import { TEXTO_DO_ENVIO, type EnvioDaTarefa } from './regras'
 
 /**
@@ -42,6 +43,7 @@ export function Concluido({
   const tituloId = useId()
   const [arquivos, setArquivos] = useState<File[] | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
+  const [copiado, setCopiado] = useState(false)
 
   useEffect(() => {
     let vivo = true
@@ -64,8 +66,8 @@ export function Concluido({
     setAviso(null)
     if (modo === 'nenhum') return onSemCompartilhar()
     try {
-      if (modo === 'arquivos') await navigator.share({ files: arquivos ?? [], text: texto })
-      else await navigator.share({ text: texto })
+      const r = await compartilharNoAparelho(navigator, modo, arquivos ?? [], texto)
+      setCopiado(r.copiado)
     } catch (e) {
       if (e instanceof Error && e.name === 'AbortError') return
       setAviso('O aparelho não conseguiu compartilhar.')
@@ -100,6 +102,11 @@ export function Concluido({
         {aviso && (
           <p role="alert" className="text-sm text-bad">
             {aviso}
+          </p>
+        )}
+        {copiado && !aviso && (
+          <p role="status" className="max-w-sm text-sm text-on-surface-dim" data-testid="texto-copiado">
+            {AVISO_TEXTO_COPIADO}
           </p>
         )}
       </div>

@@ -8840,7 +8840,7 @@ const med = { obra: obraMed.id }
         _obra_id: OM,
         _tipo: {
           nome: 'Tipo ruim',
-          recursos: [{ categoria: 'material', descricao: 'Herbicida', quantidade: 0 }]
+          recursos: [{ categoria: 'material', descricao: 'Herbicida', quantidade: -1 }]
         }
       }),
       semNome: await sb.rpc('conserva_tipo_salvar', { _obra_id: OM, _tipo: { nome: ' ' } })
@@ -11548,6 +11548,37 @@ const med = { obra: obraMed.id }
             await sb.storage.from('acompanhamento-fotos').remove(keys)
             await sb.from('acompanhamento_foto').delete().in('storage_key', keys)
             await sb.from('acompanhamento_foto').delete().in('app_uuid', appUuids)
+          }
+        },
+        check
+      })
+    }
+    // 0126: item de padrão zero no tipo de equipe (a retroescavadeira da multifuncional que vem com a minicarregadeira)
+    {
+      const { provarItemZero } = await import('./conserva/jornada-banco.mjs')
+      await provarItemZero({
+        c: { apt: u.apt.c, admA: u.admA.c },
+        ids: { obra: OM, apt: apt.id, rm },
+        admin: {
+          capacidade: async (valor) => {
+            await q('empresa_capacidade', (t) =>
+              t.upsert({ empresa_id: empresa.id, chave: 'jornada_equipes', valor }).select()
+            )
+          },
+          equipeDaConta: async (equipe, user) => {
+            await q('equipe', (t) => t.update({ user_id: user }).eq('id', equipe).select('id'))
+          },
+          jornadaDoDia: async (equipe, data) => {
+            const r = await sb
+              .from('equipe_jornada')
+              .select('id')
+              .eq('equipe_id', equipe)
+              .eq('data', data)
+              .maybeSingle()
+            return r.data?.id ?? null
+          },
+          excluirJornada: async (id) => {
+            await sb.from('equipe_jornada').delete().eq('id', id)
           }
         },
         check

@@ -142,6 +142,43 @@ describe('jornada das equipes: leitura e situação', () => {
     ])
   })
 
+  it('o item de padrão zero só aparece quando a equipe usou', () => {
+    const e = equipes()[1]!
+    const retro = {
+      categoria: 'equipamento' as const,
+      descricao: 'Retroescavadeira',
+      quantidade: 0,
+      vinculo: null
+    }
+    e.padrao = [...e.padrao, retro]
+    e.jornada!.efetivo = [
+      { categoria: 'mao_de_obra', descricao: 'Capinador', quantidade: 5, padrao: 5, vinculo: null },
+      {
+        categoria: 'equipamento',
+        descricao: 'Retroescavadeira',
+        quantidade: 0,
+        padrao: 0,
+        vinculo: null
+      }
+    ]
+    expect(comparar(e).map((c) => c.descricao)).toEqual(['Capinador'])
+    expect(situacao(e)).toBe('completa')
+    e.jornada!.efetivo[1]!.quantidade = 1
+    expect(comparar(e).map((c) => [c.descricao, c.padrao, c.lancado])).toEqual([
+      ['Capinador', 5, 5],
+      ['Retroescavadeira', 0, 1]
+    ])
+    expect(situacao(e)).toBe('completa')
+    // sem jornada: o padrão de hoje sem o item em zero
+    e.jornada = null
+    expect(comparar(e).map((c) => c.descricao)).toEqual(['Capinador'])
+    // o formulário do escritório traz o item em zero, para lançar a quantidade do dia
+    expect(formParaEditar(e, '08:00').efetivo.map((l) => [l.descricao, l.quantidade])).toEqual([
+      ['Capinador', '5'],
+      ['Retroescavadeira', '0']
+    ])
+  })
+
   it('resume o efetivo no cartão', () => {
     const [e1, e2, e3, e4] = equipes()
     expect(resumoDoEfetivo(e1!)).toBe('7 de 9 pessoas · 1 equipamento')

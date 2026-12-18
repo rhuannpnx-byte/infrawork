@@ -804,3 +804,118 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   console.log(falhas ? `\n${falhas} falha(s)` : '\ntudo certo')
   process.exit(falhas ? 1 : 0)
 }
+
+/**
+ * Item de padrão zero no tipo de equipe (migração 0126): a multifuncional que vem com a minicarregadeira ou com a
+ * retroescavadeira cadastra a retro e o operador dela com zero. O tipo aceita zero (negativo não); o app recebe o item
+ * em zero para lançar no dia; o diário de quem não abriu deixa o item em zero de fora, e o de quem abriu traz o que a
+ * equipe lançou (a retro no lugar da minicarregadeira).
+ *
+ * @param {object} ctx
+ * @param {Record<'apt'|'admA', import('@supabase/supabase-js').SupabaseClient>} ctx.c
+ * @param {{ obra: string, apt: string, rm: { id: string, frente_id: string } }} ctx.ids
+ * @param {{ capacidade: (ligada: boolean) => Promise<void>, equipeDaConta: (equipe: string, user: string|null) => Promise<void>,
+ *   jornadaDoDia: (equipe: string, data: string) => Promise<string|null>, excluirJornada: (id: string) => Promise<void> }} ctx.admin
+ * @param {(nome: string, cond: boolean, info?: string) => void} ctx.check
+ */
+export async function provarItemZero({ c, ids, admin, check }) {
+  const { apt, admA } = c
+  const { obra: OM, rm } = ids
+  const hojeSP = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10)
+  const diaPassado = new Date(Date.parse(`${hojeSP}T12:00:00Z`) - 10 * 86_400_000)
+    .toISOString()
+    .slice(0, 10)
+  const antes =
+    (
+      await admA
+        .from('obra_frente_recurso')
+        .select('categoria, descricao, quantidade, vinculo')
+        .eq('frente_id', rm.frente_id)
+        .order('ordem')
+    ).data ?? []
+  const jornadaAntes = await admin.jornadaDoDia(rm.id, hojeSP)
+  const comZero = [
+    { categoria: 'mao_de_obra', descricao: 'Operador de minicarregadeira', quantidade: 1 },
+    { categoria: 'mao_de_obra', descricao: 'Operador de retroescavadeira', quantidade: 0 },
+    { categoria: 'equipamento', descricao: 'Minicarregadeira', quantidade: 1 },
+    { categoria: 'equipamento', descricao: 'Retroescavadeira', quantidade: 0 }
+  ]
+  const doDiario = (r) =>
+    (r.data?.equipes_da_obra ?? []).find((e) => e.equipe_id === rm.id)?.recursos ?? null
+  const resumo = (l) => (l ?? []).map((x) => `${x.descricao}=${Number(x.quantidade)}`).join(', ')
+  let aberta = null
+  try {
+    const negativo = await admA.rpc('conserva_frente_recursos_salvar', {
+      _frente_id: rm.frente_id,
+      _recursos: [{ categoria: 'equipamento', descricao: 'Retroescavadeira', quantidade: -1 }]
+    })
+    const salvo = await admA.rpc('conserva_frente_recursos_salvar', {
+      _frente_id: rm.frente_id,
+      _recursos: comZero
+    })
+    await admin.capacidade(true)
+    await admin.equipeDaConta(rm.id, ids.apt)
+    const lido = await apt.rpc('campo_jornada', { _obra_id: OM })
+    const padrao = (lido.data?.equipes ?? []).find((e) => e.equipe_id === rm.id)?.padrao ?? []
+    const semJornada = doDiario(
+      await admA.rpc('diario_montar', { _obra_id: OM, _data: diaPassado })
+    )
+    const envio = await apt.rpc('campo_sync_jornada', {
+      _jornadas: [
+        {
+          id: crypto.randomUUID(),
+          obra_id: OM,
+          equipe_id: rm.id,
+          data: hojeSP,
+          aberta_em: new Date().toISOString(),
+          efetivo: [
+            {
+              categoria: 'mao_de_obra',
+              descricao: 'Operador de minicarregadeira',
+              quantidade: 0,
+              padrao: 1
+            },
+            {
+              categoria: 'mao_de_obra',
+              descricao: 'Operador de retroescavadeira',
+              quantidade: 1,
+              padrao: 0
+            },
+            { categoria: 'equipamento', descricao: 'Minicarregadeira', quantidade: 0, padrao: 1 },
+            { categoria: 'equipamento', descricao: 'Retroescavadeira', quantidade: 1, padrao: 0 }
+          ],
+          foto_app_uuid: crypto.randomUUID()
+        }
+      ]
+    })
+    aberta = envio.data?.aceitos?.[0]?.id ?? null
+    const comJornada = doDiario(await admA.rpc('diario_montar', { _obra_id: OM, _data: hojeSP }))
+    check(
+      'item de padrão zero (0126): o tipo de equipe aceita zero e recusa negativo; o app recebe o item em zero para lançar; o diário de quem não abriu deixa o zero de fora e o de quem abriu traz a retroescavadeira lançada no lugar da minicarregadeira',
+      !!negativo.error &&
+        !salvo.error &&
+        padrao.length === 4 &&
+        padrao.filter((p) => Number(p.quantidade) === 0).length === 2 &&
+        resumo(semJornada) === 'Operador de minicarregadeira=1, Minicarregadeira=1' &&
+        !!aberta &&
+        resumo(comJornada) === 'Operador de retroescavadeira=1, Retroescavadeira=1',
+      JSON.stringify({
+        negativo: negativo.error?.message ?? 'passou',
+        salvo: salvo.error?.message ?? 'passou',
+        padrao: resumo(padrao),
+        semJornada: resumo(semJornada),
+        envio: envio.error?.message ?? envio.data?.rejeitados ?? aberta,
+        comJornada: resumo(comJornada)
+      })
+    )
+  } finally {
+    // o tipo de equipe volta primeiro (o resto da obra de teste depende dele)
+    await admA.rpc('conserva_frente_recursos_salvar', {
+      _frente_id: rm.frente_id,
+      _recursos: antes
+    })
+    if (aberta && !jornadaAntes) await admin.excluirJornada(aberta)
+    await admin.equipeDaConta(rm.id, null)
+    await admin.capacidade(false)
+  }
+}

@@ -76,8 +76,12 @@ describe('efetivo da jornada', () => {
 })
 
 describe('texto do compartilhar', () => {
-  it('leva a data, a equipe, o local e o efetivo completo, com o padrão onde mudou', () => {
-    const e = efetivoInicial(padrao).map((l) => (l.descricao === 'Roçador' ? { ...l, quantidade: 6 } : l))
+  it('leva a data, a equipe, o local e o efetivo do dia, sem o padrão e sem as linhas em zero', () => {
+    const e = [
+      ...efetivoInicial(padrao).map((l) => (l.descricao === 'Roçador' ? { ...l, quantidade: 6 } : l)),
+      { categoria: 'mao_de_obra' as const, descricao: 'Operador de retroescavadeira', quantidade: 0, padrao: 0, vinculo: 'propria' as const },
+      { categoria: 'equipamento' as const, descricao: 'Retroescavadeira', quantidade: 0, padrao: 0, vinculo: 'propria' as const },
+    ]
     expect(
       textoDaJornada({
         data: '2026-12-15',
@@ -94,7 +98,7 @@ describe('texto do compartilhar', () => {
         'Local: BR-452 km 196,4',
         'Efetivo: 7 pessoas',
         '• Encarregado: 1',
-        '• Roçador: 6 (padrão 8)',
+        '• Roçador: 6',
         'Equipamentos: Trator roçadeira: 1',
       ].join('\n'),
     )
