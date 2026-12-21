@@ -512,6 +512,8 @@ try {
   await page.waitForTimeout(400)
   await temas(page, '08_compartilhar')
   await folha(page).getByRole('button', { name: /^Compartilhar com a foto/ }).click()
+  // o app copia o texto antes de abrir o compartilhamento do aparelho (0126): espera a chamada
+  await page.waitForFunction(() => !!window.__compartilhado, null, { timeout: 8000 }).catch(() => null)
   const compartilhado = await page.evaluate(() => window.__compartilhado ?? null)
   check(
     'compartilhar (Web Share): a foto da correção (JPEG) e o texto',

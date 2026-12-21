@@ -20,6 +20,7 @@ import type { DemandaItemDto, SituacaoAtendimento, TipoDemandaDto } from '@/type
 import type { SemanaProgramadaDto } from '@/types/programacao'
 import type { AtivoEstoqueDto, ConsumoDto } from '@/types/estoque'
 import type { EquipeJornadaDto, LinhaEfetivo } from '@/types/jornada'
+import type { ExecucaoDto, OrigemDaExecucao, Pausa } from '@/types/execucao'
 
 /**
  * Entidades do banco local (IndexedDB via Dexie).
@@ -119,6 +120,8 @@ export interface OutProducao {
   gps?: GpsLancamento | null
   /** o trecho programado em que a equipe lançou (tarefa da programação). Ausente nos demais lançamentos */
   programacaoItemId?: string | null
+  /** a tarefa em andamento sem demanda nem trecho em que a equipe lançou (migração 0128). Ausente nos demais */
+  execucaoId?: string | null
   capturedAt: string
   cadastradorNome: string
   /** exclusão pedida pelo operador (vai como `excluir` no próximo envio) */
@@ -217,6 +220,11 @@ export interface OutFoto {
    * `jornada/`; a jornada aponta a foto pelo app_uuid. Ausente nas demais
    */
   jornadaId?: string | null
+  /**
+   * foto de uma tarefa em andamento sem demanda nem trecho (a produção sem tarefa iniciada, migração 0128): o id da
+   * execução. A foto fica no aparelho, para compartilhar, enquanto a tarefa está aberta. Ausente nas demais
+   */
+  execucaoId?: string | null
   /** o local da foto (obra_trecho) e a posição no eixo, em metros internos; ausentes nas fotos de antes */
   trechoId?: string | null
   posicaoM?: number | null
@@ -402,6 +410,60 @@ export interface OutJornada {
   lastSyncAttempt?: number | null
   failureReason?: string | null
   retryCount?: number
+}
+
+// ─── Tarefa em andamento (obra que registra o tempo de execução, migração 0128) ───────────────────────────────
+
+/** O que `campo_execucoes` devolveu para a obra: se a conta inicia tarefas e as que estão abertas no servidor. */
+export interface CatExecucao {
+  obraId: string
+  ligado: boolean
+  /** "18:00": a hora da pausa automática de quem esqueceu de pausar */
+  fimExpediente: string
+  abertas: ExecucaoDto[]
+  fetchedAt: number
+  /** o servidor ainda não tem a função (anterior à migração 0128): nada muda no app */
+  semSuporte?: boolean
+}
+
+/**
+ * Uma tarefa iniciada neste aparelho (ou aberta em outro e continuada aqui). É o estado da tarefa e a fila de envio ao
+ * mesmo tempo: cada mudança (pausar, retomar, finalizar) regrava o registro, que volta para a fila
+ * (`campo_sync_execucao`). A finalizada e enviada sai do aparelho depois de alguns dias.
+ */
+export interface OutExecucao {
+  id: string // uuid (o id da execução no servidor)
+  obraId: string
+  equipeId: string
+  equipeNome: string
+  equipamentoId: string | null
+  origem: OrigemDaExecucao
+  demandaItemId: string | null
+  programacaoItemId: string | null
+  servicoId: string | null
+  servicoNome: string | null
+  /** "TRO 2271 · item 1", "Trecho programado", o nome do serviço: o título da tarefa nas listas */
+  rotulo: string
+  trechoId: string | null
+  posicaoInicioM: number | null
+  /** "BR-452 km 196,4": o local em que a tarefa começou */
+  localTexto: string | null
+  lat: number | null
+  lng: number | null
+  iniciadaEm: string
+  pausas: Pausa[]
+  finalizadaEm: string | null
+  canceladaEm: string | null
+  /** a hora, no aparelho, da última mudança (o envio mais antigo não desfaz o mais novo) */
+  atualizadaEm: string
+  capturedAt: string
+  cadastradorNome: string
+  syncStatus: SyncStatus
+  lastSyncAttempt?: number | null
+  failureReason?: string | null
+  retryCount?: number
+  /** quantos lançamentos e fotos o último envio aceito levou (lançou ou fotografou depois → vai de novo) */
+  vinculosEnviados?: number
 }
 
 // ─── Posição do aparelho (obra que registra a posição dos aparelhos) ──────────────────────────────────────────

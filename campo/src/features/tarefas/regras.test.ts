@@ -307,6 +307,11 @@ describe('produção sem tarefa', () => {
     expect(lancamentosSemTarefa(fila, new Set(['da-demanda'])).map((p) => p.id)).toEqual(['solto', 'outro-solto'])
   })
 
+  it('o lançamento de uma tarefa em andamento iniciada pela equipe aparece na tela dela, não na produção sem tarefa', () => {
+    const fila = [{ id: 'solto' }, { id: 'da-tarefa', execucaoId: 'x1' }, { id: 'outro', execucaoId: null }]
+    expect(lancamentosSemTarefa(fila, new Set()).map((p) => p.id)).toEqual(['solto', 'outro'])
+  })
+
   it('contador: enviados hoje e aguardando; o recusado e o excluído ficam de fora', () => {
     const hoje = '2026-12-12T03:00:00.000Z'
     expect(

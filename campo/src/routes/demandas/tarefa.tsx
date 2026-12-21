@@ -10,6 +10,9 @@ import { PickerSheet } from '@/features/common/PickerSheet'
 import { CompartilharSheet } from '@/features/demandas/CompartilharSheet'
 import { arquivosDaCorrecao, registrarAtendimento } from '@/features/demandas/demandaRepo'
 import { Evidencias } from '@/features/demandas/Evidencias'
+import { CompartilharFotosSheet } from '@/features/execucao/CompartilharFotosSheet'
+import { FaixaExecucao } from '@/features/execucao/FaixaExecucao'
+import { useExecucaoDaTela } from '@/features/execucao/useExecucaoDaTela'
 import { PrazoSelo } from '@/features/demandas/PrazoSelo'
 import { RecusaDemanda } from '@/features/demandas/RecusaDemanda'
 import {
@@ -51,7 +54,7 @@ import { useProducaoDoItem } from '@/features/tarefas/useTarefa'
 import type { ContextoFoto } from '@/routes/fotos/capture'
 import { latLngDaPosicao } from '@/lib/eixoGps'
 import { paraProducao, producaoLancadaFora } from '@/lib/equipes'
-import { kmParaLer } from '@/lib/estaca'
+import { kmParaLer, linhaDoKm } from '@/lib/estaca'
 import { nomeDoLado, nomeNaFrente, servicosLancaveis } from '@/lib/frentes'
 import { linkDoMapa } from '@/lib/mapa'
 import { useOrigem, useVoltarParaOrigem, type Origem } from '@/lib/voltar'
@@ -66,6 +69,7 @@ type Folha =
   | { tipo: 'lancar'; servico: ServicoDto; inicial: OutProducao | null }
   | { tipo: 'foto'; foto: FotoDaTarefa }
   | { tipo: 'compartilhar' }
+  | { tipo: 'compartilharFotos' }
 
 /** O que a tela "Concluído" precisa, guardado ao concluir (o item sai da lista assim que o servidor recebe). */
 interface Concluida {
@@ -113,6 +117,32 @@ export function TarefaDaDemandaRoute() {
   const producao = useProducaoDoItem(x?.item)
   const fotos = useFotosDaCorrecaoDoItem(itemId)
   const doItem = registros.filter((r) => r.itemId === itemId)
+  // a tarefa em andamento (a obra que registra o tempo de execução): o que a tela já sabe para iniciar
+  const equipeDoItem = obra && x ? equipeDaTarefa(obra, catalogo, x.item.equipe_id, x.item.frente_id) : null
+  const localDoItem = x ? ((catalogo?.locais ?? []).find((l) => l.id === x.item.trecho_id) ?? null) : null
+  const exec = useExecucaoDaTela(
+    obraId,
+    x ? { origem: 'demanda', id: x.item.id, equipeId: x.item.equipe_id } : null,
+    obraId && x && equipeDoItem
+      ? {
+          obraId,
+          equipeId: equipeDoItem.quem.equipeId!,
+          equipeNome: equipeDoItem.quem.equipeNome ?? x.item.equipe_nome ?? '',
+          equipamentoId: equipeDoItem.equipamentos.length === 1 ? equipeDoItem.equipamentos[0]!.id : null,
+          origem: 'demanda',
+          demandaItemId: x.item.id,
+          servicoId: x.item.item_orcamentario_id ?? null,
+          servicoNome: x.item.servico_nome ?? null,
+          rotulo: rotuloDoItem(x.item),
+          trechoId: localDoItem?.tipo === 'eixo' ? localDoItem.id : null,
+          posicaoInicioM: x.item.posicao_inicio_m,
+          localTexto:
+            localDoItem?.tipo === 'eixo' && x.item.posicao_inicio_m != null
+              ? linhaDoKm(localDoItem, x.item.posicao_inicio_m)
+              : (x.item.km_texto ?? null),
+        }
+      : null,
+  )
 
   if (!authed) return <Navigate to="/login" replace />
   if (!obraId) return <Navigate to="/" replace />
@@ -221,7 +251,16 @@ export function TarefaDaDemandaRoute() {
         : null
   const origem: Origem = { origem: `/demandas/${i.id}` }
 
+  function iniciar() {
+    setErro(null)
+    void exec.iniciar().catch((e) =>
+      setErro(e instanceof Error ? e.message : 'Não foi possível gravar no aparelho. Tente de novo.'),
+    )
+  }
+
   function fotografar() {
+    // a primeira foto também marca o início da tarefa (quem esqueceu de tocar em Iniciar não perde o tempo)
+    void exec.iniciar().catch(() => null)
     navigate('/fotos/capture', {
       state: {
         foto: {
@@ -263,6 +302,8 @@ export function TarefaDaDemandaRoute() {
     setGravando(true)
     try {
       const reg = await registrarAtendimento(obraId, i, { situacao: 'atendido' })
+      // concluir encerra a contagem do tempo da tarefa
+      await exec.finalizar()
       setFolha(null)
       setConcluida({ item: i, atendidoEm: reg.atendidoEm ?? new Date().toISOString(), kmCalculado })
     } catch (e) {
@@ -290,6 +331,14 @@ export function TarefaDaDemandaRoute() {
               </div>
             )}
             {x.recusa && <RecusaDemanda registro={x.recusa} />}
+            {exec.ligado && !cancelado && (
+              <FaixaExecucao
+                execucao={exec.execucao}
+                fimExpediente={exec.fimExpediente}
+                onIniciar={iniciar}
+                motivoParaNaoIniciar={equipe ? null : 'A equipe desta tarefa não lança por este aparelho.'}
+              />
+            )}
           </>
         }
         resumo={
@@ -369,10 +418,14 @@ export function TarefaDaDemandaRoute() {
               doServidor={doServidor}
               onFoto={fotografar}
               onAbrir={(foto) => setFolha({ tipo: 'foto', foto })}
+              onCompartilhar={exec.ligado ? () => setFolha({ tipo: 'compartilharFotos' }) : null}
             />
           </>
         )}
       </TelaTarefa>
+      {folha?.tipo === 'compartilharFotos' && (
+        <CompartilharFotosSheet tarefa={{ origem: 'demanda', id: i.id }} onDismiss={() => setFolha(null)} />
+      )}
 
       {folha?.tipo === 'detalhes' && (
         <FolhaDaTarefa titulo={rotulo} onDismiss={() => setFolha(null)} testId="detalhes-da-tarefa">
@@ -424,7 +477,11 @@ export function TarefaDaDemandaRoute() {
           ladosPermitidos={i.lados?.length ? i.lados : null}
           ladosFeitos={feitos}
           rotuloSalvar="Salvar produção"
-          gravar={(quem, drafts) => lancarNaDemanda(quem, i.id, drafts)}
+          gravar={async (quem, drafts) => {
+            // o primeiro lançamento também marca o início da tarefa
+            await exec.iniciar({ equipamentoId: quem.equipamentoId ?? undefined }).catch(() => null)
+            return lancarNaDemanda(quem, i.id, drafts)
+          }}
           excluir={(id) => excluirLancamentoDaDemanda(i.id, id)}
           onSalvo={() => setFolha(null)}
           onFechar={() => setFolha(null)}

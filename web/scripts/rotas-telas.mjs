@@ -59,5 +59,6 @@ export const ROTAS = [
   '/acompanhamento/conserva/painel',
   '/acompanhamento/conserva/posicoes',
   '/acompanhamento/conserva/jornadas',
+  '/acompanhamento/conserva/tempos',
   '/lancar'
 ]

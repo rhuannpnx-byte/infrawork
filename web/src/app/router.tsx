@@ -242,6 +242,10 @@ const AcompanhamentoConservaJornadasPage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/conserva-jornadas'),
   'AcompanhamentoConservaJornadasPage'
 )
+const AcompanhamentoConservaTemposPage = lazyRouteComponent(
+  () => import('@/app/routes/acompanhamento/conserva-tempos'),
+  'AcompanhamentoConservaTemposPage'
+)
 const AcompanhamentoTransportePage = lazyRouteComponent(
   () => import('@/app/routes/acompanhamento/transporte'),
   'AcompanhamentoTransportePage'
@@ -705,6 +709,11 @@ function buildRouteTree() {
       getParentRoute: () => acompanhamentoLayout,
       path: 'conserva/jornadas',
       component: AcompanhamentoConservaJornadasPage
+    }),
+    createRoute({
+      getParentRoute: () => acompanhamentoLayout,
+      path: 'conserva/tempos',
+      component: AcompanhamentoConservaTemposPage
     }),
     createRoute({
       // o diagrama da rodovia entrou no dashboard da conserva: o endereço antigo abre nele

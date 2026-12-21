@@ -11636,6 +11636,37 @@ const med = { obra: obraMed.id }
         check
       })
     }
+    // 0128: a tarefa em andamento e o tempo de execução (scripts/conserva/execucao-banco.mjs). Só com a capacidade da
+    // empresa e na obra de conserva; a conta da equipe inicia, pausa, retoma e finaliza; o estado mais novo vale e os
+    // lançamentos só se somam; a tarefa esquecida aberta para de contar às 18:00; o escritório lê, ajusta e exclui
+    {
+      const { provarExecucao } = await import('./conserva/execucao-banco.mjs')
+      const { data: itensDaDemanda } = await sb
+        .from('demanda_item')
+        .select('id')
+        .eq('obra_id', OM)
+        .order('created_at')
+        .limit(1)
+      await provarExecucao({
+        c: { apt: u.apt.c, admA: u.admA.c, cli: u.cli.c, admB: u.admB.c },
+        anonimo: novoCliente,
+        ids: { obra: OM, apt: apt.id, rm, cq, demandaItem: itensDaDemanda?.[0]?.id ?? null },
+        admin: {
+          capacidade: async (valor) => {
+            await q('empresa_capacidade', (t) =>
+              t.upsert({ empresa_id: empresa.id, chave: 'execucao_tarefas', valor }).select()
+            )
+          },
+          equipeDaConta: async (equipe, user) => {
+            await q('equipe', (t) => t.update({ user_id: user }).eq('id', equipe).select('id'))
+          },
+          limpar: async (obra) => {
+            await sb.from('tarefa_execucao').delete().eq('obra_id', obra)
+          }
+        },
+        check
+      })
+    }
     // 0127: como a equipe do tipo abre a jornada — começando em zero ou só com a selfie (composição fixa)
     {
       const { provarModoDaJornada } = await import('./conserva/jornada-banco.mjs')

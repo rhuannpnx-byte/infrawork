@@ -19,6 +19,8 @@ export interface SaveFotoInput {
   programacaoItemId?: string | null
   /** a selfie da abertura de jornada (vai na pasta `jornada/`, com o papel `jornada`) */
   jornadaId?: string | null
+  /** a tarefa em andamento da foto (a produção sem tarefa iniciada) */
+  execucaoId?: string | null
   /** o local da foto e a posição no eixo (metros internos); a linha dele na marca d'água */
   trechoId?: string | null
   posicaoM?: number | null
@@ -62,6 +64,7 @@ export async function saveFoto(
       : {}),
     ...(input.programacaoItemId ? { programacaoItemId: input.programacaoItemId } : {}),
     ...(input.jornadaId ? { jornadaId: input.jornadaId } : {}),
+    ...(input.execucaoId ? { execucaoId: input.execucaoId } : {}),
     trechoId: input.trechoId ?? null,
     posicaoM: input.trechoId ? (input.posicaoM ?? null) : null,
     localRotulo: input.localRotulo ?? null,

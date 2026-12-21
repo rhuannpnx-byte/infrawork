@@ -1,4 +1,4 @@
-import { Camera, Check, Clock } from 'lucide-react'
+import { Camera, Check, Clock, Share2 } from 'lucide-react'
 import { Button } from '@/core/ui/Button'
 import type { SyncStatus } from '@/core/db/entities'
 import { contar } from '@/lib/texto'
@@ -25,6 +25,7 @@ export function PassoFotos({
   doServidor,
   onFoto,
   onAbrir,
+  onCompartilhar,
 }: {
   numero: number
   atual: boolean
@@ -34,6 +35,8 @@ export function PassoFotos({
   doServidor: number
   onFoto: () => void
   onAbrir: (foto: FotoDaTarefa) => void
+  /** a tarefa em andamento manda as fotos (só as imagens) pelo compartilhamento do aparelho */
+  onCompartilhar?: (() => void) | null
 }) {
   const total = fotos.length + doServidor
   const naTela = fotos.slice(-MINIATURAS)
@@ -84,6 +87,18 @@ export function PassoFotos({
           <span className="tabular flex-shrink-0 text-sm font-semibold text-on-surface-dim" data-testid="fotos-a-mais">
             +{aMais}
           </span>
+        )}
+        {onCompartilhar && fotos.some((f) => !!f.url) && (
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-12 w-12"
+            onClick={onCompartilhar}
+            aria-label="Compartilhar as fotos"
+            data-testid="compartilhar-fotos-da-tarefa"
+          >
+            <Share2 className="h-5 w-5" aria-hidden />
+          </Button>
         )}
         <Button
           variant={atual ? 'primary' : 'outline'}

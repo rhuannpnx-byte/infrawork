@@ -1989,6 +1989,7 @@ try {
     let sbGod = null
     let ligouCapacidade = false
     let ligouJornada = false
+    let ligouExecucao = false
     try {
       const capAntes = await chamar('consultar', {
         tabela: 'empresa_capacidade',
@@ -2274,6 +2275,72 @@ try {
               pedido: pedidoJ.precisa_confirmar,
               depois: depoisJ?.jornada ?? null
             }).slice(0, 260)
+          )
+        }
+
+        // tempo de execução (0128): só com a capacidade execucao_tarefas; a equipe cronometra no app, a IA lê e ajusta
+        const execucaoAntes = await chamar('consultar', {
+          tabela: 'empresa_capacidade',
+          filtros: [
+            { coluna: 'empresa_id', op: 'eq', valor: EMP },
+            { coluna: 'chave', op: 'eq', valor: 'execucao_tarefas' }
+          ]
+        })
+        const jaTemExecucao = execucaoAntes.linhas.some((l) => l.valor === true)
+        if (!jaTemExecucao) {
+          const semExecucao = await tentar('conserva', { acao: 'tempos', obra_id: OC })
+          check(
+            'conserva: tempos sem a capacidade da empresa é recusada com o motivo',
+            semExecucao.erro && /tempo de execução/.test(semExecucao.texto),
+            semExecucao.texto.slice(0, 90)
+          )
+          if (sbGod) {
+            const { error } = await sbGod
+              .from('empresa_capacidade')
+              .upsert({ empresa_id: EMP, chave: 'execucao_tarefas', valor: true })
+            ligouExecucao = !error
+          }
+        }
+        if (jaTemExecucao || ligouExecucao) {
+          const tempos = await chamar('conserva', { acao: 'tempos', obra_id: OC })
+          const longo = await tentar('conserva', {
+            acao: 'tempos',
+            obra_id: OC,
+            de: '2026-01-01',
+            ate: '2026-06-30'
+          })
+          const semCampos = await tentar('conserva', {
+            acao: 'tempo_ajustar',
+            obra_id: OC,
+            id: '00000000-0000-4000-8000-000000000000'
+          })
+          const semTarefa = await tentar('conserva', {
+            acao: 'tempo_excluir',
+            obra_id: OC,
+            id: '00000000-0000-4000-8000-000000000000'
+          })
+          check(
+            'conserva: tempos traz o período (padrão 7 dias), o resumo e as tarefas (nenhuma: só a equipe inicia, pelo app); período maior que 93 dias, ajuste sem horário e tarefa que não existe são recusados',
+            /^\d{4}-\d{2}-\d{2}$/.test(tempos.de) &&
+              /^\d{4}-\d{2}-\d{2}$/.test(tempos.ate) &&
+              tempos.fim_expediente === '18:00' &&
+              tempos.pode_ajustar === true &&
+              Array.isArray(tempos.tarefas) &&
+              tempos.tarefas.length === 0 &&
+              tempos.por_equipe_e_servico.length === 0 &&
+              longo.erro &&
+              /93 dias/.test(longo.texto) &&
+              semCampos.erro &&
+              semTarefa.erro &&
+              /não encontrada/.test(semTarefa.texto),
+            JSON.stringify({
+              de: tempos.de,
+              ate: tempos.ate,
+              resumo: tempos.resumo,
+              longo: longo.texto.slice(0, 60),
+              semCampos: semCampos.texto.slice(0, 60),
+              semTarefa: semTarefa.texto.slice(0, 60)
+            }).slice(0, 320)
           )
         }
 
@@ -2954,6 +3021,12 @@ try {
           .delete()
           .eq('empresa_id', EMP)
           .eq('chave', 'jornada_equipes')
+      if (ligouExecucao)
+        await sbGod
+          .from('empresa_capacidade')
+          .delete()
+          .eq('empresa_id', EMP)
+          .eq('chave', 'execucao_tarefas')
       if (ligouCapacidade)
         await sbGod
           .from('empresa_capacidade')

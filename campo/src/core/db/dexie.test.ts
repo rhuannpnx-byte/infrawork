@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** O banco como cada versão anterior do app deixou no aparelho. */
-function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13): Dexie {
+function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14): Dexie {
   const antigo = new Dexie('infrawork_campo')
   antigo.version(1).stores({
     cat_obra: '&id, codigo',
@@ -54,6 +54,12 @@ function bancoAntigo(ate: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13): De
       out_programacao: '&id, syncStatus, obraId, itemId, capturedAt',
     })
   if (ate >= 13) antigo.version(13).stores({ out_posicao: '&id, [userId+em], em' })
+  if (ate >= 14)
+    antigo.version(14).stores({
+      out_foto: '&id, syncStatus, obraId, capturedAt, producaoId, demandaItemId, programacaoItemId, jornadaId',
+      cat_jornada: '&obraId',
+      out_jornada: '&id, syncStatus, obraId, [equipeId+data]',
+    })
   return antigo
 }
 
@@ -75,7 +81,9 @@ const TABELAS_DA_TAREFA = ['out_programacao']
 const TABELAS_DA_POSICAO = ['out_posicao']
 /** a abertura de jornada das equipes (v14) */
 const TABELAS_DA_JORNADA = ['cat_jornada', 'out_jornada']
-const VERSAO_ATUAL = 14
+/** a tarefa em andamento (v15) */
+const TABELAS_DA_EXECUCAO = ['cat_execucao', 'out_execucao']
+const VERSAO_ATUAL = 15
 
 describe('banco local: migrações', () => {
   it('quem tinha a versão 2 mantém as filas e ganha as tabelas do Carreteiro, da Parte Diária e dos pacotes', async () => {
@@ -127,7 +135,7 @@ describe('banco local: migrações', () => {
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
         ...TABELAS_DO_ESTOQUE,
-        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA,
+        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO,
       ].sort(),
     )
     expect(await db.out_carreteiro_siga.count()).toBe(0)
@@ -231,7 +239,7 @@ describe('banco local: migrações', () => {
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
         ...TABELAS_DO_ESTOQUE,
-        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA,
+        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO,
       ].sort(),
     )
     // nascem vazias e aceitam gravação pela chave composta (obra, módulo, parte)
@@ -314,7 +322,7 @@ describe('banco local: migrações', () => {
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
         ...TABELAS_DO_ESTOQUE,
-        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA,
+        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO,
       ].sort(),
     )
     // a fila de produção inteira, com a situação de cada lançamento, e consultável pelos índices do envio
@@ -372,7 +380,7 @@ describe('banco local: migrações', () => {
         ...TABELAS_DAS_DEMANDAS,
         ...TABELAS_DA_PROGRAMACAO,
         ...TABELAS_DO_ESTOQUE,
-        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA,
+        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO,
       ].sort(),
     )
     // as filas inteiras, consultáveis pelos índices do envio
@@ -444,7 +452,7 @@ describe('banco local: migrações', () => {
         ...tabelasAntigas,
         ...TABELAS_DA_PROGRAMACAO,
         ...TABELAS_DO_ESTOQUE,
-        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA,
+        ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO,
       ].sort(),
     )
     // a fila de produção inteira, com a situação de cada lançamento, e consultável pelos índices do envio e da semana
@@ -493,7 +501,7 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, ...TABELAS_DO_ESTOQUE, ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA].sort(),
+      [...tabelasAntigas, ...TABELAS_DO_ESTOQUE, ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO].sort(),
     )
     expect(await db.out_producao.where('syncStatus').equals('PENDING').count()).toBe(1)
     expect(await db.out_foto.where('producaoId').equals('p1').count()).toBe(1)
@@ -520,7 +528,7 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas.filter((n) => n !== 'cat_painel_series'), ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA].sort(),
+      [...tabelasAntigas.filter((n) => n !== 'cat_painel_series'), ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO].sort(),
     )
     expect(db.backendDB().objectStoreNames.contains('cat_painel_series')).toBe(false)
     expect(await db.out_producao.where('syncStatus').equals('PENDING').count()).toBe(1)
@@ -580,7 +588,7 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA].sort(),
+      [...tabelasAntigas, ...TABELAS_DA_TAREFA, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO].sort(),
     )
     // as filas inteiras, pelos índices de antes
     expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
@@ -656,7 +664,7 @@ describe('banco local: migrações', () => {
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
     expect(db.tables.map((t) => t.name).sort()).toEqual(
-      [...tabelasAntigas, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA].sort(),
+      [...tabelasAntigas, ...TABELAS_DA_POSICAO, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO].sort(),
     )
     // as filas inteiras, pelos índices de antes
     expect(
@@ -717,7 +725,7 @@ describe('banco local: migrações', () => {
     const { db } = await import('./dexie')
     await db.open()
     expect(db.verno).toBe(VERSAO_ATUAL)
-    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, ...TABELAS_DA_JORNADA].sort())
+    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, ...TABELAS_DA_JORNADA, ...TABELAS_DA_EXECUCAO].sort())
     expect((await db.out_foto.get('f-pendente'))?.fileData?.byteLength).toBe(3)
     expect(await db.out_posicao.count()).toBe(1)
     expect(await db.out_programacao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
@@ -747,5 +755,80 @@ describe('banco local: migrações', () => {
     expect(await db.out_jornada.where('obraId').equals('o1').count()).toBe(1)
     expect(await db.out_jornada.where('[equipeId+data]').equals(['e1', '2026-12-15']).count()).toBe(1)
     expect(await db.cat_jornada.count()).toBe(0)
+  })
+
+  it('quem tinha a versão 14 sobe para a atual sem perder nenhuma fila e ganha a tarefa em andamento', async () => {
+    const antigo = bancoAntigo(14)
+    await antigo.open()
+    expect(antigo.verno).toBe(14)
+    await antigo.table('out_producao').put({
+      id: 'p-pendente',
+      syncStatus: 'PENDING',
+      obraId: 'o1',
+      capturedAt: 'x',
+      dt: '2026-12-18',
+    })
+    await antigo.table('out_foto').put({
+      id: 'f-pendente',
+      syncStatus: 'PENDING',
+      obraId: 'o1',
+      capturedAt: 'x',
+      producaoId: null,
+      jornadaId: 'j1',
+      fileData: new Uint8Array([1, 2, 3]).buffer,
+    })
+    await antigo.table('out_jornada').put({
+      id: 'j1',
+      syncStatus: 'PENDING',
+      obraId: 'o1',
+      equipeId: 'e1',
+      data: '2026-12-18',
+    })
+    const tabelasAntigas = antigo.tables.map((t) => t.name)
+    antigo.close()
+
+    const { db } = await import('./dexie')
+    await db.open()
+    expect(db.verno).toBe(VERSAO_ATUAL)
+    expect(db.tables.map((t) => t.name).sort()).toEqual([...tabelasAntigas, ...TABELAS_DA_EXECUCAO].sort())
+    expect(await db.out_producao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
+    expect((await db.out_foto.get('f-pendente'))?.fileData?.byteLength).toBe(3)
+    expect(await db.out_foto.where('jornadaId').equals('j1').count()).toBe(1)
+    expect(await db.out_jornada.count()).toBe(1)
+    // o lançamento e a foto da tarefa iniciada pela equipe são achados por ela
+    await db.out_producao.update('p-pendente', { execucaoId: 'x1' })
+    await db.out_foto.update('f-pendente', { execucaoId: 'x1' })
+    expect(await db.out_producao.where('execucaoId').equals('x1').count()).toBe(1)
+    expect(await db.out_foto.where('execucaoId').equals('x1').count()).toBe(1)
+    await db.out_execucao.put({
+      id: 'x1',
+      obraId: 'o1',
+      equipeId: 'e1',
+      equipeNome: 'Roçada mecanizada TP 01',
+      equipamentoId: null,
+      origem: 'demanda',
+      demandaItemId: 'd1',
+      programacaoItemId: null,
+      servicoId: null,
+      servicoNome: null,
+      rotulo: 'TRO 1 · item 1',
+      trechoId: null,
+      posicaoInicioM: null,
+      localTexto: null,
+      lat: null,
+      lng: null,
+      iniciadaEm: 'x',
+      pausas: [],
+      finalizadaEm: null,
+      canceladaEm: null,
+      atualizadaEm: 'x',
+      capturedAt: 'x',
+      cadastradorNome: 'Equipe',
+      syncStatus: 'PENDING',
+    })
+    expect(await db.out_execucao.where('syncStatus').anyOf('PENDING', 'FAILED').count()).toBe(1)
+    expect(await db.out_execucao.where('obraId').equals('o1').count()).toBe(1)
+    expect(await db.out_execucao.where('demandaItemId').equals('d1').count()).toBe(1)
+    expect(await db.cat_execucao.count()).toBe(0)
   })
 })

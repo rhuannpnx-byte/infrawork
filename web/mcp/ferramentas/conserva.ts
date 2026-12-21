@@ -23,6 +23,17 @@ import {
   situacao as situacaoDaEquipe
 } from '@/features/conserva/jornada/calculo'
 import {
+  duracao,
+  efetivoS,
+  lerExecucoes,
+  paradoS,
+  porEquipeEServico,
+  produtividade,
+  resumoDoPeriodo,
+  situacao as situacaoDaExecucao
+} from '@/features/conserva/execucao/calculo'
+import { addDiasISO } from '@/lib/format/local-date'
+import {
   completarServicos,
   lerPlanilhaConserva,
   montarImportacao,
@@ -218,7 +229,14 @@ export const conserva = ferramenta({
     'efetivo: [{categoria mao_de_obra|equipamento, descricao, quantidade inteira, padrao?}] — mande o efetivo todo, ' +
     'que substitui o anterior —, local_texto opcional, remover_foto; a foto só pela tela) | jornada_excluir (id da ' +
     'jornada; pede confirmação). Vale para qualquer dia passado e fica no histórico (equipe_jornada_historico, por ' +
-    'consultar). O efetivo da jornada é o que o diário usa.',
+    'consultar). O efetivo da jornada é o que o diário usa. ' +
+    'Tempo de execução (empresa com a capacidade execucao_tarefas): a equipe inicia a tarefa no app (demanda, ' +
+    'trecho programado ou serviço sem tarefa), pausa, retoma e finaliza; tempos (de/ate, padrão os últimos 7 dias, ' +
+    'até 93: cada tarefa com a equipe, o serviço, a situação — andamento, pausada, finalizada —, o início e o fim, ' +
+    'o tempo efetivo e o parado em segundos e por extenso, as pausas, a produção lançada e a produtividade por ' +
+    'hora efetiva, com o resumo do período e por equipe e serviço) | tempo_ajustar (id da tarefa, iniciada_em, ' +
+    'finalizada_em — null reabre —, pausas: [{de, ate}] em ISO com fuso; quem gere o acompanhamento; depois do ' +
+    'ajuste o app não muda mais os horários) | tempo_excluir (id; pede confirmação; a produção e as fotos ficam).',
   entrada: {
     acao: z.enum([
       'contratos',
@@ -240,7 +258,10 @@ export const conserva = ferramenta({
       'mapa',
       'jornadas',
       'jornada_salvar',
-      'jornada_excluir'
+      'jornada_excluir',
+      'tempos',
+      'tempo_ajustar',
+      'tempo_excluir'
     ]),
     obra_id: OBRA,
     id: z
@@ -290,8 +311,12 @@ export const conserva = ferramenta({
       .nullable()
       .optional()
       .describe('equipamento: a equipe dele; jornada_salvar: a equipe da jornada'),
-    de: DATA.optional().describe('planilha_exportar: primeiro dia (sem ele, desde o começo)'),
-    ate: DATA.optional().describe('planilha_exportar: último dia'),
+    de: DATA.optional().describe(
+      'planilha_exportar: primeiro dia (sem ele, desde o começo); tempos: primeiro dia (padrão: 6 dias antes do último)'
+    ),
+    ate: DATA.optional().describe(
+      'planilha_exportar: último dia; tempos: último dia (padrão hoje)'
+    ),
     trecho_id: z
       .string()
       .uuid()
@@ -340,6 +365,28 @@ export const conserva = ferramenta({
       .optional()
       .describe('jornada_salvar: onde a equipe estava (vazio apaga; sem o campo, fica o que está)'),
     remover_foto: z.boolean().optional().describe('jornada_salvar: tira a selfie da jornada'),
+    iniciada_em: z
+      .string()
+      .datetime({ offset: true })
+      .optional()
+      .describe(
+        'tempo_ajustar: quando a tarefa começou (ISO com fuso, ex.: 2026-12-18T07:30:00-03:00)'
+      ),
+    finalizada_em: z
+      .string()
+      .datetime({ offset: true })
+      .nullable()
+      .optional()
+      .describe('tempo_ajustar: quando terminou (null = a tarefa volta a ficar em andamento)'),
+    pausas: z
+      .array(
+        z.object({
+          de: z.string().datetime({ offset: true }),
+          ate: z.string().datetime({ offset: true }).nullable()
+        })
+      )
+      .optional()
+      .describe('tempo_ajustar: todas as pausas da tarefa (substituem as anteriores)'),
     ...ARQUIVO,
     mapeamento: z
       .object({
@@ -389,7 +436,10 @@ export const conserva = ferramenta({
       'conserva_mapa',
       'jornadas_do_dia',
       'jornada_salvar',
-      'jornada_excluir'
+      'jornada_excluir',
+      'execucoes_do_periodo',
+      'execucao_ajustar',
+      'execucao_excluir'
     ]
   },
   async executar(a) {
@@ -859,6 +909,94 @@ export const conserva = ferramenta({
         })
         if (pedido) return pedido
         return rpc<unknown>('jornada_excluir', { _jornada_id: id() })
+      }
+
+      // ── tempo de execução das tarefas ──
+      case 'tempos': {
+        const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(
+          new Date()
+        )
+        const ate = a.ate ?? hoje
+        const de = a.de ?? addDiasISO(ate, -6)
+        const r = lerExecucoes(
+          await rpc<unknown>('execucoes_do_periodo', { _obra_id: a.obra_id, _de: de, _ate: ate })
+        )
+        const resumo = resumoDoPeriodo(r.execucoes)
+        return {
+          de,
+          ate,
+          fim_expediente: r.fim_expediente,
+          pode_ajustar: r.pode_ajustar,
+          resumo: {
+            ...resumo,
+            tempo_efetivo: duracao(resumo.efetivoS),
+            tempo_parado: duracao(resumo.paradoS)
+          },
+          por_equipe_e_servico: porEquipeEServico(r.execucoes).map((l) => ({
+            equipe: l.equipe,
+            tipo: l.tipo,
+            servico: l.servico,
+            unidade: l.unidade,
+            tarefas: l.tarefas,
+            tempo_efetivo_s: l.efetivoS,
+            tempo_efetivo: duracao(l.efetivoS),
+            tempo_parado_s: l.paradoS,
+            pausas: l.pausas,
+            quantidade: l.quantidade,
+            produtividade_por_hora: l.produtividade
+          })),
+          tarefas: r.execucoes.map((e) => ({
+            id: e.id,
+            dia: e.data,
+            equipe_id: e.equipe_id,
+            equipe: e.equipe_nome,
+            tipo: e.tipo_nome,
+            equipamento: e.equipamento_nome,
+            tarefa: e.tarefa,
+            servico: e.servico_nome,
+            unidade: e.servico_unidade,
+            local: e.local_texto,
+            situacao: situacaoDaExecucao(e),
+            iniciada_em: e.iniciada_em,
+            finalizada_em: e.finalizada_em,
+            tempo_efetivo_s: efetivoS(e),
+            tempo_efetivo: duracao(efetivoS(e)),
+            tempo_parado_s: paradoS(e),
+            pausas: e.pausas,
+            quantidade: e.quantidade,
+            lancamentos: e.lancamentos,
+            produtividade_por_hora: produtividade(e.quantidade, efetivoS(e)),
+            iniciada_por: e.iniciada_por_nome,
+            ajustada_em: e.ajustada_em,
+            ajustada_por: e.ajustada_por_nome
+          }))
+        }
+      }
+      case 'tempo_ajustar': {
+        if (a.iniciada_em === undefined && a.finalizada_em === undefined && a.pausas === undefined)
+          throw new Error('tempo_ajustar: informe iniciada_em, finalizada_em ou pausas')
+        return rpc<unknown>('execucao_ajustar', {
+          _id: id(),
+          _dados: {
+            ...(a.iniciada_em !== undefined ? { iniciada_em: a.iniciada_em } : {}),
+            ...(a.finalizada_em !== undefined ? { finalizada_em: a.finalizada_em ?? '' } : {}),
+            ...(a.pausas !== undefined ? { pausas: a.pausas } : {})
+          }
+        })
+      }
+      case 'tempo_excluir': {
+        const [t] = await ler<{ equipe_id: string; iniciada_em: string }>('tarefa_execucao', {
+          colunas: 'equipe_id, iniciada_em',
+          filtros: [eq('id', id()), ...daObra]
+        })
+        if (!t) throw new Error('Tarefa não encontrada nesta obra')
+        const pedido = pedirConfirmacao(a.confirmar, 'excluir o tempo de execução da tarefa', {
+          id: id(),
+          equipe_id: t.equipe_id,
+          iniciada_em: t.iniciada_em
+        })
+        if (pedido) return pedido
+        return rpc<unknown>('execucao_excluir', { _id: id() })
       }
     }
   }

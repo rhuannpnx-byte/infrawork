@@ -7,6 +7,7 @@ import { pushParteDiariaSigaOutbox } from './parteDiariaSigaSync'
 import { pushDemandaOutbox } from './demandaSync'
 import { pushTrechoConcluidoOutbox } from './trechoConcluidoSync'
 import { pushJornadaOutbox, sincronizarJornada, sincronizarJornadaDaObraAtual } from './jornadaSync'
+import { pushExecucaoOutbox, sincronizarExecucoes, sincronizarExecucoesDaObraAtual } from './execucaoSync'
 import { sincronizarDemandas, sincronizarDemandasDaObraAtual } from './demandaListaSync'
 import { sincronizarProgramacao, sincronizarProgramacaoDaObraAtual } from './programacaoSync'
 import { refreshAllCatalogs } from './catalogSync'
@@ -41,6 +42,8 @@ const DEMANDAS_MS = 3 * 60_000
 const PROGRAMACAO_MS = 3 * 60_000
 /** e a abertura de jornada (o encarregado vê as equipes que já abriram em outros aparelhos) */
 const JORNADA_MS = 3 * 60_000
+/** e as tarefas em andamento (a iniciada em outro aparelho aparece em "Em andamento") */
+const EXECUCOES_MS = 3 * 60_000
 const LAST_SYNC_KEY = 'campo.lastSyncAt'
 
 let lastRunAt = 0
@@ -129,12 +132,18 @@ export async function enviarFilas() {
       return null
     }),
   ])
-  return { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos, jornadas }
+  // o início, as pausas e a finalização das tarefas (sem aviso na tela: pausar não é um "envio" para quem usa)
+  const execucoes = await pushExecucaoOutbox().catch((e) => {
+    console.warn('[fgSync] tarefas em andamento falharam:', e)
+    return null
+  })
+  return { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos, jornadas, execucoes }
 }
 
 async function doSync(reason: string): Promise<void> {
   console.info('[fgSync] ciclo:', reason)
-  const { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos, jornadas } = await enviarFilas()
+  const { prod, fichas, fotos, carreteiro, parteDiaria, demandas, trechos, jornadas, execucoes } =
+    await enviarFilas()
   const nFichas = fichas.status === 'fulfilled' ? fichas.value.accepted : 0
   const nFotos = fotos.status === 'fulfilled' ? fotos.value.accepted : 0
   // Carreteiro do SIGA: a ficha de obra em simulação foi conferida, mas não gravada lá; o aviso diz qual é qual
@@ -169,7 +178,8 @@ async function doSync(reason: string): Promise<void> {
     (pd?.rejected ?? 0) +
     (demandas?.rejected ?? 0) +
     (trechos?.rejected ?? 0) +
-    (jornadas?.rejected ?? 0)
+    (jornadas?.rejected ?? 0) +
+    (execucoes?.rejected ?? 0)
   if (recusados > 0)
     dispatchToast(
       'bad',
@@ -197,6 +207,12 @@ async function doSync(reason: string): Promise<void> {
     void sincronizarJornada(obraId).catch((e) => console.warn('[fgSync] jornada da obra:', e))
   void sincronizarJornadaDaObraAtual(forcar ? 0 : JORNADA_MS).catch((e) =>
     console.warn('[fgSync] jornada falhou:', e),
+  )
+  // as tarefas em andamento: a das obras com envio aceito agora e a da obra atual a cada poucos minutos
+  for (const obraId of execucoes?.obras ?? [])
+    void sincronizarExecucoes(obraId).catch((e) => console.warn('[fgSync] tarefas da obra:', e))
+  void sincronizarExecucoesDaObraAtual(forcar ? 0 : EXECUCOES_MS).catch((e) =>
+    console.warn('[fgSync] tarefas em andamento falharam:', e),
   )
   // os catálogos dizem quais módulos do SIGA cada obra tem: os pacotes vêm depois deles (e só os que venceram)
   void refreshAllCatalogs({ seMaisAntigoQueMs: forcar ? 0 : 10 * 60_000 })

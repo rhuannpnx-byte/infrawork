@@ -96,7 +96,7 @@ export function motivoParaNaoRegravar(atual: Pick<OutProducao, 'syncStatus'> | u
 export async function gravarLancamentos(
   quem: QuemLanca,
   drafts: ApontamentoDraft[],
-  ligacao?: Pick<OutProducao, 'programacaoItemId'>,
+  ligacao?: Partial<Pick<OutProducao, 'programacaoItemId' | 'execucaoId'>>,
 ): Promise<string[]> {
   const user = sessionStore.current()
   if (!user) throw new Error('Sem sessão de usuário')
@@ -199,6 +199,17 @@ export async function procurarRepetido(quem: QuemLanca, drafts: ApontamentoDraft
  */
 export async function lancarSemTarefa(quem: QuemLanca, drafts: ApontamentoDraft[]): Promise<string[]> {
   const ids = await gravarLancamentos(quem, drafts)
+  void triggerForegroundSync('post-save-producao', { ignoreCooldown: true })
+  return ids
+}
+
+/** "Salvar produção" na tarefa em andamento iniciada sem demanda nem programação: o lançamento fica ligado a ela. */
+export async function lancarNaExecucao(
+  quem: QuemLanca,
+  execucaoId: string,
+  drafts: ApontamentoDraft[],
+): Promise<string[]> {
+  const ids = await gravarLancamentos(quem, drafts, { execucaoId })
   void triggerForegroundSync('post-save-producao', { ignoreCooldown: true })
   return ids
 }

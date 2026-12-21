@@ -108,6 +108,8 @@ export interface ContextoFoto {
    * 02"). A câmera abre na da frente, com o botão de virar; a foto vai com o papel `jornada`, na pasta `jornada/`
    */
   jornada?: { id: string; linha: string } | null
+  /** a tarefa em andamento da foto (a produção sem tarefa iniciada): a foto fica com ela até finalizar */
+  execucaoId?: string | null
   /**
    * A foto de uma tarefa: o serviço, a equipe e o local são os da tarefa, então a conferência não pergunta nada —
    * mostra a foto com a marca d'água e só "Refazer" ou "Usar foto".
@@ -698,6 +700,7 @@ function FormMode({
         demandaRotulo: contexto?.demanda ? linhaDemanda : null,
         programacaoItemId: contexto?.programacao?.itemId ?? null,
         jornadaId: contexto?.jornada?.id ?? null,
+        execucaoId: contexto?.execucaoId ?? null,
         servicoId,
         servicoNome,
         encarregadoId,

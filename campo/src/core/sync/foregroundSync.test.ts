@@ -41,6 +41,11 @@ vi.mock('./jornadaSync', () => ({
   sincronizarJornada: vi.fn(),
   sincronizarJornadaDaObraAtual: vi.fn(),
 }))
+vi.mock('./execucaoSync', () => ({
+  pushExecucaoOutbox: fila('tarefas em andamento', { accepted: 1, rejected: 0, obras: ['o1'] }),
+  sincronizarExecucoes: vi.fn(),
+  sincronizarExecucoesDaObraAtual: vi.fn(),
+}))
 vi.mock('./demandaListaSync', () => ({
   sincronizarDemandas: vi.fn(),
   sincronizarDemandasDaObraAtual: vi.fn(),
@@ -76,7 +81,10 @@ describe('ciclo de envio', () => {
     expect(e.indexOf('produção:fim')).toBeLessThan(e.indexOf('trechos:início'))
     // a jornada vai com as últimas: a selfie dela sobe antes, com as fotos
     expect(e.indexOf('fotos:fim')).toBeLessThan(e.indexOf('jornadas:início'))
-    expect(e.slice(-3).sort()).toEqual(['demandas:fim', 'jornadas:fim', 'trechos:fim'])
+    // o tempo das tarefas vai por último: o lançamento e a foto que ele cita já subiram
+    expect(e.slice(-5, -2).sort()).toEqual(['demandas:fim', 'jornadas:fim', 'trechos:fim'])
+    expect(e.slice(-2)).toEqual(['tarefas em andamento:início', 'tarefas em andamento:fim'])
+    expect(r.execucoes).toMatchObject({ accepted: 1, obras: ['o1'] })
     expect(r.demandas).toMatchObject({ accepted: 2, obras: ['o1'] })
     expect(r.trechos).toMatchObject({ accepted: 1, obras: ['o1'] })
     expect(r.jornadas).toMatchObject({ accepted: 1, obras: ['o1'] })

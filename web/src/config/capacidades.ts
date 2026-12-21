@@ -43,6 +43,12 @@ export const CAPACIDADES = {
     descricao:
       'Nas obras de conserva, o app de campo pede a cada equipe, todo dia, a abertura da jornada: o efetivo do dia (o padrão do tipo de equipe, com a quantidade editável) e a selfie da equipe, que pode ser compartilhada. O Acompanhamento ganha a página Jornada das equipes, e o diário passa a usar o efetivo lançado pela equipe.',
     padrao: false
+  },
+  execucao_tarefas: {
+    rotulo: 'Tarefa em andamento e tempo de execução',
+    descricao:
+      'Nas obras de conserva, a equipe inicia a tarefa no app informando só o km inicial; ela fica em andamento até ser finalizada, com "Pausar" e "Retomar". A produção e as fotos entram ao longo do serviço, as fotos podem ser compartilhadas sem texto e o Acompanhamento ganha a página "Tempo de execução" (tempo efetivo, pausas e produção por equipe e por serviço).',
+    padrao: false
   }
 } as const satisfies Record<string, DefinicaoCapacidade>
 

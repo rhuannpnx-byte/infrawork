@@ -8,6 +8,8 @@ import { PickerSheet } from '@/features/common/PickerSheet'
 import { PickerField } from '@/features/common/fields'
 import { RecusaDemanda } from '@/features/demandas/RecusaDemanda'
 import { useRenovarDemandas } from '@/features/demandas/useDemandas'
+import { EmAndamento } from '@/features/execucao/EmAndamento'
+import { useExecucoesDaObra, useRenovarExecucoes } from '@/features/execucao/useExecucao'
 import { periodoDaSemana } from '@/features/programacao/regras'
 import { useSemanaDaProgramacao } from '@/features/programacao/semanaStore'
 import { useRenovarProgramacao } from '@/features/programacao/useProgramacao'
@@ -51,6 +53,13 @@ export function ParaFazer({
   const [escolhendo, setEscolhendo] = useState(false)
   const [atualizando, setAtualizando] = useState(false)
   const escolheEquipe = e.equipes.length > 1 || !!e.equipe
+  // as tarefas iniciadas e ainda não finalizadas sobem para "Em andamento" (a obra que registra o tempo de execução)
+  const execucoes = useExecucoesDaObra(obraId)
+  useRenovarExecucoes(obraId)
+  const emAndamento = (execucoes?.abertas ?? []).filter((x) => !e.equipe || x.equipeId === e.equipe.id)
+  const iniciada = (t: { tipo: string; id: string }) =>
+    emAndamento.some((x) => (t.tipo === 'demanda' ? x.demandaItemId === t.id : x.programacaoItemId === t.id))
+  const tarefas = emAndamento.length ? e.tarefas.filter((t) => !iniciada(t)) : e.tarefas
 
   async function atualizar() {
     setAtualizando(true)
@@ -89,10 +98,16 @@ export function ParaFazer({
         </div>
       )}
 
+      <EmAndamento
+        execucoes={emAndamento}
+        fimExpediente={execucoes?.fimExpediente ?? '18:00'}
+        comEquipe={e.equipes.length > 1}
+      />
+
       <div>
         <div className="flex items-center justify-between gap-2">
           <h2 id="para-fazer" className="rotulo">
-            Para fazer{e.equipe ? ' (filtrados)' : ''} · {e.tarefas.length}
+            Para fazer{e.equipe ? ' (filtrados)' : ''} · {tarefas.length}
           </h2>
           <Button
             variant="ghost"
@@ -106,7 +121,7 @@ export function ParaFazer({
             Atualizar
           </Button>
         </div>
-        {e.tarefas.length === 0 ? (
+        {tarefas.length === 0 ? (
           <div className="mt-1 space-y-2">
             <p className="text-sm text-on-surface-dim" data-testid="nada-para-fazer">
               {e.lendo
@@ -125,7 +140,7 @@ export function ParaFazer({
           </div>
         ) : (
           <ul className="mt-1 space-y-2">
-            {e.tarefas.map((t) => (
+            {tarefas.map((t) => (
               <li key={`${t.tipo}:${t.id}`} data-testid="tarefa" data-tipo={t.tipo}>
                 {t.tipo === 'demanda' ? (
                   <CartaoDoItem

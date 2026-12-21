@@ -26,6 +26,7 @@ export const LEGIVEIS: string[] = [
   'encargos_sociais_regime',
   'equipe_jornada',
   'equipe_jornada_historico',
+  'tarefa_execucao',
   'empresa_capacidade',
   'empresa_permissao',
   'empresa_marca',
@@ -181,6 +182,8 @@ export const TABELAS_IGNORADAS: Record<string, string> = {
     'a abertura de jornada: gravada só pelas funções — a equipe pelo app (campo_sync_jornada, com a selfie), o escritório e a IA por jornada_salvar e jornada_excluir (conserva.jornada_salvar e jornada_excluir); a IA lê por conserva.jornadas',
   equipe_jornada_historico:
     'o histórico da jornada: gravado pelo gatilho da própria jornada (cada abertura, correção, lançamento, edição e exclusão); a IA lê por consultar',
+  tarefa_execucao:
+    'a tarefa em andamento e o tempo de execução: gravada só pelas funções — a equipe pelo app (campo_sync_execucao: iniciar, pausar, retomar, finalizar), o escritório e a IA por execucao_ajustar e execucao_excluir (conserva.tempo_ajustar e tempo_excluir); a IA lê por conserva.tempos',
   equipe_tarefa_prioridade:
     'PENDENTE da atualização do MCP desta rodada (fila das equipes): a ordem da fila vai para a ferramenta da programação, por equipe_tarefas_ordenar'
 }
@@ -435,7 +438,21 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fn_equipe_padrao: 'interna: o efetivo padrão do tipo da equipe, para a jornada',
   fn_jornada_json: 'interna: a jornada como o app e o web a leem',
   fn_jornada_efetivo:
-    'interna: valida e limpa o efetivo da jornada (a mesma regra para o app e para o escritório)'
+    'interna: valida e limpa o efetivo da jornada (a mesma regra para o app e para o escritório)',
+  campo_execucoes:
+    'API do app de campo: as tarefas em andamento das equipes da conta, para o "Em andamento" do app (a IA lê por conserva.tempos)',
+  campo_sync_execucao:
+    'API do app de campo: a equipe inicia, pausa, retoma e finaliza a tarefa (idempotente, o estado mais novo vale); a IA não cronometra pela equipe',
+  fn_execucao_gravar:
+    'interna: grava uma tarefa do lote de campo_sync_execucao (confere a conta, a equipe e a ordem dos horários)',
+  fn_obra_execucao:
+    'interna: a obra de conserva da empresa com a tarefa em andamento ligada; usada pelas funções da execução',
+  fn_execucao_fim_expediente:
+    'interna: a hora do fim do expediente (18:00), em que a tarefa aberta para de contar o tempo',
+  fn_execucao_pausas: 'interna: valida e ordena as pausas de uma tarefa',
+  fn_execucao_tempos:
+    'interna: o tempo efetivo, o tempo parado e o número de pausas de uma tarefa (a mesma conta para o app, o web e o gatilho)',
+  fn_execucao_json: 'interna: a tarefa em andamento como o app e o web a leem'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */

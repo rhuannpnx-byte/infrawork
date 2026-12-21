@@ -23,11 +23,35 @@ const MAX_PER_RUN = 8
  */
 export const GUARDAR_FOTO_DA_CORRECAO_MS = 3 * 86_400_000
 export const guardaDepoisDeEnviar = (
-  f: Pick<OutFoto, 'demandaItemId' | 'programacaoItemId' | 'jornadaId' | 'capturedAt'>,
+  f: Pick<OutFoto, 'demandaItemId' | 'programacaoItemId' | 'jornadaId' | 'execucaoId' | 'capturedAt'>,
   agora: number,
 ): boolean =>
-  (!!f.demandaItemId || !!f.programacaoItemId || !!f.jornadaId) &&
+  (!!f.demandaItemId || !!f.programacaoItemId || !!f.jornadaId || !!f.execucaoId) &&
   agora - new Date(f.capturedAt).getTime() < GUARDAR_FOTO_DA_CORRECAO_MS
+/** As tarefas com execução aberta neste aparelho (migração 0128): as fotos delas ficam para compartilhar. */
+export interface TarefasEmAndamento {
+  demandas: Set<string>
+  trechos: Set<string>
+  execucoes: Set<string>
+}
+
+async function tarefasEmAndamento(): Promise<TarefasEmAndamento> {
+  const abertas = (await db.out_execucao.toArray()).filter((e) => !e.finalizadaEm && !e.canceladaEm)
+  return {
+    demandas: new Set(abertas.map((e) => e.demandaItemId).filter((x): x is string => !!x)),
+    trechos: new Set(abertas.map((e) => e.programacaoItemId).filter((x): x is string => !!x)),
+    execucoes: new Set(abertas.map((e) => e.id)),
+  }
+}
+
+export const fotoDeTarefaEmAndamento = (
+  f: Pick<OutFoto, 'demandaItemId' | 'programacaoItemId' | 'execucaoId'>,
+  abertas: TarefasEmAndamento,
+): boolean =>
+  (!!f.demandaItemId && abertas.demandas.has(f.demandaItemId)) ||
+  (!!f.programacaoItemId && abertas.trechos.has(f.programacaoItemId)) ||
+  (!!f.execucaoId && abertas.execucoes.has(f.execucaoId))
+
 /** espera antes de tentar de novo uma foto recusada: 1, 2, 4… min, até 6 h */
 export function esperaFalhaMs(tentativas: number): number {
   return Math.min(60_000 * 2 ** Math.max(0, tentativas - 1), 6 * 3_600_000)
@@ -71,11 +95,18 @@ async function doPush(): Promise<PushSummary> {
   const summary: PushSummary = { attempted: 0, accepted: 0, failed: 0, errors: [] }
   await db.out_foto.where('syncStatus').equals('SYNCING').modify({ syncStatus: 'PENDING' })
   const agora = Date.now()
-  // foto já registrada no servidor não precisa ocupar o aparelho (a da correção fica uns dias, para compartilhar)
+  // foto já registrada no servidor não precisa ocupar o aparelho (a da correção fica uns dias, para compartilhar; a
+  // da tarefa em andamento fica enquanto a tarefa estiver aberta)
+  const abertas = await tarefasEmAndamento()
   await db.out_foto
     .where('syncStatus')
     .equals('SYNCED')
-    .filter((f) => (f.fileBlob != null || f.fileData != null) && !guardaDepoisDeEnviar(f, agora))
+    .filter(
+      (f) =>
+        (f.fileBlob != null || f.fileData != null) &&
+        !guardaDepoisDeEnviar(f, agora) &&
+        !fotoDeTarefaEmAndamento(f, abertas),
+    )
     .modify({ fileBlob: null, fileData: null })
   // a foto de um lançamento só sobe depois que o lançamento chega ao servidor (o registro liga pelo app_uuid);
   // lançamento que nunca foi finalizado ou foi excluído não segura a foto por mais de um dia

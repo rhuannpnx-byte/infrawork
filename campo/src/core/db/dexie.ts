@@ -5,6 +5,7 @@ import type {
   CatDemandas,
   CatEixo,
   CatEstoque,
+  CatExecucao,
   CatJornada,
   CatObra,
   CatPainel,
@@ -14,6 +15,7 @@ import type {
   DraftParteDiariaSiga,
   OutCarreteiroSiga,
   OutDemanda,
+  OutExecucao,
   OutFicha,
   OutFoto,
   OutJornada,
@@ -56,6 +58,8 @@ class CampoDatabase extends Dexie {
   out_posicao!: EntityTable<OutPosicao, 'id'>
   cat_jornada!: EntityTable<CatJornada, 'obraId'>
   out_jornada!: EntityTable<OutJornada, 'id'>
+  cat_execucao!: EntityTable<CatExecucao, 'obraId'>
+  out_execucao!: EntityTable<OutExecucao, 'id'>
 
   constructor() {
     super('infrawork_campo')
@@ -144,6 +148,16 @@ class CampoDatabase extends Dexie {
         '&id, syncStatus, obraId, capturedAt, producaoId, demandaItemId, programacaoItemId, jornadaId',
       cat_jornada: '&obraId',
       out_jornada: '&id, syncStatus, obraId, [equipeId+data]',
+    })
+    // v15 — a tarefa em andamento (migração 0128 do web): as tarefas abertas no servidor por obra (`cat_execucao`), a
+    // tarefa iniciada neste aparelho, que é também a fila do envio (`out_execucao`), e o índice dela no lançamento e
+    // na foto da produção sem tarefa. Só acrescenta.
+    this.version(15).stores({
+      out_producao: '&id, syncStatus, obraId, capturedAt, [obraId+dt], programacaoItemId, execucaoId',
+      out_foto:
+        '&id, syncStatus, obraId, capturedAt, producaoId, demandaItemId, programacaoItemId, jornadaId, execucaoId',
+      cat_execucao: '&obraId',
+      out_execucao: '&id, syncStatus, obraId, demandaItemId, programacaoItemId',
     })
   }
 }

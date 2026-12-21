@@ -14,6 +14,7 @@ import type {
 import type { CampoDemandasDto, DemandaRegistroDto } from '@/types/demandas'
 import type { CampoProgramacaoDto, ProgramacaoRegistroDto } from '@/types/programacao'
 import type { CampoJornadaDto, JornadaBatchResponse, JornadaRegistroDto } from '@/types/jornada'
+import type { CampoExecucoesDto, ExecucaoBatchResponse, ExecucaoRegistroDto } from '@/types/execucao'
 import type { AtivoEstoqueDto, ConsumoDto } from '@/types/estoque'
 import { lerAtivoEstoque, lerConsumo } from '@/features/estoque/lib'
 import type {
@@ -300,6 +301,9 @@ export const catalogEndpoints = {
   /** A abertura de jornada (migração 0122): as equipes da conta, o padrão de cada uma e a jornada de hoje. */
   jornada: (obraId: string) =>
     rpc<CampoJornadaDto>('campo_jornada', { _obra_id: obraId }, PRAZO_LEITURA),
+  /** As tarefas em andamento das equipes da conta (migração 0128), e se a obra registra o tempo de execução. */
+  execucoes: (obraId: string) =>
+    rpc<CampoExecucoesDto>('campo_execucoes', { _obra_id: obraId }, PRAZO_LEITURA),
 }
 
 export const syncEndpoints = {
@@ -343,6 +347,10 @@ export const syncEndpoints = {
   /** As jornadas abertas ou corrigidas (uma por equipe e dia; lote de até 50; a recusa de uma não segura as outras). */
   jornadas: (registros: JornadaRegistroDto[]) =>
     rpc<JornadaBatchResponse>('campo_sync_jornada', { _jornadas: registros }, PRAZO_ENVIO),
+
+  /** O início, as pausas e a finalização das tarefas (uma por tarefa; lote de até 50; a recusa de uma não segura as outras). */
+  execucoes: (registros: ExecucaoRegistroDto[]) =>
+    rpc<ExecucaoBatchResponse>('campo_sync_execucao', { _execucoes: registros }, PRAZO_ENVIO),
 
   /** As posições do aparelho (idempotente pelo app_uuid; lote de até 500). */
   posicoes: (registros: PosicaoRegistroDto[]) =>

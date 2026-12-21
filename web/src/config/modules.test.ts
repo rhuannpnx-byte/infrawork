@@ -53,6 +53,25 @@ describe('menu por modalidade da obra', () => {
     )
   })
 
+  it('o tempo de execução só aparece com a capacidade, depois da jornada das equipes', () => {
+    expect(
+      menu('conserva', { jornada_equipes: true, execucao_tarefas: true }).acompanhamento!.CONSERVA
+    ).toEqual([
+      'Dashboard',
+      'Jornada das equipes',
+      'Tempo de execução',
+      'Lançamentos',
+      'Diário',
+      'Fotos e mapa',
+      'Alertas'
+    ])
+    expect(menu('conserva').acompanhamento!.CONSERVA).not.toContain('Tempo de execução')
+    const comum = menu('obra', { execucao_tarefas: true })
+    expect(Object.values(comum).flatMap((s) => Object.values(s).flat())).not.toContain(
+      'Tempo de execução'
+    )
+  })
+
   it('a obra comum segue com o orçamento e o cronograma, sem os itens da conserva', () => {
     const m = menu('obra')
     expect(Object.keys(m)).toEqual(

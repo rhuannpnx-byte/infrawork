@@ -9,6 +9,9 @@ import { useSyncStatus } from '@/core/sync/useSyncStatus'
 import { PickerSheet } from '@/features/common/PickerSheet'
 import { CompartilharSheet } from '@/features/demandas/CompartilharSheet'
 import { VisorDeFoto } from '@/features/demandas/VisorDeFoto'
+import { CompartilharFotosSheet } from '@/features/execucao/CompartilharFotosSheet'
+import { FaixaExecucao } from '@/features/execucao/FaixaExecucao'
+import { useExecucaoDaTela } from '@/features/execucao/useExecucaoDaTela'
 import { deleteFoto } from '@/features/fotos/fotoRepo'
 import { rascunhoDoRegistro } from '@/features/producao/producaoRepo'
 import {
@@ -57,6 +60,7 @@ import {
 import type { ContextoFoto } from '@/routes/fotos/capture'
 import { hojeLocal } from '@/lib/datas'
 import { latLngDaPosicao } from '@/lib/eixoGps'
+import { linhaDoKm } from '@/lib/estaca'
 import { paraProducao, producaoLancadaFora } from '@/lib/equipes'
 import { equipamentosDaObra, nomeDoLado, nomeNaFrente, servicosLancaveis } from '@/lib/frentes'
 import { linkDoMapa } from '@/lib/mapa'
@@ -72,6 +76,7 @@ type Folha =
   | { tipo: 'lancar'; servico: ServicoDto; inicial: OutProducao | null }
   | { tipo: 'foto'; foto: FotoDaTarefa }
   | { tipo: 'compartilhar' }
+  | { tipo: 'compartilharFotos' }
 
 /**
  * A tarefa de um trecho programado na obra montada pelo organograma: a mesma tela da tarefa da demanda, sem rolar. Em
@@ -112,6 +117,40 @@ export function TarefaDoTrechoRoute() {
   const fotos = useFotosDoTrecho(itemId)
   const conclusoes = useTrechosConcluidos(obraId).filter((c) => c.itemId === itemId)
   const lancamentos = useLancamentosDoPeriodo(obraId, achado?.semana.inicio, achado?.semana.fim)
+  // a tarefa em andamento (a obra que registra o tempo de execução): o que a tela já sabe para iniciar
+  const doTrecho = achado?.item ?? null
+  const equipamentoDoTrecho = doTrecho?.equipamento_id
+    ? (equipamentosDaObra(catalogo).find((e) => e.id === doTrecho.equipamento_id) ?? null)
+    : null
+  const equipeIdDoTrecho = doTrecho?.equipe_id ?? equipamentoDoTrecho?.equipe_id ?? null
+  const equipeDoTrecho =
+    obra && doTrecho ? equipeDaTarefa(obra, catalogo, equipeIdDoTrecho, doTrecho.frente_id) : null
+  const localDoTrecho = doTrecho ? ((catalogo?.locais ?? []).find((l) => l.id === doTrecho.trecho_id) ?? null) : null
+  const exec = useExecucaoDaTela(
+    obraId,
+    doTrecho && equipeIdDoTrecho ? { origem: 'programacao', id: doTrecho.id, equipeId: equipeIdDoTrecho } : null,
+    obraId && doTrecho && equipeDoTrecho
+      ? {
+          obraId,
+          equipeId: equipeDoTrecho.quem.equipeId!,
+          equipeNome: equipeDoTrecho.quem.equipeNome ?? doTrecho.equipe_nome ?? '',
+          equipamentoId:
+            equipamentoDoTrecho?.id ??
+            (equipeDoTrecho.equipamentos.length === 1 ? equipeDoTrecho.equipamentos[0]!.id : null),
+          origem: 'programacao',
+          programacaoItemId: doTrecho.id,
+          servicoId: doTrecho.servico?.id ?? null,
+          servicoNome: doTrecho.servico?.nome ?? null,
+          rotulo: rotuloDoTrecho(doTrecho),
+          trechoId: localDoTrecho?.tipo === 'eixo' ? localDoTrecho.id : null,
+          posicaoInicioM: doTrecho.posicao_inicio_m,
+          localTexto:
+            localDoTrecho?.tipo === 'eixo' && doTrecho.posicao_inicio_m != null
+              ? linhaDoKm(localDoTrecho, doTrecho.posicao_inicio_m)
+              : null,
+        }
+      : null,
+  )
 
   if (!authed) return <Navigate to="/login" replace />
   if (!obraId) return <Navigate to="/" replace />
@@ -236,7 +275,22 @@ export function TarefaDoTrechoRoute() {
   const ponto = eixo && parou != null ? latLngDaPosicao(eixo, parou) : null
   const origem: Origem = { origem: `/programacao/${i.id}` }
 
+  // a tarefa começa no km em que a execução parou (o trecho já lançado em parte continua de onde está)
+  const ondeComeca =
+    local?.tipo === 'eixo' && parou != null
+      ? { trechoId: local.id, posicaoInicioM: parou, localTexto: linhaDoKm(local, parou) }
+      : {}
+
+  function iniciar() {
+    setErro(null)
+    void exec.iniciar(ondeComeca).catch((e) =>
+      setErro(e instanceof Error ? e.message : 'Não foi possível gravar no aparelho. Tente de novo.'),
+    )
+  }
+
   function fotografar() {
+    // a primeira foto também marca o início da tarefa
+    void exec.iniciar(ondeComeca).catch(() => null)
     navigate('/fotos/capture', {
       state: {
         foto: {
@@ -288,6 +342,8 @@ export function TarefaDoTrechoRoute() {
         rotuloDoTrecho(i),
         textoDoTrechoConcluido(i, semana, avanco, agora),
       )
+      // concluir encerra a contagem do tempo da tarefa
+      await exec.finalizar()
       setFolha(null)
       setConcluida(registro)
     } catch (e) {
@@ -304,7 +360,19 @@ export function TarefaDoTrechoRoute() {
       <TelaTarefa
         titulo="Programação"
         onVoltar={voltar}
-        avisos={recusada && <Recusa registro={recusada} />}
+        avisos={
+          <>
+            {recusada && <Recusa registro={recusada} />}
+            {exec.ligado && (
+              <FaixaExecucao
+                execucao={exec.execucao}
+                fimExpediente={exec.fimExpediente}
+                onIniciar={iniciar}
+                motivoParaNaoIniciar={motivoProducao && !lancaFora ? `${motivoProducao}.` : null}
+              />
+            )}
+          </>
+        }
         resumo={
           <Trecho
             item={i}
@@ -375,8 +443,15 @@ export function TarefaDoTrechoRoute() {
           doServidor={doServidor}
           onFoto={fotografar}
           onAbrir={(foto) => setFolha({ tipo: 'foto', foto })}
+          onCompartilhar={exec.ligado ? () => setFolha({ tipo: 'compartilharFotos' }) : null}
         />
       </TelaTarefa>
+      {folha?.tipo === 'compartilharFotos' && (
+        <CompartilharFotosSheet
+          tarefa={{ origem: 'programacao', id: i.id }}
+          onDismiss={() => setFolha(null)}
+        />
+      )}
 
       {folha?.tipo === 'detalhes' && (
         <FolhaDaTarefa
@@ -448,7 +523,13 @@ export function TarefaDoTrechoRoute() {
           )}
           ladosPermitidos={lados.length ? lados : null}
           rotuloSalvar="Salvar produção"
-          gravar={(quem, drafts) => lancarNoTrecho(quem, i.id, drafts)}
+          gravar={async (quem, drafts) => {
+            // o primeiro lançamento também marca o início da tarefa
+            await exec
+              .iniciar({ ...ondeComeca, equipamentoId: quem.equipamentoId ?? undefined })
+              .catch(() => null)
+            return lancarNoTrecho(quem, i.id, drafts)
+          }}
           excluir={(id) => excluirLancamentoDoTrecho(id)}
           onSalvo={() => setFolha(null)}
           onFechar={() => setFolha(null)}

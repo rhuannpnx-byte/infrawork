@@ -312,7 +312,17 @@ o vínculo e os lançamentos de lá).
   corrige por conserva.jornada_salvar (sem foto; mande o efetivo todo) e exclui por jornada_excluir. No
   diário, a equipe que abriu a jornada entra com o efetivo lançado por ela (é o efetivo real do dia; equipes_da_obra
   traz jornada com a hora) e a selfie fica entre as fotos candidatas ("Abertura de jornada · equipe"); a que
-  trabalhou sem abrir entra com o padrão do tipo, marcada sem_jornada, para conferir. Diário já salvo não muda
+  trabalhou sem abrir entra com o padrão do tipo, marcada sem_jornada, para conferir. **Tempo de execução** (obra de
+  conserva da empresa com a capacidade execucao_tarefas): no app a equipe toca em Iniciar ao começar a tarefa (o item
+  de demanda, o trecho programado ou um serviço sem tarefa, informando só o km inicial); a tarefa fica "Em
+  andamento" no alto da lista até ser finalizada, com Pausar e Retomar; a produção e as fotos entram ao longo do
+  serviço (quantas forem; cada lançamento novo começa onde o anterior parou) e as fotos podem ser compartilhadas só
+  como imagem. O tempo efetivo é o corrido sem as pausas; a tarefa esquecida aberta para de contar às 18:00 (pausa
+  automática, que não entra no número de pausas) e volta a contar quando a equipe retoma. Concluir a demanda ou o
+  trecho encerra a contagem. A IA lê por conserva.tempos (por tarefa e por equipe e serviço, com a produção e a
+  produtividade por hora efetiva) e, quando o usuário pede, acerta os horários por conserva.tempo_ajustar (quem
+  esqueceu de pausar ou de finalizar; depois disso o app não muda mais os horários) ou exclui por tempo_excluir. Não
+  some produção de serviços de unidades diferentes: compare tempo, ou produtividade dentro do mesmo serviço. Diário já salvo não muda
   sozinho. Mostre a proposta, ajuste com o usuário (o número de pessoas, quando não veio da jornada, não existe no
   sistema: pergunte) e grave com diario.salvar (rascunho; "fotos" troca a lista inteira; todas as fotos do dia vão no diário,
   até 300, salvo as que o usuário tirar — como na tela, que já monta o diário com todas). Aprovar trava conteúdo e fotos (o

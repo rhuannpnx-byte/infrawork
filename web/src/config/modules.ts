@@ -476,6 +476,17 @@ export const MODULES: ModuleConfig[] = [
             modalidade: ['conserva']
           },
           {
+            // as tarefas iniciadas pelas equipes no app: o tempo efetivo, as pausas e a produção de cada uma; só com
+            // a tarefa em andamento ligada para a empresa
+            icon: 'timer',
+            label: 'Tempo de execução',
+            route: '/acompanhamento/conserva/tempos',
+            requiresObra: true,
+            requiredRoles: ['god', 'adm', 'engenheiro', 'apoio'],
+            requer: 'execucao_tarefas',
+            modalidade: ['conserva']
+          },
+          {
             icon: 'tractor',
             label: 'Lançamentos',
             route: '/acompanhamento/conserva',

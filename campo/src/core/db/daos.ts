@@ -484,7 +484,7 @@ export function useOutboxCounts(): OutboxCounts | undefined {
 }
 
 export async function contarNaoEnviados(): Promise<number> {
-  const [p, f, fo, c, pd, d, j] = await Promise.all([
+  const [p, f, fo, c, pd, d, j, x] = await Promise.all([
     db.out_producao.where('syncStatus').notEqual('SYNCED').count(),
     db.out_ficha.where('syncStatus').notEqual('SYNCED').count(),
     db.out_foto.where('syncStatus').notEqual('SYNCED').count(),
@@ -492,6 +492,7 @@ export async function contarNaoEnviados(): Promise<number> {
     db.out_parte_diaria_siga.where('syncStatus').notEqual('SYNCED').count(),
     db.out_demanda.where('syncStatus').notEqual('SYNCED').count(),
     db.out_jornada.where('syncStatus').notEqual('SYNCED').count(),
+    db.out_execucao.where('syncStatus').notEqual('SYNCED').count(),
   ])
-  return p + f + fo + c + pd + d + j
+  return p + f + fo + c + pd + d + j + x
 }

@@ -11,6 +11,9 @@ import { PickerSheet } from '@/features/common/PickerSheet'
 import { PickerField } from '@/features/common/fields'
 import { SyncStatusIndicator } from '@/features/common/SyncStatusIndicator'
 import { VisorDeFoto } from '@/features/demandas/VisorDeFoto'
+import { iniciarExecucao } from '@/features/execucao/execucaoRepo'
+import { IniciarSheet } from '@/features/execucao/IniciarSheet'
+import { useExecucoesDaObra, useRenovarExecucoes } from '@/features/execucao/useExecucao'
 import { deleteFoto } from '@/features/fotos/fotoRepo'
 import { rascunhoDoRegistro } from '@/features/producao/producaoRepo'
 import { FolhaDaTarefa } from '@/features/tarefas/FolhaDaTarefa'
@@ -79,6 +82,10 @@ export function ProducaoSemTarefaRoute() {
   const [lembrada, setLembrada] = useState<string | null>(() => equipeLembrada(obraId))
   const [servico, setServico] = useState<ServicoDto | null>(null)
   const [escolhendoEquipe, setEscolhendoEquipe] = useState(false)
+  // a obra que registra o tempo de execução: o serviço escolhido é iniciado; o lançamento vem ao longo dele
+  const execucoes = useExecucoesDaObra(obraId)
+  useRenovarExecucoes(obraId)
+  const [iniciando, setIniciando] = useState<ServicoDto | null>(null)
 
   if (!authed) return <Navigate to="/login" replace />
   if (obraId == null) return <Navigate to="/" replace />
@@ -139,7 +146,7 @@ export function ProducaoSemTarefaRoute() {
             {equipe && (
               <section aria-labelledby={tituloServicos}>
                 <h2 id={tituloServicos} className="rotulo mb-2 text-on-surface-dim">
-                  O que foi feito?
+                  {execucoes?.ligado ? 'Qual serviço?' : 'O que foi feito?'}
                 </h2>
                 {servicos.length === 0 ? (
                   <p className="text-sm text-on-surface-dim" data-testid="sem-servicos">
@@ -151,7 +158,7 @@ export function ProducaoSemTarefaRoute() {
                       <li key={s.id}>
                         <button
                           type="button"
-                          onClick={() => setServico(s)}
+                          onClick={() => (execucoes?.ligado ? setIniciando(s) : setServico(s))}
                           data-testid="servico-da-equipe"
                           data-servico={s.id}
                           className="card-surface flex min-h-[56px] w-full items-center gap-3 px-3 py-2 text-left active:bg-bg-elevated"
@@ -213,6 +220,39 @@ export function ProducaoSemTarefaRoute() {
             depoisDasFolhas(() => navigate(`/producao/lancado/${ids.join(',')}`, { state: paraOLancado }))
           }}
           onFechar={() => setServico(null)}
+        />
+      )}
+      {iniciando && equipe && (
+        <IniciarSheet
+          titulo={nomeNaFrente(iniciando, equipe.frente)}
+          locais={locais}
+          eixos={eixos ?? []}
+          onIniciar={async (inicio) => {
+            const e = await iniciarExecucao({
+              obraId,
+              equipeId: equipe.quem.equipeId!,
+              equipeNome: equipe.quem.equipeNome ?? '',
+              equipamentoId: equipe.equipamentos.length === 1 ? equipe.equipamentos[0]!.id : null,
+              origem: 'avulsa',
+              servicoId: iniciando.id,
+              servicoNome: nomeNaFrente(iniciando, equipe.frente),
+              rotulo: nomeNaFrente(iniciando, equipe.frente),
+              trechoId: inicio.local?.id ?? null,
+              posicaoInicioM: inicio.posicaoM,
+              localTexto: inicio.localTexto,
+              lat: inicio.lat,
+              lng: inicio.lng,
+            })
+            // a folha fecha antes: navegar com ela aberta deixaria a entrada dela no meio do histórico
+            setIniciando(null)
+            depoisDasFolhas(() => navigate(`/execucao/${e.id}`, { state: paraOLancado }))
+          }}
+          onLancarDireto={() => {
+            const s = iniciando
+            setIniciando(null)
+            depoisDasFolhas(() => setServico(s))
+          }}
+          onDismiss={() => setIniciando(null)}
         />
       )}
       {escolhendoEquipe && (

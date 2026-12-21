@@ -5,6 +5,7 @@ import { apagarEixosDasObras, sincronizarEixos } from './eixoSync'
 import { apagarDemandasDasObras, sincronizarDemandas } from './demandaListaSync'
 import { apagarProgramacaoDasObras, sincronizarProgramacao } from './programacaoSync'
 import { apagarJornadaDasObras, sincronizarJornada } from './jornadaSync'
+import { apagarExecucoesDasObras, sincronizarExecucoes } from './execucaoSync'
 
 /**
  * Catálogos do InfraWork Web: as obras liberadas ao usuário e, por obra, o snapshot de `campo_catalogo` (serviços
@@ -38,6 +39,7 @@ export async function refreshObras(): Promise<void> {
         await apagarDemandasDasObras(antigas)
         await apagarProgramacaoDasObras(antigas)
         await apagarJornadaDasObras(antigas)
+        await apagarExecucoesDasObras(antigas)
       }
       await db.cat_obra.bulkPut(obras)
     },
@@ -73,6 +75,12 @@ export async function refreshCatalogo(obraId: string): Promise<boolean> {
     await sincronizarJornada(obraId)
   } catch (e) {
     console.warn('[catalogSync] jornada da obra', obraId, 'falhou:', e)
+  }
+  // as tarefas em andamento (a obra que registra o tempo de execução, migração 0128)
+  try {
+    await sincronizarExecucoes(obraId)
+  } catch (e) {
+    console.warn('[catalogSync] tarefas em andamento da obra', obraId, 'falharam:', e)
   }
   return mudou
 }
