@@ -1,34 +1,51 @@
 /**
  * Fila de gravação da grade do indireto analítico (a composição mês a mês).
  *
- * A tela mostra a grade local; cada mudança entra na fila (por recurso e mês) e, depois de uma pausa curta na
- * digitação, vai ao banco numa chamada só de `indireto_grade_salvar` em modo "mesclar", com a versão lida (`rev`).
- * Uma gravação por vez: o que muda enquanto uma está a caminho vai na seguinte, já com a versão nova. Se o banco
- * responde que a versão é antiga (outra pessoa ou outra aba gravou), ou se a gravação falha, a fila é descartada e
- * a grade é relida do banco: a tela nunca fica mostrando o que não está gravado.
+ * A tela mostra a grade local; cada mudança entra na fila (por linha, por grupo e por mês) e, depois de uma pausa
+ * curta na digitação, vai ao banco numa chamada só de `indireto_grade_salvar` em modo "mesclar", com a versão lida
+ * (`rev`). Uma gravação por vez: o que muda enquanto uma está a caminho vai na seguinte, já com a versão nova. Se o
+ * banco responde que a versão é antiga (outra pessoa ou outra aba gravou), ou se a gravação falha, a fila é
+ * descartada e a grade é relida do banco: a tela nunca fica mostrando o que não está gravado.
+ *
+ * A linha e o grupo são identificados pelo id que a própria tela gera ao criar (o banco grava com esse id): a mesma
+ * linha do cadastro pode aparecer em mais de um grupo.
  *
  * Fica fora do React para a regra ser testada sozinha; `useEdicaoGradeIndireto` liga a fila à tela.
  */
-import type { GradeIndireto, InsumoIndireto } from '@/lib/indireto/grade'
+import type { GradeIndireto, GrupoIndireto, InsumoIndireto } from '@/lib/indireto/grade'
+import { idsDoGrupo } from '@/lib/indireto/grade'
 import { MAX_MESES } from '@/lib/indireto/meses'
-import type { InsumoGradeEnvio, RespostaGrade } from '../hooks/indireto'
+import type { GrupoGradeEnvio, InsumoGradeEnvio, RespostaGrade } from '../hooks/indireto'
 
 export interface MudancaCelula {
-  recursoId: string
+  insumoId: string
   mes: number
   /** `null` ou zero apaga a célula */
   valor: number | null
 }
 
-export type InsumoNovo = Pick<
+/**
+ * Linha nova: do cadastro (`recurso_id`) ou avulsa (`recurso_id: null`, com `nome` = descrição, unidade e preço
+ * próprios).
+ */
+export type LinhaNova = Pick<
   InsumoIndireto,
   'recurso_id' | 'codigo' | 'nome' | 'grupo' | 'unidade' | 'preco'
->
+> & { grupo_id: string | null; qtd?: Record<string, number> }
+
+/** O que se edita na linha avulsa (a do cadastro só muda a observação). */
+export interface EdicaoLinha {
+  nome?: string
+  unidade?: string
+  preco?: number | null
+  observacao?: string | null
+}
 
 export interface EnvioGrade {
   rev: number
   modo: 'mesclar'
   meses?: number
+  grupos?: GrupoGradeEnvio[]
   insumos: InsumoGradeEnvio[]
 }
 
@@ -45,14 +62,23 @@ export interface DepsFila {
   aviso: (a: { erro: unknown } | { desatualizado: true } | null) => void
 }
 
-interface Pendente {
+interface PendenteLinha {
+  /** campos da linha que vão no envio (na linha nova, todos os que a criam) */
+  campos: Omit<InsumoGradeEnvio, 'insumo_id' | 'qtd' | 'remover'>
   /** mês → quantidade; `null` apaga a célula */
   qtd: Record<string, number | null>
   remover?: boolean
 }
 
-/** A célula guarda até 4 casas, como a coluna do banco. */
-const quatroCasas = (v: number): number => Math.round(v * 10_000) / 10_000
+interface PendenteGrupo {
+  campos: Omit<GrupoGradeEnvio, 'id' | 'remover'>
+  remover?: boolean
+}
+
+/** A célula guarda até 6 casas, como a coluna do banco. */
+export const seisCasas = (v: number): number => Math.round(v * 1_000_000) / 1_000_000
+
+const novoId = (): string => crypto.randomUUID()
 
 export interface FilaGrade {
   /** liga (ou troca) o que a fila usa para gravar, reler e avisar a tela */
@@ -62,8 +88,21 @@ export interface FilaGrade {
   /** grade lida do banco: entra só com a fila vazia e se não for mais velha que a da tela */
   receber: (g: GradeIndireto, rev: number) => void
   setCelulas: (mudancas: MudancaCelula[]) => void
-  adicionar: (insumo: InsumoNovo) => void
-  remover: (recursoId: string) => void
+  /** cria a linha (no fim do grupo) e devolve o id dela */
+  adicionar: (linha: LinhaNova) => string
+  editarLinha: (insumoId: string, edicao: EdicaoLinha) => void
+  /** leva a linha para o fim de outro grupo (`null` = sem grupo) */
+  moverLinha: (insumoId: string, grupoId: string | null) => void
+  /** nova ordem das linhas de um grupo (os ids na ordem da tela) */
+  ordenarLinhas: (ids: string[]) => void
+  remover: (insumoId: string) => void
+  /** cria o grupo (ou o subgrupo, com `parent_id`) no fim e devolve o id */
+  criarGrupo: (g: { nome: string; parent_id?: string | null }) => string
+  renomearGrupo: (id: string, nome: string) => void
+  /** nova ordem dos grupos irmãos (os ids na ordem da tela) */
+  ordenarGrupos: (ids: string[]) => void
+  /** remove o grupo com os subgrupos e as linhas */
+  removerGrupo: (id: string) => void
   setMeses: (n: number) => void
   /** grava o que está na fila (sem esperar a pausa) */
   gravar: () => Promise<void>
@@ -83,12 +122,16 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
   }
   let atual: GradeIndireto | null = null
   let rev = 0
-  let pend = new Map<string, Pendente>()
+  let pend = new Map<string, PendenteLinha>()
+  let pendGrupos = new Map<string, PendenteGrupo>()
+  /** linhas e grupos criados na fila e ainda não enviados: sair antes de gravar não vai ao banco */
+  let novas = new Set<string>()
+  let novosGrupos = new Set<string>()
   let mesesPend: number | null = null
   let emVoo: Promise<void> | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  const temFila = (): boolean => pend.size > 0 || mesesPend !== null
+  const temFila = (): boolean => pend.size > 0 || pendGrupos.size > 0 || mesesPend !== null
   const publicar = (g: GradeIndireto): void => {
     atual = g
     deps().publicar(g)
@@ -102,9 +145,25 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
     limparTimer()
     timer = setTimeout(() => void gravar(), esperaMs)
   }
+  const linha = (id: string): PendenteLinha => {
+    const p = pend.get(id) ?? { campos: {}, qtd: {} }
+    pend.set(id, p)
+    return p
+  }
+  const grupoPend = (id: string): PendenteGrupo => {
+    const p = pendGrupos.get(id) ?? { campos: {} }
+    pendGrupos.set(id, p)
+    return p
+  }
+  const gruposDe = (g: GradeIndireto): GrupoIndireto[] => g.grupos ?? []
+  const proximaOrdem = <T extends { ordem: number }>(xs: T[]): number =>
+    xs.reduce((m, x) => Math.max(m, x.ordem), -1) + 1
 
   async function recarregar(): Promise<void> {
     pend = new Map()
+    pendGrupos = new Map()
+    novas = new Set()
+    novosGrupos = new Set()
     mesesPend = null
     limparTimer()
     const r = await deps().reler()
@@ -123,11 +182,17 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
       deps().ocupado(false)
       return
     }
-    const insumos: InsumoGradeEnvio[] = [...pend].map(([recurso_id, p]) =>
-      p.remover ? { recurso_id, remover: true } : { recurso_id, qtd: p.qtd }
+    const grupos: GrupoGradeEnvio[] = [...pendGrupos].map(([id, p]) =>
+      p.remover ? { id, remover: true } : { id, ...p.campos }
+    )
+    const insumos: InsumoGradeEnvio[] = [...pend].map(([insumo_id, p]) =>
+      p.remover ? { insumo_id, remover: true } : { insumo_id, ...p.campos, qtd: p.qtd }
     )
     const meses = mesesPend
     pend = new Map()
+    pendGrupos = new Map()
+    novas = new Set()
+    novosGrupos = new Set()
     mesesPend = null
     let reler = false
     const voo = (async () => {
@@ -136,6 +201,7 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
           rev,
           modo: 'mesclar',
           ...(meses !== null ? { meses } : {}),
+          ...(grupos.length > 0 ? { grupos } : {}),
           insumos
         })
         if (r.ok) {
@@ -158,6 +224,13 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
     else deps().ocupado(false)
   }
 
+  function removerLinhaDaFila(id: string): void {
+    if (novas.has(id)) {
+      novas.delete(id)
+      pend.delete(id)
+    } else pend.set(id, { campos: {}, qtd: {}, remover: true })
+  }
+
   return {
     ligar(d) {
       ligada = d
@@ -175,43 +248,190 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
       const novos = new Map<string, InsumoIndireto>()
       for (const m of mudancas) {
         if (!Number.isInteger(m.mes) || m.mes < 1 || m.mes > g.meses) continue
-        const v = m.valor && m.valor > 0 ? quatroCasas(m.valor) : null
-        const base = novos.get(m.recursoId) ?? g.insumos.find((i) => i.recurso_id === m.recursoId)
+        const v = m.valor && m.valor > 0 ? seisCasas(m.valor) : null
+        const base = novos.get(m.insumoId) ?? g.insumos.find((i) => i.insumo_id === m.insumoId)
         if (!base) continue
         const chave = String(m.mes)
         if ((base.qtd[chave] ?? 0) === (v ?? 0)) continue
-        const ins = novos.has(m.recursoId) ? base : { ...base, qtd: { ...base.qtd } }
+        const ins = novos.has(m.insumoId) ? base : { ...base, qtd: { ...base.qtd } }
         if (v) ins.qtd[chave] = v
         else delete ins.qtd[chave]
-        novos.set(m.recursoId, ins)
-        const p = pend.get(m.recursoId) ?? { qtd: {} }
-        p.qtd[chave] = v
-        pend.set(m.recursoId, p)
+        novos.set(m.insumoId, ins)
+        linha(m.insumoId).qtd[chave] = v
       }
       if (novos.size === 0) return
-      publicar({ ...g, insumos: g.insumos.map((i) => novos.get(i.recurso_id) ?? i) })
+      publicar({ ...g, insumos: g.insumos.map((i) => novos.get(i.insumo_id) ?? i) })
       agendar()
     },
     adicionar(n) {
       const g = atual
-      if (!g || g.insumos.some((i) => i.recurso_id === n.recurso_id)) return
-      const ordem = g.insumos.reduce((m, i) => Math.max(m, i.ordem), -1) + 1
+      if (!g) return ''
+      const id = novoId()
+      const ordem = proximaOrdem(g.insumos)
+      const avulsa = n.recurso_id === null
+      const qtd: Record<string, number> = {}
+      for (const [k, v] of Object.entries(n.qtd ?? {})) {
+        const mes = Number(k)
+        if (Number.isInteger(mes) && mes >= 1 && mes <= g.meses && v > 0) qtd[k] = seisCasas(v)
+      }
       publicar({
         ...g,
-        insumos: [...g.insumos, { ...n, insumo_id: '', ordem, observacao: null, qtd: {} }]
+        insumos: [
+          ...g.insumos,
+          {
+            ...n,
+            insumo_id: id,
+            avulsa,
+            grupo: avulsa ? null : n.grupo,
+            ordem,
+            observacao: null,
+            qtd
+          }
+        ]
       })
-      // a linha nasce vazia mesmo que o insumo tenha saído da grade e voltado antes de gravar
-      const qtd: Record<string, null> = {}
-      for (let k = 1; k <= g.meses; k++) qtd[String(k)] = null
-      pend.set(n.recurso_id, { qtd })
+      pend.set(id, {
+        campos: avulsa
+          ? { descricao: n.nome, unidade: n.unidade, preco: n.preco, grupo_id: n.grupo_id, ordem }
+          : { recurso_id: n.recurso_id!, grupo_id: n.grupo_id, ordem },
+        qtd
+      })
+      novas.add(id)
+      agendar()
+      return id
+    },
+    editarLinha(insumoId, e) {
+      const g = atual
+      const ins = g?.insumos.find((i) => i.insumo_id === insumoId)
+      if (!g || !ins) return
+      const avulsa = ins.recurso_id === null
+      const novo: InsumoIndireto = { ...ins }
+      const p = linha(insumoId)
+      if (avulsa && e.nome !== undefined && e.nome.trim() && e.nome.trim() !== ins.nome) {
+        novo.nome = e.nome.trim()
+        p.campos.descricao = novo.nome
+      }
+      if (
+        avulsa &&
+        e.unidade !== undefined &&
+        e.unidade.trim() &&
+        e.unidade.trim() !== ins.unidade
+      ) {
+        novo.unidade = e.unidade.trim()
+        p.campos.unidade = novo.unidade
+      }
+      if (avulsa && e.preco !== undefined && e.preco !== ins.preco) {
+        novo.preco = e.preco === null ? null : Math.round(e.preco * 10_000) / 10_000
+        p.campos.preco = novo.preco
+      }
+      if (e.observacao !== undefined && (e.observacao || null) !== ins.observacao) {
+        novo.observacao = e.observacao?.trim() || null
+        p.campos.observacao = novo.observacao
+      }
+      if (Object.keys(p.campos).length === 0 && Object.keys(p.qtd).length === 0 && !p.remover) {
+        pend.delete(insumoId)
+        return
+      }
+      publicar({ ...g, insumos: g.insumos.map((i) => (i.insumo_id === insumoId ? novo : i)) })
       agendar()
     },
-    remover(recursoId) {
+    moverLinha(insumoId, grupoId) {
+      const g = atual
+      const ins = g?.insumos.find((i) => i.insumo_id === insumoId)
+      if (!g || !ins || (ins.grupo_id ?? null) === grupoId) return
+      const ordem = proximaOrdem(g.insumos)
+      publicar({
+        ...g,
+        insumos: g.insumos.map((i) =>
+          i.insumo_id === insumoId ? { ...i, grupo_id: grupoId, ordem } : i
+        )
+      })
+      const p = linha(insumoId)
+      p.campos.grupo_id = grupoId
+      p.campos.ordem = ordem
+      agendar()
+    },
+    ordenarLinhas(ids) {
       const g = atual
       if (!g) return
-      publicar({ ...g, insumos: g.insumos.filter((i) => i.recurso_id !== recursoId) })
-      pend.set(recursoId, { qtd: {}, remover: true })
+      const pos = new Map(ids.map((id, i) => [id, i]))
+      let mudou = false
+      const insumos = g.insumos.map((i) => {
+        const o = pos.get(i.insumo_id)
+        if (o === undefined || o === i.ordem) return i
+        mudou = true
+        linha(i.insumo_id).campos.ordem = o
+        return { ...i, ordem: o }
+      })
+      if (!mudou) return
+      publicar({ ...g, insumos })
       agendar()
+    },
+    remover(insumoId) {
+      const g = atual
+      if (!g) return
+      publicar({ ...g, insumos: g.insumos.filter((i) => i.insumo_id !== insumoId) })
+      removerLinhaDaFila(insumoId)
+      agendar()
+    },
+    criarGrupo({ nome, parent_id = null }) {
+      const g = atual
+      if (!g || !nome.trim()) return ''
+      const id = novoId()
+      const ordem = proximaOrdem(gruposDe(g))
+      const grupo: GrupoIndireto = { id, parent_id, nome: nome.trim(), ordem }
+      publicar({ ...g, grupos: [...gruposDe(g), grupo] })
+      pendGrupos.set(id, { campos: { parent_id, nome: grupo.nome, ordem } })
+      novosGrupos.add(id)
+      agendar()
+      return id
+    },
+    renomearGrupo(id, nome) {
+      const g = atual
+      const gr = g && gruposDe(g).find((x) => x.id === id)
+      if (!g || !gr || !nome.trim() || nome.trim() === gr.nome) return
+      publicar({
+        ...g,
+        grupos: gruposDe(g).map((x) => (x.id === id ? { ...x, nome: nome.trim() } : x))
+      })
+      grupoPend(id).campos.nome = nome.trim()
+      agendar()
+    },
+    ordenarGrupos(ids) {
+      const g = atual
+      if (!g) return
+      const pos = new Map(ids.map((id, i) => [id, i]))
+      let mudou = false
+      const grupos = gruposDe(g).map((x) => {
+        const o = pos.get(x.id)
+        if (o === undefined || o === x.ordem) return x
+        mudou = true
+        grupoPend(x.id).campos.ordem = o
+        return { ...x, ordem: o }
+      })
+      if (!mudou) return
+      publicar({ ...g, grupos })
+      agendar()
+    },
+    removerGrupo(id) {
+      const g = atual
+      if (!g) return
+      const ids = idsDoGrupo(g, id)
+      const linhas = g.insumos.filter((i) => i.grupo_id != null && ids.has(i.grupo_id))
+      publicar({
+        ...g,
+        grupos: gruposDe(g).filter((x) => !ids.has(x.id)),
+        insumos: g.insumos.filter((i) => !(i.grupo_id != null && ids.has(i.grupo_id)))
+      })
+      // a linha que entrou no grupo pela fila (e ainda está noutro no banco) sai explicitamente
+      for (const i of linhas) removerLinhaDaFila(i.insumo_id)
+      for (const gid of ids) {
+        if (novosGrupos.has(gid)) {
+          novosGrupos.delete(gid)
+          pendGrupos.delete(gid)
+        } else if (gid === id) pendGrupos.set(gid, { campos: {}, remover: true })
+        else pendGrupos.delete(gid)
+      }
+      if (temFila()) agendar()
     },
     setMeses(n) {
       const g = atual
@@ -226,6 +446,7 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
         return q
       }
       publicar({
+        ...g,
         meses,
         insumos: g.insumos.map((i) => {
           const q = corta(i.qtd)

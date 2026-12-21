@@ -289,7 +289,8 @@ console.log('serviços vinculados', itemDaComp.size)
 
 // ── indireto: administração local em composição mês a mês (12 meses; Mês 1 = mês do início do plano) ──
 // mobilização no Mês 1, regime do Mês 2 ao 10, desmobilização no 11 e no 12. Os recursos que faltam são criados
-// pela própria gravação da grade (criar_recursos), com o preço; o diesel é o do cadastro.
+// pela própria gravação da grade (criar_recursos), com o preço; o diesel é o do cadastro. As linhas ficam em grupos
+// com subtotal, como na aba de indireto de uma planilha de planejamento.
 const [admLocal] = await q('indireto_item', (t) =>
   t
     .insert({
@@ -307,6 +308,8 @@ const porMes = (xs) =>
   Object.fromEntries(xs.map((v, i) => [String(i + 1), v]).filter(([, v]) => v > 0))
 const doze = (v) => Array(12).fill(v)
 const novo = (grupo, codigo, nome, unidade, preco) => ({ grupo, codigo, nome, unidade, preco })
+const MO_IND = 'Mão de obra indireta'
+const LOCACAO = 'Locação de veículos e equipamentos'
 const grade = await rpc('indireto_grade_salvar', {
   _indireto_id: admLocal.id,
   _dados: {
@@ -315,31 +318,38 @@ const grade = await rpc('indireto_grade_salvar', {
     criar_recursos: true,
     insumos: [
       {
+        grupo: MO_IND,
         recurso: novo('ADM', 'AD-01', 'Engenheiro residente', 'mês', 26500),
         qtd: porMes(doze(1))
       },
       {
+        grupo: MO_IND,
         recurso: novo('ADM', 'AD-02', 'Técnico de segurança do trabalho', 'mês', 7800),
         qtd: porMes(doze(1))
       },
       {
+        grupo: 'Aluguéis',
         recurso: novo('ADM', 'AD-03', 'Aluguel do escritório de campo', 'mês', 4500),
         qtd: porMes(doze(1))
       },
       {
+        grupo: MO_IND,
         recurso: novo('MO', 'AD-04', 'Encarregado geral', 'mês', 9800),
         qtd: porMes([1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1])
       },
-      { recurso: novo('MO', 'AD-05', 'Vigia', 'mês', 3600), qtd: porMes(doze(2)) },
+      { grupo: MO_IND, recurso: novo('MO', 'AD-05', 'Vigia', 'mês', 3600), qtd: porMes(doze(2)) },
       {
+        grupo: LOCACAO,
         recurso: novo('MVE', 'AD-06', 'Caminhonete 4x4', 'mês', 7200),
         qtd: porMes([1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 1])
       },
       {
+        grupo: LOCACAO,
         recurso: novo('MVE', 'AD-07', 'Ônibus de transporte de pessoal', 'mês', 18500),
         qtd: porMes([0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0])
       },
       {
+        grupo: 'Combustível e lubrificantes',
         recurso: { codigo: 'CB-01' },
         qtd: porMes([400, 1300, 1300, 1300, 1300, 1300, 1300, 1300, 1300, 1300, 900, 400])
       }

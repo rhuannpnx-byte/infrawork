@@ -10,9 +10,10 @@ import { join } from 'node:path'
 import { AxeBuilder } from '@axe-core/playwright'
 import { ESTADOS, URL_BASE, abrirSessao } from './sessao-telas.mjs'
 
-// rota e nome acessível do botão que abre o diálogo (texto ou aria-label); `menu` = abre antes esse menu e o
-// gatilho é um item dele; `aba` = clica antes nessa aba da tela; `estado` = o diálogo é aberto e levado ao ponto a
-// conferir por ESTADOS (sessao-telas.mjs); `esc` = quantos Esc fecham tudo (padrão 1)
+// rota e nome acessível do botão que abre o diálogo (texto ou aria-label); `menu` = abre antes esse menu (com
+// `menuExato: false`, basta o começo do nome) e o gatilho é um item dele; `aba` = clica antes nessa aba da tela;
+// `estado` = o diálogo é aberto e levado ao ponto a conferir por ESTADOS (sessao-telas.mjs); `esc` = quantos Esc
+// fecham tudo (padrão 1)
 const CENARIOS = [
   ['/', 'Buscar páginas, obras e ações', { exato: false }],
   ['/', 'App de campo (celular)…', { menu: 'Menu do usuário' }],
@@ -41,6 +42,12 @@ const CENARIOS = [
   [
     `/orcamento/obra/indireto/${process.env.E2E_INDIRETO_ID ?? '00000000-0000-0000-0000-000000000000'}`,
     'Importar'
+  ],
+  // repartir a quantidade de uma linha da composição (o menu da primeira linha)
+  [
+    `/orcamento/obra/indireto/${process.env.E2E_INDIRETO_ID ?? '00000000-0000-0000-0000-000000000000'}`,
+    'Repartir a quantidade…',
+    { menu: 'Ações da linha ', menuExato: false }
   ],
   ['/orcamento/obra/aditivos', 'Novo aditivo'],
   ['/orcamento/obra/reajustes', 'Novo reajuste'],
@@ -182,7 +189,9 @@ for (const [rota, botao, opcoes] of CENARIOS) {
       await page.waitForTimeout(400)
     }
     if (opcoes?.menu) {
-      const menu = page.getByRole('button', { name: opcoes.menu, exact: true }).first()
+      const menu = page
+        .getByRole('button', { name: opcoes.menu, exact: opcoes.menuExato ?? true })
+        .first()
       if (!(await menu.count()) || !(await menu.isEnabled().catch(() => false))) {
         console.log(`? ${rota} › ${botao} — menu "${opcoes.menu}" ausente ou desabilitado`)
         continue

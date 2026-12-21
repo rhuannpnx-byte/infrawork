@@ -120,31 +120,46 @@ Opções: **Atualizar nome, unidade e código dos recursos que já existem** e *
 
 ## Indireto mês a mês
 
-Arquivo **modelo-indireto-mes-a-mes.xlsx**, aba **Indireto**, uma linha por insumo da composição mês a mês de um custo indireto (seção 7.8). O modelo sai da janela de importação da própria composição, já com uma coluna para cada mês da grade. [[Exportar a grade atual]], na mesma janela, e o botão [[Exportar]] da composição geram o mesmo arquivo já preenchido, para editar e importar de volta.
+Arquivo **modelo-indireto-mes-a-mes.xlsx**, aba **Indireto**, com os grupos e as linhas da composição mês a mês de um custo indireto (seção 7.8), na ordem da grade. O modelo sai da janela de importação da própria composição, já com uma coluna para cada mês da grade. [[Exportar a grade atual]], na mesma janela, e o botão [[Exportar]] da composição geram o mesmo arquivo já preenchido, com as linhas de título dos grupos em destaque, o subtotal de cada grupo e a linha TOTAL, para editar e importar de volta.
 
 | Coluna | Como preencher |
 |---|---|
-| Grupo * | Administrativo, Mão de obra, Equipamento, Combustível ou Material. |
-| Código | Código do recurso no cadastro da obra. Com ele, a linha acha o recurso; sem ele, valem o grupo e o nome. |
-| Insumo * | Nome do recurso, como no cadastro (sem diferenciar acentos e maiúsculas). |
-| Unidade * | Unidade do recurso: mês, h, L, un… As quantidades estão nesta unidade. |
-| Custo unitário (R$) | Só vale para o recurso criado pela importação. O recurso que já existe usa o preço vigente do cadastro; se o valor da planilha for outro, a prévia avisa. |
-| Mês 1, Mês 2… | A quantidade do insumo em cada mês da obra. O mês do calendário vem entre parênteses, como Mês 1 (nov/26), só para leitura: o arquivo continua valendo se o plano mudar de data. Em branco ou zero, o mês fica sem quantidade. |
-| Total (qtd) e Total (R$) | Fórmulas de conferência. Não são importadas; o total do item é calculado pelo sistema, mês a mês. |
+| Item | Numeração da planilha: 4 para o grupo, 4.1 para o subgrupo, 4.1.2 para a linha. A quantidade de pontos diz o nível de uma linha de título. |
+| Descrição * | Nome do grupo, do subgrupo ou da linha. Na linha do cadastro, o nome do recurso, como no cadastro (sem diferenciar acentos e maiúsculas). |
+| Origem | **Cadastro** (recurso do cadastro de recursos) ou **Avulsa** (linha com descrição, unidade e preço próprios). Em branco numa linha sem unidade e sem código, a linha é título de grupo. |
+| Código do recurso | Código do recurso no cadastro da obra. Com ele, a linha acha o recurso; sem ele, valem o nome e o grupo do recurso. |
+| Grupo do recurso | Administrativo, Mão de obra, Equipamento, Combustível ou Material, para achar o recurso pelo nome ou criá-lo. |
+| Und * | Unidade da linha: mês, h, L, un, refeição… As quantidades estão nesta unidade. Linha de título fica sem unidade. |
+| Preço unitário (R$) | Na linha avulsa, o preço da linha. Na linha do cadastro, só vale para o recurso criado pela importação: o recurso que já existe usa o preço vigente do cadastro, e a prévia avisa se o valor da planilha for outro. |
+| Mês 1, Mês 2… | A quantidade em cada mês da obra. O mês do calendário vem entre parênteses, como Mês 1 (nov/26), só para leitura. Em branco ou zero, o mês fica sem quantidade. |
+| Quant. e Total (R$) | Fórmulas de conferência. Não são importadas; o total do item é calculado pelo sistema, mês a mês. |
 
 Regras do arquivo:
 
-- Cada insumo aparece uma vez. A chave da linha é o código e, sem código, o grupo e o nome. Linha repetida, nome que acha mais de um recurso no grupo, grupo fora da lista e número negativo ou inválido são erros.
+- As linhas SUB-TOTAL e TOTAL são ignoradas.
+- O mesmo recurso pode aparecer em grupos diferentes. Nome que acha mais de um recurso, linha avulsa sem unidade, grupo do recurso fora da lista e número negativo ou inválido são erros. Linha avulsa sem preço entra com aviso e conta zero.
 - **Mês além da grade é erro:** uma quantidade num mês depois do último mês da grade é recusada. Para mais meses, aumente a grade com [[+ Mês]] antes de importar.
-- Unidade, grupo ou código diferentes do cadastro geram aviso, e vale o cadastro.
+- Unidade ou preço diferentes do cadastro geram aviso, e vale o cadastro.
+- O arquivo do modelo anterior, sem grupos (colunas Grupo, Código, Insumo, Unidade e Custo unitário), continua sendo aceito: cada linha entra como linha do cadastro.
+
+### Planilha de planejamento
+
+A mesma janela lê a aba de indireto de uma planilha de planejamento de obra, com as colunas ITEM, DESCRIÇÃO, UND, QUANT., o valor unitário, o total e a distribuição por mês. A prévia diz **Arquivo lido como: Planilha de planejamento (aba do indireto)**. A leitura segue estas regras:
+
+- **Grupos:** a linha de título com total vira grupo; a linha de título sem total, logo abaixo, vira subgrupo.
+- **Meses:** os meses saem das datas do cabeçalho, e o primeiro mês com valor vira o Mês 1. Se a planilha tem mais meses do que a grade, a grade aumenta, e a prévia avisa.
+- **Distribuição:** cada mês recebe a sua fração da quantidade total; o último mês fica com o resto da divisão, para o total da linha bater com a planilha.
+- **Preço:** com valor unitário, a linha entra com esse preço e a quantidade total vem do total ÷ unitário. Sem valor unitário (a linha de mão de obra que traz só o total), a linha entra com a unidade **mês**, a quantidade é o número de pessoas em cada mês e o preço é o valor de uma pessoa por mês.
+- **Fica de fora:** taxa de administração, impostos, fundo de reserva e BDI (estão em Orçamento › Taxas, e a prévia avisa uma vez), as linhas SUB-TOTAL e TOTAL e as linhas zeradas.
+- Todas as linhas entram como avulsas. Quando uma linha tem o mesmo nome de um recurso de mão de obra ou equipamento do cadastro, aparece a opção **Ligar mão de obra e equipamento ao cadastro**: com ela, essas linhas entram como linhas do cadastro, ao preço vigente do recurso.
 
 Opções da importação:
 
-- **Substituir a grade inteira** (marcada ao abrir): a grade fica igual ao arquivo, e os insumos que não estão nele saem da composição; a janela diz quais. Se o arquivo tem linhas com erro, a substituição é recusada, para um insumo não sair da grade por engano: corrija o arquivo ou desmarque a opção.
-- Com a opção desmarcada, a importação **mescla**: só os insumos do arquivo mudam, cada um com todos os meses da linha (mês em branco fica sem quantidade), e os outros insumos ficam como estão.
-- **Criar os recursos que faltam:** o recurso que não está no cadastro é criado com o grupo, a unidade e o custo unitário da planilha. Sem esta opção, essas linhas aparecem na prévia como **Ignorar**.
+- **Substituir a grade inteira** (marcada ao abrir): a grade fica igual ao arquivo, e as linhas e os grupos que não estão nele saem da composição; a janela diz quais linhas saem. Se o arquivo tem linhas com erro, a substituição é recusada, para uma linha não sair da grade por engano: corrija o arquivo ou desmarque a opção.
+- Com a opção desmarcada, a importação **mescla**: só as linhas do arquivo mudam, cada uma com todos os meses da linha (mês em branco fica sem quantidade), e as outras ficam como estão. Uma linha do arquivo é a mesma da grade quando tem o mesmo grupo e o mesmo recurso ou a mesma descrição.
+- **Criar os recursos que faltam:** o recurso que não está no cadastro é criado com o grupo, a unidade e o preço da planilha. Sem esta opção, essas linhas aparecem na prévia como **Ignorar**.
 
-O resultado mostra os insumos gravados, os recursos criados, os insumos que saíram e as linhas ignoradas. Se a grade foi alterada por outra pessoa enquanto a importação era preparada, nada é gravado: feche a janela, confira a grade e importe de novo.
+O resultado mostra os grupos, as linhas gravadas, os recursos criados, as linhas que saíram e as linhas ignoradas. Se a grade foi alterada por outra pessoa enquanto a importação era preparada, nada é gravado: feche a janela, confira a grade e importe de novo.
 
 ## Quantidades por local
 
@@ -361,7 +376,7 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Frente de serviço | Na conserva, o grupo de serviços lançados juntos por uma equipe ou por um equipamento; é uma aba da planilha de produção do contrato. |
 | Índice | Item-título da planilha orçamentária, sem valor próprio. |
 | Indireto | Custos da obra que não pertencem a um serviço: mobilização, administração local. |
-| Indireto analítico | Custo indireto em composição mês a mês: insumos do cadastro de recursos com a quantidade de cada mês da obra. O total é a soma dos meses, ao preço vigente. |
+| Indireto analítico | Custo indireto em composição mês a mês: grupos de linhas (recursos do cadastro ou linhas avulsas, com preço próprio), com a quantidade de cada mês da obra e o subtotal de cada grupo. O total é a soma dos meses. |
 | Lado | O lado da pista: lado direito (LD), canteiro central (CC) ou lado esquerdo (LE), com o nome que a rodovia usa, como Sul e Norte. |
 | Lançamento | Registro da produção de um serviço num dia. |
 | Linha de base | Plano travado e aprovado, referência do previsto. |

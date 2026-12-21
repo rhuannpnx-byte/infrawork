@@ -222,21 +222,47 @@ export function useGradeIndireto(
 }
 
 /** Números do JSON chegam como número; a chave de mês é texto. Garante a forma esperada pela tela. */
-function normalizarGrade(g: GradeIndireto | null, meses: number): GradeIndireto {
-  if (!g) return { meses, insumos: [] }
+export function normalizarGrade(g: GradeIndireto | null, meses: number): GradeIndireto {
+  if (!g) return { meses, grupos: [], insumos: [] }
   return {
     meses: Number(g.meses ?? meses),
+    grupos: (g.grupos ?? []).map((x) => ({
+      id: x.id,
+      parent_id: x.parent_id ?? null,
+      nome: x.nome,
+      ordem: Number(x.ordem ?? 0)
+    })),
     insumos: (g.insumos ?? []).map((i) => ({
       ...i,
+      recurso_id: i.recurso_id ?? null,
+      grupo_id: i.grupo_id ?? null,
+      avulsa: i.avulsa ?? i.recurso_id == null,
+      grupo: i.grupo ?? null,
       preco: i.preco === null || i.preco === undefined ? null : Number(i.preco),
+      ordem: Number(i.ordem ?? 0),
       qtd: Object.fromEntries(Object.entries(i.qtd ?? {}).map(([k, v]) => [k, Number(v)]))
     }))
   }
 }
 
-/** Um insumo no envio de `indireto_grade_salvar`. */
+/** Um grupo (ou subgrupo) no envio de `indireto_grade_salvar`. */
+export interface GrupoGradeEnvio {
+  /** gerado por quem chama; gravar de novo com o mesmo id atualiza */
+  id: string
+  parent_id?: string | null
+  nome?: string
+  ordem?: number
+  /** leva os subgrupos e as linhas do grupo */
+  remover?: boolean
+}
+
+/** Uma linha no envio de `indireto_grade_salvar`. */
 export interface InsumoGradeEnvio {
+  /** a linha; sem ela, a linha do recurso (que precisa estar numa linha só da composição) */
+  insumo_id?: string
+  /** linha do cadastro: o recurso pelo id */
   recurso_id?: string
+  /** linha do cadastro: o recurso pelo código ou nome (criado com `criar_recursos`) */
   recurso?: {
     grupo?: string
     codigo?: string | null
@@ -244,6 +270,14 @@ export interface InsumoGradeEnvio {
     unidade?: string
     preco?: number | null
   }
+  /** linha avulsa */
+  descricao?: string
+  unidade?: string
+  preco?: number | null
+  /** onde a linha fica: o grupo pelo id (`null` = sem grupo), ou pelo nome (criado se não existe) */
+  grupo_id?: string | null
+  grupo?: string | null
+  subgrupo?: string | null
   ordem?: number
   observacao?: string | null
   /** quantidade por mês; `null` ou 0 apaga a célula */
@@ -258,6 +292,7 @@ export interface SalvarGradeInput {
   meses?: number
   modo?: 'mesclar' | 'substituir'
   criar_recursos?: boolean
+  grupos?: GrupoGradeEnvio[]
   insumos: InsumoGradeEnvio[]
 }
 

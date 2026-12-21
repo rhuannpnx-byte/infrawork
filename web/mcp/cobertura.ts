@@ -37,6 +37,7 @@ export const LEGIVEIS: string[] = [
   'fleet_obra',
   'fleet_sync_execucao',
   'frota_veiculo',
+  'indireto_grupo',
   'indireto_insumo',
   'indireto_insumo_mes',
   'indireto_item',

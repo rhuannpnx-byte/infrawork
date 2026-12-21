@@ -6,18 +6,31 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
 import type { GradeIndireto } from '@/lib/indireto/grade'
-import { criarFilaGrade, type InsumoNovo, type MudancaCelula } from '../lib/fila-grade-indireto'
+import {
+  criarFilaGrade,
+  type EdicaoLinha,
+  type FilaGrade,
+  type LinhaNova,
+  type MudancaCelula
+} from '../lib/fila-grade-indireto'
 import { useGradeIndireto, useSalvarGradeIndireto } from './indireto'
 
-export type { InsumoNovo, MudancaCelula }
+export type { EdicaoLinha, LinhaNova, MudancaCelula }
 
 export function useEdicaoGradeIndireto(id: string): {
   consulta: ReturnType<typeof useGradeIndireto>
   /** a grade como está na tela; `null` antes da primeira leitura ou em item de valor fechado */
   grade: GradeIndireto | null
   setCelulas: (mudancas: MudancaCelula[]) => void
-  adicionar: (insumo: InsumoNovo) => void
-  remover: (recursoId: string) => void
+  adicionar: FilaGrade['adicionar']
+  editarLinha: FilaGrade['editarLinha']
+  moverLinha: FilaGrade['moverLinha']
+  ordenarLinhas: FilaGrade['ordenarLinhas']
+  remover: FilaGrade['remover']
+  criarGrupo: FilaGrade['criarGrupo']
+  renomearGrupo: FilaGrade['renomearGrupo']
+  ordenarGrupos: FilaGrade['ordenarGrupos']
+  removerGrupo: FilaGrade['removerGrupo']
   setMeses: (n: number) => void
   /** Grava o que está na fila e espera a gravação terminar; devolve a versão atual da grade. */
   gravarAgora: () => Promise<number>
@@ -86,7 +99,14 @@ export function useEdicaoGradeIndireto(id: string): {
     grade,
     setCelulas: fila.setCelulas,
     adicionar: fila.adicionar,
+    editarLinha: fila.editarLinha,
+    moverLinha: fila.moverLinha,
+    ordenarLinhas: fila.ordenarLinhas,
     remover: fila.remover,
+    criarGrupo: fila.criarGrupo,
+    renomearGrupo: fila.renomearGrupo,
+    ordenarGrupos: fila.ordenarGrupos,
+    removerGrupo: fila.removerGrupo,
     setMeses: fila.setMeses,
     gravarAgora: fila.gravarAgora,
     recarregar: fila.recarregar,

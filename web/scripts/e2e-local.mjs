@@ -497,16 +497,14 @@ await q('equipe', (t) =>
 const [plan] = await q('planejamento', (t) =>
   t.insert({ obra_id: obraId, nome: 'Rev 0', data_referencia_inicio: '2026-11-02' }).select()
 )
-const tarSemVinculo = await sb
-  .from('planejamento_tarefa')
-  .insert({
-    planejamento_id: plan.id,
-    item_orcamentario_id: semVinculo.id,
-    quantidade_alocada: 1,
-    ordem: 9,
-    tipo_no: 'tarefa',
-    nivel: 1
-  })
+const tarSemVinculo = await sb.from('planejamento_tarefa').insert({
+  planejamento_id: plan.id,
+  item_orcamentario_id: semVinculo.id,
+  quantidade_alocada: 1,
+  ordem: 9,
+  tipo_no: 'tarefa',
+  nivel: 1
+})
 check(
   'tarefa em agrupamento sem composição é recusada',
   !!tarSemVinculo.error,
@@ -615,16 +613,14 @@ check(
     (x) => r2.tarefas.get(x.id)?.inicio === x.inicio && r2.tarefas.get(x.id)?.fim === x.fim
   )
 )
-const estouro = await sb
-  .from('planejamento_tarefa')
-  .insert({
-    planejamento_id: plan.id,
-    item_orcamentario_id: wrapper.id,
-    quantidade_alocada: 1,
-    ordem: 2,
-    tipo_no: 'tarefa',
-    nivel: 1
-  })
+const estouro = await sb.from('planejamento_tarefa').insert({
+  planejamento_id: plan.id,
+  item_orcamentario_id: wrapper.id,
+  quantidade_alocada: 1,
+  ordem: 2,
+  tipo_no: 'tarefa',
+  nivel: 1
+})
 check(
   'Σ tarefas > quantidade do serviço é recusada (1.000 + 500 + 1 > 1.500)',
   !!estouro.error && /acima do serviço/.test(estouro.error.message),
@@ -858,14 +854,12 @@ check(
 const [diesel] = await q('recurso', (t) =>
   t.select('id').eq('obra_id', obraId).eq('nome', 'Diesel S10')
 )
-const precoTravado = await sb
-  .from('recurso_preco')
-  .insert({
-    recurso_id: diesel.id,
-    custo_unitario: 6.5,
-    vigencia_inicio: '2026-10-01',
-    is_vigente: false
-  })
+const precoTravado = await sb.from('recurso_preco').insert({
+  recurso_id: diesel.id,
+  custo_unitario: 6.5,
+  vigencia_inicio: '2026-10-01',
+  is_vigente: false
+})
 check(
   'com vigente, preço de recurso fica travado',
   !!precoTravado.error,
@@ -2056,17 +2050,15 @@ check(
   )
 
   // produção lançada com local e faixa (controle por estaca)
-  const prodFora = await sb
-    .from('acompanhamento_producao')
-    .insert({
-      obra_id: obraTr.id,
-      data: iso(ontem),
-      item_orcamentario_id: svTr.id,
-      quantidade: 10,
-      trecho_id: tr.id,
-      posicao_inicio_m: 1800,
-      posicao_fim_m: 2500
-    })
+  const prodFora = await sb.from('acompanhamento_producao').insert({
+    obra_id: obraTr.id,
+    data: iso(ontem),
+    item_orcamentario_id: svTr.id,
+    quantidade: 10,
+    trecho_id: tr.id,
+    posicao_inicio_m: 1800,
+    posicao_fim_m: 2500
+  })
   check(
     'produção com faixa fora do eixo é recusada',
     !!prodFora.error && /fora do trecho/.test(prodFora.error.message),
@@ -2219,14 +2211,12 @@ const obraCampo = await fn('create-obra', {
   const recId = (c) => recsCp.find((r) => r.codigo === c).id
 
   // parametrização
-  const parErr = await sb
-    .from('servico_parametro')
-    .insert({
-      item_orcamentario_id: svBase.id,
-      obra_id: obraCampo.id,
-      controla_material: true,
-      material_recurso_id: recId('EQ-01')
-    })
+  const parErr = await sb.from('servico_parametro').insert({
+    item_orcamentario_id: svBase.id,
+    obra_id: obraCampo.id,
+    controla_material: true,
+    material_recurso_id: recId('EQ-01')
+  })
   check(
     'parametrizar material com recurso que não é material é recusado',
     !!parErr.error && /não é um material/.test(parErr.error.message),
@@ -2309,27 +2299,23 @@ const obraCampo = await fn('create-obra', {
   check('frota da empresa cadastrada', !!cam.id)
 
   // regras do lançamento manual
-  const manualAterro = await sb
-    .from('acompanhamento_producao')
-    .insert({
-      obra_id: obraCampo.id,
-      data: iso(ontem),
-      item_orcamentario_id: svAterro.id,
-      quantidade: 10
-    })
+  const manualAterro = await sb.from('acompanhamento_producao').insert({
+    obra_id: obraCampo.id,
+    data: iso(ontem),
+    item_orcamentario_id: svAterro.id,
+    quantidade: 10
+  })
   check(
     'serviço de viagens recusa lançamento manual',
     !!manualAterro.error && /alimentado por viagens/.test(manualAterro.error.message),
     manualAterro.error?.message
   )
-  const semLocal = await sb
-    .from('acompanhamento_producao')
-    .insert({
-      obra_id: obraCampo.id,
-      data: iso(ontem),
-      item_orcamentario_id: svBase.id,
-      quantidade: 10
-    })
+  const semLocal = await sb.from('acompanhamento_producao').insert({
+    obra_id: obraCampo.id,
+    data: iso(ontem),
+    item_orcamentario_id: svBase.id,
+    quantidade: 10
+  })
   check(
     'serviço com local obrigatório recusa lançamento sem local',
     !!semLocal.error && /local/.test(semLocal.error.message),
@@ -2350,18 +2336,16 @@ const obraCampo = await fn('create-obra', {
       .select()
   )
   check('observação desabilitada não é gravada', pBase.obs === null)
-  const forjado = await sb
-    .from('acompanhamento_producao')
-    .insert({
-      obra_id: obraCampo.id,
-      data: iso(ontem),
-      item_orcamentario_id: svBase.id,
-      quantidade: 1,
-      origem: 'viagens',
-      trecho_id: pista.id,
-      posicao_inicio_m: 0,
-      posicao_fim_m: 1
-    })
+  const forjado = await sb.from('acompanhamento_producao').insert({
+    obra_id: obraCampo.id,
+    data: iso(ontem),
+    item_orcamentario_id: svBase.id,
+    quantidade: 1,
+    origem: 'viagens',
+    trecho_id: pista.id,
+    posicao_inicio_m: 0,
+    posicao_fim_m: 1
+  })
   check('produção "viagens" não é gravada à mão', !!forjado.error, forjado.error?.message)
 
   // viagens → produção do dia (Σ das viagens, faixa das estacas de descarga)
@@ -2586,7 +2570,9 @@ const obraCampo = await fn('create-obra', {
         .select()
     )
     const [parIgual] = await q('servico_parametro', (t) =>
-      t.select('material_obrigatorio, material_pela_quantidade').eq('item_orcamentario_id', svBase.id)
+      t
+        .select('material_obrigatorio, material_pela_quantidade')
+        .eq('item_orcamentario_id', svBase.id)
     )
     const catIgual = (
       await sbAp.rpc('campo_catalogo', { _obra_id: obraCampo.id })
@@ -2617,7 +2603,13 @@ const obraCampo = await fn('create-obra', {
         envioIgual?.aceitos?.length === 1 &&
         aoCriar === '7' &&
         aoCorrigir === '9',
-      JSON.stringify({ parIgual, cat: catIgual?.material_pela_quantidade, envioIgual, aoCriar, aoCorrigir })
+      JSON.stringify({
+        parIgual,
+        cat: catIgual?.material_pela_quantidade,
+        envioIgual,
+        aoCriar,
+        aoCorrigir
+      })
     )
     // volta ao que era: os testes seguintes contam os lançamentos e o material deste serviço
     await q('acompanhamento_producao', (t) => t.delete().eq('app_uuid', uIgual).select('id'))
@@ -2930,18 +2922,16 @@ const obraCampo = await fn('create-obra', {
     )
     const ativos = await q('estoque_ativo', (t) => t.select('id, nome').eq('obra_id', obraCampo.id))
     const ativo = (n) => ativos.find((a) => a.nome === n).id
-    const depDiesel = await sb
-      .from('estoque_ativo')
-      .insert({
-        obra_id: obraCampo.id,
-        tipo: 'deposito',
-        nome: 'Diesel no chão',
-        recurso_id: rid('CB-01'),
-        unidade: 'L',
-        capacidade: 100,
-        lat: -16.5,
-        lng: -49.2
-      })
+    const depDiesel = await sb.from('estoque_ativo').insert({
+      obra_id: obraCampo.id,
+      tipo: 'deposito',
+      nome: 'Diesel no chão',
+      recurso_id: rid('CB-01'),
+      unidade: 'L',
+      capacidade: 100,
+      lat: -16.5,
+      lng: -49.2
+    })
     const dezDias = new Date(hoje)
     dezDias.setDate(hoje.getDate() - 10)
     const as = (d, h) => `${iso(d)}T${h}:00-03:00`
@@ -3448,17 +3438,15 @@ check(
     Number(cV.custo_unitario_calc) === 5000,
   JSON.stringify({ cA, cV, total: totalGrade(gradeAgora) })
 )
-const agrDuplo = await sb
-  .from('item_orcamentario')
-  .insert({
-    obra_id: obraInd.id,
-    tipo: 'servico_grupo',
-    descricao: 'Administração (2)',
-    qtd_ref_modo: 'manual',
-    quantidade_referencia: 1,
-    unidade_referencia: 'mês',
-    indireto_id: indA.id
-  })
+const agrDuplo = await sb.from('item_orcamentario').insert({
+  obra_id: obraInd.id,
+  tipo: 'servico_grupo',
+  descricao: 'Administração (2)',
+  qtd_ref_modo: 'manual',
+  quantidade_referencia: 1,
+  unidade_referencia: 'mês',
+  indireto_id: indA.id
+})
 check(
   'o item analítico aceita um serviço só',
   !!agrDuplo.error && /outro serviço/.test(agrDuplo.error.message),
@@ -4602,14 +4590,12 @@ const consv = {}
   const frenteLayoutRuim = await sb
     .from('obra_frente')
     .insert({ obra_id: OC, nome: 'Layout que não existe', layout: 'tabela' })
-  const frenteContratoAlheio = await sb
-    .from('obra_frente')
-    .insert({
-      obra_id: OC,
-      nome: 'Contrato de outra obra',
-      layout: 'contagem',
-      contrato_id: contratoCampo.id
-    })
+  const frenteContratoAlheio = await sb.from('obra_frente').insert({
+    obra_id: OC,
+    nome: 'Contrato de outra obra',
+    layout: 'contagem',
+    contrato_id: contratoCampo.id
+  })
   const frenteRepetida = await sb
     .from('obra_frente')
     .insert({ obra_id: OC, nome: 'Remendos', layout: 'contagem' })
@@ -6948,16 +6934,14 @@ const prog = { obra: obraProg.id }
     ]
   })
   const obsTravada = await salvarP({ id: idS, obs: 'outra' })
-  const diretoIns = await sb
-    .from('programacao_item')
-    .insert({
-      semana_id: idS,
-      obra_id: OP,
-      frente_id: fDren.id,
-      trecho_id: br.id,
-      lados: ['LD'],
-      posicao_inicio_m: 100
-    })
+  const diretoIns = await sb.from('programacao_item').insert({
+    semana_id: idS,
+    obra_id: OP,
+    frente_id: fDren.id,
+    trecho_id: br.id,
+    lados: ['LD'],
+    posicao_inicio_m: 100
+  })
   const diretoUpd = await sb
     .from('programacao_item')
     .update({ obs: 'x' })
@@ -9345,6 +9329,16 @@ const med = { obra: obraMed.id }
     })
   }
 
+  // indireto por grupos: grupos e subgrupos, linha avulsa, o mesmo recurso em dois grupos (migração 0130)
+  {
+    const { provarFase9 } = await import('./comercial/fase9-banco.mjs')
+    await provarFase9({
+      c: { admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c },
+      obras: { livre: obraCampo.id },
+      check
+    })
+  }
+
   // autopromoção e promoção pelo adm, direto no banco
   for (const k of ['apt', 'cli', 'eng', 'admA']) {
     const me = { apt, cli, eng, admA }[k].id
@@ -11562,7 +11556,10 @@ const med = { obra: obraMed.id }
             await q('encarregado', (t) => t.update({ user_id: user }).eq('id', enc).select('id'))
           },
           acesso: async (obra, user, dar) => {
-            await fn(dar ? 'grant-obra-permissao' : 'revoke-obra-permissao', { obra_id: obra, user_id: user })
+            await fn(dar ? 'grant-obra-permissao' : 'revoke-obra-permissao', {
+              obra_id: obra,
+              user_id: user
+            })
           },
           // a jornada só sai pelo banco (a tabela é fechada para gravação); com a capacidade desligada ela não pesa
           // em mais nada da obra de teste
@@ -12109,24 +12106,20 @@ const med = { obra: obraMed.id }
     })
     .select('id')
     .single()
-  await u.eng.c
-    .from('estoque_leitura')
-    .insert({
-      ativo_id: idTanque,
-      obra_id: obraId,
-      leitura_cm: 2,
-      quantidade: 0,
-      momento: '2026-11-02T08:00:00-03:00'
-    })
-  await u.eng.c
-    .from('estoque_movimento')
-    .insert({
-      ativo_id: idTanque,
-      obra_id: obraId,
-      tipo: 'saida',
-      quantidade: 50,
-      momento: '2026-11-03T09:00:00-03:00'
-    })
+  await u.eng.c.from('estoque_leitura').insert({
+    ativo_id: idTanque,
+    obra_id: obraId,
+    leitura_cm: 2,
+    quantidade: 0,
+    momento: '2026-11-02T08:00:00-03:00'
+  })
+  await u.eng.c.from('estoque_movimento').insert({
+    ativo_id: idTanque,
+    obra_id: obraId,
+    tipo: 'saida',
+    quantidade: 50,
+    momento: '2026-11-03T09:00:00-03:00'
+  })
   const saldoE = (
     await u.eng.c
       .from('vw_estoque_saldo')
@@ -12307,15 +12300,13 @@ const med = { obra: obraMed.id }
     _obra_id: obraId,
     _linhas: []
   })
-  const sigaDireto = await u.eng.c
-    .from('acompanhamento_producao')
-    .insert({
-      obra_id: obraId,
-      data: '2026-10-01',
-      servico_nome: 'x',
-      quantidade: 1,
-      origem: 'siga'
-    })
+  const sigaDireto = await u.eng.c.from('acompanhamento_producao').insert({
+    obra_id: obraId,
+    data: '2026-10-01',
+    servico_nome: 'x',
+    quantidade: 1,
+    origem: 'siga'
+  })
   check(
     'siga: o lote do SIGA só entra pelo conector (função fechada e origem recusada)',
     !!aplicarUsuario.error && !!sigaDireto.error,
@@ -12334,15 +12325,13 @@ const med = { obra: obraMed.id }
   })
   const liberadoUsu = await u.admA.c.rpc('siga_login_liberado', { _login: 'x', _origem: 'x' })
   const tentativasUsu = await u.admA.c.from('integracao_login_tentativa').select('id').limit(1)
-  const insereVinc = await u.admA.c
-    .from('integracao_usuario')
-    .insert({
-      user_id: eng.id,
-      integracao_id: empresa.id,
-      externo_id: 1,
-      externo_login: 'x',
-      externo_nome: 'x'
-    })
+  const insereVinc = await u.admA.c.from('integracao_usuario').insert({
+    user_id: eng.id,
+    integracao_id: empresa.id,
+    externo_id: 1,
+    externo_login: 'x',
+    externo_nome: 'x'
+  })
   check(
     'siga: vínculo de usuário e limite de entrada só pelo servidor (funções e tabelas fechadas)',
     !!gravarUsu.error && !!liberadoUsu.error && !!tentativasUsu.error && !!insereVinc.error,
@@ -12374,16 +12363,14 @@ const med = { obra: obraMed.id }
     _rotulo: 'x'
   })
   const viagUsu = await u.admA.c.rpc('siga_aplicar_viagens', { _obra_id: obraId, _linhas: [] })
-  const docDireto = await u.admA.c
-    .from('integracao_documento')
-    .insert({
-      id: obraId,
-      obra_id: obraId,
-      integracao_id: empresa.id,
-      tipo: 'carreteiro',
-      payload: {},
-      estado: 'enviado'
-    })
+  const docDireto = await u.admA.c.from('integracao_documento').insert({
+    id: obraId,
+    obra_id: obraId,
+    integracao_id: empresa.id,
+    tipo: 'carreteiro',
+    payload: {},
+    estado: 'enviado'
+  })
   check(
     'siga: o registro de fichas e as viagens que viram produção só entram pelo conector',
     !!docUsu.error && !!viagUsu.error && !!docDireto.error,
@@ -12625,15 +12612,13 @@ const med = { obra: obraMed.id }
       .delete()
       .eq('id', ligados[0].id)
       .select('id')
-    const lancaAqui = await u.eng.c
-      .from('acompanhamento_producao')
-      .insert({
-        obra_id: obraId,
-        data: '2026-10-01',
-        item_orcamentario_id: grupoComp.id,
-        servico_nome: 'x',
-        quantidade: 1
-      })
+    const lancaAqui = await u.eng.c.from('acompanhamento_producao').insert({
+      obra_id: obraId,
+      data: '2026-10-01',
+      item_orcamentario_id: grupoComp.id,
+      servico_nome: 'x',
+      quantidade: 1
+    })
     check(
       'siga: lançamento do SIGA não se altera nem se exclui aqui, e a obra vinculada não recebe lançamento local',
       !!altera.error && !!apaga.error && !!lancaAqui.error && /SIGA/.test(lancaAqui.error.message),
@@ -12692,14 +12677,12 @@ const med = { obra: obraMed.id }
     })
     const loteUsu = await u.admA.c.rpc('siga_saida_lote', {})
     const concluirUsu = await u.admA.c.rpc('siga_saida_concluir', { _id: 1, _estado: 'enviado' })
-    const filaDireta = await u.admA.c
-      .from('integracao_saida')
-      .insert({
-        obra_id: obraId,
-        integracao_id: empresa.id,
-        registro_id: obraId,
-        operacao: 'gravar'
-      })
+    const filaDireta = await u.admA.c.from('integracao_saida').insert({
+      obra_id: obraId,
+      integracao_id: empresa.id,
+      registro_id: obraId,
+      operacao: 'gravar'
+    })
     check(
       'siga: só o adm muda a gravação; a fila só é escrita pelos gatilhos e lida pelo conector',
       !!modoEng.error && !!loteUsu.error && !!concluirUsu.error && !!filaDireta.error,

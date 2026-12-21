@@ -264,7 +264,7 @@ Com o orçamento somente leitura (seção 7.1), a página só mostra os custos, 
 2. Informe **Código**, **Tipo** (Mobilização, Desmobilização, Administração local ou Outros), **Descrição** e **Distribuição (%)**.
 3. Em **Como o custo é informado**, escolha:
    - **Valor fechado**, e informe o **Valor total (R$)**; ou
-   - **Composição mês a mês**, para montar o custo com insumos e quantidades por mês. Em **Meses da grade**, informe quantos meses a grade terá; em branco, valem os meses do plano (do mês do início ao mês do término das tarefas ou, sem tarefas, do prazo) e, sem plano com datas, 12 meses.
+   - **Composição mês a mês**, para montar o custo em grupos de linhas, com a quantidade de cada mês. Em **Meses da grade**, informe quantos meses a grade terá; em branco, valem os meses do plano (do mês do início ao mês do término das tarefas ou, sem tarefas, do prazo) e, sem plano com datas, 12 meses.
 4. Clique em [[Criar custo indireto]] ou, na composição mês a mês, em [[Criar e abrir a grade]].
 
 A coluna **Modo** da lista mostra **Valor fechado** ou **Composição mês a mês**, com o número de meses. O **Valor efetivo** é o valor total vezes a distribuição. O custo indireto só entra na lucratividade da obra quando está ligado a um serviço da planilha (o serviço com o custo vindo do indireto, seção 7.3): aí o custo é calculado pelo serviço e aparece na planilha. O indireto sem essa ligação fica só no cadastro e no cronograma.
@@ -275,25 +275,33 @@ No cronograma, cada custo indireto vira uma tarefa, que distribui o valor no tem
 
 ### Composição mês a mês
 
-Na **composição mês a mês** (o indireto analítico), o custo é montado com insumos do cadastro de recursos, de qualquer grupo e unidade (engenheiro, encarregado, caminhonete, aluguel, diesel), e com a quantidade de cada insumo em cada mês da obra. O custo de cada mês é a soma de quantidade × preço vigente dos insumos, arredondada em centavos, e o **total do item** é a soma dos meses: ele não é digitado.
+Na **composição mês a mês** (o indireto analítico), o custo é montado em linhas, com a quantidade de cada linha em cada mês da obra, organizadas em grupos com subtotal, como a aba de indireto de uma planilha de planejamento (mão de obra indireta, aluguéis, alimentação, segurança do trabalho…). O custo de cada mês é a soma de quantidade × preço das linhas, arredondada em centavos, e o **total do item** é a soma dos meses: ele não é digitado.
 
 Para abrir a grade, clique na descrição do item na lista ou no ícone de tabela da linha.
 
 ![Composição mês a mês da administração local](indireto-grade.jpg)
 
-- **Meses:** cada coluna é um mês da obra, com o mês do calendário abaixo, como **Mês 1 · nov/26**. O Mês 1 é o mês da data de início do plano em edição; sem plano em edição, o da linha de base de referência. Sem plano, os meses aparecem sem o mês do calendário.
-- **Insumos:** escolha o recurso no campo **Adicionar insumo…**, que procura no cadastro, com o grupo, a unidade e o preço de cada um. Se o recurso não existe, [[Novo recurso]] cadastra-o e já o põe na composição. As linhas ficam reunidas por grupo, com o administrativo primeiro. A lixeira da linha tira o insumo da composição; o recurso continua no cadastro.
-- **Custo unit. (R$):** o preço vigente do recurso em Orçamento › Recursos. Um preço novo no cadastro recalcula o total do item.
-- **Quantidades:** digite a quantidade do mês na unidade do recurso (mês, hora, litro). Enter e ↓ gravam e descem, ↑ sobe, ← e → mudam de mês, Esc desfaz o que foi digitado e Ctrl+R copia o valor para os meses seguintes da linha. Um bloco copiado de uma planilha entra a partir da célula em foco.
-- **Totais:** cada insumo tem o **Total (qtd)** e o **Total (R$)**, e a última linha traz o **Custo do mês (R$)**. No topo ficam o **Total do item**, os **Meses**, os **Insumos** e o **Maior mês**.
+- **Grupos:** [[Novo grupo]] cria um grupo, e o menu de ações do grupo cria um **subgrupo** dentro dele (um nível, como Mão de obra indireta › Laboratório). Numa grade vazia, [[Começar com os grupos sugeridos]] cria os grupos usuais de uma administração local, e [[Grupos sugeridos]] acrescenta os que faltam. O nome do grupo é editado na própria linha. O menu de ações do grupo também sobe, desce e exclui o grupo; se ele tem linhas ou subgrupos, a tela pede confirmação, e as linhas saem da composição. A seta ao lado do número recolhe e expande o grupo, e [[Recolher todos]] fecha a grade inteira nos títulos.
+- **Numeração e subtotal:** os grupos e as linhas são numerados como numa planilha (4, 4.1, 4.1.2). A linha do grupo mostra o subtotal em reais no total e em cada mês, somando os subgrupos.
+- **Linhas do cadastro:** escolha o recurso no campo **Adicionar do cadastro…**, que procura no cadastro de recursos, com o grupo, a unidade e o preço de cada um. O preço é o preço vigente do cadastro e não é editado na linha: um preço novo no cadastro recalcula o total do item. Se o recurso não existe, [[Novo recurso]] cadastra-o e já o põe na composição. O mesmo recurso pode estar em mais de um grupo (o mesmo motorista no laboratório e na topografia).
+- **Linhas avulsas:** [[Linha avulsa]] cria uma linha com descrição, unidade e preço próprios, editados na própria linha, para o que não é recurso do cadastro (aluguel do canteiro, refeição, conta de energia). Linha avulsa sem preço conta zero.
+- **Onde entram as linhas novas:** o campo **Novas linhas em** escolhe o grupo que recebe as linhas novas. O menu de ações do grupo tem também **Adicionar do cadastro aqui** e **Linha avulsa aqui**.
+- **Organizar:** o menu de ações da linha sobe, desce, **Move para** outro grupo e tira a linha da composição (o recurso continua no cadastro).
+- **Quantidades:** digite a quantidade do mês na unidade da linha (mês, hora, litro, refeição). Enter e ↓ gravam e descem, ↑ sobe, ← e → mudam de mês, Esc desfaz o que foi digitado e Ctrl+R copia o valor para os meses seguintes da linha. Um bloco copiado de uma planilha entra a partir da célula em foco. A quantidade aceita até 6 casas decimais.
+- **Repartir a quantidade:** no menu de ações da linha, **Repartir a quantidade…** pede a quantidade total e os meses (do mês, até o mês) e divide por igual entre eles; o último mês fica com o resto da divisão, para a soma bater com o total digitado.
+- **Totais:** cada linha tem o **Total (qtd)** e o **Total (R$)**, e a última linha traz o **Custo do mês (R$)**. No topo ficam o **Total do item**, os **Meses**, as **Linhas** e o **Maior mês**.
 - **Número de meses:** [[+ Mês]] acrescenta um mês no fim e [[Remover o último mês]] tira o último. [[Ajustar ao plano]] iguala a grade aos meses do plano. Quando a grade e o plano têm números de meses diferentes, a tela avisa. Se os meses que saem têm quantidade, a tela pede confirmação antes de apagá-las. A grade vai até 120 meses.
 - **Gravação:** cada alteração é gravada sozinha, sem botão de salvar; o topo da página mostra o estado da gravação.
-- **Planilha:** [[Importar]] e [[Exportar]] usam o modelo do indireto mês a mês (capítulo 11).
+- **Planilha:** [[Importar]] e [[Exportar]] usam o modelo do indireto mês a mês, com os grupos, e a importação também lê a aba de indireto de uma planilha de planejamento (capítulo 11).
+
+:::nota
+Taxa de administração, impostos e fundo de reserva não entram na composição: ficam em Orçamento › Taxas (seção 7.9).
+:::
 
 Com o orçamento somente leitura (seção 7.1), a grade também fica só para consulta, com a faixa do motivo.
 
 :::atencao
-Um recurso sem preço vigente aparece com o selo **sem preço** e conta zero no custo, e o indicador **Insumos** diz quantos estão assim. Cadastre o preço em Orçamento › Recursos. No cronograma, a tarefa do indireto avisa o mesmo.
+Uma linha do cadastro cujo recurso está sem preço vigente aparece com o selo **sem preço** e conta zero no custo, e o indicador **Linhas** diz quantas estão assim. Cadastre o preço em Orçamento › Recursos. No cronograma, a tarefa do indireto avisa o mesmo.
 :::
 
 #### Mudar o modo de um item

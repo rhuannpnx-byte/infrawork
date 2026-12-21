@@ -912,6 +912,123 @@ try {
   }
   await chamar('indiretos', { acao: 'excluir', id: ind.id, confirmar: true })
 
+  // ── 3c2. Indireto por grupos e importação da planilha de planejamento (0130) ───────────────────
+  {
+    const { randomUUID } = await import('node:crypto')
+    const indG = await chamar('indiretos', {
+      acao: 'salvar',
+      obra_id: O,
+      codigo: 'IG-01',
+      descricao: 'Administração local por grupos',
+      tipo: 'admin_local',
+      modo: 'analitico',
+      meses: 3
+    })
+    const gg0 = await chamar('indiretos', { acao: 'grade', id: indG.id })
+    const gMo = randomUUID()
+    const gTopo = randomUUID()
+    const gsG = await chamar('indiretos', {
+      acao: 'grade_salvar',
+      id: indG.id,
+      rev: gg0.rev,
+      grupos: [
+        { id: gMo, parent_id: null, nome: 'Mão de obra indireta', ordem: 0 },
+        { id: gTopo, parent_id: gMo, nome: 'Topografia', ordem: 0 }
+      ],
+      insumos: [
+        {
+          insumo_id: randomUUID(),
+          recurso: { codigo: 'ADM-01' },
+          grupo_id: gMo,
+          qtd: { 1: 1, 2: 1, 3: 1 }
+        },
+        {
+          insumo_id: randomUUID(),
+          recurso: { codigo: 'ADM-01' },
+          grupo_id: gTopo,
+          qtd: { 1: 0.5 }
+        },
+        {
+          insumo_id: randomUUID(),
+          descricao: 'Aluguel do canteiro',
+          unidade: 'mês',
+          preco: 6500,
+          grupo: 'Aluguéis',
+          qtd: { 1: 1, 2: 1, 3: 1 }
+        }
+      ]
+    })
+    const gg1 = await chamar('indiretos', { acao: 'grade', id: indG.id })
+    const subMo = gg1.grupos?.find((g) => g.id === gMo)
+    check(
+      'indireto por grupos: grupo, subgrupo pelo id e grupo pelo nome; o mesmo recurso em dois grupos e a linha avulsa',
+      gsG.ok === true &&
+        gg1.grupos?.length === 3 &&
+        gg1.grupos.find((g) => g.id === gTopo)?.numero === '1.2' &&
+        gg1.insumos.filter((i) => i.codigo === 'ADM-01').length === 2 &&
+        gg1.insumos.some((i) => i.avulsa && i.nome === 'Aluguel do canteiro' && i.preco === 6500) &&
+        Math.abs(subMo?.subtotal - 3.5 * Number(gg1.insumos[0].preco)) < 0.02,
+      JSON.stringify({ gsG, grupos: gg1.grupos }).slice(0, 300)
+    )
+
+    // planilha de planejamento (aba do indireto): cabeçalho em duas linhas, meses em data, taxas no topo
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet('Indireto')
+    const cel = (r, c, v) => (ws.getRow(r).getCell(c).value = v)
+    ;['ITEM', 'DESCRIÇÃO', 'UND', 'QUANT', 'VALOR R$'].forEach((t, i) => cel(5, 2 + i, t))
+    cel(6, 6, 'UNITÁRIO')
+    cel(6, 7, 'TOTAL')
+    cel(6, 8, 'Total')
+    for (let m = 0; m < 3; m++) {
+      cel(6, 9 + m, new Date(Date.UTC(2027, m, 1)))
+      ws.getRow(6).getCell(9 + m).numFmt = 'mmm/yy'
+    }
+    const linhaP = (r, item, desc, und, quant, unit, total, dist) => {
+      ;[item, desc, und, quant, unit, total].forEach((v, i) => cel(r, 2 + i, v))
+      if (dist) {
+        cel(r, 8, 1)
+        dist.forEach((v, i) => cel(r, 9 + i, v))
+      }
+    }
+    linhaP(7, 1, 'TAXA DE ADM', 'Tx %', 0.075, null, 1000, null)
+    linhaP(9, 8, 'ALUGUÉIS', null, null, null, 39000, null)
+    linhaP(10, '8.1', 'Canteiro / Escritório', 'mês', 3, 6500, 19500, [1 / 3, 1 / 3, 1 / 3])
+    linhaP(11, '8.2', 'Alojamento', 'mês', 3, 6500, 19500, [1 / 3, 1 / 3, 1 / 3])
+    linhaP(12, 13, 'ALIMENTAÇÃO', null, null, null, 6600, null)
+    linhaP(13, '13.1', 'Almoço', 'und', 300, 22, 6600, [1 / 3, 1 / 3, 1 / 3])
+    linhaP(14, 'TOTAL', null, null, null, null, 45600, null)
+    const b64 = Buffer.from(await wb.xlsx.writeBuffer()).toString('base64')
+    const previaG = await chamar('indiretos', {
+      acao: 'importar',
+      id: indG.id,
+      arquivo_base64: b64
+    })
+    const impG = await chamar('indiretos', {
+      acao: 'importar',
+      id: indG.id,
+      arquivo_base64: b64,
+      confirmar: true
+    })
+    const gg2 = await chamar('indiretos', { acao: 'grade', id: indG.id })
+    check(
+      'importar a aba do indireto da planilha de planejamento: prévia com os grupos, taxas de fora e a grade igual à planilha',
+      previaG.precisa_confirmar === true &&
+        previaG.impacto?.formato === 'planejamento' &&
+        previaG.impacto.linhas_que_entram === 3 &&
+        previaG.impacto.linhas_que_saem?.length === 3 &&
+        JSON.stringify(previaG.impacto).includes('Taxas') &&
+        impG.ok === true &&
+        gg2.grupos.map((g) => g.nome).join('|') === 'ALUGUÉIS|ALIMENTAÇÃO' &&
+        gg2.grupos.map((g) => g.subtotal).join('|') === '39000|6600' &&
+        gg2.total === 45600,
+      JSON.stringify({ previa: previaG.impacto, grupos: gg2.grupos, total: gg2.total }).slice(
+        0,
+        400
+      )
+    )
+    await chamar('indiretos', { acao: 'excluir', id: indG.id, confirmar: true })
+  }
+
   // ── 3d. Taxas com componentes sobre a venda ou sobre o custo (0119) ────────────────────────────
   {
     const hoje = new Date().toISOString().slice(0, 10)

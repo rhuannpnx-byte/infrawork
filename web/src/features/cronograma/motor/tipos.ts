@@ -172,8 +172,12 @@ export interface IndiretoConfig {
   analitico?: ComposicaoAnalitica | null
 }
 
-/** Insumo da composição mês a mês: recurso do cadastro, preço vigente e quantidade de cada mês da obra. */
+/**
+ * Linha da composição mês a mês: recurso do cadastro (preço vigente) ou linha avulsa (preço da linha), com a
+ * quantidade de cada mês da obra.
+ */
 export interface InsumoAnalitico {
+  /** vazio na linha avulsa */
   recurso_id: string
   codigo: string | null
   nome: string

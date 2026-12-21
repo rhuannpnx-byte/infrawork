@@ -152,16 +152,27 @@ o vínculo e os lançamentos de lá).
   parcela = percentual × valor total orçado do item, repartido por igual nos dias úteis; soma ≤ 100%.
 - **Indireto analítico (composição mês a mês)**: no orçamento, o item de indireto tem dois modos. *Valor fechado*
   (padrão): o valor é informado. *Composição mês a mês* (indiretos.definir_modo com modo "analitico", ou já na
-  criação): o item é uma lista de insumos do cadastro de recursos (qualquer grupo e unidade: engenheiro em mês,
-  caminhonete em mês, diesel em litro), cada um com a quantidade de cada mês da obra. Mês 1 é o mês do início do
+  criação): o item é montado como a aba do indireto de uma planilha de planejamento: grupos (mão de obra indireta,
+  locação de veículos, combustível, aluguéis, água/luz/internet, alimentação, segurança do trabalho,
+  mobilização…) e subgrupos (um nível), com linhas e o subtotal de cada grupo. A linha é do cadastro de recursos
+  (qualquer grupo e unidade: engenheiro em mês, caminhonete em mês, diesel em litro; ao preço vigente; o mesmo
+  recurso pode estar em vários grupos) ou avulsa (descrição, unidade e preço da própria linha: aluguel, água,
+  refeição), cada uma com a quantidade de cada mês da obra (até 6 casas). O subtotal do grupo soma as linhas sem
+  arredondar no meio; taxa de administração, impostos e fundo de reserva não entram no indireto (ficam nas Taxas).
+  Mês 1 é o mês do início do
   plano em edição (sem ele, o da linha de base de referência); a tela e a planilha mostram o mês do calendário
   ("Mês 1 · nov/26"). indiretos.grade lê a composição e indiretos.grade_salvar grava, sempre com a versão lida
   (rev): se outra pessoa gravou antes, o banco recusa e é preciso ler de novo. Planilha: indiretos.modelo devolve o
-  .xlsx da grade (o modelo já preenchido com a grade atual, que é também a exportação) e indiretos.importar lê o
-  arquivo e devolve a prévia (erros por linha: linha repetida, mês além do último da grade, número inválido) antes
-  de gravar com confirmar; o padrão substitui a grade inteira, e o custo unitário da planilha só vale para recurso
-  novo (criar_recursos): o recurso que já existe usa o preço do cadastro. O custo vem do cadastro: custo do mês = soma de
-  quantidade × preço vigente do recurso, arredondada em centavos; o total do item é a soma dos meses. O total é
+  .xlsx da grade (o modelo já preenchido com a grade atual, com as linhas de título e os subtotais, que é também a
+  exportação) e indiretos.importar lê o modelo, o modelo anterior (sem grupos) ou a aba do indireto de uma planilha
+  de planejamento, e devolve a prévia (erros por linha: mês além do último da grade, número inválido, linha avulsa
+  sem unidade) antes de gravar com confirmar; o padrão substitui a grade inteira. Na planilha de planejamento, o
+  título com total é grupo e o sem total é subgrupo, a distribuição em fração reparte o total da linha, o primeiro
+  mês com valor vira o Mês 1 e cada linha entra avulsa com o valor da planilha (a mão de obra sem preço unitário
+  vira preço do mês × pessoas); ligar_cadastro liga ao cadastro a mão de obra e o equipamento de mesmo nome (preço
+  do cadastro). O preço da planilha só vale para linha avulsa e recurso novo (criar_recursos): o recurso que já
+  existe usa o preço do cadastro. Custo do mês = soma de quantidade × preço (vigente do recurso ou da linha
+  avulsa), arredondada em centavos; o total do item é a soma dos meses. O total é
   calculado pelo banco (não se informa nem se edita) e é refeito quando a grade muda ou quando o preço de um
   recurso da composição muda. Recurso sem preço conta zero: cadastre o preço em recursos. O serviço do orçamento
   ligado a um item analítico tem como custo o total da composição, sem multiplicar pela quantidade do serviço, e o

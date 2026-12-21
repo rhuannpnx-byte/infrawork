@@ -4,7 +4,14 @@ import { ctxAtual, rpc } from '../contexto'
 import { CONFIRMAR, exigir, ferramenta, pedirConfirmacao } from '../ferramenta'
 import { eq, gravar, ler } from '../lib/banco'
 import { ARQUIVO, abrirPlanilha, blobBase64, resumoParse } from '../lib/planilha'
-import { custoDoInsumo, custoPorMes, totalDaGrade, type GradeIndireto } from '@/lib/indireto/grade'
+import {
+  custoDoInsumo,
+  custoPorMes,
+  estruturaDaGrade,
+  subtotalDoGrupo,
+  totalDaGrade,
+  type GradeIndireto
+} from '@/lib/indireto/grade'
 import { ancoraDoPlano, planoDosMeses, type PlanoDosMeses } from '@/lib/indireto/meses'
 import {
   exportarGradeIndireto,
@@ -114,25 +121,35 @@ export const indiretos = ferramenta({
     'ligado_a_planilha, entra_no_lucro, servicos_da_planilha, custo_na_planilha e valor_na_obra) e os totais ' +
     'ligado_a_planilha e sem_ligacao_fora_do_lucro; para lucro e margem use orcamento_resumo. Cada item tem ' +
     'um modo. Valor fechado (modo "valor", padrão): valor_total é informado; no cronograma é o valor por período ' +
-    'do indireto contínuo e o total do pontual e do parcelado. Composição mês a mês (modo "analitico"): insumos ' +
-    'do cadastro de recursos, de qualquer grupo e unidade, com a quantidade de cada mês da obra (Mês 1 = mês do ' +
-    'início do plano); o valor_total é calculado pelo banco (soma dos meses, cada mês = quantidade × preço ' +
-    'vigente dos insumos, em centavos) e não se informa. acao: listar | salvar (cria sem id, edita com id; modo ' +
-    '"analitico" na criação já nasce com a grade vazia) | excluir | grade (lê a composição: insumos, preço, ' +
-    'quantidade por mês, custo de cada mês, total e a versão rev) | grade_salvar (envie o rev lido; modo_grade ' +
-    '"mesclar" muda só os insumos e os meses enviados, quantidade 0 apaga a célula e remover tira o insumo; ' +
-    '"substituir" troca a grade inteira e pede confirmar; criar_recursos cria no cadastro o recurso que faltar; ' +
-    'meses muda o tamanho da grade) | definir_modo (modo valor ou analitico: virar analitico zera o total até a ' +
-    'grade ser preenchida; voltar a valor mantém o total como valor fechado, apaga a composição e pede ' +
-    'confirmar; recusado se o item tem tarefa no plano em edição) | modelo (a planilha .xlsx da grade em base64: ' +
-    'abas Instruções, Indireto e Exemplo; colunas Grupo, Código, Insumo, Unidade, Custo unitário e Mês 1..N com o ' +
-    'mês do calendário; já vem com a grade atual, então serve também de exportação) | importar (lê a planilha em ' +
-    'arquivo_base64 ou url; a 1ª chamada devolve a prévia com erros por linha e o que entra e sai, e só grava com ' +
+    'do indireto contínuo e o total do pontual e do parcelado. Composição mês a mês (modo "analitico"): grupos ' +
+    'e subgrupos (um nível, ex.: "Mão de obra indireta" › "Topografia") com linhas; cada linha é do cadastro de ' +
+    'recursos (recurso_id, ao preço vigente; o mesmo recurso pode estar em vários grupos) ou avulsa (descricao, ' +
+    'unidade e preco próprios: aluguel, água, refeição), com a quantidade de cada mês da obra (Mês 1 = mês do ' +
+    'início do plano); o valor_total é calculado pelo banco (soma dos meses, cada mês = Σ quantidade × preço, em ' +
+    'centavos) e não se informa. acao: listar | salvar (cria sem id, edita com id; modo "analitico" na criação já ' +
+    'nasce com a grade vazia) | excluir | grade (lê a composição na ordem da planilha: grupos com número e ' +
+    'subtotal, linhas com insumo_id, grupo_id, preço, quantidade por mês e custo, custo de cada mês, total e a ' +
+    'versão rev) | grade_salvar (envie o rev lido; grupos cria/renomeia/reordena pelo id e remover leva o grupo ' +
+    'com subgrupos e linhas; cada linha pelo insumo_id (gere um uuid para linha nova), com recurso_id/recurso ou ' +
+    'descricao+unidade+preco, e grupo_id (ou grupo/subgrupo pelo nome, criado se não existe); modo_grade ' +
+    '"mesclar" muda só o que foi enviado, quantidade 0 apaga a célula e remover tira a linha; "substituir" troca ' +
+    'a grade inteira e pede confirmar; criar_recursos cria no cadastro o recurso que faltar; meses muda o tamanho ' +
+    'da grade) | definir_modo (modo valor ou analitico: virar analitico zera o total até a grade ser preenchida; ' +
+    'voltar a valor mantém o total como valor fechado, apaga a composição e pede confirmar; recusado se o item tem ' +
+    'tarefa no plano em edição) | modelo (a planilha .xlsx da grade em base64, no formato da planilha de ' +
+    'planejamento: linhas de título dos grupos com subtotal e colunas Item, Descrição, Origem, Código do recurso, ' +
+    'Grupo do recurso, Und, Quant., Preço unitário, Total e Mês 1..N com o mês do calendário; já vem com a grade ' +
+    'atual, então serve também de exportação) | importar (lê em arquivo_base64 ou url o modelo, o modelo anterior ' +
+    'sem grupos ou a aba do indireto de uma planilha de planejamento (ITEM, DESCRIÇÃO, UND, QUANT., VALOR ' +
+    'UNITÁRIO, TOTAL e os meses em data: título com total = grupo, sem total = subgrupo, a distribuição em fração ' +
+    'reparte o total, o 1º mês com valor vira o Mês 1, taxa de administração, impostos e fundo de reserva ficam ' +
+    'de fora); a 1ª chamada devolve a prévia com erros por linha, os grupos e o que entra e sai, e só grava com ' +
     'confirmar; modo_grade padrão "substituir" (a grade fica igual ao arquivo; recusado se houver linha com erro) ' +
-    'ou "mesclar" (só os insumos do arquivo mudam); criar_recursos cria no cadastro o recurso que faltar, com o ' +
-    'grupo, a unidade e o custo unitário da planilha; o recurso que já existe usa o preço do cadastro). Para o ' +
-    'indireto entrar no orçamento, crie um agrupador com indireto_id (o item analítico aceita um só, e o custo ' +
-    'dele é o total da composição).',
+    'ou "mesclar"; criar_recursos cria o recurso que faltar com o grupo, a unidade e o preço da planilha; na ' +
+    'planilha de planejamento as linhas entram avulsas com o valor da planilha, e ligar_cadastro liga ao recurso ' +
+    'a mão de obra e o equipamento que têm o mesmo nome no cadastro (preço do cadastro)). Para o indireto entrar ' +
+    'no orçamento, crie um agrupador com indireto_id (o item analítico aceita um só, e o custo dele é o total da ' +
+    'composição).',
   entrada: {
     acao: z.enum([
       'listar',
@@ -170,10 +187,33 @@ export const indiretos = ferramenta({
       .optional()
       .describe('grade_salvar: padrão mesclar; importar: padrão substituir'),
     criar_recursos: z.boolean().optional(),
+    ligar_cadastro: z
+      .boolean()
+      .optional()
+      .describe(
+        'importar a planilha de planejamento: mão de obra e equipamento com o mesmo nome no cadastro entram ao preço do cadastro'
+      ),
+    grupos: z
+      .array(
+        z.object({
+          id: z.string().uuid().describe('gere um uuid para grupo novo'),
+          parent_id: z.string().uuid().nullable().optional().describe('subgrupo: o grupo de cima'),
+          nome: z.string().optional(),
+          ordem: z.number().int().optional(),
+          remover: z.boolean().optional().describe('leva os subgrupos e as linhas do grupo')
+        })
+      )
+      .optional()
+      .describe('grade_salvar: grupos e subgrupos (um nível)'),
     insumos: z
       .array(
         z.object({
-          recurso_id: z.string().uuid().optional(),
+          insumo_id: z
+            .string()
+            .uuid()
+            .optional()
+            .describe('a linha (de grade); gere um uuid para linha nova'),
+          recurso_id: z.string().uuid().optional().describe('linha do cadastro'),
           recurso: z
             .object({
               grupo: z.enum(['MO', 'MVE', 'COMBUSTIVEL', 'MATERIAL', 'ADM']).optional(),
@@ -184,12 +224,27 @@ export const indiretos = ferramenta({
             })
             .optional()
             .describe('sem recurso_id: acha pelo código ou pelo nome; com criar_recursos, cria'),
+          descricao: z.string().optional().describe('linha avulsa: a descrição'),
+          unidade: z.string().optional().describe('linha avulsa: a unidade (mês, vb, un, L…)'),
+          preco: z.number().nullable().optional().describe('linha avulsa: o preço unitário'),
+          grupo_id: z
+            .string()
+            .uuid()
+            .nullable()
+            .optional()
+            .describe('grupo da linha; null = sem grupo'),
+          grupo: z
+            .string()
+            .nullable()
+            .optional()
+            .describe('ou o grupo pelo nome (criado se não existe)'),
+          subgrupo: z.string().nullable().optional().describe('com grupo: o subgrupo pelo nome'),
           ordem: z.number().int().optional(),
           observacao: z.string().nullable().optional(),
           qtd: z
             .record(z.string(), z.number().nullable())
             .optional()
-            .describe('quantidade por mês, na unidade do recurso: {"1": 2, "3": 1.5}'),
+            .describe('quantidade por mês, na unidade da linha (até 6 casas): {"1": 2, "3": 1.5}'),
           remover: z.boolean().optional()
         })
       )
@@ -199,7 +254,13 @@ export const indiretos = ferramenta({
   },
   destrutiva: true,
   cobre: {
-    tabelas: ['indireto_item', 'indireto_insumo', 'indireto_insumo_mes', 'item_orcamentario'],
+    tabelas: [
+      'indireto_item',
+      'indireto_grupo',
+      'indireto_insumo',
+      'indireto_insumo_mes',
+      'item_orcamentario'
+    ],
     rpcs: ['indireto_analitico_json', 'indireto_grade_salvar', 'indireto_definir_modo']
   },
   async executar(a) {
@@ -233,6 +294,7 @@ export const indiretos = ferramenta({
         _indireto_id: item.id
       })
       if (!grade) throw new Error('Composição do indireto não encontrada.')
+      const estrutura = estruturaDaGrade(grade)
       return {
         id: item.id,
         codigo: item.codigo,
@@ -241,7 +303,22 @@ export const indiretos = ferramenta({
         meses: grade.meses,
         rev: item.grade_rev,
         valor_total: item.valor_total,
-        insumos: grade.insumos.map((i) => ({ ...i, custo: custoDoInsumo(i, grade.meses) })),
+        grupos: estrutura.flatMap((l) =>
+          l.tipo === 'grupo'
+            ? [
+                {
+                  ...l.grupo,
+                  numero: l.numero,
+                  subtotal: subtotalDoGrupo(grade, l.grupo.id).total
+                }
+              ]
+            : []
+        ),
+        insumos: estrutura.flatMap((l) =>
+          l.tipo === 'insumo'
+            ? [{ numero: l.numero, ...l.insumo, custo: custoDoInsumo(l.insumo, grade.meses) }]
+            : []
+        ),
         custo_por_mes: custoPorMes(grade).map((custo, i) => ({ mes: i + 1, custo })),
         total: totalDaGrade(grade)
       }
@@ -254,6 +331,7 @@ export const indiretos = ferramenta({
         meses: a.meses,
         modo: a.modo_grade ?? 'mesclar',
         criar_recursos: a.criar_recursos ?? false,
+        ...(a.grupos ? { grupos: a.grupos } : {}),
         insumos: substituir ? exigir(a.insumos, 'insumos', a.acao) : (a.insumos ?? [])
       }
       if (substituir) {
@@ -263,6 +341,7 @@ export const indiretos = ferramenta({
         if (atual && atual.insumos.length > 0) {
           const pedido = pedirConfirmacao(a.confirmar, 'substituir a grade inteira do indireto', {
             id,
+            grupos_na_grade: atual.grupos?.length ?? 0,
             insumos_na_grade: atual.insumos.length,
             insumos_enviados: dados.insumos.length,
             total_atual: totalDaGrade(atual)
@@ -288,6 +367,7 @@ export const indiretos = ferramenta({
       return {
         arquivo: nomeArquivoGrade(item.codigo),
         meses: grade.meses,
+        grupos: grade.grupos?.length ?? 0,
         insumos: grade.insumos.length,
         base64: await blobBase64(
           exportarGradeIndireto(await ctxPlanilha(item.obra_id), grade, ancora, item)
@@ -309,29 +389,42 @@ export const indiretos = ferramenta({
           filtros: [eq('obra_id', item.obra_id)]
         }
       )
-      const p = parseGradeIndireto(wb, {
-        meses: grade.meses,
-        recursos,
-        insumosNaGrade: grade.insumos
-      })
+      const p = parseGradeIndireto(wb, { meses: grade.meses, recursos, grade })
       const substituir = (a.modo_grade ?? 'substituir') === 'substituir'
       const criar = a.criar_recursos ?? false
+      const ligar = a.ligar_cadastro ?? false
+      const novo = (r: (typeof p.rows)[number]): boolean =>
+        r.data.tipo === 'linha' && !r.data.avulsa && !r.data.recurso_id
       const validas = p.rows.filter((r) => r.acao !== 'erro')
-      const enviar = validas.filter((r) => r.data.recurso_id || criar)
-      const novos = validas.filter((r) => !r.data.recurso_id)
-      const noArquivo = new Set(enviar.map((r) => r.data.recurso_id).filter(Boolean))
+      const enviar = validas.filter(
+        (r) => r.data.tipo === 'grupo' || (r.motivo !== 'linha zerada' && (!novo(r) || criar))
+      )
+      const linhas = enviar.filter((r) => r.data.tipo === 'linha')
+      const novos = validas.filter(novo)
+      const meses = Math.max(grade.meses, p.meses)
+      const envio = gradeIndiretoParaEnvio(enviar, meses, grade, {
+        ligarCadastro: ligar,
+        novoId: randomUUID
+      })
       const nome = (x: { codigo: string | null; nome: string }) =>
         x.codigo ? `${x.codigo} ${x.nome}` : x.nome
+      const sugeridos = validas.filter((r) => r.data.avulsa && r.data.sugerido)
       const previa = {
         ...resumoParse(p),
+        formato: p.formato,
         meses_da_grade: grade.meses,
+        meses_depois: meses,
         modo_grade: substituir ? 'substituir' : 'mesclar',
-        insumos_que_entram: enviar.length,
-        recursos_novos: novos.map((r) => nome(r.data)),
+        grupos: envio.grupos.map((g) => (g.parent_id ? `  ${g.nome}` : g.nome)),
+        linhas_que_entram: linhas.length,
+        linhas_zeradas_ignoradas: validas.filter((r) => r.motivo === 'linha zerada').length,
+        recursos_novos: novos.map((r) => r.data.descricao),
         recursos_novos_ignorados: criar ? 0 : novos.length,
-        insumos_que_saem: substituir
-          ? grade.insumos.filter((i) => !noArquivo.has(i.recurso_id)).map(nome)
-          : [],
+        ligaveis_ao_cadastro: sugeridos.map(
+          (r) => `${r.data.descricao} → ${r.data.sugerido!.rotulo}`
+        ),
+        ligar_cadastro: ligar,
+        linhas_que_saem: substituir ? envio.ficamDeFora.map(nome) : [],
         total_atual: totalDaGrade(grade)
       }
       const comErro =
@@ -340,13 +433,13 @@ export const indiretos = ferramenta({
         return {
           ...previa,
           recusado:
-            'O arquivo tem linhas com erro: para substituir a grade inteira, corrija o arquivo (senão os insumos dessas linhas sairiam da grade), ou use modo_grade "mesclar" para gravar só as linhas válidas.'
+            'O arquivo tem linhas com erro: para substituir a grade inteira, corrija o arquivo (senão as linhas com erro sairiam da grade), ou use modo_grade "mesclar" para gravar só as linhas válidas.'
         }
-      if (enviar.length === 0)
+      if (linhas.length === 0)
         return {
           ...previa,
           recusado:
-            'Nenhum insumo para gravar: corrija o arquivo ou use criar_recursos para os recursos que não estão no cadastro.'
+            'Nenhuma linha para gravar: corrija o arquivo ou use criar_recursos para os recursos que não estão no cadastro.'
         }
       const pedido = pedirConfirmacao(a.confirmar, 'importar a grade do indireto', previa)
       if (pedido) return pedido
@@ -354,9 +447,11 @@ export const indiretos = ferramenta({
         _indireto_id: id,
         _dados: {
           rev: item.grade_rev,
+          ...(meses > grade.meses ? { meses } : {}),
           modo: substituir ? 'substituir' : 'mesclar',
           criar_recursos: criar,
-          insumos: gradeIndiretoParaEnvio(enviar, grade.meses)
+          grupos: envio.grupos,
+          insumos: envio.insumos
         }
       })
       if (!r.ok && r.motivo === 'desatualizado')
