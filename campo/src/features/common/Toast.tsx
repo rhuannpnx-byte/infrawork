@@ -11,10 +11,11 @@ import { cn } from '@/lib/cn'
  *     message: '...',
  *   } }))
  *
- * Auto-dismiss: ok=2s, info=3s, warn/bad=6s.
+ * Auto-dismiss: ok=2s, info=3s, warn/bad=6s (`ms` muda).
  *
  * A tela com rodapé preso (a da tarefa) informa a altura dele em `--rodape-da-tela`, e os avisos sobem para cima
- * dele: o "Enviado" não cobre o botão que a pessoa vai tocar em seguida.
+ * dele: o "Enviado" não cobre o botão que a pessoa vai tocar em seguida. O aviso com `bottom` (o de "falta
+ * preencher", `showToast(..., { acimaDe })`) aparece logo acima do botão de salvar, por cima da folha aberta.
  */
 
 export type ToastKind = 'ok' | 'warn' | 'bad' | 'info'
@@ -22,6 +23,10 @@ export type ToastKind = 'ok' | 'warn' | 'bad' | 'info'
 interface ToastDetail {
   kind: ToastKind
   message: string
+  /** tempo na tela; sem ele, o padrão do tipo */
+  ms?: number
+  /** distância do pé da tela, em px (acima do botão de salvar) */
+  bottom?: number
 }
 
 interface ActiveToast extends ToastDetail {
@@ -38,8 +43,12 @@ export function ToastHost() {
       const detail = (e as CustomEvent<ToastDetail>).detail
       if (!detail || !detail.message) return
       const id = ++seq
-      setToasts((cur) => [...cur, { ...detail, id }])
-      const ttl = detail.kind === 'ok' ? 2000 : detail.kind === 'info' ? 3000 : 6000
+      // o aviso perto do botão substitui o anterior do mesmo jeito (tocar em salvar de novo não empilha)
+      setToasts((cur) => [
+        ...cur.filter((t) => detail.bottom == null || t.bottom == null),
+        { ...detail, id },
+      ])
+      const ttl = detail.ms ?? (detail.kind === 'ok' ? 2000 : detail.kind === 'info' ? 3000 : 6000)
       window.setTimeout(() => {
         setToasts((cur) => cur.filter((t) => t.id !== id))
       }, ttl)
@@ -49,17 +58,29 @@ export function ToastHost() {
   }, [])
 
   if (toasts.length === 0) return null
+  const fechar = (id: number) => setToasts((cur) => cur.filter((x) => x.id !== id))
+  const doPe = toasts.filter((t) => t.bottom == null)
+  const perto = toasts.filter((t) => t.bottom != null)
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[var(--rodape-da-tela,0px)] z-50 flex flex-col items-center gap-2 p-3 pb-safe-plus-4">
-      {toasts.map((t) => (
-        <ToastItem
+    <>
+      {doPe.length > 0 && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[var(--rodape-da-tela,0px)] z-[60] flex flex-col items-center gap-2 p-3 pb-safe-plus-4">
+          {doPe.map((t) => (
+            <ToastItem key={t.id} toast={t} onDismiss={() => fechar(t.id)} />
+          ))}
+        </div>
+      )}
+      {perto.map((t) => (
+        <div
           key={t.id}
-          toast={t}
-          onDismiss={() => setToasts((cur) => cur.filter((x) => x.id !== t.id))}
-        />
+          className="pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4"
+          style={{ bottom: t.bottom }}
+        >
+          <ToastItem toast={t} onDismiss={() => fechar(t.id)} />
+        </div>
       ))}
-    </div>
+    </>
   )
 }
 

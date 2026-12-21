@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { historicoDasFolhas } from './folhaHistorico'
+import { AVISO_FALTA_MS, mensagemDoInvalido, textoDaFalta } from './avisoDeFalta'
+import { showToast } from './toastBus'
 
 // Folhas abertas, da mais antiga para a de cima (o seletor abre por cima do formulário).
 const pilha: symbol[] = []
@@ -74,13 +76,32 @@ export function useFolha<T extends HTMLElement = HTMLDivElement>(
   return ref
 }
 
+const DIGITAVEL =
+  'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea'
+
 /**
- * Leva o foco ao primeiro campo com erro dentro de `raiz`. Chame depois de a tela já ter desenhado os erros
- * (`flushSync(() => setErros(...))`).
+ * Leva ao primeiro campo com erro dentro de `raiz` e avisa, perto do botão de salvar, o que falta (some em poucos
+ * segundos). Chame depois de a tela já ter desenhado os erros (`flushSync(() => setErros(...))`).
+ *
+ * No celular, o campo de digitar não recebe o foco: a tela só rola até ele (com a borda de erro). O teclado abriria
+ * sozinho e cobriria o aviso e o botão.
  */
 export function focarPrimeiroInvalido(raiz: HTMLElement | null): void {
-  const alvo = raiz?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalido="true"]')
+  if (!raiz) return
+  const invalidos = [
+    ...raiz.querySelectorAll<HTMLElement>('[aria-invalid="true"], [data-invalido="true"]'),
+  ]
+  const alvo = invalidos[0]
   if (!alvo) return
-  alvo.focus({ preventScroll: true })
+  const toque = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
+  if (!(toque && alvo.matches(DIGITAVEL))) alvo.focus({ preventScroll: true })
   alvo.scrollIntoView({ block: 'center' })
+  const botao =
+    raiz.querySelector<HTMLElement>('button[type="submit"]') ??
+    raiz.closest('form')?.querySelector<HTMLElement>('button[type="submit"]') ??
+    null
+  showToast('warn', textoDaFalta(invalidos.map(mensagemDoInvalido)), {
+    ms: AVISO_FALTA_MS,
+    acimaDe: botao,
+  })
 }

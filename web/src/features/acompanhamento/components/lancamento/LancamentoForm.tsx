@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
+import { avisarFalta } from '@/lib/avisos'
 import { motivoDoErro } from '@/features/acompanhamento/lib/mensagem-erro'
 import { contar } from '@/lib/rotulos'
 import { formatNumber } from '@/lib/format'
@@ -391,6 +392,7 @@ function FormInner({
     const primeiro = ORDEM_ERROS.find((c) => erros[c])
     if (primeiro || !loc.ok || (qtdDigitada && qtdNum == null)) {
       setTentou(true)
+      avisarFalta(ORDEM_ERROS.map((c) => erros[c] ?? ''))
       const alvo = formRef.current?.querySelector<HTMLElement>(`[data-campo="${primeiro}"]`)
       alvo?.scrollIntoView({ block: 'center', behavior: 'smooth' })
       alvo?.querySelector<HTMLElement>('input, select, button')?.focus({ preventScroll: true })
