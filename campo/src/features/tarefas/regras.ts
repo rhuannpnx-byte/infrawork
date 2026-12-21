@@ -62,6 +62,8 @@ export interface ProducaoDoServidor {
   quantidade: number | null
   unidade: string | null
   lado?: Lado | null
+  /** o trator (lançado de outro aparelho, a linha mostra o nome que o servidor manda) */
+  equipamento?: string | null
 }
 
 /** O lançamento como está na fila do aparelho (o que a linha mostra). */
@@ -115,7 +117,7 @@ export function linhasDaProducao(
       dia: s.data,
       quantidade: s.quantidade,
       unidade: s.unidade,
-      equipamento: a?.equipamentoApelido ?? null,
+      equipamento: a?.equipamentoApelido ?? s.equipamento ?? null,
       envio: 'enviado',
       motivo: null,
       editavel: false,

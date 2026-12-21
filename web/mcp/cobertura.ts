@@ -396,7 +396,7 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fn_login_garante_acesso:
     'interna: dá a obra ao apontador que vira login de equipe ou encarregado (gatilhos do organograma)',
   conserva_equipe_salvar:
-    'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
+    'PENDENTE da atualização do MCP desta rodada (organograma da conserva, inclusive o grupo da equipe): vai para a ferramenta conserva',
   conserva_tipo_salvar:
     'PENDENTE da atualização do MCP desta rodada (organograma da conserva): vai para a ferramenta conserva',
   conserva_frente_recursos_salvar:
@@ -452,7 +452,9 @@ export const RPCS_IGNORADAS: Record<string, string> = {
   fn_execucao_pausas: 'interna: valida e ordena as pausas de uma tarefa',
   fn_execucao_tempos:
     'interna: o tempo efetivo, o tempo parado e o número de pausas de uma tarefa (a mesma conta para o app, o web e o gatilho)',
-  fn_execucao_json: 'interna: a tarefa em andamento como o app e o web a leem'
+  fn_execucao_json: 'interna: a tarefa em andamento como o app e o web a leem',
+  fn_login_equipes_ver:
+    'interna: o trabalho que o login vê no app (as equipes dele e os grupos delas, capacidade equipes_em_grupo), usada pelas funções campo_*'
 }
 
 /** Edge Functions que nenhuma ferramenta chama, com o motivo. */

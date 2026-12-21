@@ -49,6 +49,8 @@ export interface ProducaoLigadaDto {
   unidade: string | null
   /** o lado do lançamento (servidor a partir da 0113): o item com vários lados mostra o que falta */
   lado?: LadoChave | null
+  /** o trator do lançamento (servidor a partir da 0129): no grupo, mostra qual TP lançou */
+  equipamento?: string | null
 }
 
 export interface DemandaItemDto {

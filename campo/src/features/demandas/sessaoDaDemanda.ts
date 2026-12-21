@@ -6,6 +6,7 @@ import {
   apontaEncarregado,
   encarregadoDaEquipe,
   equipamentosDaEquipe,
+  equipeQueLanca,
   obraComOrganograma,
   paraProducao,
   tipoDaEquipe,
@@ -47,9 +48,11 @@ export function abrirSessaoDaDemanda(
     servicoId: item.item_orcamentario_id ?? null,
     producaoIds: [],
   }
-  if (obraComOrganograma(catalogo) && item.equipe_id) {
+  // no item de um grupo, a equipe deste aparelho que faz parte dele
+  const equipeDoItem = equipeQueLanca(catalogo, item.equipe_id)
+  if (obraComOrganograma(catalogo) && equipeDoItem) {
     const equipe = paraProducao(catalogo, catalogo?.equipes ?? []).find(
-      (e) => e.id === item.equipe_id,
+      (e) => e.id === equipeDoItem,
     )
     if (equipe) {
       const frente =
@@ -71,8 +74,8 @@ export function abrirSessaoDaDemanda(
       ? (catalogo?.frentes ?? []).find((f) => f.id === item.frente_id)
       : null
   if (frente) store.setFrente(frente.id, frente.nome)
-  const equipe = item.equipe_id
-    ? paraProducao(catalogo, catalogo?.equipes ?? []).find((e) => e.id === item.equipe_id)
+  const equipe = equipeDoItem
+    ? paraProducao(catalogo, catalogo?.equipes ?? []).find((e) => e.id === equipeDoItem)
     : null
   // a frente por equipamento escolhe o equipamento (e a equipe vem dele): a equipe do item só vale na por equipe
   if (equipe && frente?.executor !== 'equipamento') {

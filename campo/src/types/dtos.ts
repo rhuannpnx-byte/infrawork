@@ -102,6 +102,8 @@ export interface EquipamentoDto {
   tipo: string | null
   modelo: string | null
   equipe_id: string | null
+  /** o grupo da equipe do equipamento (0129): a conta do grupo lança com os tratores das equipes dele */
+  grupo_id?: string | null
 }
 
 export interface NomeDto {
@@ -126,6 +128,9 @@ export interface EquipeDto extends NomeDto {
   base?: string | null
   /** Fiscais da equipe e o equipamento que cada um opera (0104) */
   fiscais?: { nome: string; equipamento_id: string | null }[]
+  /** O grupo de que a equipe faz parte (0129): o trabalho do grupo aparece também para ela */
+  grupo_id?: string | null
+  grupo_nome?: string | null
 }
 
 /**

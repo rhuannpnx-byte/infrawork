@@ -271,8 +271,9 @@ export function TarefaDaDemandaRoute() {
           servicoNome: i.servico_nome ?? null,
           encarregadoId: equipe?.quem.encarregadoId ?? null,
           encarregadoNome: equipe?.quem.encarregadoNome ?? null,
-          equipeId: i.equipe_id,
-          equipeNome: i.equipe_nome,
+          // no item de um grupo, a equipe deste aparelho (o trator do grupo que fotografou)
+          equipeId: equipe?.quem.equipeId ?? i.equipe_id,
+          equipeNome: equipe?.quem.equipeNome ?? i.equipe_nome,
           localId: local?.tipo === 'eixo' ? local.id : null,
           posicaoM: i.posicao_inicio_m,
           ladoNome: i.lado_rotulo,

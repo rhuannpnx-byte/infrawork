@@ -58,6 +58,8 @@ export interface ProducaoDoTrechoDto {
   quantidade: number | null
   unidade: string | null
   lado: LadoChave | null
+  /** o trator do lançamento (servidor a partir da 0129): no grupo, mostra qual TP lançou */
+  equipamento?: string | null
 }
 
 export interface ItemProgramadoDto {

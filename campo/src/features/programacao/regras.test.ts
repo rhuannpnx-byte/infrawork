@@ -250,6 +250,18 @@ describe('os lançamentos do aparelho no item (a regra do executado do banco)', 
     expect(lancamentoNoItem(porEquipe, SEMANA, lanc({ equipamentoId: null, equipeId: 'eq1' }))).toBe(false)
   })
 
+  it('no trecho de um grupo, o lançamento ligado ao item vale pela equipe do trator', () => {
+    const doGrupo = item({ executor: 'equipe', equipamento_id: null, equipe_id: 'rm01' })
+    const doTp = { equipeId: 'eq-tp01', equipamentoId: 'tp01' }
+    expect(lancamentoNoItem(doGrupo, SEMANA, lanc(doTp))).toBe(false)
+    expect(lancamentoNoItem(doGrupo, SEMANA, lanc({ ...doTp, programacaoItemId: 'i1' }))).toBe(true)
+    // ligado a outro item, ou fora do local do item: não vale
+    const outroItem = lanc({ ...doTp, programacaoItemId: 'outro' })
+    const outroLocal = lanc({ ...doTp, programacaoItemId: 'i1', localId: 'br452' })
+    expect(lancamentoNoItem(doGrupo, SEMANA, outroItem)).toBe(false)
+    expect(lancamentoNoItem(doGrupo, SEMANA, outroLocal)).toBe(false)
+  })
+
   it('"aguardando envio" conta só os que ainda não subiram', () => {
     const ls = [lanc({ id: 'a' }), lanc({ id: 'b', syncStatus: 'SYNCED' }), lanc({ id: 'c', syncStatus: 'FAILED' }), lanc({ id: 'd', localId: 'x' })]
     expect(aguardandoEnvioNoItem(item(), SEMANA, ls)).toBe(2)

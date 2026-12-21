@@ -322,7 +322,13 @@ o vínculo e os lançamentos de lá).
   trecho encerra a contagem. A IA lê por conserva.tempos (por tarefa e por equipe e serviço, com a produção e a
   produtividade por hora efetiva) e, quando o usuário pede, acerta os horários por conserva.tempo_ajustar (quem
   esqueceu de pausar ou de finalizar; depois disso o app não muda mais os horários) ou exclui por tempo_excluir. Não
-  some produção de serviços de unidades diferentes: compare tempo, ou produtividade dentro do mesmo serviço. Diário já salvo não muda
+  some produção de serviços de unidades diferentes: compare tempo, ou produtividade dentro do mesmo serviço. **Equipes em
+  grupo** (empresa com a capacidade equipes_em_grupo): no organograma a equipe pode fazer parte de um grupo
+  (equipe.grupo_id; um nível só), por exemplo cada trator com o seu login dentro da "Roçada mecanizada 01". O trecho
+  programado e o item de demanda do grupo aparecem também no app de cada equipe dele, que inicia, lança, fotografa e
+  conclui pela própria equipe; o avanço do trecho do grupo soma o que todas lançaram; a conta do grupo continua
+  lançando como o grupo, com o trator de qualquer equipe dele. Ao ler a produção, a equipe do lançamento é a de quem
+  lançou (o trator), não o grupo: para o total do grupo, some as equipes dele. Diário já salvo não muda
   sozinho. Mostre a proposta, ajuste com o usuário (o número de pessoas, quando não veio da jornada, não existe no
   sistema: pergunte) e grave com diario.salvar (rascunho; "fotos" troca a lista inteira; todas as fotos do dia vão no diário,
   até 300, salvo as que o usuário tirar — como na tela, que já monta o diário com todas). Aprovar trava conteúdo e fotos (o

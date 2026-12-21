@@ -44,6 +44,12 @@ export const CAPACIDADES = {
       'Nas obras de conserva, o app de campo pede a cada equipe, todo dia, a abertura da jornada: o efetivo do dia (o padrão do tipo de equipe, com a quantidade editável) e a selfie da equipe, que pode ser compartilhada. O Acompanhamento ganha a página Jornada das equipes, e o diário passa a usar o efetivo lançado pela equipe.',
     padrao: false
   },
+  equipes_em_grupo: {
+    rotulo: 'Equipes em grupo',
+    descricao:
+      'No organograma da conserva, a equipe pode fazer parte de um grupo (cada trator com o seu login dentro da "Roçada mecanizada 01", por exemplo). O que for programado ou distribuído para o grupo aparece também no app de cada equipe dele, que lança por ela mesma; o avanço do trecho do grupo soma o que todas lançaram, e a conta do grupo lança com o trator de qualquer equipe dele.',
+    padrao: false
+  },
   execucao_tarefas: {
     rotulo: 'Tarefa em andamento e tempo de execução',
     descricao:

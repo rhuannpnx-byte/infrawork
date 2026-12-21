@@ -5,7 +5,13 @@ import { triggerForegroundSync } from '@/core/sync/foregroundSync'
 import { ligarProducoesAoItem } from '@/features/demandas/demandaRepo'
 import { paraEntidade, type QuemLanca } from '@/features/producao/producaoRepo'
 import type { ApontamentoDraft } from '@/features/producao/producaoStore'
-import { encarregadoDaEquipe, equipamentosDaEquipe, paraProducao, tipoDaEquipe } from '@/lib/equipes'
+import {
+  encarregadoDaEquipe,
+  equipamentosDaEquipe,
+  equipeQueLanca,
+  paraProducao,
+  tipoDaEquipe,
+} from '@/lib/equipes'
 import { equipamentosDaObra, rotuloDoEquipamento } from '@/lib/frentes'
 import type { EquipamentoDto, FrenteDto } from '@/types/dtos'
 import { lancamentoRepetido } from './regras'
@@ -28,15 +34,17 @@ export interface EquipeDaTarefa {
 }
 
 /**
- * A equipe da tarefa como o lançamento precisa. Devolve null quando a equipe não está no catálogo do aparelho (a
- * tarefa é de outra equipe, ou o catálogo ainda não chegou).
+ * A equipe da tarefa como o lançamento precisa. Na tarefa de um grupo (equipes em grupo), a equipe do aparelho que faz
+ * parte dele. Devolve null quando a equipe não está no catálogo do aparelho (a tarefa é de outra equipe, ou o catálogo
+ * ainda não chegou).
  */
 export function equipeDaTarefa(
   obra: Pick<CatObra, 'id' | 'codigo'>,
   catalogo: CatCatalogo | null | undefined,
-  equipeId: string | null,
+  equipeDoItem: string | null,
   frenteDaTarefa?: string | null,
 ): EquipeDaTarefa | null {
+  const equipeId = equipeQueLanca(catalogo, equipeDoItem)
   const equipe = equipeId
     ? paraProducao(catalogo, catalogo?.equipes ?? []).find((e) => e.id === equipeId)
     : null

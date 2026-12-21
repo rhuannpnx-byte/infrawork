@@ -80,12 +80,49 @@ export function tipoDaEquipe(
     : null
 }
 
-/** Os equipamentos da equipe (o tipo que lança por equipamento oferece só os dela). */
+/**
+ * Os equipamentos da equipe (o tipo que lança por equipamento oferece só os dela). Na equipe que é grupo de outras
+ * (equipes em grupo), também os das equipes dele: a conta do grupo lança com o trator de qualquer uma.
+ */
 export function equipamentosDaEquipe(
   catalogo: CatalogoDto | null | undefined,
   equipeId: string | null,
 ): EquipamentoDto[] {
-  return equipeId ? (catalogo?.equipamentos ?? []).filter((e) => e.equipe_id === equipeId) : []
+  return equipeId
+    ? (catalogo?.equipamentos ?? []).filter(
+        (e) => e.equipe_id === equipeId || (!!e.grupo_id && e.grupo_id === equipeId),
+      )
+    : []
+}
+
+/**
+ * A equipe deste aparelho que faz a tarefa da equipe `equipeId`: ela mesma, quando está no catálogo; quando a tarefa é
+ * de um grupo (equipes em grupo), a equipe do aparelho que faz parte dele — o trator do grupo atende o trecho do grupo
+ * e lança pela equipe dele. Sem nenhuma das duas, devolve a do item.
+ */
+export function equipeQueLanca(
+  catalogo: Pick<CatalogoDto, 'equipes'> | null | undefined,
+  equipeId: string | null,
+): string | null {
+  if (!equipeId) return null
+  const equipes = catalogo?.equipes ?? []
+  if (equipes.some((e) => e.id === equipeId)) return equipeId
+  return equipes.find((e) => e.grupo_id === equipeId)?.id ?? equipeId
+}
+
+/**
+ * A equipe que o lançamento ganha ao escolher o equipamento: a dele, quando ela está entre as do aparelho; senão o
+ * grupo dela (a conta do grupo escolhe o trator de uma equipe do grupo e lança pelo grupo).
+ */
+export function equipePeloEquipamento<T extends { id: string }>(
+  equipes: T[],
+  e: Pick<EquipamentoDto, 'equipe_id' | 'grupo_id'>,
+): T | null {
+  return (
+    (e.equipe_id ? equipes.find((q) => q.id === e.equipe_id) : null) ??
+    (e.grupo_id ? equipes.find((q) => q.id === e.grupo_id) : null) ??
+    null
+  )
 }
 
 /** "Roçada mecanizada · Contrato 10 · Diego" para a equipe no organograma. */

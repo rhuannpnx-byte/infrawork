@@ -18,6 +18,7 @@ import {
   encarregadoDaEquipe,
   equipamentosDaEquipe,
   equipesDoEncarregado,
+  equipePeloEquipamento,
   obraComOrganograma,
   resumoDaEquipe,
   temEquipesVinculadas,
@@ -106,7 +107,10 @@ export function ProducaoSetupRoute() {
   const equipamento = equipamentos.find((e) => e.id === store.equipamentoId) ?? null
   // a equipe vem do equipamento (quando ele tem uma)
   const equipeDoEquipamento =
-    porEquipamento && !!equipamento?.equipe_id && store.equipeId === equipamento.equipe_id
+    porEquipamento &&
+    !!equipamento?.equipe_id &&
+    (store.equipeId === equipamento.equipe_id ||
+      (!!equipamento.grupo_id && store.equipeId === equipamento.grupo_id))
 
   const encarregados = paraProducao(catalogo, catalogo?.encarregados ?? [])
   const todasEquipes = paraProducao(catalogo, catalogo?.equipes ?? [])
@@ -153,8 +157,8 @@ export function ProducaoSetupRoute() {
 
   function escolherEquipamento(e: EquipamentoDto) {
     store.setEquipamento(e.id, rotuloDoEquipamento(e))
-    const equipe = e.equipe_id ? todasEquipes.find((q) => q.id === e.equipe_id) : null
-    // a equipe e o encarregado vêm do equipamento; sem equipe nele, o apontador escolhe a equipe
+    // a equipe e o encarregado vêm do equipamento (na conta do grupo, o grupo); sem equipe nele, o apontador escolhe
+    const equipe = equipePeloEquipamento(todasEquipes, e)
     store.setEquipe(equipe?.id ?? null, equipe?.nome ?? null)
     const enc = equipe ? encarregadoDaEquipe(catalogo, equipe.id) : null
     if (enc || !aponta) store.setEncarregado(enc?.id ?? null, enc?.nome ?? null)

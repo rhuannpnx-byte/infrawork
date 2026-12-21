@@ -128,7 +128,10 @@ export function TarefaDoTrechoRoute() {
   const localDoTrecho = doTrecho ? ((catalogo?.locais ?? []).find((l) => l.id === doTrecho.trecho_id) ?? null) : null
   const exec = useExecucaoDaTela(
     obraId,
-    doTrecho && equipeIdDoTrecho ? { origem: 'programacao', id: doTrecho.id, equipeId: equipeIdDoTrecho } : null,
+    // no trecho de um grupo, a tarefa em andamento é a da equipe deste aparelho (cada trator do grupo tem a sua)
+    doTrecho && equipeIdDoTrecho
+      ? { origem: 'programacao', id: doTrecho.id, equipeId: equipeDoTrecho?.quem.equipeId ?? equipeIdDoTrecho }
+      : null,
     obraId && doTrecho && equipeDoTrecho
       ? {
           obraId,

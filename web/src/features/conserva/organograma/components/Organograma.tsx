@@ -46,6 +46,13 @@ export function Organograma({
   const tipoDe = (id: string | null): string => tipos.find((t) => t.id === id)?.nome ?? ''
   const contratoDe = (id: string | null): ObraContrato | undefined =>
     contratos.find((c) => c.id === id)
+  // equipes em grupo: "No grupo Roçada mecanizada 01" ou "Grupo de 3 equipes"
+  const grupoDe = (q: EquipeOrg): string | null => {
+    const grupo = q.grupo_id ? org.equipes.find((g) => g.id === q.grupo_id) : null
+    if (grupo) return `No grupo ${grupo.nome}`
+    const n = org.equipes.filter((m) => m.grupo_id === q.id).length
+    return n ? `Grupo de ${contar(n, 'equipe', 'equipes')}` : null
+  }
   const nAtivas = org.equipes.filter((q) => q.ativo).length
   const nInativas = org.equipes.length - nAtivas
 
@@ -155,6 +162,9 @@ export function Organograma({
                               : `${fiscais.length} fiscais`}
                           {q.base ? ` · ${q.base}` : ''}
                         </span>
+                        {grupoDe(q) ? (
+                          <span className="text-xs text-text-muted">{grupoDe(q)}</span>
+                        ) : null}
                         <span className="flex flex-wrap items-center gap-1.5 text-xs">
                           {q.user_id ? (
                             <span className="inline-flex items-center gap-0.5 text-success">

@@ -34,7 +34,12 @@ import {
 import { useProducaoStore } from '@/features/producao/producaoStore'
 import type { ContextoFoto } from '@/routes/fotos/capture'
 import { latLngDaPosicao } from '@/lib/eixoGps'
-import { encarregadoDaEquipe, obraComOrganograma, producaoLancadaFora } from '@/lib/equipes'
+import {
+  encarregadoDaEquipe,
+  equipeQueLanca,
+  obraComOrganograma,
+  producaoLancadaFora,
+} from '@/lib/equipes'
 import { kmParaLer } from '@/lib/estaca'
 import { linkDoMapa } from '@/lib/mapa'
 import { cn } from '@/lib/cn'
@@ -150,7 +155,13 @@ function ItemDeDemanda() {
   function fotografar() {
     setFolha(null)
     // a equipe do item e o encarregado dela (a foto pede os dois na obra que aponta o encarregado)
-    const enc = i.equipe_id ? encarregadoDaEquipe(catalogo, i.equipe_id) : null
+    // no item de um grupo, a equipe deste aparelho que faz parte dele
+    const equipeId = equipeQueLanca(catalogo, i.equipe_id)
+    const equipeNome =
+      equipeId === i.equipe_id
+        ? i.equipe_nome
+        : ((catalogo?.equipes ?? []).find((e) => e.id === equipeId)?.nome ?? i.equipe_nome)
+    const enc = equipeId ? encarregadoDaEquipe(catalogo, equipeId) : null
     navigate('/fotos/capture', {
       state: {
         foto: {
@@ -160,8 +171,8 @@ function ItemDeDemanda() {
           servicoNome: i.servico_nome ?? null,
           encarregadoId: enc?.id ?? null,
           encarregadoNome: enc?.nome ?? null,
-          equipeId: i.equipe_id,
-          equipeNome: i.equipe_nome,
+          equipeId,
+          equipeNome,
           localId: local?.tipo === 'eixo' ? local.id : null,
           posicaoM: i.posicao_inicio_m,
           ladoNome: i.lado_rotulo,

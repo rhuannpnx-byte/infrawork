@@ -107,6 +107,13 @@ describe('linhasDaProducao', () => {
     const [l] = linhasDaProducao([servidor({ id: 's9', app_uuid: null, lado: 'CC' })], [])
     expect(l).toMatchObject({ id: 's9', lado: 'CC', envio: 'enviado', editavel: false, dia: '2026-12-10' })
   })
+  it('o lançamento de outro aparelho mostra o trator que o servidor manda (no grupo, qual TP lançou)', () => {
+    const [l] = linhasDaProducao(
+      [servidor({ id: 's9', app_uuid: 'b1', lado: 'LD', equipamento: 'TP 01' })],
+      [],
+    )
+    expect(l).toMatchObject({ id: 'b1', equipamento: 'TP 01', envio: 'enviado' })
+  })
   it('o recusado mostra o motivo e continua editável; o excluído e o que está indo não', () => {
     const linhas = linhasDaProducao(
       [],

@@ -3,6 +3,8 @@ import {
   apontaEncarregado,
   encarregadoDaEquipe,
   equipamentosDaEquipe,
+  equipePeloEquipamento,
+  equipeQueLanca,
   equipesDoEncarregado,
   obraComOrganograma,
   resumoDaEquipe,
@@ -153,5 +155,56 @@ describe('organograma: a equipe diz o tipo, o contrato e o encarregado', () => {
     expect(resumoDaEquipe(c, 'e1')).toBe('Roçada mecanizada · Contrato 010 · Diego')
     expect(resumoDaEquipe(c, 'e2')).toBe('Capina química · Diego')
     expect(resumoDaEquipe(c, 'e3')).toBe('')
+  })
+})
+
+describe('equipes em grupo: o trator do grupo atende o trabalho do grupo', () => {
+  const eqp = (id: string, equipe_id: string, grupo_id: string | null = null) => ({
+    id,
+    apelido: id,
+    prefixo: null,
+    tipo: null,
+    modelo: null,
+    equipe_id,
+    grupo_id,
+  })
+  const doTp = {
+    equipes: [{ id: 'tp01', nome: 'TP 01', grupo_id: 'rm01', grupo_nome: 'ROÇADA MECANIZADA 01' }],
+  }
+
+  it('a tarefa do grupo é feita pela equipe do aparelho que faz parte dele', () => {
+    expect(equipeQueLanca(doTp, 'tp01')).toBe('tp01')
+    expect(equipeQueLanca(doTp, 'rm01')).toBe('tp01')
+    expect(equipeQueLanca(doTp, 'cq01')).toBe('cq01')
+    expect(equipeQueLanca(doTp, null)).toBe(null)
+    // o encarregado tem o grupo e as equipes dele: no item do grupo, lança pelo grupo
+    const doEncarregado = {
+      equipes: [
+        { id: 'rm01', nome: 'RM 01' },
+        { id: 'tp01', nome: 'TP 01', grupo_id: 'rm01' },
+      ],
+    }
+    expect(equipeQueLanca(doEncarregado, 'rm01')).toBe('rm01')
+  })
+
+  it('o grupo oferece os tratores das equipes dele; a equipe, só o dela', () => {
+    const cat = {
+      equipamentos: [
+        eqp('t1', 'tp01', 'rm01'),
+        eqp('t2', 'tp02', 'rm01'),
+        eqp('t9', 'rm01'),
+        eqp('x', 'cq01'),
+      ],
+    } as unknown as CatalogoDto
+    expect(ids(equipamentosDaEquipe(cat, 'rm01'))).toEqual(['t1', 't2', 't9'])
+    expect(ids(equipamentosDaEquipe(cat, 'tp01'))).toEqual(['t1'])
+  })
+
+  it('o trator escolhido dá a equipe dele; na conta do grupo, o grupo', () => {
+    const doGrupo = [{ id: 'rm01', nome: 'RM 01' }]
+    expect(equipePeloEquipamento(doGrupo, eqp('t1', 'tp01', 'rm01'))?.id).toBe('rm01')
+    const doEncarregado = [{ id: 'tp01', nome: 'TP 01' }, ...doGrupo]
+    expect(equipePeloEquipamento(doEncarregado, eqp('t1', 'tp01', 'rm01'))?.id).toBe('tp01')
+    expect(equipePeloEquipamento(doGrupo, eqp('x', 'cq01'))).toBe(null)
   })
 })

@@ -23,6 +23,8 @@ export interface EquipeOrg {
   contrato_id: string | null
   base: string | null
   user_id: string | null
+  /** o grupo de que a equipe faz parte (capacidade equipes_em_grupo) */
+  grupo_id: string | null
 }
 
 export interface EncarregadoOrg {
@@ -89,7 +91,7 @@ export function useOrganograma(
         supabase
           .from('equipe')
           .select(
-            'id, obra_id, nome, tipo, cor, ativo, ordem, is_sistema, encarregado_id, frente_id, contrato_id, base, user_id'
+            'id, obra_id, nome, tipo, cor, ativo, ordem, is_sistema, encarregado_id, frente_id, contrato_id, base, user_id, grupo_id'
           )
           .eq('obra_id', obraId!)
           .eq('is_sistema', false)
@@ -134,6 +136,7 @@ export interface EquipeInput {
   encarregado_id?: string | null
   base?: string | null
   user_id?: string | null
+  grupo_id?: string | null
   ativo?: boolean
   fiscais?: {
     id?: string

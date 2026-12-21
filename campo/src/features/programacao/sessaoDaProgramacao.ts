@@ -6,7 +6,13 @@ import {
   type ProgramacaoDaSessao,
 } from '@/features/producao/producaoStore'
 import type { SugestaoDoLancamento } from '@/features/producao/ServicoFormSheet'
-import { apontaEncarregado, encarregadoDaEquipe, paraProducao, producaoLancadaFora } from '@/lib/equipes'
+import {
+  apontaEncarregado,
+  encarregadoDaEquipe,
+  equipeQueLanca,
+  paraProducao,
+  producaoLancadaFora,
+} from '@/lib/equipes'
 import { rotuloLocal, textoDaPosicao } from '@/lib/estaca'
 import {
   equipamentosDaObra,
@@ -82,7 +88,11 @@ export function abrirSessaoDaProgramacao(
       store.setEquipamento(eq.id, rotuloDoEquipamento(eq))
       comEquipe(eq.equipe_id)
     }
-  } else if (item.equipe_id && equipes.some((q) => q.id === item.equipe_id)) comEquipe(item.equipe_id)
+  } else {
+    // no trecho de um grupo, a equipe deste aparelho que faz parte dele
+    const equipeId = equipeQueLanca(catalogo, item.equipe_id)
+    if (equipeId && equipes.some((q) => q.id === equipeId)) comEquipe(equipeId)
+  }
   store.setProgramacao({
     itemId: item.id,
     obraId: obra.id,

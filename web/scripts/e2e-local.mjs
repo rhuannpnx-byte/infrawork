@@ -11667,6 +11667,25 @@ const med = { obra: obraMed.id }
         check
       })
     }
+    // 0129: equipes em grupo (scripts/conserva/grupo-banco.mjs). Só com a capacidade; um nível só; o app da equipe
+    // do grupo recebe e atende o trecho e o item do grupo, cada uma lança pela sua equipe, a conta do grupo lança com
+    // o trator das equipes dele e o avanço do trecho do grupo soma tudo
+    {
+      const { provarGrupo } = await import('./conserva/grupo-banco.mjs')
+      await provarGrupo({
+        c: { apt: u.apt.c, admA: u.admA.c },
+        ids: { obra: OM, apt: apt.id, admA: admA.id, rm, cq },
+        admin: {
+          servico: sb,
+          capacidade: async (valor) => {
+            await q('empresa_capacidade', (t) =>
+              t.upsert({ empresa_id: empresa.id, chave: 'equipes_em_grupo', valor }).select()
+            )
+          }
+        },
+        check
+      })
+    }
     // 0127: como a equipe do tipo abre a jornada — começando em zero ou só com a selfie (composição fixa)
     {
       const { provarModoDaJornada } = await import('./conserva/jornada-banco.mjs')
@@ -11700,10 +11719,10 @@ const med = { obra: obraMed.id }
     }
     await fn('revoke-obra-permissao', { obra_id: OM, user_id: apt.id })
     const internas = await Promise.all(
-      ['fn_login_equipes', 'fn_login_garante_acesso'].map((f) =>
+      ['fn_login_equipes', 'fn_login_equipes_ver', 'fn_login_garante_acesso'].map((f) =>
         u.eng.c.rpc(
           f,
-          f === 'fn_login_equipes' ? { _obra_id: OM } : { _obra_id: OM, _user_id: eng.id }
+          f === 'fn_login_garante_acesso' ? { _obra_id: OM, _user_id: eng.id } : { _obra_id: OM }
         )
       )
     )

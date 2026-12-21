@@ -352,6 +352,8 @@ export interface LancamentoDoAparelho {
   posicaoInicioM: number | null
   posicaoFimM: number | null
   syncStatus?: string
+  /** o trecho programado a que o lançamento foi ligado na tela da tarefa */
+  programacaoItemId?: string | null
 }
 
 /** A faixa do item em metros internos: [menor, maior]; null em área (sem posição). */
@@ -363,8 +365,9 @@ function faixaDoItem(item: Pick<ItemProgramadoDto, 'posicao_inicio_m' | 'posicao
 
 /**
  * O lançamento cai no item? A mesma regra do executado no banco (`vw_programacao_item_execucao`): a semana, a frente,
- * o executor do item (o equipamento; sem ele, a equipe), o local, um lado do item (lançamento sem lado vale para todos)
- * e a faixa dentro da do item (na extensão, encostar na ponta não conta; no ponto, tocar basta).
+ * o executor do item (o equipamento; sem ele, a equipe — ou, no item de um grupo, uma equipe dele: o lançamento
+ * ligado ao item vale por qualquer equipe), o local, um lado do item (lançamento sem lado vale para todos) e a faixa
+ * dentro da do item (na extensão, encostar na ponta não conta; no ponto, tocar basta).
  */
 export function lancamentoNoItem(
   item: ItemProgramadoDto,
@@ -373,8 +376,10 @@ export function lancamentoNoItem(
 ): boolean {
   if (l.dt < semana.inicio || l.dt > semana.fim) return false
   if ((l.frenteId ?? null) !== item.frente_id || l.localId !== item.trecho_id) return false
-  if (item.equipamento_id && l.equipamentoId !== item.equipamento_id) return false
-  if (!item.equipamento_id && item.equipe_id && l.equipeId !== item.equipe_id) return false
+  const ligado = !!l.programacaoItemId && l.programacaoItemId === item.id
+  if (!ligado && item.equipamento_id && l.equipamentoId !== item.equipamento_id) return false
+  if (!ligado && !item.equipamento_id && item.equipe_id && l.equipeId !== item.equipe_id)
+    return false
   if (l.lado && item.lados.length > 0 && !item.lados.some((x) => x.lado === l.lado)) return false
   const faixa = faixaDoItem(item)
   if (!faixa) return true

@@ -16,6 +16,7 @@ import {
 import { IconButton } from '@/components/ui/IconButton'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
+import { useCapacidadesDoEscopo } from '@/features/integracoes/hooks'
 import { rotuloPapel } from '@/lib/rotulos'
 import type { ObraPermissao } from '@/types/gerencial'
 import type { ObraContrato } from '@/types/conserva'
@@ -125,6 +126,7 @@ export function EquipeDialog({
       (contratos.filter((c) => c.ativo).length === 1 ? contratos.find((c) => c.ativo)!.id : '')
   )
   const [base, setBase] = useState(equipe?.base ?? '')
+  const [grupoId, setGrupoId] = useState(equipe?.grupo_id ?? '')
   const [userId, setUserId] = useState(equipe?.user_id ?? '')
   const [ativo, setAtivo] = useState(equipe?.ativo ?? true)
   const [fiscais, setFiscais] = useState<FiscalForm[]>(() =>
@@ -141,6 +143,16 @@ export function EquipeDialog({
   const [erro, setErro] = useState<string | null>(null)
   const tipo = tipos.find((t) => t.id === frenteId) ?? null
   const recursos = org.recursos.filter((r) => r.frente_id === frenteId)
+  // equipes em grupo (capacidade): o grupo é uma equipe do mesmo tipo que não está em outro grupo; um nível só
+  const comGrupo = !!useCapacidadesDoEscopo()?.equipes_em_grupo
+  const membros = equipe ? org.equipes.filter((q) => q.grupo_id === equipe.id) : []
+  const opcoesGrupo = org.equipes.filter(
+    (q) =>
+      q.id !== equipe?.id &&
+      !q.grupo_id &&
+      (q.ativo || q.id === equipe?.grupo_id) &&
+      (!frenteId || q.frente_id === frenteId)
+  )
 
   // nome sugerido: o tipo e o próximo número livre desse tipo
   const sugerido = useMemo(() => {
@@ -159,6 +171,8 @@ export function EquipeDialog({
   if (!frenteId) erros.tipo = 'Escolha o tipo de equipe: ele traz o pacote de serviços.'
   if (!encarregadoId) erros.encarregado = 'Escolha o encarregado da equipe.'
   if (!contratoId) erros.contrato = 'Escolha o contrato da equipe.'
+  if (comGrupo && grupoId && !opcoesGrupo.some((q) => q.id === grupoId))
+    erros.grupo = 'O grupo precisa ser uma equipe do mesmo tipo, fora de outro grupo.'
   fiscais.forEach((f, i) => {
     if (!f.nome.trim()) erros[`fiscal_${i}`] = 'Informe o nome do fiscal.'
   })
@@ -180,6 +194,7 @@ export function EquipeDialog({
           encarregado_id: encarregadoId || null,
           base: base.trim() || null,
           user_id: userId || null,
+          ...(comGrupo ? { grupo_id: grupoId || null } : {}),
           ativo,
           fiscais: fiscais.map((f) => ({
             id: f.id,
@@ -276,6 +291,30 @@ export function EquipeDialog({
                 placeholder="Ex.: Santa Helena"
               />
             </Campo>
+            {comGrupo ? (
+              <Campo
+                rotulo="Faz parte do grupo"
+                erro={e('grupo')}
+                dica={
+                  membros.length
+                    ? `É o grupo de ${membros.map((q) => q.nome).join(', ')}: não entra em outro grupo.`
+                    : 'O que for programado ou distribuído para o grupo aparece também no app desta equipe.'
+                }
+              >
+                <Select
+                  value={grupoId}
+                  onChange={(x) => setGrupoId(x.target.value)}
+                  disabled={membros.length > 0}
+                >
+                  <option value="">Nenhum</option>
+                  {opcoesGrupo.map((q) => (
+                    <option key={q.id} value={q.id}>
+                      {q.nome}
+                    </option>
+                  ))}
+                </Select>
+              </Campo>
+            ) : null}
             <Campo
               rotulo="Login no app de campo"
               dica="Usuário com acesso à obra (Gerencial › Usuários). Quem entra com ele vê só esta equipe."
