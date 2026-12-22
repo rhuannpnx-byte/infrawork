@@ -132,11 +132,45 @@ Mudar a ordem não altera nenhum valor e funciona mesmo com o orçamento somente
 
 ## Lucratividade
 
-A página **Lucratividade** mostra o resultado previsto da obra: **Venda total**, **Custo direto** (dos serviços), **Custo indireto**, **Impostos** e **Lucro líquido**, com a margem. A tabela **Resultado por etapa** abre o resultado por item de primeiro nível da planilha.
+A página **Lucratividade** mostra o resultado previsto da obra em duas abas: **Por item** e **Mês a mês**. No alto da aba **Por item** ficam os cartões **Venda total**, **Custo direto** (dos serviços), **Custo indireto**, **Taxas** e **Lucro líquido**, com a margem.
 
-![Resultado previsto por etapa](lucratividade.jpg)
+![Lucratividade, aba Por item](lucratividade.jpg)
 
 O lucro líquido é a venda menos o custo dos serviços da planilha e menos as taxas da taxa em vigor (a parte sobre a venda e a parte sobre o custo); é o mesmo resultado do rodapé da planilha orçamentária. O **Custo indireto** é só o indireto ligado a um serviço da planilha: o lançado em **Orçamento › Indireto** sem essa ligação não entra no resultado, e o cartão avisa quanto ficou de fora.
+
+### Resultado por item
+
+A tabela **Resultado por item** mostra a venda, o custo, as taxas e o lucro (em reais e em %) de cada item de primeiro nível da planilha orçamentária. A seta ao lado de um item abre os itens de dentro dele. No rodapé ficam o **Total** e, quando existem, os **Custos sem item da planilha** (serviços com custo que não estão em nenhum item de venda).
+
+O seletor no alto da tabela troca o período: **Orçamento inteiro** ou um dos anos do plano. No ano, cada item mostra só a venda e o custo dos meses daquele ano:
+
+![Resultado por item no recorte de um ano](lucratividade-ano.jpg)
+
+A distribuição no tempo vem do **plano em edição** (sem ele, da linha de base em vigor), aos preços de hoje do orçamento:
+
+- **serviço direto:** a parte da quantidade que o plano programa em cada mês;
+- **indireto em composição mês a mês:** o custo de cada mês da composição (o Mês 1 é o mês do início do plano);
+- **indireto de valor fechado:** por igual nos dias da barra da tarefa no cronograma;
+- **venda ligada a um indireto:** acompanha o custo dele, ou o faturamento dos serviços diretos quando a receita da tarefa é um percentual dos serviços.
+
+Cada item da planilha recebe de cada serviço a parte dele, na mesma proporção da venda alocada que o orçamento usa. O que não cai em nenhum mês do plano (serviço fora do cronograma, quantidade planejada menor que a do orçamento, item de venda sem serviço) aparece embaixo da tabela como **Fora do plano**: somado aos anos, fecha com o orçamento inteiro. As taxas de cada ano são a taxa em vigor sobre a venda e o custo do ano.
+
+Abaixo da tabela, uma linha diz de qual plano vêm os meses e quando ele foi calculado. Se o plano mudou depois do último cálculo, aparece **Plano mudou**: abra o cronograma, que ele calcula de novo. Plano que nunca foi calculado deixa tudo fora do plano.
+
+### Mês a mês
+
+A aba **Mês a mês** monta a obra mês a mês, como a aba de planejamento das planilhas de obra. As linhas são:
+
+- **Faturamento**;
+- **Custo direto**, dividido em **Mão de obra**, **Equipamentos**, **Combustível** e **Materiais** pela participação de cada grupo na composição do serviço (serviço sem composição entra em **Outros custos diretos**);
+- **Custo indireto**, uma linha por grupo da composição mês a mês (seção 7.8) e uma por indireto de valor fechado;
+- **Taxas**, **Custo total**, **Lucro (R$)** e **Lucro (%)**.
+
+As colunas são os meses do plano, o **Total** de cada ano depois dos meses dele, o **Fora do plano** e o **Total** do orçamento, que bate com os cartões da aba **Por item**.
+
+![Lucratividade, aba Mês a mês](lucratividade-mes-a-mes.jpg)
+
+[[Exportar Excel]] baixa a mesma tabela em planilha, com os valores em número para continuar a conta.
 
 ### PI e PR
 
@@ -145,7 +179,7 @@ Depois de um reajuste aplicado, a venda se divide em duas partes:
 - **PI** (preços iniciais): a venda pelo preço de cada item antes do primeiro reajuste;
 - **PR** (parcela do reajuste): o que os reajustes acrescentaram, ou seja, a venda menos o PI.
 
-O cartão **Venda total** mostra as duas partes, e a tabela **Resultado por etapa** ganha as colunas **Venda PI** e **PR**. Sem reajuste aplicado, a venda é toda PI e as colunas não aparecem.
+O cartão **Venda total** mostra as duas partes, e a tabela **Resultado por item**, no **Orçamento inteiro**, ganha as colunas **Venda PI** e **PR**. Sem reajuste aplicado, a venda é toda PI e as colunas não aparecem. O recorte por ano e o mês a mês usam os preços de hoje, sem separar PI e PR.
 
 ### Resultado por período
 
@@ -418,4 +452,4 @@ Depois do reajuste, a Lucratividade e a medição separam a venda em **PI** (a p
 
 ## Exportar
 
-As telas de Recursos, Composições, Indireto e Taxas têm o botão [[Exportar]], que gera uma planilha .xlsx ou um arquivo CSV. A composição mês a mês de um custo indireto tem o próprio [[Exportar]], que gera a grade no modelo de importação (capítulo 11). A planilha orçamentária é exportada pelo botão **Baixar planilha atual**, dentro da janela de importação.
+As telas de Recursos, Composições, Indireto e Taxas têm o botão [[Exportar]], que gera uma planilha .xlsx ou um arquivo CSV. A composição mês a mês de um custo indireto tem o próprio [[Exportar]], que gera a grade no modelo de importação (capítulo 11). A planilha orçamentária é exportada pelo botão **Baixar planilha atual**, dentro da janela de importação. A aba **Mês a mês** da Lucratividade tem o [[Exportar Excel]], que baixa a tabela mês a mês da obra (seção 7.4).

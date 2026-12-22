@@ -2091,6 +2091,54 @@ try {
     JSON.stringify(rpFuturo.executado)
   )
 
+  // Lucratividade por ano e mês a mês (0132): os anos mais o fora do plano fecham com a Lucratividade
+  {
+    const resumo = await chamar('orcamento_resumo', { obra_id: O })
+    const tudo = await chamar('analises', { acao: 'lucratividade_ano', obra_id: O })
+    check(
+      'lucratividade_ano: o orçamento inteiro tem a venda e o lucro da Lucratividade',
+      perto(tudo.total.venda, resumo.venda) &&
+        perto(tudo.total.lucro, resumo.lucro) &&
+        tudo.itens.length > 0,
+      JSON.stringify({ total: tudo.total, venda: resumo.venda, lucro: resumo.lucro })
+    )
+    const anos = []
+    for (const ano of tudo.anos)
+      anos.push(await chamar('analises', { acao: 'lucratividade_ano', obra_id: O, ano }))
+    const fora = anos[0]?.fora_do_plano ?? { venda: resumo.venda, custo: tudo.total.custo }
+    const somaVenda = anos.reduce((a, r) => a + r.total.venda, 0) + fora.venda
+    const somaCusto = anos.reduce((a, r) => a + r.total.custo, 0) + fora.custo
+    check(
+      'lucratividade_ano: a soma dos anos com o fora do plano fecha com o orçamento inteiro',
+      tudo.anos.length > 0 &&
+        Math.abs(somaVenda - tudo.total.venda) < 0.05 &&
+        Math.abs(somaCusto - tudo.total.custo) < 0.05,
+      JSON.stringify({ anos: tudo.anos, somaVenda, somaCusto, total: tudo.total })
+    )
+    const anoErrado = await tentar('analises', { acao: 'lucratividade_ano', obra_id: O, ano: 1990 })
+    check(
+      'lucratividade_ano: ano sem meses no plano é recusado com os anos certos',
+      anoErrado.erro && /não tem meses em 1990/.test(anoErrado.texto),
+      anoErrado.texto
+    )
+    const mm = await chamar('analises', { acao: 'mes_a_mes', obra_id: O })
+    const lin = (r) => mm.linhas.find((l) => l.rotulo === r)
+    const meses = mm.colunas.filter((c) => /^\d{4}-\d{2}$/.test(c.chave)).map((c) => c.chave)
+    const fat = lin('Faturamento')
+    check(
+      'mes_a_mes: faturamento e lucro do total = Lucratividade; meses + fora do plano = total',
+      !!fat &&
+        perto(fat.valores.total, resumo.venda) &&
+        perto(lin('Lucro (R$)').valores.total, resumo.lucro) &&
+        Math.abs(
+          meses.reduce((a, m) => a + fat.valores[m], 0) + fat.valores.fora - fat.valores.total
+        ) < 0.05 &&
+        !!lin('Subtotal custo direto') &&
+        !!lin('Subtotal custo indireto'),
+      JSON.stringify({ fat: fat?.valores, colunas: mm.colunas.length })
+    )
+  }
+
   // consumo de materiais e combustível (0091): tanque de diesel pela ferramenta estoque e a ação consumo_materiais.
   // Base: (1 × 8 h × 18 L/h × 0,8 + 1 × 8 h × 12 L/h) ÷ 200 m³/dia = 1,056 L/m³ × 150 m³ = 158,4 L
   const dieselRec = recursos.find((r) => r.codigo === 'CB-01')

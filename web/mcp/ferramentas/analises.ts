@@ -23,6 +23,14 @@ import {
   montarMemoriasFilhos
 } from '@/features/acompanhamento/lib/valor-agregado-export'
 import { gerarMedicaoXlsx } from '@/lib/excel/medicao-xlsx'
+import {
+  anosDoPlano,
+  gradeMesAMes,
+  lerMesAMes,
+  porItem,
+  type LinhaPorItem,
+  type ResultadoValores
+} from '@/lib/orcamento/mes-a-mes'
 import type { PlanejamentoTarefaCompleta } from '@/types/planejamento'
 import type { ProducaoEnriquecida } from '@/types/acompanhamento'
 
@@ -33,6 +41,17 @@ const hoje = () => new Date().toISOString().slice(0, 10)
 const inicioDoMes = () => `${hoje().slice(0, 8)}01`
 const br = (iso: string) => iso.split('-').reverse().join('/')
 const reais = (v: number) => Math.round(v * 100) / 100
+
+/** Venda, custo, taxas e lucro em reais e a margem em %. */
+function valoresMcp(v: ResultadoValores): Record<string, number | null> {
+  return {
+    venda: reais(v.venda),
+    custo: reais(v.custo),
+    taxas: reais(v.taxas),
+    lucro: reais(v.lucro),
+    margem_perc: v.margem == null ? null : Math.round(v.margem * 1e4) / 100
+  }
+}
 
 /** Valor medido a preços iniciais (PI) e parcela do reajuste (PR) do período. */
 function totaisPiPr(medicao: { medicao_valor: number; valor_pi: number }[]) {
@@ -132,7 +151,17 @@ export const analises = ferramenta({
     'consumo_materiais (de, ate: por material dos serviços com controle de material, o que o produzido pede pela ' +
     'composição × o lançado na produção × o que saiu do estoque, com os serviços, "outros serviços" que consomem ' +
     'o material pela composição sem controlá-lo e os tanques/depósitos; por combustível, o que as composições dos ' +
-    'serviços produzidos pedem × o que saiu dos tanques; tudo na unidade do recurso). Período padrão: mês atual.',
+    'serviços produzidos pedem × o que saiu dos tanques; tudo na unidade do recurso) | lucratividade_ano (ano: ' +
+    'a tabela "Resultado por item" da Lucratividade no recorte do ano, ou do orçamento inteiro sem ano: venda, ' +
+    'custo, taxas, lucro e margem de cada item da planilha até nivel_max (padrão 1), os custos sem item da ' +
+    'planilha, o total e o que fica fora do plano; anos = os anos com meses no plano) | mes_a_mes (a aba "Mês a ' +
+    'mês" da Lucratividade: faturamento, custo direto por natureza — mão de obra, equipamentos, combustível, ' +
+    'materiais —, custo indireto por grupo, taxas, custo total e lucro em R$ e %, por mês, total do ano, fora do ' +
+    'plano e total). As duas distribuem pelo plano em edição (sem ele, a linha de base), aos preços de hoje do ' +
+    'orçamento: direto pela quantidade do plano em cada mês, indireto mês a mês pela composição, valor fechado ' +
+    'por igual na barra da tarefa; o que não cai em mês nenhum é "fora do plano", e a soma dos anos com ele fecha ' +
+    'com a Lucratividade. plano.desatualizado = o plano mudou depois do último cálculo (abrir o cronograma ' +
+    'recalcula). Período padrão: mês atual.',
   entrada: {
     acao: z.enum([
       'resumo',
@@ -144,14 +173,28 @@ export const analises = ferramenta({
       'performance',
       'painel',
       'cliente',
-      'consumo_materiais'
+      'consumo_materiais',
+      'lucratividade_ano',
+      'mes_a_mes'
     ]),
     obra_id: OBRA,
     de: DATA.optional(),
     ate: DATA.optional(),
     servico_id: z.string().uuid().nullable().optional().describe('agrupador (item_orcamentario)'),
     codigos_servico: z.array(z.string()).optional().describe('performance: códigos da composição'),
-    incluir_fotos: z.boolean().optional().describe('medicao_xlsx: embute as fotos (padrão true)')
+    incluir_fotos: z.boolean().optional().describe('medicao_xlsx: embute as fotos (padrão true)'),
+    ano: z
+      .number()
+      .int()
+      .optional()
+      .describe('lucratividade_ano: ano do calendário (sem ano, o orçamento inteiro)'),
+    nivel_max: z
+      .number()
+      .int()
+      .min(0)
+      .max(10)
+      .optional()
+      .describe('lucratividade_ano: até que nível da planilha listar (0 = só o primeiro; padrão 1)')
   },
   leitura: true,
   cobre: {
@@ -161,7 +204,8 @@ export const analises = ferramenta({
       'cliente_producao',
       'cliente_curva_s',
       'cliente_previsto_realizado',
-      'consumo_materiais'
+      'consumo_materiais',
+      'orcamento_mes_a_mes'
     ],
     funcoes: ['acompanhamento-dashboard-resumo']
   },
@@ -270,10 +314,13 @@ export const analises = ferramenta({
       case 'resultado_periodo': {
         const r = await valorAgregado(a.obra_id, de, ate, null)
         if (!r.lb) throw new Error('Sem linha de base vigente: trave um plano e torne-o vigente.')
-        const [c] = await ler<{ aliquota_total_perc: number | null; aliquota_custo_perc: number | null }>(
-          'vw_orcamento_consolidado',
-          { colunas: 'aliquota_total_perc, aliquota_custo_perc', filtros: [eq('obra_id', a.obra_id)] }
-        )
+        const [c] = await ler<{
+          aliquota_total_perc: number | null
+          aliquota_custo_perc: number | null
+        }>('vw_orcamento_consolidado', {
+          colunas: 'aliquota_total_perc, aliquota_custo_perc',
+          filtros: [eq('obra_id', a.obra_id)]
+        })
         const res = montarResultadoPeriodo({
           tarefas: r.tarefas,
           curvaSRows: r.curvaSRows,
@@ -326,6 +373,60 @@ export const analises = ferramenta({
       }
       case 'consumo_materiais':
         return rpc('consumo_materiais', { _obra_id: a.obra_id, _de: de, _ate: ate })
+      case 'lucratividade_ano': {
+        const d = lerMesAMes(await rpc('orcamento_mes_a_mes', { _obra_id: a.obra_id }))
+        const anos = anosDoPlano(d)
+        if (a.ano !== undefined && !anos.includes(a.ano))
+          throw new Error(
+            `O plano não tem meses em ${a.ano}. Anos com meses: ${anos.join(', ') || 'nenhum'}.`
+          )
+        const r = porItem(d, a.ano ?? 'tudo')
+        const nivelMax = a.nivel_max ?? 1
+        const itens: Record<string, unknown>[] = []
+        const listar = (ls: LinhaPorItem[]): void => {
+          for (const l of ls) {
+            itens.push({
+              codigo: l.codigo,
+              descricao: l.descricao,
+              nivel: l.nivel,
+              ...valoresMcp(l)
+            })
+            if (l.nivel < nivelMax) listar(l.filhos)
+          }
+        }
+        listar(r.linhas)
+        return {
+          recorte: a.ano ?? 'orcamento_inteiro',
+          anos,
+          plano: d.plano,
+          itens,
+          custos_sem_item_da_planilha: r.semItem ? valoresMcp(r.semItem) : null,
+          total: valoresMcp(r.total),
+          fora_do_plano:
+            a.ano === undefined ? null : { venda: reais(r.fora.venda), custo: reais(r.fora.custo) }
+        }
+      }
+      case 'mes_a_mes': {
+        const d = lerMesAMes(await rpc('orcamento_mes_a_mes', { _obra_id: a.obra_id }))
+        const g = gradeMesAMes(d)
+        return {
+          plano: d.plano,
+          aliquotas: d.aliquotas,
+          colunas: g.colunas.map((c) => ({ chave: c.chave, rotulo: c.rotulo })),
+          linhas: g.linhas
+            .filter((l) => l.tipo !== 'secao')
+            .map((l) => ({
+              rotulo: l.rotulo,
+              tipo: l.tipo,
+              valores: Object.fromEntries(
+                Object.entries(l.valores).map(([k, v]) => [
+                  k,
+                  v === null ? null : l.tipo === 'pct' ? Math.round(v * 1e4) / 100 : reais(v)
+                ])
+              )
+            }))
+        }
+      }
     }
     return exigir(null, 'acao', 'desconhecida')
   }

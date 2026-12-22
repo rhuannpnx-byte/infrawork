@@ -360,6 +360,21 @@ const EDICAO = {
     await ir(p, '/orcamento/obra/lucratividade')
     await foto(p, 'lucratividade')
   },
+  /** O recorte de um ano (o último do plano), com o primeiro item aberto. */
+  'lucratividade-ano': async (p) => {
+    await ir(p, '/orcamento/obra/lucratividade')
+    const periodo = p.getByRole('radiogroup', { name: 'Período do resultado por item' })
+    await periodo.getByRole('radio').last().click()
+    await p.getByRole('button', { name: /^Abrir o item / }).first().click()
+    await assentar(p, 900)
+    await foto(p, 'lucratividade-ano', p.getByRole('region', { name: 'Resultado por item', exact: true }))
+  },
+  'lucratividade-mes-a-mes': async (p) => {
+    await ir(p, '/orcamento/obra/lucratividade?aba=mes')
+    await p.getByRole('region', { name: 'Tabela do mês a mês' }).waitFor({ timeout: 20000 })
+    await assentar(p, 900)
+    await foto(p, 'lucratividade-mes-a-mes', p.getByRole('region', { name: 'Mês a mês', exact: true }))
+  },
   recursos: async (p) => {
     await ir(p, '/orcamento/recursos')
     await foto(p, 'recursos')

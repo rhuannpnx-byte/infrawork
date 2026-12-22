@@ -131,9 +131,10 @@ export function useCalculoCronograma(planejamentoId: string | null | undefined):
     onSuccess: async (r, v) => {
       if (!r.ok && r.motivo === 'desatualizado') ultimaGravacao.delete(v.plano)
       await invalidarCronograma(qc, v.plano)
-      // resultados gravados alimentam a curva S, o histograma, o acompanhamento…
+      // resultados gravados alimentam a curva S, o histograma, o acompanhamento, a Lucratividade mês a mês…
       void qc.invalidateQueries({ queryKey: ['planejamento'] })
       void qc.invalidateQueries({ queryKey: ['acompanhamento'] })
+      void qc.invalidateQueries({ queryKey: ['orcamento', 'mes-a-mes'] })
     },
     onError: (_e, v) => void ultimaGravacao.delete(v.plano)
   })

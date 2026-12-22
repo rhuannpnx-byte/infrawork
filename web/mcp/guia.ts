@@ -107,6 +107,16 @@ o vínculo e os lançamentos de lá).
 - **Resultado por período** (analises.resultado_periodo, de/ate): venda, custo direto, custo indireto, taxas,
   lucro e margem do intervalo, previsto pela linha de base vigente × executado pela produção lançada (até hoje,
   se o período passa de hoje), a preço de venda e com a taxa vigente. Sem linha de base vigente não há previsto.
+- **Lucratividade por ano e mês a mês** (analises.lucratividade_ano com ano, e analises.mes_a_mes): a venda e o
+  custo de cada serviço distribuídos nos meses do **plano em edição** (sem ele, a linha de base de referência),
+  aos preços de hoje do orçamento — direto pela quantidade do plano em cada mês, indireto mês a mês pela
+  composição (Mês k = mês do início do plano + k − 1), valor fechado por igual nos dias da barra da tarefa; a
+  venda do indireto acompanha o custo dele, ou o faturamento direto quando a receita é "percentual dos serviços".
+  Cada item da planilha recebe de cada serviço a parte dela (venda da linha × fração ÷ venda do serviço) e as
+  etapas somam os filhos. O que não cai em mês nenhum (serviço fora do cronograma, quantidade planejada menor que
+  a do orçamento, linha sem serviço) é **fora do plano**: os anos mais o fora do plano fecham com a Lucratividade.
+  Taxas de cada período = taxa vigente sobre a venda e o custo do período. plano.desatualizado = o plano mudou
+  depois do último cálculo (abrir o cronograma recalcula); sem cálculo, tudo fica fora do plano.
 - **Código do órgão**: cada item da planilha tem o número do item (codigo, 01.02.03) e, opcional, o código do
   serviço na tabela do órgão (codigo_referencia: SICRO, SINAPI, tabela estadual; até 40 caracteres). Ele não muda
   valor, então pode ser editado (orcamento_itens.editar) mesmo com a planilha travada ou com aditivo. Na planilha

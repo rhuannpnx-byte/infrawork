@@ -9349,6 +9349,16 @@ const med = { obra: obraMed.id }
     })
   }
 
+  // Lucratividade por ano e mês a mês: meses do plano, pesos das alocações, fora do plano e recusas (migração 0132)
+  {
+    const { provarFase11 } = await import('./comercial/fase11-banco.mjs')
+    await provarFase11({
+      c: { admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c, anon: novoCliente() },
+      obras: { plano: obraId },
+      check
+    })
+  }
+
   // autopromoção e promoção pelo adm, direto no banco
   for (const k of ['apt', 'cli', 'eng', 'admA']) {
     const me = { apt, cli, eng, admA }[k].id
