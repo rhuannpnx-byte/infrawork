@@ -11,9 +11,11 @@ import {
   rotuloDoMes,
   type LinhaGrade
 } from './mes-a-mes'
+import { valorDasTaxas } from './taxas'
 
-// Obra pequena, montada à mão (taxa de 10% sobre a venda):
-//   A  direto, venda 1.000, custo 800, ¼ de cada natureza; nov/26 30%, jan/27 50%, 20% fora do plano
+// Obra pequena, montada à mão (taxa de 10% sobre a venda: imposto 6% e fundo de reserva 4%):
+//   A  direto, venda 1.000, custo 800; composição ½ Mão de obra, ¼ Agregados e ¼ sem classe; nov/26 30%, jan/27 50%,
+//      20% fora do plano
 //   B  indireto mês a mês, venda 600, custo 900; nov/26 e dez/26 meio a meio; grupos G2 (ordem 0) e G1 (ordem 1)
 //   C  indireto de valor fechado, sem venda (não está em linha da planilha), custo 100 em dez/26
 //   D  direto sem composição, venda 200, custo 100, fora do plano
@@ -29,6 +31,19 @@ const BRUTO = {
     desatualizado: true
   },
   aliquotas: { venda: 0.1, custo: 0 },
+  taxa: {
+    nome: 'Taxa da obra',
+    componentes: [
+      { nome: 'Imposto sobre faturamento', perc: 0.06, base: 'venda' },
+      { nome: 'Fundo de reserva', perc: 0.04, base: 'venda' }
+    ]
+  },
+  // Betuminoso sem valor na obra (não vira linha); a ordem da lista manda na ordem das linhas
+  lista_classes: [
+    { id: 'K1', nome: 'Mão de obra', ordem: 1, ativo: true },
+    { id: 'K3', nome: 'Betuminoso', ordem: 2, ativo: true },
+    { id: 'K2', nome: 'Agregados', ordem: 3, ativo: false }
+  ],
   servicos: [
     {
       id: 'A',
@@ -38,7 +53,11 @@ const BRUTO = {
       indireto: null,
       venda: 1000,
       custo: 800,
-      natureza: { mo: 0.25, eq: 0.25, comb: 0.25, mat: 0.25 }
+      classes: [
+        { c: 'K1', f: 0.5 },
+        { c: 'K2', f: 0.25 },
+        { c: null, f: 0.25 }
+      ]
     },
     {
       id: 'B',
@@ -48,7 +67,7 @@ const BRUTO = {
       indireto: 'Administração local',
       venda: 600,
       custo: 900,
-      natureza: null
+      classes: null
     },
     {
       id: 'C',
@@ -58,7 +77,7 @@ const BRUTO = {
       indireto: 'Seguro da obra',
       venda: 0,
       custo: 100,
-      natureza: null
+      classes: null
     },
     {
       id: 'D',
@@ -68,7 +87,7 @@ const BRUTO = {
       indireto: null,
       venda: 200,
       custo: 100,
-      natureza: null
+      classes: null
     }
   ],
   meses: [
@@ -155,7 +174,7 @@ describe('lerMesAMes', () => {
     })
   })
 
-  it('divide as parcelas da composição pela soma, para fecharem em 1', () => {
+  it('divide as partes das classes pela soma, para fecharem em 1, somando a mesma classe', () => {
     const d = lerMesAMes({
       servicos: [
         {
@@ -163,16 +182,42 @@ describe('lerMesAMes', () => {
           tipo: 'direto',
           venda: 1,
           custo: 1,
-          natureza: { mo: 0.33333333, eq: 0.33333333, comb: 0.33333333, mat: 0 }
+          classes: [
+            { c: 'K1', f: 0.33333333 },
+            { c: 'K2', f: 0.33333333 },
+            { c: 'K1', f: 0.33333333 },
+            { c: 'K3', f: 0 },
+            { c: 'K4', f: -0.1 }
+          ]
         }
       ]
     })
-    const nat = d.servicos[0].natureza!
-    expect(nat.mo + nat.eq + nat.comb + nat.mat).toBeCloseTo(1, 12)
+    const partes = d.servicos[0].classes!
+    expect(partes.map((p) => p.classe)).toEqual(['K1', 'K2'])
+    expect(partes[0].fracao).toBeCloseTo(2 / 3, 12)
+    expect(partes.reduce((a, p) => a + p.fracao, 0)).toBeCloseTo(1, 12)
     expect(
-      lerMesAMes({ servicos: [{ id: 'Y', natureza: { mo: 0, eq: 0, comb: 0, mat: 0 } }] })
-        .servicos[0].natureza
+      lerMesAMes({ servicos: [{ id: 'Y', tipo: 'direto', classes: [{ c: 'K1', f: 0 }] }] })
+        .servicos[0].classes
     ).toBeNull()
+    expect(
+      lerMesAMes({ servicos: [{ id: 'Z', tipo: 'mes_a_mes', classes: [{ c: 'K1', f: 1 }] }] })
+        .servicos[0].classes
+    ).toBeNull()
+  })
+
+  it('lê os componentes da taxa e a lista de classes em ordem', () => {
+    expect(dados.taxas).toEqual([
+      { nome: 'Imposto sobre faturamento', perc: 0.06, base: 'venda' },
+      { nome: 'Fundo de reserva', perc: 0.04, base: 'venda' }
+    ])
+    expect(dados.classes.map((c) => c.id)).toEqual(['K1', 'K3', 'K2'])
+    expect(dados.classes[2].ativo).toBe(false)
+    // taxa antiga: as colunas fixas viram componentes; sem taxa, nenhum
+    expect(lerMesAMes({ taxa: { componentes: [], iss_perc: 0.05 } }).taxas).toEqual([
+      { nome: 'ISS', perc: 0.05, base: 'venda' }
+    ])
+    expect(lerMesAMes({ taxa: null }).taxas).toEqual([])
   })
 
   it('sem plano e sem dados, volta vazio', () => {
@@ -250,8 +295,34 @@ describe('gradeMesAMes', () => {
     expect(g.colunas[2].rotulo).toBe('Total 2026')
   })
 
-  it('faturamento por mês, com a venda sem serviço no fora do plano', () => {
-    expect(linha(g.linhas, 'faturamento').valores).toEqual({
+  it('a ordem dos blocos: indireto com as taxas, direto por classe e o resultado', () => {
+    expect(g.linhas.map((l) => l.chave)).toEqual([
+      'secao:indireto',
+      'grupo:G2',
+      'grupo:G1',
+      'srv:C',
+      'taxa:0',
+      'taxa:1',
+      'indireto',
+      'secao:direto',
+      'classe:K1',
+      'classe:K2',
+      'classe:sem',
+      'direto:outros',
+      'direto',
+      'secao:resultado',
+      'receitas',
+      'despesas',
+      'resultado',
+      'margem'
+    ])
+    expect(g.linhas.map((l) => l.rotulo)).toContain('Imposto sobre faturamento')
+    expect(linha(g.linhas, 'classe:sem').rotulo).toBe('Material sem classe')
+    expect(linha(g.linhas, 'direto:outros').rotulo).toBe('Outros custos diretos')
+  })
+
+  it('receitas por mês, com a venda sem serviço no fora do plano', () => {
+    expect(linha(g.linhas, 'receitas').valores).toEqual({
       '2026-11': 600,
       '2026-12': 300,
       'ano:2026': 900,
@@ -262,8 +333,14 @@ describe('gradeMesAMes', () => {
     })
   })
 
-  it('custo direto pelas parcelas da composição e o serviço sem composição em "outros"', () => {
-    expect(linha(g.linhas, 'direto:mo').valores).toMatchObject({
+  it('custo direto pela parte de cada classe e o serviço sem composição em "outros"', () => {
+    expect(linha(g.linhas, 'classe:K1').valores).toMatchObject({
+      '2026-11': 120,
+      '2027-01': 200,
+      fora: 80,
+      total: 400
+    })
+    expect(linha(g.linhas, 'classe:sem').valores).toMatchObject({
       '2026-11': 60,
       '2027-01': 100,
       fora: 40,
@@ -275,33 +352,110 @@ describe('gradeMesAMes', () => {
       total: 100
     })
     expect(linha(g.linhas, 'direto').valores).toMatchObject({ 'ano:2026': 240, total: 900 })
+    // a soma das classes de cada serviço é o custo dele
+    const classes = g.linhas.filter((l) => l.chave.startsWith('classe:'))
+    expect(classes.reduce((a, l) => a + (l.valores.total ?? 0), 0)).toBeCloseTo(800)
   })
 
-  it('custo indireto por grupo, na ordem dos grupos, e o valor fechado pelo nome', () => {
+  it('classe que não está na lista da empresa vai para "Material sem classe"', () => {
+    const d = lerMesAMes({
+      ...BRUTO,
+      servicos: BRUTO.servicos.map((x) =>
+        x.id === 'A' ? { ...x, classes: [{ c: 'ZZ', f: 1 }] } : x
+      )
+    })
+    const gg = gradeMesAMes(d)
+    expect(gg.linhas.some((l) => l.chave.startsWith('classe:K'))).toBe(false)
+    expect(linha(gg.linhas, 'classe:sem').valores.total).toBeCloseTo(800)
+  })
+
+  it('custo indireto por grupo, na ordem dos grupos, o valor fechado pelo nome e uma linha por taxa', () => {
     const indiretas = g.linhas
       .slice(
         g.linhas.findIndex((l) => l.chave === 'secao:indireto') + 1,
         g.linhas.findIndex((l) => l.chave === 'indireto')
       )
       .map((l) => l.rotulo)
-    expect(indiretas).toEqual(['G2', 'G1', 'Seguro da obra'])
+    expect(indiretas).toEqual([
+      'G2',
+      'G1',
+      'Seguro da obra',
+      'Imposto sobre faturamento',
+      'Fundo de reserva'
+    ])
     expect(linha(g.linhas, 'grupo:G1').valores).toMatchObject({
       '2026-11': 300,
       '2026-12': 300,
       total: 600
     })
     expect(linha(g.linhas, 'srv:C').valores).toMatchObject({ '2026-12': 100, total: 100, fora: 0 })
-    expect(linha(g.linhas, 'indireto').valores).toMatchObject({ 'ano:2026': 1000, total: 1000 })
+    expect(linha(g.linhas, 'taxa:0').valores).toMatchObject({ '2026-11': 36, total: 114 })
+    expect(linha(g.linhas, 'taxa:1').valores).toMatchObject({ '2026-11': 24, total: 76 })
+    // o subtotal do indireto leva as taxas: 1.000 de indireto + 10% de 1.900
+    expect(linha(g.linhas, 'indireto').valores).toMatchObject({ 'ano:2026': 1090, total: 1190 })
   })
 
-  it('taxas, custo total e lucro por coluna fecham com a Lucratividade', () => {
+  it('despesas = indireto + direto; receitas − despesas = lucro da Lucratividade, coluna a coluna', () => {
     const tudo = porItem(dados, 'tudo').total
-    expect(linha(g.linhas, 'taxas').valores.total).toBeCloseTo(tudo.taxas)
-    expect(linha(g.linhas, 'custo_total').valores.total).toBeCloseTo(tudo.custo + tudo.taxas)
-    expect(linha(g.linhas, 'lucro').valores.total).toBeCloseTo(tudo.lucro)
-    expect(linha(g.linhas, 'margem').valores['2026-11']).toBeCloseTo((600 - 60 - 690) / 600)
+    const rec = linha(g.linhas, 'receitas').valores
+    const desp = linha(g.linhas, 'despesas').valores
+    const res = linha(g.linhas, 'resultado').valores
+    const ind = linha(g.linhas, 'indireto').valores
+    const dir = linha(g.linhas, 'direto').valores
+    for (const c of g.colunas) {
+      expect(desp[c.chave], c.chave).toBeCloseTo((ind[c.chave] ?? 0) + (dir[c.chave] ?? 0))
+      expect(res[c.chave], c.chave).toBeCloseTo((rec[c.chave] ?? 0) - (desp[c.chave] ?? 0))
+    }
+    expect(desp.total).toBeCloseTo(tudo.custo + tudo.taxas)
+    expect(res.total).toBeCloseTo(tudo.lucro)
+    expect(linha(g.linhas, 'margem').valores['2026-11']).toBeCloseTo((600 - 690 - 60) / 600)
     // 2026: venda 900, custo 1.240, taxas 90
-    expect(linha(g.linhas, 'lucro').valores['ano:2026']).toBeCloseTo(900 - 1240 - 90)
+    expect(res['ano:2026']).toBeCloseTo(900 - 1240 - 90)
+  })
+
+  it('as linhas das taxas somam a taxa da obra em cada coluna', () => {
+    const taxas = g.linhas.filter((l) => l.chave.startsWith('taxa:'))
+    const rec = linha(g.linhas, 'receitas').valores
+    for (const c of g.colunas) {
+      const soma = taxas.reduce((a, l) => a + (l.valores[c.chave] ?? 0), 0)
+      expect(soma, c.chave).toBeCloseTo(valorDasTaxas(rec[c.chave] ?? 0, 0, dados.aliquotas))
+    }
+  })
+
+  it('taxa sobre o custo, nome repetido nas duas bases e o que não fecha em "Outras taxas"', () => {
+    const d = lerMesAMes({
+      ...BRUTO,
+      aliquotas: { venda: 0.1, custo: 0.02 },
+      taxa: {
+        componentes: [
+          { nome: 'Taxa de ADM', perc: 0.02, base: 'custo' },
+          { nome: 'Taxa de ADM', perc: 0.03, base: 'venda' },
+          { nome: 'Imposto', perc: 0.05, base: 'venda' }
+        ]
+      }
+    })
+    const gg = gradeMesAMes(d)
+    const taxas = gg.linhas.filter((l) => l.chave.startsWith('taxa:'))
+    expect(taxas.map((l) => l.rotulo)).toEqual([
+      'Taxa de ADM (sobre o custo)',
+      'Taxa de ADM (sobre a venda)',
+      'Imposto',
+      'Outras taxas'
+    ])
+    // sobre o custo da obra (direto + indireto): 2% de 1.900 e, em nov/26, 2% de 690
+    expect(taxas[0].valores).toMatchObject({ '2026-11': 13.8, total: 38 })
+    // a venda soma 8% nos componentes e a taxa diz 10%: os 2% que faltam
+    expect(taxas[3].valores.total).toBeCloseTo(38)
+    const tudo = porItem(d, 'tudo').total
+    expect(linha(gg.linhas, 'despesas').valores.total).toBeCloseTo(tudo.custo + tudo.taxas)
+    expect(linha(gg.linhas, 'resultado').valores.total).toBeCloseTo(tudo.lucro)
+  })
+
+  it('sem taxa, sem linhas de taxa e o subtotal do indireto é só o indireto', () => {
+    const d = lerMesAMes({ ...BRUTO, aliquotas: { venda: 0, custo: 0 }, taxa: null })
+    const gg = gradeMesAMes(d)
+    expect(gg.linhas.some((l) => l.chave.startsWith('taxa:'))).toBe(false)
+    expect(linha(gg.linhas, 'indireto').valores.total).toBeCloseTo(1000)
   })
 
   it('em toda linha, os meses mais o fora do plano dão o total', () => {
@@ -392,7 +546,7 @@ describe('gradePorServico', () => {
     })
     expect(linha(g.linhas, 'sem_servico').valores).toMatchObject({ fora: 100, total: 100 })
     expect(linha(g.linhas, 'total').valores).toEqual(
-      linha(gradeMesAMes(dados).linhas, 'faturamento').valores
+      linha(gradeMesAMes(dados).linhas, 'receitas').valores
     )
   })
 
@@ -412,7 +566,7 @@ describe('gradePorServico', () => {
   it('resultado: venda − custo − taxas por coluna; o total fecha com o lucro do mês a mês da obra', () => {
     const g = gradePorServico(dados, 'resultado')
     const obra = gradeMesAMes(dados)
-    const lucro = linha(obra.linhas, 'lucro').valores
+    const lucro = linha(obra.linhas, 'resultado').valores
     const total = linha(g.linhas, 'total').valores
     for (const c of g.colunas) expect(total[c.chave], c.chave).toBeCloseTo(lucro[c.chave] ?? 0)
     // a soma das linhas é o total (as taxas são lineares)

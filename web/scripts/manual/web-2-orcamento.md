@@ -172,14 +172,15 @@ Abaixo da tabela, uma linha diz de qual plano vêm os meses e quando ele foi cal
 
 ### Mês a mês
 
-A aba **Mês a mês** monta a obra mês a mês, como a aba de planejamento das planilhas de obra. As linhas são:
+A aba **Mês a mês** monta a obra mês a mês no formato de um painel gerencial, em três blocos:
 
-- **Faturamento**;
-- **Custo direto**, dividido em **Mão de obra**, **Equipamentos**, **Combustível** e **Materiais** pela participação de cada grupo na composição do serviço (serviço sem composição entra em **Outros custos diretos**);
-- **Custo indireto**, uma linha por grupo da composição mês a mês (seção 7.8) e uma por indireto de valor fechado;
-- **Taxas**, **Custo total**, **Lucro (R$)** e **Lucro (%)**.
+- **Custo indireto:** uma linha por grupo da composição mês a mês (seção 7.8), uma por indireto de valor fechado e uma por componente da taxa da obra (seção 7.9). O componente sobre a venda é a venda do mês vezes o percentual; o componente sobre o custo é o custo do mês vezes o percentual. O **Subtotal custo indireto** já inclui as taxas;
+- **Custo direto:** uma linha por **classe gerencial** dos recursos (seção 7.5), na ordem da lista da empresa: Mão de obra, Combustível e lubrificante, Locação de máquinas, equipamentos e veículos, Agregados, Betuminoso… O custo de cada serviço é dividido pela parte que cada classe tem no custo da composição dele. Material sem classe entra em **Material sem classe**, e serviço sem composição entra em **Outros custos diretos**. Só aparecem as classes que têm valor na obra;
+- **Resultado:** **Receitas** (a venda), **Despesas** (o custo indireto com as taxas mais o custo direto), **Resultado (R$)** e **Resultado (%)**.
 
-As colunas são os meses do plano, o **Total** de cada ano depois dos meses dele, o **Fora do plano** e o **Total** do orçamento, que bate com os cartões da aba **Resultado**.
+As colunas são os meses do plano, o **Total** de cada ano depois dos meses dele, o **Fora do plano** e o **Total** do orçamento. O resultado total bate com o lucro líquido dos cartões da aba **Resultado**.
+
+Muito valor em **Material sem classe** quer dizer que há materiais sem classe gerencial no cadastro de recursos. Classifique-os em **Orçamento › Recursos** (o botão [[Sugerir classes]] ajuda) para o custo direto abrir em Agregados, Betuminoso, Cimento e as demais classes.
 
 ![Lucratividade, aba Mês a mês](lucratividade-mes-a-mes.jpg)
 
@@ -462,7 +463,7 @@ O desconto é a venda × o total dos componentes sobre a venda, mais o custo × 
 3. Confira o **Total descontado**, com a parte sobre a venda e a parte sobre o custo.
 4. Clique em [[Criar taxa]].
 
-O mesmo nome não pode aparecer duas vezes sobre a mesma base, e nenhum componente passa de 100%; o erro aparece na linha. A tabela mostra os componentes de cada taxa e os totais **Sobre a venda** e **Sobre o custo**.
+O mesmo nome não pode aparecer duas vezes sobre a mesma base, e nenhum componente passa de 100%; o erro aparece na linha. A tabela mostra os componentes de cada taxa e os totais **Sobre a venda** e **Sobre o custo**. No mês a mês da Lucratividade, cada componente vira uma linha do custo indireto (seção 7.4).
 
 Vale uma única taxa por vez, a que estiver **Ativa**; se houver mais de uma ativa, vale a criada por último. Para corrigir o nome ou os componentes de uma taxa, clique no lápis da linha, altere e clique em [[Salvar alterações]]. O outro botão da linha desativa ou reativa a taxa. Sem taxa ativa, a planilha avisa que o lucro está sem as taxas. A página de taxas não aparece para o apoio.
 

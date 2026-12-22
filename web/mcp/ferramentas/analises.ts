@@ -183,9 +183,13 @@ export const analises = ferramenta({
     'um serviço que recebe venda de vários itens tem o custo espalhado entre eles) | mes_a_mes_servico (medida: ' +
     'faturamento | custo | resultado — a aba "Mês a mês por serviço": uma linha por serviço por mês, total do ' +
     'ano, fora do plano e total; resultado = venda − custo − taxas, com a linha Resultado (%)) | mes_a_mes (a aba "Mês a ' +
-    'mês" da Lucratividade: faturamento, custo direto por natureza — mão de obra, equipamentos, combustível, ' +
-    'materiais —, custo indireto por grupo, taxas, custo total e lucro em R$ e %, por mês, total do ano, fora do ' +
-    'plano e total). As duas distribuem pelo plano em edição (sem ele, a linha de base), aos preços de hoje do ' +
+    'mês" da Lucratividade, no formato do painel gerencial: Custo indireto = um por grupo da composição mês a mês, ' +
+    'um por indireto sem grupos e uma linha por componente da taxa vigente (sobre a venda ou sobre o custo), com o ' +
+    'Subtotal custo indireto já com as taxas; Custo direto = uma linha por classe gerencial dos recursos, na ordem da ' +
+    'lista da empresa (a parte de cada classe no custo da composição de cada serviço; "Material sem classe" = ' +
+    'material e ADM sem classe; "Outros custos diretos" = serviço sem composição), com o Subtotal custo direto; ' +
+    'Resultado = Receitas, Despesas (indireto com as taxas + direto), Resultado (R$) e Resultado (%); por mês, ' +
+    'total do ano, fora do plano e total). As duas distribuem pelo plano em edição (sem ele, a linha de base), aos preços de hoje do ' +
     'orçamento: direto pela quantidade do plano em cada mês, indireto mês a mês pela composição, valor fechado ' +
     'por igual na barra da tarefa; o que não cai em mês nenhum é "fora do plano", e a soma dos anos com ele fecha ' +
     'com a Lucratividade. plano.desatualizado = o plano mudou depois do último cálculo (abrir o cronograma ' +

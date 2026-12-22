@@ -1,7 +1,7 @@
 /**
  * Lucratividade no tempo: o recorte de cada ano por serviço (os do cronograma) e por item da planilha, a grade
- * "Mês a mês" (faturamento, custo direto por natureza, custo indireto por grupo, taxas, custo total e lucro) e a
- * grade mês a mês por serviço, a partir de `orcamento_mes_a_mes`.
+ * "Mês a mês" (custo indireto por grupo com as taxas, custo direto por classe gerencial, receitas, despesas e
+ * resultado) e a grade mês a mês por serviço, a partir de `orcamento_mes_a_mes`.
  *
  * O banco devolve a venda e o custo de cada serviço em cada mês do plano em edição (sem ele, a linha de base), aos
  * preços de hoje. Aqui:
@@ -9,21 +9,37 @@
  *     regra de `recalcular_orcamento`) e as etapas somam os filhos;
  *   * o que não cai em mês nenhum do plano é o "fora do plano" (total − soma dos meses), para a soma dos anos fechar
  *     com a Lucratividade do orçamento inteiro;
- *   * as taxas de cada período são a taxa vigente sobre a venda e o custo do período (`valorDasTaxas`).
+ *   * as taxas de cada período são a taxa vigente sobre a venda e o custo do período (`valorDasTaxas`); na grade,
+ *     uma linha por componente da taxa;
+ *   * o custo direto de cada serviço se divide pelas classes gerenciais na parte que cada classe tem no custo da
+ *     composição (0134).
  *
  * Sem React nem Supabase: a tela e o assistente usam o mesmo arquivo.
  */
 import { compararCodigo } from '@/lib/ordenar-codigo'
-import { valorDasTaxas, type AliquotasTaxa } from '@/lib/orcamento/taxas'
+import {
+  componentesDaTaxa,
+  valorDasTaxas,
+  type AliquotasTaxa,
+  type ComponenteTaxa,
+  type TaxaParaConta
+} from '@/lib/orcamento/taxas'
 
 export type TipoServicoMes = 'direto' | 'mes_a_mes' | 'valor_fechado'
 
-/** Parcelas da composição de um serviço direto (frações que somam 1). */
-export interface NaturezaCusto {
-  mo: number
-  eq: number
-  comb: number
-  mat: number
+/** Parte de uma classe gerencial no custo da composição de um serviço direto (as partes somam 1). */
+export interface ParteClasse {
+  /** id da classe; null = material ou administrativo sem classe */
+  classe: string | null
+  fracao: number
+}
+
+/** Classe gerencial da empresa: uma linha do custo direto, na ordem da lista. */
+export interface ClasseGerencialMes {
+  id: string
+  nome: string
+  ordem: number
+  ativo: boolean
 }
 
 export interface ValoresMes {
@@ -40,7 +56,8 @@ export interface ServicoMes {
   indireto: string | null
   venda: number
   custo: number
-  natureza: NaturezaCusto | null
+  /** parte de cada classe no custo da composição; null = serviço direto sem composição (ou não direto) */
+  classes: ParteClasse[] | null
   /** venda e custo por mês ("aaaa-mm") */
   meses: Map<string, ValoresMes>
 }
@@ -77,6 +94,10 @@ export interface PlanoMesAMes {
 export interface MesAMesDados {
   plano: PlanoMesAMes | null
   aliquotas: AliquotasTaxa
+  /** componentes da taxa vigente (uma linha cada na grade); somam as alíquotas */
+  taxas: ComponenteTaxa[]
+  /** classes gerenciais da empresa, na ordem das linhas do custo direto */
+  classes: ClasseGerencialMes[]
   servicos: ServicoMes[]
   grupos: GrupoIndiretoMes[]
   itens: ItemVendaMes[]
@@ -117,19 +138,21 @@ export function rotuloDoMes(mes: string): string {
 
 export const anoDoMes = (mes: string): number => Number(mes.slice(0, 4))
 
-/** Parcelas da composição divididas pela soma, para fecharem em 1 (o banco manda com 8 casas). */
-function lerNatureza(v: unknown): NaturezaCusto | null {
-  if (!v || typeof v !== 'object') return null
-  const o = v as Record<string, unknown>
-  const p = {
-    mo: Math.max(0, n(o.mo)),
-    eq: Math.max(0, n(o.eq)),
-    comb: Math.max(0, n(o.comb)),
-    mat: Math.max(0, n(o.mat))
+/**
+ * Partes das classes divididas pela soma, para fecharem em 1 (o banco manda com 8 casas). A mesma classe repetida
+ * soma; parte negativa ou zero sai. Sem parte nenhuma, null.
+ */
+function lerClasses(v: unknown): ParteClasse[] | null {
+  const somas = new Map<string | null, number>()
+  for (const o of lista(v)) {
+    const f = n(o.f)
+    if (!(f > 0)) continue
+    const c = o.c ? s(o.c) : null
+    somas.set(c, (somas.get(c) ?? 0) + f)
   }
-  const tot = p.mo + p.eq + p.comb + p.mat
+  const tot = [...somas.values()].reduce((a, b) => a + b, 0)
   if (!(tot > 0)) return null
-  return { mo: p.mo / tot, eq: p.eq / tot, comb: p.comb / tot, mat: p.mat / tot }
+  return [...somas.entries()].map(([classe, f]) => ({ classe, fracao: f / tot }))
 }
 
 /** O retorno de `orcamento_mes_a_mes` em números e mapas. */
@@ -158,7 +181,6 @@ export function lerMesAMes(raw: unknown): MesAMesDados {
   }))
   for (const g of grupos) if (g.mes) meses.add(g.mes)
   const servicos: ServicoMes[] = lista(r.servicos).map((x) => {
-    const nat = lerNatureza(x.natureza)
     const tipo = s(x.tipo)
     return {
       id: s(x.id),
@@ -168,7 +190,7 @@ export function lerMesAMes(raw: unknown): MesAMesDados {
       indireto: x.indireto ? s(x.indireto) : null,
       venda: n(x.venda),
       custo: n(x.custo),
-      natureza: nat,
+      classes: tipo === 'mes_a_mes' || tipo === 'valor_fechado' ? null : lerClasses(x.classes),
       meses: porServico.get(s(x.id)) ?? new Map()
     }
   })
@@ -184,6 +206,10 @@ export function lerMesAMes(raw: unknown): MesAMesDados {
         }
       : null,
     aliquotas: { venda: n(al.venda), custo: n(al.custo) },
+    taxas: componentesDaTaxa((r.taxa ?? null) as TaxaParaConta | null),
+    classes: lista(r.lista_classes)
+      .map((c) => ({ id: s(c.id), nome: s(c.nome), ordem: n(c.ordem), ativo: c.ativo !== false }))
+      .filter((c) => c.id && c.nome),
     servicos,
     grupos,
     itens: lista(r.itens).map((i) => ({
@@ -465,12 +491,12 @@ function somarMes(sr: Serie, mes: string, v: number): void {
   sr.meses.set(mes, (sr.meses.get(mes) ?? 0) + v)
 }
 
-export const ROTULOS_NATUREZA: Record<keyof NaturezaCusto, string> = {
-  mo: 'Mão de obra',
-  eq: 'Equipamentos',
-  comb: 'Combustível',
-  mat: 'Materiais'
-}
+/** Linha do custo direto do que a composição tem sem classe (material e administrativo). */
+export const LINHA_SEM_CLASSE = 'Material sem classe'
+/** Linha do custo direto dos serviços sem composição. */
+export const LINHA_OUTROS_DIRETOS = 'Outros custos diretos'
+/** Linha das taxas que não fecham com os componentes (taxa antiga com total diferente da soma). */
+export const LINHA_OUTRAS_TAXAS = 'Outras taxas'
 
 /** As colunas: os meses de cada ano seguidos do total do ano; no fim, fora do plano e total. */
 export function colunasDaGrade(d: Pick<MesAMesDados, 'meses'>): ColunaGrade[] {
@@ -503,19 +529,24 @@ function valoresDaSerie(sr: Serie, colunas: ColunaGrade[]): Record<string, numbe
   return out
 }
 
-/** A grade mês a mês da obra (linhas como na planilha de planejamento, colunas por mês do plano). */
+/**
+ * A grade mês a mês da obra, no formato do painel gerencial (colunas por mês do plano):
+ *   * custo indireto: um por grupo da composição mês a mês, um por indireto sem grupos e um por componente da taxa
+ *     (sobre a venda = venda do período × %; sobre o custo = custo do período × %);
+ *   * custo direto: uma linha por classe gerencial com valor, na ordem da lista da empresa, mais "Material sem
+ *     classe" e "Outros custos diretos" (serviço sem composição), quando houver;
+ *   * resultado: receitas, despesas (indireto com as taxas + direto), resultado em R$ e em %.
+ * As despesas fecham com o custo mais as taxas da Lucratividade, e o resultado com o lucro dela.
+ */
 export function gradeMesAMes(d: MesAMesDados): GradeMesAMes {
   const colunas = colunasDaGrade(d)
 
-  const faturamento = novaSerie()
-  faturamento.total = vendaDaObra(d)
+  const receitas = novaSerie()
+  receitas.total = vendaDaObra(d)
 
-  const natureza = {
-    mo: novaSerie(),
-    eq: novaSerie(),
-    comb: novaSerie(),
-    mat: novaSerie()
-  }
+  // custo direto: a parte de cada classe no custo de cada serviço, mês a mês ('' = sem classe)
+  const conhecidas = new Set(d.classes.map((c) => c.id))
+  const porClasse = new Map<string, Serie>()
   const outros = novaSerie()
 
   // indireto: um por grupo (o mesmo nome em dois itens mês a mês soma) e um por serviço sem grupos
@@ -529,14 +560,15 @@ export function gradeMesAMes(d: MesAMesDados): GradeMesAMes {
   }
 
   for (const sv of d.servicos) {
-    for (const [mes, v] of sv.meses) somarMes(faturamento, mes, v.venda)
+    for (const [mes, v] of sv.meses) somarMes(receitas, mes, v.venda)
     if (sv.tipo === 'direto') {
-      const nat = sv.natureza
-      if (nat) {
-        for (const k of Object.keys(natureza) as (keyof NaturezaCusto)[]) {
-          const sr = natureza[k]
-          sr.total += sv.custo * nat[k]
-          for (const [mes, v] of sv.meses) somarMes(sr, mes, v.custo * nat[k])
+      if (sv.classes) {
+        for (const parte of sv.classes) {
+          const k = parte.classe && conhecidas.has(parte.classe) ? parte.classe : ''
+          const sr = porClasse.get(k) ?? novaSerie()
+          sr.total += sv.custo * parte.fracao
+          for (const [mes, v] of sv.meses) somarMes(sr, mes, v.custo * parte.fracao)
+          porClasse.set(k, sr)
         }
       } else {
         outros.total += sv.custo
@@ -571,7 +603,6 @@ export function gradeMesAMes(d: MesAMesDados): GradeMesAMes {
     }
     return out
   }
-
   const linhaDe = (chave: string, rotulo: string, tipo: TipoLinhaGrade, sr: Serie): LinhaGrade => ({
     chave,
     rotulo,
@@ -581,53 +612,109 @@ export function gradeMesAMes(d: MesAMesDados): GradeMesAMes {
   const temValor = (sr: Serie): boolean =>
     Math.abs(sr.total) >= TOLERANCIA ||
     [...sr.meses.values()].some((v) => Math.abs(v) >= TOLERANCIA)
+  const registroTemValor = (r: Record<string, number | null>): boolean =>
+    Object.values(r).some((v) => v !== null && Math.abs(v) >= TOLERANCIA)
+  const porColuna = (f: (c: ColunaGrade) => number): Record<string, number> => {
+    const out: Record<string, number> = {}
+    for (const c of colunas) {
+      const v = f(c)
+      out[c.chave] = c.tipo === 'fora' ? limpar(v) : v
+    }
+    return out
+  }
 
-  const seriesDiretas = [...Object.values(natureza), outros]
-  const direto = soma(seriesDiretas)
+  // ── custo direto ──
+  const direto = soma([...porClasse.values(), outros])
+  const linhasDiretas: LinhaGrade[] = []
+  for (const c of [...d.classes].sort(
+    (x, y) => x.ordem - y.ordem || x.nome.localeCompare(y.nome, 'pt-BR')
+  )) {
+    const sr = porClasse.get(c.id)
+    if (sr && temValor(sr)) linhasDiretas.push(linhaDe(`classe:${c.id}`, c.nome, 'valor', sr))
+  }
+  const semClasse = porClasse.get('')
+  if (semClasse && temValor(semClasse))
+    linhasDiretas.push(linhaDe('classe:sem', LINHA_SEM_CLASSE, 'valor', semClasse))
+  if (temValor(outros))
+    linhasDiretas.push(linhaDe('direto:outros', LINHA_OUTROS_DIRETOS, 'valor', outros))
+
+  // ── custo indireto e taxas ──
   const gruposOrdenados = [...grupos.entries()].sort(
     (a, b) => a[1].ordem - b[1].ordem || a[0].localeCompare(b[0], 'pt-BR')
   )
-  const indireto = soma([...gruposOrdenados.map(([, sr]) => sr), ...avulsos.map((a) => a.serie)])
-  const custoSemTaxas = soma([direto, indireto])
+  const indiretoSemTaxas = soma([
+    ...gruposOrdenados.map(([, sr]) => sr),
+    ...avulsos.map((x) => x.serie)
+  ])
+  const vReceitas = valoresDaSerie(receitas, colunas)
+  const vDireto = valoresDaSerie(direto, colunas)
+  const vIndireto = valoresDaSerie(indiretoSemTaxas, colunas)
+  const custoDe = (c: ColunaGrade): number => (vDireto[c.chave] ?? 0) + (vIndireto[c.chave] ?? 0)
+  const vendaDe = (c: ColunaGrade): number => vReceitas[c.chave] ?? 0
 
-  const linhas: LinhaGrade[] = []
-  linhas.push(linhaDe('faturamento', 'Faturamento', 'destaque', faturamento))
-  linhas.push({ chave: 'secao:direto', rotulo: 'Custo direto', tipo: 'secao', valores: {} })
-  for (const k of Object.keys(natureza) as (keyof NaturezaCusto)[])
-    linhas.push(linhaDe(`direto:${k}`, ROTULOS_NATUREZA[k], 'valor', natureza[k]))
-  if (temValor(outros))
-    linhas.push(linhaDe('direto:outros', 'Outros custos diretos', 'valor', outros))
-  linhas.push(linhaDe('direto', 'Subtotal custo direto', 'subtotal', direto))
-  linhas.push({ chave: 'secao:indireto', rotulo: 'Custo indireto', tipo: 'secao', valores: {} })
-  for (const [nome, sr] of gruposOrdenados) linhas.push(linhaDe(`grupo:${nome}`, nome, 'valor', sr))
-  for (const a of avulsos) linhas.push(linhaDe(a.chave, a.rotulo, 'valor', a.serie))
-  linhas.push(linhaDe('indireto', 'Subtotal custo indireto', 'subtotal', indireto))
+  // um por componente (o nome repetido nas duas bases leva a base no rótulo); o que não fechar com o total da
+  // taxa (taxa antiga com total gravado diferente da soma) vai para "Outras taxas"
+  const repetidos = new Set(
+    d.taxas
+      .map((t) => t.nome.toLocaleLowerCase('pt-BR'))
+      .filter((nm, i, arr) => arr.indexOf(nm) !== i)
+  )
+  const linhasTaxas: LinhaGrade[] = []
+  const somaComponentes: Record<string, number> = {}
+  d.taxas.forEach((t, i) => {
+    const valores = porColuna((c) => (t.base === 'custo' ? custoDe(c) : vendaDe(c)) * t.perc)
+    for (const c of colunas)
+      somaComponentes[c.chave] = (somaComponentes[c.chave] ?? 0) + (valores[c.chave] ?? 0)
+    if (!registroTemValor(valores)) return
+    const rotulo = repetidos.has(t.nome.toLocaleLowerCase('pt-BR'))
+      ? `${t.nome} (sobre ${t.base === 'custo' ? 'o custo' : 'a venda'})`
+      : t.nome
+    linhasTaxas.push({ chave: `taxa:${i}`, rotulo, tipo: 'valor', valores })
+  })
+  const taxas = porColuna((c) => valorDasTaxas(vendaDe(c), custoDe(c), d.aliquotas))
+  const outrasTaxas = porColuna((c) => (taxas[c.chave] ?? 0) - (somaComponentes[c.chave] ?? 0))
+  if (registroTemValor(outrasTaxas))
+    linhasTaxas.push({
+      chave: 'taxa:outras',
+      rotulo: LINHA_OUTRAS_TAXAS,
+      tipo: 'valor',
+      valores: outrasTaxas
+    })
+  const indireto = porColuna((c) => (vIndireto[c.chave] ?? 0) + (taxas[c.chave] ?? 0))
 
-  // taxas, custo total e lucro coluna a coluna (as taxas são lineares: a soma dos meses fecha com o total)
-  const vFat = valoresDaSerie(faturamento, colunas)
-  const vCusto = valoresDaSerie(custoSemTaxas, colunas)
-  const taxas: Record<string, number> = {}
-  const custoTotal: Record<string, number> = {}
-  const lucro: Record<string, number> = {}
+  // ── resultado ──
+  const despesas = porColuna((c) => custoDe(c) + (taxas[c.chave] ?? 0))
+  const resultadoR = porColuna((c) => vendaDe(c) - (despesas[c.chave] ?? 0))
   const margem: Record<string, number | null> = {}
   for (const c of colunas) {
-    const venda = vFat[c.chave] ?? 0
-    const custo = vCusto[c.chave] ?? 0
-    const t = valorDasTaxas(venda, custo, d.aliquotas)
-    taxas[c.chave] = c.tipo === 'fora' ? limpar(t) : t
-    custoTotal[c.chave] = custo + taxas[c.chave]
-    lucro[c.chave] = venda - custoTotal[c.chave]
-    margem[c.chave] = Math.abs(venda) >= TOLERANCIA ? lucro[c.chave] / venda : null
+    const venda = vendaDe(c)
+    margem[c.chave] = Math.abs(venda) >= TOLERANCIA ? (resultadoR[c.chave] ?? 0) / venda : null
   }
-  linhas.push({ chave: 'taxas', rotulo: 'Taxas', tipo: 'subtotal', valores: taxas })
+
+  const linhas: LinhaGrade[] = []
+  linhas.push({ chave: 'secao:indireto', rotulo: 'Custo indireto', tipo: 'secao', valores: {} })
+  for (const [nome, sr] of gruposOrdenados) linhas.push(linhaDe(`grupo:${nome}`, nome, 'valor', sr))
+  for (const x of avulsos) linhas.push(linhaDe(x.chave, x.rotulo, 'valor', x.serie))
+  linhas.push(...linhasTaxas)
   linhas.push({
-    chave: 'custo_total',
-    rotulo: 'Custo total',
-    tipo: 'destaque',
-    valores: custoTotal
+    chave: 'indireto',
+    rotulo: 'Subtotal custo indireto',
+    tipo: 'subtotal',
+    valores: indireto
   })
-  linhas.push({ chave: 'lucro', rotulo: 'Lucro (R$)', tipo: 'destaque', valores: lucro })
-  linhas.push({ chave: 'margem', rotulo: 'Lucro (%)', tipo: 'pct', valores: margem })
+  linhas.push({ chave: 'secao:direto', rotulo: 'Custo direto', tipo: 'secao', valores: {} })
+  linhas.push(...linhasDiretas)
+  linhas.push(linhaDe('direto', 'Subtotal custo direto', 'subtotal', direto))
+  linhas.push({ chave: 'secao:resultado', rotulo: 'Resultado', tipo: 'secao', valores: {} })
+  linhas.push({ chave: 'receitas', rotulo: 'Receitas', tipo: 'destaque', valores: vReceitas })
+  linhas.push({ chave: 'despesas', rotulo: 'Despesas', tipo: 'destaque', valores: despesas })
+  linhas.push({
+    chave: 'resultado',
+    rotulo: 'Resultado (R$)',
+    tipo: 'destaque',
+    valores: resultadoR
+  })
+  linhas.push({ chave: 'margem', rotulo: 'Resultado (%)', tipo: 'pct', valores: margem })
 
   return { colunas, linhas }
 }

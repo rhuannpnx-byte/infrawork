@@ -2239,12 +2239,12 @@ try {
     const mm = await chamar('analises', { acao: 'mes_a_mes', obra_id: O })
     const lin = (r) => mm.linhas.find((l) => l.rotulo === r)
     const meses = mm.colunas.filter((c) => /^\d{4}-\d{2}$/.test(c.chave)).map((c) => c.chave)
-    const fat = lin('Faturamento')
+    const fat = lin('Receitas')
     check(
-      'mes_a_mes: faturamento e lucro do total = Lucratividade; meses + fora do plano = total',
+      'mes_a_mes: receitas e resultado do total = Lucratividade; meses + fora do plano = total',
       !!fat &&
         perto(fat.valores.total, resumo.venda) &&
-        perto(lin('Lucro (R$)').valores.total, resumo.lucro) &&
+        perto(lin('Resultado (R$)').valores.total, resumo.lucro) &&
         Math.abs(
           meses.reduce((a, m) => a + fat.valores[m], 0) + fat.valores.fora - fat.valores.total
         ) < 0.05 &&
@@ -2252,6 +2252,29 @@ try {
         !!lin('Subtotal custo indireto'),
       JSON.stringify({ fat: fat?.valores, colunas: mm.colunas.length })
     )
+    {
+      // o direto por classe soma o subtotal; despesas = indireto (com as taxas) + direto; receitas − despesas
+      const iInd = mm.linhas.findIndex((l) => l.rotulo === 'Subtotal custo indireto')
+      const iDir = mm.linhas.findIndex((l) => l.rotulo === 'Subtotal custo direto')
+      const classes = mm.linhas.slice(iInd + 1, iDir)
+      const v = (r, k = 'total') => lin(r)?.valores[k] ?? NaN
+      check(
+        'mes_a_mes: o custo direto por classe soma o subtotal; despesas = indireto + direto; resultado = receitas − despesas',
+        iInd >= 0 &&
+          iDir > iInd &&
+          classes.length > 0 &&
+          perto(
+            classes.reduce((a, l) => a + l.valores.total, 0),
+            v('Subtotal custo direto')
+          ) &&
+          perto(v('Despesas'), v('Subtotal custo indireto') + v('Subtotal custo direto')) &&
+          perto(v('Resultado (R$)'), v('Receitas') - v('Despesas')) &&
+          meses.every((m) =>
+            perto(v('Despesas', m), v('Subtotal custo indireto', m) + v('Subtotal custo direto', m))
+          ),
+        JSON.stringify(classes.map((l) => [l.rotulo, l.valores.total]))
+      )
+    }
     const porSrv = {}
     for (const medida of ['faturamento', 'custo', 'resultado'])
       porSrv[medida] = await chamar('analises', { acao: 'mes_a_mes_servico', obra_id: O, medida })
@@ -2262,7 +2285,7 @@ try {
       perto(totalDe(porSrv.faturamento).total, resumo.venda) &&
         perto(totalDe(porSrv.custo).total, tudo.total.custo) &&
         perto(totalDe(porSrv.resultado).total, resumo.lucro) &&
-        meses.every((m) => perto(totalDe(porSrv.resultado)[m], lin('Lucro (R$)').valores[m])) &&
+        meses.every((m) => perto(totalDe(porSrv.resultado)[m], lin('Resultado (R$)').valores[m])) &&
         Math.abs(
           linhasSrv.reduce((a, l) => a + l.valores.total, 0) - totalDe(porSrv.resultado).total
         ) < 0.05 &&

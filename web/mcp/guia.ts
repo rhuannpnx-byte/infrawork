@@ -117,6 +117,12 @@ o vínculo e os lançamentos de lá).
   a do orçamento, linha sem serviço) é **fora do plano**: os anos mais o fora do plano fecham com a Lucratividade.
   Taxas de cada período = taxa vigente sobre a venda e o custo do período. plano.desatualizado = o plano mudou
   depois do último cálculo (abrir o cronograma recalcula); sem cálculo, tudo fica fora do plano.
+  A grade do mês a mês segue o painel gerencial: no custo indireto, os grupos e uma linha por componente da taxa
+  (o subtotal do indireto já leva as taxas); no custo direto, uma linha por classe gerencial dos recursos — o
+  custo de cada serviço se divide pela parte que cada classe tem no custo da composição (combustível na classe do
+  recurso de combustível). Muito em "Material sem classe" = recursos de material sem classe: sugira classificar
+  em Orçamento → Recursos (recursos.sugerir_classes / definir_classe). Receitas − Despesas = Resultado, o
+  mesmo lucro da Lucratividade.
 - **Resultado por serviço** (analises.lucratividade_ano, por=servico, o padrão; analises.mes_a_mes_servico): os
   serviços do orçamento são os do cronograma, e cada um mostra a venda ligada a ele contra o custo dele. É a
   margem real de cada frente. A visão por item da planilha (por=item) espalha o custo de um serviço entre os

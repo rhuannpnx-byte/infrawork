@@ -11,6 +11,8 @@ const dados = lerMesAMes({
     calculado_em: '2026-12-20T10:00:00Z'
   },
   aliquotas: { venda: 0.1, custo: 0 },
+  taxa: { componentes: [{ nome: 'Imposto sobre faturamento', perc: 0.1, base: 'venda' }] },
+  lista_classes: [{ id: 'K1', nome: 'Mão de obra', ordem: 1, ativo: true }],
   servicos: [
     {
       id: 'A',
@@ -18,7 +20,7 @@ const dados = lerMesAMes({
       tipo: 'direto',
       venda: 1000,
       custo: 800,
-      natureza: { mo: 1, eq: 0, comb: 0, mat: 0 }
+      classes: [{ c: 'K1', f: 1 }]
     }
   ],
   meses: [
@@ -41,7 +43,7 @@ const dados = lerMesAMes({
 })
 
 describe('planilhaMesAMes', () => {
-  it('grava o título, o cabeçalho das colunas e os valores em número, com o percentual do lucro', async () => {
+  it('grava o título, o cabeçalho das colunas e os valores em número, com o percentual do resultado', async () => {
     const grade = gradeMesAMes(dados)
     const buf = await planilhaMesAMes(grade, {
       obra: 'OB-1',
@@ -63,11 +65,13 @@ describe('planilhaMesAMes', () => {
         if (ws.getRow(r).getCell(1).value === rotulo) return ws.getRow(r)
       throw new Error(`sem a linha ${rotulo}`)
     }
-    const fat = linhaDe('Faturamento')
-    expect(fat.getCell(2).value).toBe(400)
-    expect(fat.getCell(grade.colunas.length + 1).value).toBe(1000)
+    const rec = linhaDe('Receitas')
+    expect(rec.getCell(2).value).toBe(400)
+    expect(rec.getCell(grade.colunas.length + 1).value).toBe(1000)
     expect(linhaDe('Mão de obra').getCell(2).value).toBe(320)
-    const margem = linhaDe('Lucro (%)').getCell(2)
+    expect(linhaDe('Imposto sobre faturamento').getCell(2).value).toBeCloseTo(40)
+    expect(linhaDe('Despesas').getCell(2).value).toBeCloseTo(360)
+    const margem = linhaDe('Resultado (%)').getCell(2)
     expect(margem.value).toBeCloseTo((400 - 320 - 40) / 400)
     expect(margem.numFmt).toContain('%')
     expect(linhaDe('CUSTO DIRETO').getCell(2).value).toBeNull()

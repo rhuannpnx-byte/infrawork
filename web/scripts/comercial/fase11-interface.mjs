@@ -6,8 +6,9 @@
 //   - no orçamento inteiro, o total da tabela é a venda da Lucratividade; o item com itens dentro abre e fecha;
 //   - no ano, a tabela mostra a venda e o custo dos meses do ano (o total do ano = a soma dos meses no banco), diz de
 //     qual plano vêm os meses e quanto fica fora do plano;
-//   - a aba "Mês a mês" tem os meses, o total do ano, fora do plano e total; o faturamento total = a venda da obra e
-//     os meses mais o fora do plano dão o total; "Exportar Excel" baixa a planilha com os mesmos números;
+//   - a aba "Mês a mês" tem os meses, o total do ano, fora do plano e total; as receitas totais = a venda da obra e
+//     os meses mais o fora do plano dão o total; "Exportar Excel" baixa a planilha com os mesmos números (a grade por
+//     classe e com as taxas é provada em fase14-interface.mjs);
 //   - o endereço com ?aba=mes abre direto no mês a mês;
 //   - sem erro de página; axe sem achados nas duas abas.
 // Só leitura (tira e devolve a troca de senha pendente da conta das fixtures).
@@ -213,7 +214,7 @@ try {
       .filter({ has: page.getByRole('rowheader', { name: rotulo, exact: true }) })
       .locator('td')
       .allInnerTexts()
-  const fat = await celulas('Faturamento')
+  const fat = await celulas('Receitas')
   const lerNum = (t) => (t.trim() === '—' ? 0 : Number(t.replace(/\./g, '').replace(',', '.')))
   const iMeses = cab
     .slice(1)
@@ -221,25 +222,21 @@ try {
     .filter((i) => i >= 0)
   const somaMeses = iMeses.reduce((a, i) => a + lerNum(fat[i]), 0)
   check(
-    'faturamento: o total é a venda da obra e os meses mais o fora do plano dão o total',
+    'receitas: o total é a venda da obra e os meses mais o fora do plano dão o total',
     fat.at(-1) === num2(VENDA) && Math.abs(somaMeses + lerNum(fat.at(-2)) - VENDA) < 0.05,
     JSON.stringify({ fat, VENDA })
   )
   const linhasEsperadas = [
-    'Mão de obra',
-    'Equipamentos',
-    'Combustível',
-    'Materiais',
-    'Subtotal custo direto',
     'Subtotal custo indireto',
-    'Taxas',
-    'Custo total',
-    'Lucro (R$)',
-    'Lucro (%)'
+    'Subtotal custo direto',
+    'Receitas',
+    'Despesas',
+    'Resultado (R$)',
+    'Resultado (%)'
   ]
   const tamanhos = await Promise.all(linhasEsperadas.map(async (r) => (await celulas(r)).length))
   check(
-    'o mês a mês tem custo direto por natureza, indireto, taxas, custo total e lucro',
+    'o mês a mês tem o indireto, o direto, receitas, despesas e resultado',
     tamanhos.every((n) => n === cab.length - 1),
     JSON.stringify(Object.fromEntries(linhasEsperadas.map((r, i) => [r, tamanhos[i]])))
   )
@@ -252,10 +249,10 @@ try {
   const ws = wb.getWorksheet('Mês a mês')
   let totalPlanilha = null
   for (let r = 5; r <= ws.rowCount; r++)
-    if (ws.getRow(r).getCell(1).value === 'Faturamento')
+    if (ws.getRow(r).getCell(1).value === 'Receitas')
       totalPlanilha = ws.getRow(r).getCell(cab.length).value
   check(
-    '"Exportar Excel" baixa a planilha do mês a mês com o mesmo faturamento total',
+    '"Exportar Excel" baixa a planilha do mês a mês com as mesmas receitas totais',
     /^Mês a mês .+\.xlsx$/.test(baixado.suggestedFilename()) &&
       Math.abs(Number(totalPlanilha) - VENDA) < 0.01,
     `${baixado.suggestedFilename()} ${totalPlanilha}`

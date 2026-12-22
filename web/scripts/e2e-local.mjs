@@ -9370,6 +9370,17 @@ const med = { obra: obraMed.id }
     })
   }
 
+  // mês a mês no padrão do painel gerencial: classes da composição conferidas pelas tabelas, taxa com os
+  // componentes e a classe definida mudando a divisão sem mudar o custo (migração 0134)
+  {
+    const { provarFase14 } = await import('./comercial/fase14-banco.mjs')
+    await provarFase14({
+      c: { admA: u.admA.c, admB: u.admB.c },
+      obras: { travada: obraId },
+      check
+    })
+  }
+
   // autopromoção e promoção pelo adm, direto no banco
   for (const k of ['apt', 'cli', 'eng', 'admA']) {
     const me = { apt, cli, eng, admA }[k].id

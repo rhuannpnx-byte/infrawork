@@ -12,9 +12,9 @@ import { TabelaGrade } from './TabelaGrade'
 import { origemDoPlano } from './tabela-comum'
 
 /**
- * A obra mês a mês, como a aba de planejamento das planilhas de obra: faturamento, custo direto por natureza (mão de
- * obra, equipamentos, combustível, materiais), custo indireto por grupo, taxas, custo total e lucro, com os meses do
- * plano, o total de cada ano, o que fica fora do plano e o total do orçamento.
+ * A obra mês a mês, no formato do painel gerencial: custo indireto por grupo com uma linha por componente da taxa,
+ * custo direto por classe gerencial dos recursos, receitas, despesas e resultado, com os meses do plano, o total de
+ * cada ano, o que fica fora do plano e o total do orçamento.
  */
 export function MesAMes({
   consulta,
@@ -81,7 +81,7 @@ export function MesAMes({
             grade={grade}
             rotuloRegiao="Tabela do mês a mês"
             primeiraColuna="Descrição"
-            vermelhoSeNegativo={(l) => l.chave === 'lucro' || l.chave === 'margem'}
+            vermelhoSeNegativo={(l) => l.chave === 'resultado' || l.chave === 'margem'}
           />
         ) : null}
       </EstadoConsulta>
