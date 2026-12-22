@@ -2091,16 +2091,31 @@ try {
     JSON.stringify(rpFuturo.executado)
   )
 
-  // Lucratividade por ano e mês a mês (0132): os anos mais o fora do plano fecham com a Lucratividade
+  // Lucratividade por ano, por serviço e mês a mês (0132): os anos mais o fora do plano fecham com a Lucratividade
   {
     const resumo = await chamar('orcamento_resumo', { obra_id: O })
     const tudo = await chamar('analises', { acao: 'lucratividade_ano', obra_id: O })
     check(
-      'lucratividade_ano: o orçamento inteiro tem a venda e o lucro da Lucratividade',
-      perto(tudo.total.venda, resumo.venda) &&
+      'lucratividade_ano: abre por serviço; o orçamento inteiro tem a venda e o lucro da Lucratividade',
+      tudo.por === 'servico' &&
+        perto(tudo.total.venda, resumo.venda) &&
         perto(tudo.total.lucro, resumo.lucro) &&
-        tudo.itens.length > 0,
+        tudo.servicos.length > 0 &&
+        tudo.servicos.every((x) => typeof x.sem_custo === 'boolean'),
       JSON.stringify({ total: tudo.total, venda: resumo.venda, lucro: resumo.lucro })
+    )
+    const porItemTudo = await chamar('analises', {
+      acao: 'lucratividade_ano',
+      obra_id: O,
+      por: 'item'
+    })
+    check(
+      'lucratividade_ano por=item: os itens da planilha, com o mesmo total da visão por serviço',
+      porItemTudo.por === 'item' &&
+        porItemTudo.itens.length > 0 &&
+        perto(porItemTudo.total.venda, tudo.total.venda) &&
+        perto(porItemTudo.total.lucro, tudo.total.lucro),
+      JSON.stringify({ item: porItemTudo.total, servico: tudo.total })
     )
     const anos = []
     for (const ano of tudo.anos)
@@ -2136,6 +2151,27 @@ try {
         !!lin('Subtotal custo direto') &&
         !!lin('Subtotal custo indireto'),
       JSON.stringify({ fat: fat?.valores, colunas: mm.colunas.length })
+    )
+    const porSrv = {}
+    for (const medida of ['faturamento', 'custo', 'resultado'])
+      porSrv[medida] = await chamar('analises', { acao: 'mes_a_mes_servico', obra_id: O, medida })
+    const totalDe = (g) => g.linhas.find((l) => l.rotulo === 'Total')?.valores ?? {}
+    const linhasSrv = porSrv.resultado.linhas.filter((l) => l.tipo === 'valor')
+    check(
+      'mes_a_mes_servico: uma linha por serviço; faturamento e custo totais da obra; resultado = lucro, mês a mês',
+      perto(totalDe(porSrv.faturamento).total, resumo.venda) &&
+        perto(totalDe(porSrv.custo).total, tudo.total.custo) &&
+        perto(totalDe(porSrv.resultado).total, resumo.lucro) &&
+        meses.every((m) => perto(totalDe(porSrv.resultado)[m], lin('Lucro (R$)').valores[m])) &&
+        Math.abs(
+          linhasSrv.reduce((a, l) => a + l.valores.total, 0) - totalDe(porSrv.resultado).total
+        ) < 0.05 &&
+        !!porSrv.resultado.linhas.find((l) => l.rotulo === 'Resultado (%)'),
+      JSON.stringify({
+        fat: totalDe(porSrv.faturamento).total,
+        res: totalDe(porSrv.resultado).total,
+        linhas: linhasSrv.length
+      })
     )
   }
 

@@ -1,6 +1,7 @@
 /**
- * Lucratividade no tempo: o recorte de cada ano por item da planilha e a grade "Mês a mês" (faturamento, custo
- * direto por natureza, custo indireto por grupo, taxas, custo total e lucro), a partir de `orcamento_mes_a_mes`.
+ * Lucratividade no tempo: o recorte de cada ano por serviço (os do cronograma) e por item da planilha, a grade
+ * "Mês a mês" (faturamento, custo direto por natureza, custo indireto por grupo, taxas, custo total e lucro) e a
+ * grade mês a mês por serviço, a partir de `orcamento_mes_a_mes`.
  *
  * O banco devolve a venda e o custo de cada serviço em cada mês do plano em edição (sem ele, a linha de base), aos
  * preços de hoje. Aqui:
@@ -256,10 +257,14 @@ export interface PorItem {
   fora: ValoresMes
 }
 
+/** A venda da obra: a soma dos itens de primeiro nível da planilha orçamentária. */
+export function vendaDaObra(d: Pick<MesAMesDados, 'itens'>): number {
+  return d.itens.filter((i) => !i.parentId).reduce((a, i) => a + i.venda, 0)
+}
+
 /** Venda e custo da obra fora de qualquer mês do plano. */
 export function foraDoPlano(d: MesAMesDados): ValoresMes {
-  const vendaObra = d.itens.filter((i) => !i.parentId).reduce((a, i) => a + i.venda, 0)
-  let venda = vendaObra
+  let venda = vendaDaObra(d)
   let custo = 0
   for (const sv of d.servicos) {
     custo += sv.custo
@@ -341,6 +346,82 @@ export function porItem(d: MesAMesDados, recorte: Recorte): PorItem {
         : null,
     total: resultado(total, tx),
     fora: recorte === 'tudo' ? { venda: 0, custo: 0 } : foraDoPlano(d)
+  }
+}
+
+// ── Resultado por serviço (os serviços do orçamento, que são os do cronograma) ───────────────────────────────
+
+export interface LinhaPorServico extends ResultadoValores {
+  id: string
+  codigo: string
+  descricao: string
+  tipo: TipoServicoMes
+  /** venda sem custo no orçamento (serviço ainda sem composição): a margem aparece 100% */
+  semCusto: boolean
+  /** nenhum mês no plano: o serviço não está no cronograma */
+  foraDoCronograma: boolean
+}
+
+export interface PorServico {
+  /** os serviços com venda ou custo no recorte, na ordem do orçamento */
+  linhas: LinhaPorServico[]
+  /** venda de itens da planilha que não estão ligados a nenhum serviço (só no orçamento inteiro) */
+  semServico: ResultadoValores | null
+  /** a obra no recorte (no orçamento inteiro, igual aos cartões da Lucratividade) */
+  total: ResultadoValores
+  /** venda e custo da obra que não têm mês no plano (só nos anos; zero no orçamento inteiro) */
+  fora: ValoresMes
+  /** serviços com venda e sem custo no orçamento */
+  semCusto: { quantidade: number; venda: number }
+}
+
+const temValores = (v: ValoresMes): boolean =>
+  Math.abs(v.venda) >= TOLERANCIA || Math.abs(v.custo) >= TOLERANCIA
+
+/**
+ * A tabela por serviço no recorte. Cada serviço mostra a venda ligada a ele (os itens da planilha alocados, com a
+ * fração) contra o custo dele: é o resultado de cada frente do cronograma, sem o rateio que a visão por item da
+ * planilha faz quando um serviço recebe venda de vários itens.
+ */
+export function porServico(d: MesAMesDados, recorte: Recorte): PorServico {
+  const tx = d.aliquotas
+  const linhas: LinhaPorServico[] = []
+  const total: ValoresMes = { venda: 0, custo: 0 }
+  const semCusto = { quantidade: 0, venda: 0 }
+  for (const sv of d.servicos) {
+    const v = valoresDoServico(sv, recorte)
+    total.venda += v.venda
+    total.custo += v.custo
+    const sem = sv.venda >= TOLERANCIA && Math.abs(sv.custo) < TOLERANCIA
+    if (sem) {
+      semCusto.quantidade += 1
+      semCusto.venda += sv.venda
+    }
+    if (!temValores(v)) continue
+    linhas.push({
+      id: sv.id,
+      codigo: sv.codigo,
+      descricao: sv.descricao,
+      tipo: sv.tipo,
+      semCusto: sem,
+      foraDoCronograma: sv.meses.size === 0,
+      ...resultado(v, tx)
+    })
+  }
+  let semServico: ResultadoValores | null = null
+  if (recorte === 'tudo') {
+    const resto = limpar(vendaDaObra(d) - total.venda)
+    if (resto !== 0) {
+      semServico = resultado({ venda: resto, custo: 0 }, tx)
+      total.venda += resto
+    }
+  }
+  return {
+    linhas,
+    semServico,
+    total: resultado(total, tx),
+    fora: recorte === 'tudo' ? { venda: 0, custo: 0 } : foraDoPlano(d),
+    semCusto
   }
 }
 
@@ -427,7 +508,7 @@ export function gradeMesAMes(d: MesAMesDados): GradeMesAMes {
   const colunas = colunasDaGrade(d)
 
   const faturamento = novaSerie()
-  faturamento.total = d.itens.filter((i) => !i.parentId).reduce((a, i) => a + i.venda, 0)
+  faturamento.total = vendaDaObra(d)
 
   const natureza = {
     mo: novaSerie(),
@@ -548,6 +629,95 @@ export function gradeMesAMes(d: MesAMesDados): GradeMesAMes {
   linhas.push({ chave: 'lucro', rotulo: 'Lucro (R$)', tipo: 'destaque', valores: lucro })
   linhas.push({ chave: 'margem', rotulo: 'Lucro (%)', tipo: 'pct', valores: margem })
 
+  return { colunas, linhas }
+}
+
+// ── Mês a mês por serviço ────────────────────────────────────────────────────────────────────────────────────
+
+export type MedidaServico = 'faturamento' | 'custo' | 'resultado'
+
+export const ROTULOS_MEDIDA: Record<MedidaServico, string> = {
+  faturamento: 'Faturamento',
+  custo: 'Custo',
+  resultado: 'Resultado'
+}
+
+/**
+ * A grade mês a mês com uma linha por serviço, na medida escolhida: faturamento, custo ou resultado (venda − custo
+ * − taxas, coluna a coluna). As colunas são as do mês a mês da obra; a venda da planilha sem serviço entra numa
+ * linha própria (toda fora do plano), para o total fechar com a Lucratividade.
+ */
+export function gradePorServico(d: MesAMesDados, medida: MedidaServico): GradeMesAMes {
+  const colunas = colunasDaGrade(d)
+  const doServico = (sv: ServicoMes, campo: keyof ValoresMes): Serie => {
+    const sr = novaSerie()
+    sr.total = sv[campo]
+    for (const [mes, v] of sv.meses) somarMes(sr, mes, v[campo])
+    return sr
+  }
+  const naMedida = (venda: Serie, custo: Serie): Record<string, number> => {
+    const vv = valoresDaSerie(venda, colunas)
+    const vc = valoresDaSerie(custo, colunas)
+    if (medida === 'faturamento') return vv
+    if (medida === 'custo') return vc
+    const out: Record<string, number> = {}
+    for (const c of colunas) {
+      const v = vv[c.chave] ?? 0
+      const k = vc[c.chave] ?? 0
+      out[c.chave] = limpar(v - k - valorDasTaxas(v, k, d.aliquotas))
+    }
+    return out
+  }
+  const somar = (alvo: Serie, sr: Serie): void => {
+    alvo.total += sr.total
+    for (const [mes, v] of sr.meses) somarMes(alvo, mes, v)
+  }
+
+  const linhas: LinhaGrade[] = []
+  const totVenda = novaSerie()
+  const totCusto = novaSerie()
+  for (const sv of d.servicos) {
+    if (!temValores(sv)) continue
+    const venda = doServico(sv, 'venda')
+    const custo = doServico(sv, 'custo')
+    somar(totVenda, venda)
+    somar(totCusto, custo)
+    linhas.push({
+      chave: `srv:${sv.id}`,
+      rotulo: [sv.codigo, sv.descricao].filter(Boolean).join(' '),
+      tipo: 'valor',
+      valores: naMedida(venda, custo)
+    })
+  }
+  const resto = limpar(vendaDaObra(d) - totVenda.total)
+  if (resto !== 0) {
+    const venda = novaSerie()
+    venda.total = resto
+    totVenda.total += resto
+    if (medida !== 'custo')
+      linhas.push({
+        chave: 'sem_servico',
+        rotulo: 'Venda sem serviço',
+        tipo: 'valor',
+        valores: naMedida(venda, novaSerie())
+      })
+  }
+  linhas.push({
+    chave: 'total',
+    rotulo: 'Total',
+    tipo: 'destaque',
+    valores: naMedida(totVenda, totCusto)
+  })
+  if (medida === 'resultado') {
+    const vv = valoresDaSerie(totVenda, colunas)
+    const res = linhas[linhas.length - 1].valores
+    const margem: Record<string, number | null> = {}
+    for (const c of colunas) {
+      const v = vv[c.chave] ?? 0
+      margem[c.chave] = Math.abs(v) >= TOLERANCIA ? (res[c.chave] ?? 0) / v : null
+    }
+    linhas.push({ chave: 'margem', rotulo: 'Resultado (%)', tipo: 'pct', valores: margem })
+  }
   return { colunas, linhas }
 }
 

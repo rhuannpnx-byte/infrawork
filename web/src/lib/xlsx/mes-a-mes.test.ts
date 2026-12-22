@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import ExcelJS from 'exceljs'
-import { gradeMesAMes, lerMesAMes } from '@/lib/orcamento/mes-a-mes'
-import { planilhaMesAMes } from './mes-a-mes'
+import { gradeMesAMes, gradePorServico, lerMesAMes } from '@/lib/orcamento/mes-a-mes'
+import { planilhaMesAMes, planilhaPorServico } from './mes-a-mes'
 
 const dados = lerMesAMes({
   plano: {
@@ -71,5 +71,30 @@ describe('planilhaMesAMes', () => {
     expect(margem.value).toBeCloseTo((400 - 320 - 40) / 400)
     expect(margem.numFmt).toContain('%')
     expect(linhaDe('CUSTO DIRETO').getCell(2).value).toBeNull()
+  })
+})
+
+describe('planilhaPorServico', () => {
+  it('uma aba por medida, com o serviço na primeira coluna e o total da obra', async () => {
+    const buf = await planilhaPorServico(
+      (['faturamento', 'custo', 'resultado'] as const).map((m) => ({
+        medida: m === 'faturamento' ? 'Faturamento' : m === 'custo' ? 'Custo' : 'Resultado',
+        grade: gradePorServico(dados, m)
+      })),
+      { obra: 'OB-1', origem: 'Plano em edição “Plano executivo”' }
+    )
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(buf)
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Faturamento', 'Custo', 'Resultado'])
+    const fat = wb.getWorksheet('Faturamento')!
+    expect(String(fat.getCell(1, 1).value)).toBe('Mês a mês por serviço · Faturamento · OB-1')
+    expect(fat.getRow(4).getCell(1).value).toBe('Serviço')
+    expect(fat.getRow(5).getCell(1).value).toBe('S01')
+    const nCol = gradePorServico(dados, 'faturamento').colunas.length + 1
+    expect(fat.getRow(6).getCell(1).value).toBe('Total')
+    expect(fat.getRow(6).getCell(nCol).value).toBe(1000)
+    const res = wb.getWorksheet('Resultado')!
+    expect(res.getRow(6).getCell(nCol).value).toBeCloseTo(100) // 1.000 − 800 − 10%
+    expect(res.getRow(7).getCell(1).value).toBe('Resultado (%)')
   })
 })

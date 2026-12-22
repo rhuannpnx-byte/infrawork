@@ -2,7 +2,7 @@
 // das fixtures do e2e-local e a obra dele com linha de base calculada.
 //
 // O que prova:
-//   - a página abre na aba "Por item", com o seletor "Orçamento inteiro | <anos do plano>";
+//   - na aba "Resultado", a visão "Itens da planilha" tem o seletor "Orçamento inteiro | <anos do plano>";
 //   - no orçamento inteiro, o total da tabela é a venda da Lucratividade; o item com itens dentro abre e fecha;
 //   - no ano, a tabela mostra a venda e o custo dos meses do ano (o total do ano = a soma dos meses no banco), diz de
 //     qual plano vêm os meses e quanto fica fora do plano;
@@ -138,14 +138,18 @@ try {
 
   // ── Por item: orçamento inteiro ───────────────────────────────────────────────────────────────────────────
   await page.goto(`${BASE}/orcamento/obra/lucratividade`)
-  const abaItem = page.getByRole('tab', { name: 'Por item' })
-  await abaItem.waitFor()
-  const periodo = page.getByRole('radiogroup', { name: 'Período do resultado por item' })
+  const abaResultado = page.getByRole('tab', { name: 'Resultado', exact: true })
+  await abaResultado.waitFor()
+  await page
+    .getByRole('radiogroup', { name: 'Visão do resultado' })
+    .getByRole('radio', { name: 'Itens da planilha' })
+    .click()
+  const periodo = page.getByRole('radiogroup', { name: 'Período do resultado' })
   await periodo.waitFor()
   const opcoes = await periodo.getByRole('radio').allInnerTexts()
   check(
-    'abre na aba "Por item", com o seletor "Orçamento inteiro" e os anos do plano',
-    (await abaItem.getAttribute('aria-selected')) === 'true' &&
+    'na aba "Resultado", a visão por item tem o seletor "Orçamento inteiro" e os anos do plano',
+    (await abaResultado.getAttribute('aria-selected')) === 'true' &&
       opcoes[0] === 'Orçamento inteiro' &&
       opcoes.includes(String(ANO)),
     JSON.stringify(opcoes)
@@ -190,7 +194,7 @@ try {
   await axe(`Lucratividade, por item (${ANO})`)
 
   // ── Mês a mês ─────────────────────────────────────────────────────────────────────────────────────────────
-  await page.getByRole('tab', { name: 'Mês a mês' }).click()
+  await page.getByRole('tab', { name: 'Mês a mês', exact: true }).click()
   const grade = page.getByRole('region', { name: 'Tabela do mês a mês' })
   await grade.waitFor()
   const cab = (await grade.locator('thead th').allTextContents()).map((t) => t.trim())
@@ -264,7 +268,9 @@ try {
   await page.getByRole('region', { name: 'Tabela do mês a mês' }).waitFor()
   check(
     'o endereço com ?aba=mes abre direto no mês a mês',
-    (await page.getByRole('tab', { name: 'Mês a mês' }).getAttribute('aria-selected')) === 'true'
+    (await page
+      .getByRole('tab', { name: 'Mês a mês', exact: true })
+      .getAttribute('aria-selected')) === 'true'
   )
 
   check('sem erro de página', erros.length === 0, erros.join(' | '))

@@ -117,6 +117,12 @@ o vínculo e os lançamentos de lá).
   a do orçamento, linha sem serviço) é **fora do plano**: os anos mais o fora do plano fecham com a Lucratividade.
   Taxas de cada período = taxa vigente sobre a venda e o custo do período. plano.desatualizado = o plano mudou
   depois do último cálculo (abrir o cronograma recalcula); sem cálculo, tudo fica fora do plano.
+- **Resultado por serviço** (analises.lucratividade_ano, por=servico, o padrão; analises.mes_a_mes_servico): os
+  serviços do orçamento são os do cronograma, e cada um mostra a venda ligada a ele contra o custo dele. É a
+  margem real de cada frente. A visão por item da planilha (por=item) espalha o custo de um serviço entre os
+  itens que o alimentam (rateio pela venda alocada), e itens que o contrato paga à parte (transporte, material
+  betuminoso) aparecem com margem que não é da execução. Serviço com venda e sem custo (sem composição) aparece
+  com margem cheia e puxa o lucro para cima: aponte-os ao usuário (servicos_sem_custo).
 - **Código do órgão**: cada item da planilha tem o número do item (codigo, 01.02.03) e, opcional, o código do
   serviço na tabela do órgão (codigo_referencia: SICRO, SINAPI, tabela estadual; até 40 caracteres). Ele não muda
   valor, então pode ser editado (orcamento_itens.editar) mesmo com a planilha travada ou com aditivo. Na planilha

@@ -356,14 +356,21 @@ const EDICAO = {
     await p.waitForTimeout(1500)
     await foto(p, 'servico-painel', dialogo(p))
   },
+  /** A aba Resultado, que abre na visão por serviço. */
   lucratividade: async (p) => {
     await ir(p, '/orcamento/obra/lucratividade')
+    await p.getByRole('region', { name: 'Tabela do resultado por serviço' }).waitFor({ timeout: 20000 })
+    await assentar(p, 900)
     await foto(p, 'lucratividade')
   },
-  /** O recorte de um ano (o último do plano), com o primeiro item aberto. */
+  /** A visão por item no recorte de um ano (o último do plano), com o primeiro item aberto. */
   'lucratividade-ano': async (p) => {
     await ir(p, '/orcamento/obra/lucratividade')
-    const periodo = p.getByRole('radiogroup', { name: 'Período do resultado por item' })
+    await p
+      .getByRole('radiogroup', { name: 'Visão do resultado' })
+      .getByRole('radio', { name: 'Itens da planilha' })
+      .click()
+    const periodo = p.getByRole('radiogroup', { name: 'Período do resultado' })
     await periodo.getByRole('radio').last().click()
     await p.getByRole('button', { name: /^Abrir o item / }).first().click()
     await assentar(p, 900)
@@ -374,6 +381,21 @@ const EDICAO = {
     await p.getByRole('region', { name: 'Tabela do mês a mês' }).waitFor({ timeout: 20000 })
     await assentar(p, 900)
     await foto(p, 'lucratividade-mes-a-mes', p.getByRole('region', { name: 'Mês a mês', exact: true }))
+  },
+  /** O mês a mês por serviço na medida Resultado (com a linha Resultado %). */
+  'lucratividade-mes-a-mes-servico': async (p) => {
+    await ir(p, '/orcamento/obra/lucratividade?aba=servicos')
+    await p.getByRole('region', { name: 'Tabela do mês a mês por serviço' }).waitFor({ timeout: 20000 })
+    await p
+      .getByRole('radiogroup', { name: 'Medida do mês a mês por serviço' })
+      .getByRole('radio', { name: 'Resultado' })
+      .click()
+    await assentar(p, 900)
+    await foto(
+      p,
+      'lucratividade-mes-a-mes-servico',
+      p.getByRole('region', { name: 'Mês a mês por serviço', exact: true })
+    )
   },
   recursos: async (p) => {
     await ir(p, '/orcamento/recursos')

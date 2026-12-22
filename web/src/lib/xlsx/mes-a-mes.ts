@@ -1,6 +1,6 @@
 /**
- * A grade "Mês a mês" da Lucratividade em planilha: uma aba com o título da obra, o plano de onde vêm os meses e a
- * tabela (linhas como na tela; colunas por mês, total de cada ano, fora do plano e total). Valores em número, com o
+ * A grade "Mês a mês" da Lucratividade em planilha (e o mês a mês por serviço, uma aba por medida): o título da
+ * obra, o plano de onde vêm os meses e a tabela (linhas como na tela; colunas por mês, total de cada ano, fora do plano e total). Valores em número, com o
  * formato de moeda e de percentual do Excel, para o usuário continuar a conta. Sem React nem Supabase.
  */
 import ExcelJS from 'exceljs'
@@ -18,20 +18,23 @@ export interface InfoPlanilhaMesAMes {
   origem: string
 }
 
-/** Monta a planilha da grade. */
-export function montarPlanilhaMesAMes(
+/** Uma aba com o título, a origem dos meses e a tabela da grade. */
+function adicionarAba(
+  wb: ExcelJS.Workbook,
+  aba: string,
+  tituloAba: string,
+  primeiraColuna: string,
   grade: GradeMesAMes,
   info: InfoPlanilhaMesAMes
-): ExcelJS.Workbook {
-  const wb = new ExcelJS.Workbook()
-  const ws = wb.addWorksheet('Mês a mês', {
+): void {
+  const ws = wb.addWorksheet(aba, {
     views: [{ state: 'frozen', xSplit: 1, ySplit: LINHA_CABECALHO }]
   })
   const nCol = grade.colunas.length + 1
 
   ws.mergeCells(1, 1, 1, nCol)
   const titulo = ws.getCell(1, 1)
-  titulo.value = `Mês a mês · ${info.obra}`
+  titulo.value = `${tituloAba} · ${info.obra}`
   estiloTitulo(titulo)
   ws.getRow(1).height = 24
 
@@ -41,7 +44,7 @@ export function montarPlanilhaMesAMes(
   sub.font = { size: 10, color: { argb: COR.campoFg }, name: FONTE }
 
   const cab = ws.getRow(LINHA_CABECALHO)
-  cab.getCell(1).value = 'Descrição'
+  cab.getCell(1).value = primeiraColuna
   grade.colunas.forEach((c, i) => {
     cab.getCell(i + 2).value = c.rotulo
   })
@@ -82,7 +85,36 @@ export function montarPlanilhaMesAMes(
       for (let i = 1; i <= nCol; i++)
         row.getCell(i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COR.zebra } }
   }
+}
+
+/** Monta a planilha da grade. */
+export function montarPlanilhaMesAMes(
+  grade: GradeMesAMes,
+  info: InfoPlanilhaMesAMes
+): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook()
+  adicionarAba(wb, 'Mês a mês', 'Mês a mês', 'Descrição', grade, info)
   return wb
+}
+
+/** O mês a mês por serviço: uma aba por medida (Faturamento, Custo, Resultado). */
+export function montarPlanilhaPorServico(
+  abas: { medida: string; grade: GradeMesAMes }[],
+  info: InfoPlanilhaMesAMes
+): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook()
+  for (const a of abas)
+    adicionarAba(wb, a.medida, `Mês a mês por serviço · ${a.medida}`, 'Serviço', a.grade, info)
+  return wb
+}
+
+/** O mês a mês por serviço pronto para baixar. */
+export async function planilhaPorServico(
+  abas: { medida: string; grade: GradeMesAMes }[],
+  info: InfoPlanilhaMesAMes
+): Promise<ArrayBuffer> {
+  const buf = await montarPlanilhaPorServico(abas, info).xlsx.writeBuffer()
+  return buf as ArrayBuffer
 }
 
 /** A planilha pronta para baixar. */

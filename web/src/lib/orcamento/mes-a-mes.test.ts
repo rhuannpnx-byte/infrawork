@@ -4,8 +4,10 @@ import {
   colunasDaGrade,
   foraDoPlano,
   gradeMesAMes,
+  gradePorServico,
   lerMesAMes,
   porItem,
+  porServico,
   rotuloDoMes,
   type LinhaGrade
 } from './mes-a-mes'
@@ -320,5 +322,105 @@ describe('gradeMesAMes', () => {
     const l = linha(gradeMesAMes(d).linhas, 'srv:B')
     expect(l.rotulo).toBe('Administração local')
     expect(l.valores).toMatchObject({ fora: 900, total: 900, '2026-11': 0 })
+  })
+})
+
+describe('porServico', () => {
+  it('orçamento inteiro: um por serviço, a venda sem serviço e o total igual ao da visão por item', () => {
+    const r = porServico(dados, 'tudo')
+    expect(r.linhas.map((l) => l.codigo)).toEqual(['S01', 'S02', 'S03', 'S04'])
+    expect(r.linhas[0]).toMatchObject({ venda: 1000, custo: 800, foraDoCronograma: false })
+    expect(r.linhas[0].lucro).toBeCloseTo(100) // 1.000 − 800 − 10%
+    expect(r.linhas[3]).toMatchObject({ codigo: 'S04', foraDoCronograma: true, semCusto: false })
+    expect(r.semServico).toMatchObject({ venda: 100, custo: 0 })
+    expect(r.semServico?.lucro).toBeCloseTo(90)
+    const item = porItem(dados, 'tudo').total
+    expect(r.total.venda).toBeCloseTo(item.venda)
+    expect(r.total.custo).toBeCloseTo(item.custo)
+    expect(r.total.lucro).toBeCloseTo(item.lucro)
+    expect(r.fora).toEqual({ venda: 0, custo: 0 })
+    expect(r.semCusto).toEqual({ quantidade: 0, venda: 0 })
+  })
+
+  it('um ano: só os serviços com valor no ano, o total igual ao da visão por item e o fora do plano', () => {
+    const r = porServico(dados, 2026)
+    expect(r.linhas.map((l) => l.codigo)).toEqual(['S01', 'S02', 'S03'])
+    expect(r.linhas[0]).toMatchObject({ venda: 300, custo: 240 })
+    expect(r.semServico).toBeNull()
+    expect(r.total).toMatchObject({ venda: 900, custo: 1240 })
+    expect(r.total.lucro).toBeCloseTo(porItem(dados, 2026).total.lucro)
+    expect(r.fora).toEqual({ venda: 500, custo: 260 })
+  })
+
+  it('serviço com venda e sem custo é marcado e contado', () => {
+    const d = lerMesAMes({
+      ...BRUTO,
+      servicos: [
+        ...BRUTO.servicos,
+        { id: 'E', codigo: 'S05', descricao: 'Gabião', tipo: 'direto', venda: 50, custo: 0 }
+      ]
+    })
+    const r = porServico(d, 'tudo')
+    expect(r.linhas.find((l) => l.id === 'E')).toMatchObject({
+      semCusto: true,
+      foraDoCronograma: true
+    })
+    expect(r.semCusto).toEqual({ quantidade: 1, venda: 50 })
+  })
+})
+
+describe('gradePorServico', () => {
+  it('faturamento: uma linha por serviço, a venda sem serviço fora do plano e o total igual ao da obra', () => {
+    const g = gradePorServico(dados, 'faturamento')
+    expect(g.linhas.map((l) => l.chave)).toEqual([
+      'srv:A',
+      'srv:B',
+      'srv:C',
+      'srv:D',
+      'sem_servico',
+      'total'
+    ])
+    expect(linha(g.linhas, 'srv:A').rotulo).toBe('S01 Terraplenagem')
+    expect(linha(g.linhas, 'srv:A').valores).toEqual({
+      '2026-11': 300,
+      '2026-12': 0,
+      'ano:2026': 300,
+      '2027-01': 500,
+      'ano:2027': 500,
+      fora: 200,
+      total: 1000
+    })
+    expect(linha(g.linhas, 'sem_servico').valores).toMatchObject({ fora: 100, total: 100 })
+    expect(linha(g.linhas, 'total').valores).toEqual(
+      linha(gradeMesAMes(dados).linhas, 'faturamento').valores
+    )
+  })
+
+  it('custo: sem a linha da venda sem serviço; o total por mês é o custo da obra', () => {
+    const g = gradePorServico(dados, 'custo')
+    expect(g.linhas.some((l) => l.chave === 'sem_servico')).toBe(false)
+    expect(linha(g.linhas, 'total').valores).toMatchObject({
+      '2026-11': 690,
+      '2026-12': 550,
+      'ano:2026': 1240,
+      '2027-01': 400,
+      fora: 260,
+      total: 1900
+    })
+  })
+
+  it('resultado: venda − custo − taxas por coluna; o total fecha com o lucro do mês a mês da obra', () => {
+    const g = gradePorServico(dados, 'resultado')
+    const obra = gradeMesAMes(dados)
+    const lucro = linha(obra.linhas, 'lucro').valores
+    const total = linha(g.linhas, 'total').valores
+    for (const c of g.colunas) expect(total[c.chave], c.chave).toBeCloseTo(lucro[c.chave] ?? 0)
+    // a soma das linhas é o total (as taxas são lineares)
+    const linhasValor = g.linhas.filter((l) => l.tipo === 'valor')
+    for (const c of g.colunas) {
+      const soma = linhasValor.reduce((a, l) => a + (l.valores[c.chave] ?? 0), 0)
+      expect(soma, c.chave).toBeCloseTo(total[c.chave] ?? 0)
+    }
+    expect(linha(g.linhas, 'margem').valores['2026-11']).toBeCloseTo((600 - 690 - 60) / 600)
   })
 })
