@@ -411,6 +411,106 @@ try {
     )
     await chamar('recursos', { acao: 'excluir', id: mo10.id, confirmar: true })
 
+    // classe gerencial (0133): lista da empresa, sugestão pela descrição, definir em lote, importar pelo nome
+    {
+      const classes = await chamar('recursos', { acao: 'classes', obra_id: O })
+      const agreg = classes.find((c) => c.nome === 'Agregados')
+      check(
+        'lista de classes gerenciais da empresa, com a padrão de cada grupo',
+        classes.length >= 33 && classes.filter((c) => c.grupo_padrao).length === 3 && !!agreg,
+        String(classes.length)
+      )
+      const sug = await chamar('recursos', { acao: 'sugerir_classes', obra_id: O })
+      check(
+        'sugestão pela descrição: brita graduada → Agregados',
+        sug.sugestoes.find((s) => s.recurso_id === r('MT-01').id)?.classe_id === agreg?.id,
+        JSON.stringify(sug.sugestoes.slice(0, 3))
+      )
+      const def = await chamar('recursos', {
+        acao: 'definir_classe',
+        obra_id: O,
+        ids: [r('MT-01').id],
+        classe_id: agreg.id
+      })
+      const mt01 = (await chamar('recursos', { acao: 'listar', obra_id: O })).find(
+        (x) => x.codigo === 'MT-01'
+      )
+      check(
+        'definir classe em lote',
+        def.alterados === 1 && mt01?.classe_id === agreg.id,
+        JSON.stringify(def)
+      )
+      const alheia = await tentar('recursos', {
+        acao: 'definir_classe',
+        obra_id: O,
+        ids: [r('MT-01').id],
+        classe_id: '00000000-0000-4000-8000-000000000000'
+      })
+      check('classe que não é da empresa é recusada', alheia.erro, alheia.texto.slice(0, 100))
+
+      const lista0 = classes.map((c) => ({ id: c.id, nome: c.nome, ativo: c.ativo }))
+      const previaCl = await chamar('recursos', {
+        acao: 'classes',
+        obra_id: O,
+        classes: [...lista0, { nome: 'Classe e2e' }]
+      })
+      check(
+        'salvar a lista sem confirmar só mostra a prévia',
+        previaCl.precisa_confirmar === true && previaCl.impacto?.novas?.[0] === 'Classe e2e'
+      )
+      const salvaCl = await chamar('recursos', {
+        acao: 'classes',
+        obra_id: O,
+        classes: [...lista0, { nome: 'Classe e2e' }],
+        confirmar: true
+      })
+      const impCl = await chamar('recursos', {
+        acao: 'importar',
+        obra_id: O,
+        linhas: [
+          {
+            row: 2,
+            grupo: 'MATERIAL',
+            codigo: 'MT-02',
+            nome: 'Água',
+            unidade: 'm³',
+            classe: 'classe E2E'
+          }
+        ],
+        atualizar_existentes: true,
+        confirmar: true
+      })
+      const mt02 = (await chamar('recursos', { acao: 'listar', obra_id: O })).find(
+        (x) => x.codigo === 'MT-02'
+      )
+      const nova = (await chamar('recursos', { acao: 'classes', obra_id: O })).find(
+        (c) => c.nome === 'Classe e2e'
+      )
+      check(
+        'lista salva; a importação casa a classe pelo nome e conta o recurso como atualizado',
+        salvaCl.criadas === 1 &&
+          impCl.ok &&
+          impCl.stats.atualizados === 1 &&
+          !!nova &&
+          mt02?.classe_id === nova.id,
+        JSON.stringify({ salvaCl, stats: impCl.stats })
+      )
+      // devolve: tira as classes dos dois recursos e a classe de teste sai da lista (sem uso, é apagada)
+      await chamar('recursos', {
+        acao: 'definir_classe',
+        obra_id: O,
+        ids: [r('MT-01').id, r('MT-02').id],
+        classe_id: null
+      })
+      const volta = await chamar('recursos', {
+        acao: 'classes',
+        obra_id: O,
+        classes: lista0,
+        confirmar: true
+      })
+      check('classe sem uso sai da lista', volta.removidas === 1, JSON.stringify(volta))
+    }
+
     // código do órgão no item novo do aditivo (0124): grava no rascunho e volta em itens
     const adRasc = await chamar('aditivos', {
       acao: 'criar',

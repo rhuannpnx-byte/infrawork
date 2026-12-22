@@ -3,7 +3,7 @@ import { CadeiaTravaBanner } from '@/features/orcamento/components/CadeiaTravaBa
 import { useCadeiaTrava } from '@/features/planejamento/hooks/planejamentos'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, History, Power, Trash2, Pencil, FileUp } from 'lucide-react'
+import { Plus, History, Power, Trash2, Pencil, FileUp, Tags, Sparkles } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { EmptyState } from '@/components/layout/EmptyState'
@@ -16,7 +16,21 @@ import { RequireObra } from '@/components/layout/RequireObra'
 import { useConfirm } from '@/components/modals/ConfirmDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { usePermissao } from '@/hooks/usePermissao'
-import { useRecursos, useToggleAtivoRecurso } from '@/features/orcamento/hooks/recursos'
+import {
+  useRecursoClasses,
+  useRecursos,
+  useToggleAtivoRecurso
+} from '@/features/orcamento/hooks/recursos'
+import { FiltroMulti } from '@/components/ui/filtros'
+import { ClassesGerenciaisDialog } from '@/features/orcamento/modals/ClassesGerenciaisDialog'
+import { DefinirClasseDialog } from '@/features/orcamento/modals/DefinirClasseDialog'
+import { SugerirClassesDialog } from '@/features/orcamento/modals/SugerirClassesDialog'
+import {
+  casaFiltroClasse,
+  classeDoRecurso,
+  FILTRO_SEM_CLASSE,
+  rotuloClasse
+} from '@/features/orcamento/lib/classe-gerencial'
 import { previewCascadeRecursos } from '@/features/orcamento/hooks/cascade'
 import { supabase } from '@/lib/supabase/client'
 import { NewRecursoDialog } from '@/features/orcamento/modals/NewRecursoDialog'
@@ -62,6 +76,11 @@ function RecursosInner(): ReactNode {
     unidade: string
   } | null>(null)
   const [bulkDeleting, setBulkDeleting] = useState(false)
+  const { data: classes = [] } = useRecursoClasses(scope.empresaId)
+  const [openClasses, setOpenClasses] = useState(false)
+  const [openSugerir, setOpenSugerir] = useState(false)
+  const [definindo, setDefinindo] = useState<{ rows: Recurso[]; clear: () => void } | null>(null)
+  const [filtroClasse, setFiltroClasse] = useState<string[]>([])
 
   const { data: cadeiaTrava, isLoading: travaCarregando } = useCadeiaTrava(obraId)
   const podeEditar = podeOrcamento && !travaCarregando && !cadeiaTrava
@@ -154,6 +173,12 @@ function RecursosInner(): ReactNode {
   }
 
   const recursosPorId = useMemo(() => new Map(recursos.map((r) => [r.id, r])), [recursos])
+  const filtrados = useMemo(
+    () => recursos.filter((r) => casaFiltroClasse(classeDoRecurso(r, classes), filtroClasse)),
+    [recursos, classes, filtroClasse]
+  )
+  // a classe não muda valor: definir vale para quem edita o orçamento, mesmo com a obra travada
+  const podeClasse = podeOrcamento
   const columns = useMemo<ColumnDef<Recurso, unknown>[]>(
     () => [
       {
@@ -205,6 +230,33 @@ function RecursosInner(): ReactNode {
         cell: (info) => <span className="text-text-muted">{String(info.getValue())}</span>,
         meta: { label: 'Unidade' },
         size: 70
+      },
+      {
+        id: 'classe',
+        accessorFn: (r) => rotuloClasse(classeDoRecurso(r, classes)),
+        header: 'Classe gerencial',
+        cell: ({ row }) => {
+          const c = classeDoRecurso(row.original, classes)
+          if (c.tipo === 'sem') return <Badge variant="warn">Sem classe</Badge>
+          // coluna estreita: o nome quebra normalmente e o complemento vai numa linha menor, embaixo
+          const pelo = c.tipo === 'grupo'
+          const complemento = pelo ? 'pelo grupo' : c.classe.ativo ? '' : 'desativada'
+          return (
+            <span
+              className="block leading-snug"
+              title={pelo ? 'Sem classe escolhida: vale a classe do grupo' : undefined}
+            >
+              <span className={pelo || !c.classe.ativo ? 'text-text-muted' : 'text-text'}>
+                {c.classe.nome}
+              </span>
+              {complemento ? (
+                <span className="block text-xs text-text-dim">({complemento})</span>
+              ) : null}
+            </span>
+          )
+        },
+        meta: { label: 'Classe gerencial' },
+        size: 200
       },
       {
         accessorKey: 'preco_vigente',
@@ -291,9 +343,22 @@ function RecursosInner(): ReactNode {
         meta: { label: 'Ações' }
       }
     ],
-    [alternarAtivo, alternandoAtivo, podeEditar, recursosPorId]
+    [alternarAtivo, alternandoAtivo, podeEditar, recursosPorId, classes]
   )
 
+  // a lista da empresa abre mesmo sem recurso; a sugestão só quando há o que sugerir
+  const botoesClasse = podeClasse ? (
+    <>
+      <Button variant="secondary" size="sm" onClick={() => setOpenClasses(true)}>
+        <Tags size={12} aria-hidden /> Classes gerenciais
+      </Button>
+      {recursos.length > 0 ? (
+        <Button variant="secondary" size="sm" onClick={() => setOpenSugerir(true)}>
+          <Sparkles size={12} aria-hidden /> Sugerir classes
+        </Button>
+      ) : null}
+    </>
+  ) : null
   const botoesNovo = podeEditar ? (
     <div className="flex items-center gap-2">
       <Button variant="secondary" size="sm" onClick={() => setOpenImport(true)}>
@@ -310,7 +375,14 @@ function RecursosInner(): ReactNode {
       <PageHeader
         title="Recursos"
         subtitle="Insumos da obra: mão de obra, equipamentos, combustíveis e materiais"
-        actions={botoesNovo}
+        actions={
+          botoesClasse || botoesNovo ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {botoesClasse}
+              {botoesNovo}
+            </div>
+          ) : null
+        }
       />
       <CadeiaTravaBanner obraId={obraId} />
       {error ? (
@@ -334,27 +406,53 @@ function RecursosInner(): ReactNode {
       ) : (
         <DataTable
           exportTitulo="Recursos"
-          data={recursos}
+          data={filtrados}
           columns={columns}
           loading={isLoading}
           globalSearchPlaceholder="Buscar recurso…"
           emptyMessage="Nenhum recurso encontrado"
           emptyDescription="Confira a busca ou cadastre um novo recurso."
-          enableRowSelection={podeEditar}
+          toolbarLeft={
+            <FiltroMulti
+              rotulo="Classe gerencial"
+              todos="Todas"
+              opcoes={[
+                { valor: FILTRO_SEM_CLASSE, rotulo: 'Sem classe' },
+                ...classes.map((c) => ({
+                  valor: c.id,
+                  rotulo: c.ativo ? c.nome : `${c.nome} (desativada)`
+                }))
+              ]}
+              selecionados={filtroClasse}
+              aoMudar={setFiltroClasse}
+            />
+          }
+          enableRowSelection={podeClasse}
           selectionActions={
-            podeEditar
+            podeClasse
               ? (rows, clear) => (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => void handleBulkDelete(rows, clear)}
-                    disabled={bulkDeleting}
-                  >
-                    <Trash2 size={12} aria-hidden />{' '}
-                    {bulkDeleting
-                      ? 'Excluindo…'
-                      : `Excluir ${contar(rows.length, 'recurso', 'recursos')}`}
-                  </Button>
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setDefinindo({ rows, clear })}
+                    >
+                      <Tags size={12} aria-hidden /> Definir classe
+                    </Button>
+                    {podeEditar ? (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => void handleBulkDelete(rows, clear)}
+                        disabled={bulkDeleting}
+                      >
+                        <Trash2 size={12} aria-hidden />{' '}
+                        {bulkDeleting
+                          ? 'Excluindo…'
+                          : `Excluir ${contar(rows.length, 'recurso', 'recursos')}`}
+                      </Button>
+                    ) : null}
+                  </>
                 )
               : undefined
           }
@@ -362,6 +460,29 @@ function RecursosInner(): ReactNode {
       )}
 
       <NewRecursoDialog open={openNew} onOpenChange={setOpenNew} obraId={obraId} />
+      {scope.empresaId ? (
+        <ClassesGerenciaisDialog
+          open={openClasses}
+          onOpenChange={setOpenClasses}
+          empresaId={scope.empresaId}
+          classes={classes}
+        />
+      ) : null}
+      <SugerirClassesDialog
+        open={openSugerir}
+        onOpenChange={setOpenSugerir}
+        obraId={obraId}
+        recursos={recursos}
+        classes={classes}
+      />
+      <DefinirClasseDialog
+        open={!!definindo}
+        onOpenChange={(o) => !o && setDefinindo(null)}
+        obraId={obraId}
+        recursos={definindo?.rows ?? []}
+        classes={classes}
+        aoConcluir={() => definindo?.clear()}
+      />
       <ImportRecursosDialog open={openImport} onOpenChange={setOpenImport} obraId={obraId} />
       <EditRecursoDialog
         open={!!editando}

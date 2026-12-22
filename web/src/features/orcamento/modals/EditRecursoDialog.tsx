@@ -20,6 +20,7 @@ import { RECURSO_GRUPO_LABEL, type Recurso, type RecursoGrupo } from '@/types/or
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
 import { numeroParaCampo } from '@/lib/mascara/numero'
 import { CampoOperador } from '../components/CampoOperador'
+import { CampoClasse } from '../components/CampoClasse'
 import { erroOperadorQuantidade, quantidadeOperador } from '../lib/operador'
 
 interface Props {
@@ -41,6 +42,7 @@ export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): React
   const [observacao, setObservacao] = useState('')
   const [operadorId, setOperadorId] = useState<string | null>(null)
   const [operadorQtd, setOperadorQtd] = useState('')
+  const [classeId, setClasseId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [erroGrupo, setErroGrupo] = useState<string | null>(null)
   const [tentou, setTentou] = useState(false)
@@ -57,6 +59,7 @@ export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): React
     setOperadorQtd(
       recurso.operador_recurso_id ? numeroParaCampo(recurso.operador_quantidade ?? 1, 2) : ''
     )
+    setClasseId(recurso.classe_id ?? null)
     setError(null)
     setErroGrupo(null)
     setTentou(false)
@@ -113,7 +116,8 @@ export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): React
         observacao: observacao.trim() || null,
         // só o equipamento tem operador; trocar o grupo tira o vínculo
         operador_recurso_id: grupo === 'MVE' ? operadorId : null,
-        operador_quantidade: grupo === 'MVE' && operadorId ? quantidadeOperador(operadorQtd) : 1
+        operador_quantidade: grupo === 'MVE' && operadorId ? quantidadeOperador(operadorQtd) : 1,
+        classe_id: classeId
       })
       toast.success('Recurso atualizado.')
       onOpenChange(false)
@@ -182,6 +186,7 @@ export function EditRecursoDialog({ open, onOpenChange, recurso }: Props): React
               erroQuantidade={erro('operadorQtd')}
             />
           ) : null}
+          <CampoClasse grupo={grupo} valor={classeId} aoMudar={setClasseId} />
           <Campo rotulo="Observação" dica="Opcional.">
             <Input
               value={observacao}

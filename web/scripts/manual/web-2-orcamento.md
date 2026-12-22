@@ -224,11 +224,40 @@ Em **Orçamento › Recursos** fica o catálogo de insumos da obra, agrupados em
 
 ![Catálogo de recursos da obra](recursos.jpg)
 
-- **Novo recurso:** clique em [[Novo recurso]] e informe nome, grupo, unidade, código e preço inicial. Mão de obra e equipamento têm preço por hora.
+- **Novo recurso:** clique em [[Novo recurso]] e informe nome, grupo, unidade, código, preço inicial e, se quiser, a **Classe gerencial** (seção abaixo). Mão de obra e equipamento têm preço por hora.
 - **Mudar o preço:** clique no ícone de relógio (**Histórico de preços**), em [[Novo preço]], informe o custo unitário e a data a partir da qual ele vale e marque-o como vigente. O histórico fica guardado.
 - **Operador ou motorista do equipamento:** no cadastro de um equipamento, escolha a mão de obra que o opera e quantos vão **Por equipamento** (em branco, 1). A lista de recursos mostra o operador ao lado do nome, como "com 2 × Motorista". Na composição, ao incluir esse equipamento, a linha do operador entra junto na mão de obra (seção 7.6).
 - **Desativar:** recursos fora de uso podem ser desativados sem perder o histórico.
 - **Importar:** [[Importar planilha]] cria e atualiza recursos e preços em lote (capítulo 11).
+
+### Classe gerencial
+
+A **classe gerencial** diz em que linha do custo direto o recurso aparece no mês a mês da Lucratividade: Mão de obra, Locação de máquinas, equipamentos e veículos, Combustível e lubrificante, Agregados, Betuminoso, Cimento, Aço, Concreto, os materiais e os serviços terceirizados de cada tipo. Ela não muda nenhum preço nem custo, por isso pode ser definida mesmo com o orçamento somente leitura.
+
+A coluna **Classe gerencial** da lista mostra a classe de cada recurso:
+
+- **Classe escolhida:** o nome da classe.
+- **"(pelo grupo)":** mão de obra, equipamento e combustível sem classe escolhida vão para a classe do seu grupo (Mão de obra; Locação de máquinas, equipamentos e veículos; Combustível e lubrificante).
+- **Sem classe:** material e administrativo sem classe escolhida. No mês a mês, entram na linha **Material sem classe** até serem classificados.
+
+O filtro **Classe gerencial**, ao lado da busca, mostra só os recursos de uma ou mais classes; a opção **Sem classe** separa o que falta classificar.
+
+- **Um recurso:** escolha a classe no cadastro dele ([[Novo recurso]] ou o lápis de editar). Em branco, vale a classe do grupo.
+- **Vários de uma vez:** marque os recursos na lista e clique em [[Definir classe]]. Escolha **Tirar a classe** para voltar à classe do grupo.
+- **Pela descrição:** [[Sugerir classes]] lê o nome dos materiais e administrativos sem classe e sugere uma: areia, brita e rachão em Agregados; CAP, emulsão e CBUQ em Betuminoso; e ainda cimento, aço, concreto, peças de drenagem, dentes e lâminas (material de desgaste) e outros. Confira cada linha, troque a classe ou escolha **Não aplicar**, e confirme em [[Aplicar em … recursos]]. Nada é gravado antes disso. O que não tiver sugestão fica para o [[Definir classe]].
+
+![Sugestão de classes pela descrição, para conferir antes de gravar](recursos-sugerir.jpg)
+
+A lista de classes é da empresa e vale para todas as obras. Ela começa com 33 classes, e quem edita o orçamento pode mudá-la em [[Classes gerenciais]]:
+
+- **Nome e ordem:** a ordem da lista é a ordem das linhas do custo direto no mês a mês. Use as setas para subir ou descer uma classe.
+- **Nova classe:** entra no fim da lista.
+- **Tirar:** a classe sem nenhum recurso sai da lista. A que algum recurso usa fica **desativada**: some das escolhas, mas os recursos continuam nela até você trocar.
+- **Classes dos grupos:** Mão de obra, Locação de máquinas, equipamentos e veículos e Combustível e lubrificante recebem os recursos sem classe do grupo. Por isso só mudam de nome: não saem nem ficam desativadas.
+
+![Lista de classes gerenciais da empresa](recursos-classes.jpg)
+
+Na planilha de importação de recursos, a coluna **Classe gerencial** casa pelo nome, sem diferenciar acentos e maiúsculas; um nome que não está na lista cria a classe. Ao copiar uma composição para outra empresa, a classe dos recursos criados lá casa pelo nome.
 
 ### Preço da mão de obra pelo salário
 

@@ -28,6 +28,19 @@ export interface Recurso {
   operador_recurso_id?: string | null
   /** Quantos operadores por equipamento (padrão 1). */
   operador_quantidade?: number | null
+  /** Classe gerencial (0133): a linha do custo direto no mês a mês. Sem ela, a classe padrão do grupo. */
+  classe_id?: string | null
+}
+
+/** Classe gerencial da empresa (0133): Agregados, Betuminoso, Material de desgaste, Serviços de usinagem… */
+export interface RecursoClasse {
+  id: string
+  empresa_id: string
+  nome: string
+  ordem: number
+  ativo: boolean
+  /** A classe dos recursos sem classe deste grupo (Mão de obra, Locação…, Combustível e lubrificante). */
+  grupo_padrao: Extract<RecursoGrupo, 'MO' | 'MVE' | 'COMBUSTIVEL'> | null
 }
 
 export interface RecursoPreco {

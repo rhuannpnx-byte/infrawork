@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidarCadeia } from '@/lib/query/cadeia'
 import { supabase } from '@/lib/supabase/client'
 import { lerTodas } from '@/lib/supabase/paginar'
-import type { Recurso, RecursoGrupo, RecursoPreco } from '@/types/orcamento'
+import type { Recurso, RecursoClasse, RecursoGrupo, RecursoPreco } from '@/types/orcamento'
 import type { MemoriaSalario } from '../lib/salario'
 
 // ─── Recursos ────────────────────────────────────────────────────────────
@@ -18,7 +18,7 @@ export function useRecursos(
         supabase
           .from('vw_recurso_com_preco')
           .select(
-            'id, obra_id, codigo, grupo, nome, unidade, ativo, fonte, observacao, created_at, updated_at, preco_vigente, operador_recurso_id, operador_quantidade'
+            'id, obra_id, codigo, grupo, nome, unidade, ativo, fonte, observacao, created_at, updated_at, preco_vigente, operador_recurso_id, operador_quantidade, classe_id'
           )
           .eq('obra_id', obraId!)
           .order('grupo')
@@ -47,6 +47,8 @@ export interface CreateRecursoInput {
   /** Equipamento: operador ou motorista que vai junto na composição. */
   operador_recurso_id?: string | null
   operador_quantidade?: number | null
+  /** Classe gerencial; sem ela, a classe padrão do grupo. */
+  classe_id?: string | null
 }
 
 export function useCreateRecurso(): ReturnType<
@@ -63,6 +65,7 @@ export function useCreateRecurso(): ReturnType<
         unidade: body.unidade.trim(),
         fonte: body.fonte?.trim() || null,
         observacao: body.observacao?.trim() || null,
+        classe_id: body.classe_id ?? null,
         ...(body.grupo === 'MVE' && body.operador_recurso_id
           ? {
               operador_recurso_id: body.operador_recurso_id,
@@ -108,6 +111,7 @@ export interface UpdateRecursoInput {
   observacao?: string | null
   operador_recurso_id?: string | null
   operador_quantidade?: number
+  classe_id?: string | null
 }
 
 export function useUpdateRecurso(): ReturnType<
@@ -239,6 +243,91 @@ export function useSetRecursoPrecoVigente(): ReturnType<
       void qc.invalidateQueries({ queryKey: ['orcamento', 'recurso-precos', vars.recurso_id] })
       void qc.invalidateQueries({ queryKey: ['orcamento', 'recursos'] })
       void qc.invalidateQueries({ queryKey: ['orcamento', 'cpu'] })
+    }
+  })
+}
+
+// ─── Classes gerenciais (0133) ───────────────────────────────────────────
+
+/** A lista de classes gerenciais da empresa, na ordem dela (as desativadas também). */
+export function useRecursoClasses(
+  empresaId: string | null | undefined
+): ReturnType<typeof useQuery<RecursoClasse[]>> {
+  return useQuery({
+    queryKey: ['orcamento', 'recurso-classes', empresaId],
+    enabled: !!empresaId,
+    queryFn: async (): Promise<RecursoClasse[]> => {
+      const { data, error } = await supabase
+        .from('recurso_classe')
+        .select('id, empresa_id, nome, ordem, ativo, grupo_padrao')
+        .eq('empresa_id', empresaId!)
+        .order('ordem')
+        .order('nome')
+      if (error) throw error
+      return (data ?? []) as RecursoClasse[]
+    }
+  })
+}
+
+export interface ClasseParaSalvar {
+  id?: string
+  nome: string
+  ativo: boolean
+}
+
+export interface ResultadoSalvarClasses {
+  criadas: number
+  alteradas: number
+  removidas: number
+  desativadas: number
+}
+
+/** Grava a lista inteira, na ordem dada. Fora da lista: some a sem uso; a com recurso fica desativada. */
+export function useSalvarClasses(): ReturnType<
+  typeof useMutation<
+    ResultadoSalvarClasses,
+    Error,
+    { empresaId: string; classes: ClasseParaSalvar[] }
+  >
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ empresaId, classes }) => {
+      const { data, error } = await supabase.rpc('recurso_classe_salvar', {
+        _empresa_id: empresaId,
+        _classes: classes
+      })
+      if (error) throw error
+      return data as ResultadoSalvarClasses
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orcamento', 'recurso-classes'] })
+      void qc.invalidateQueries({ queryKey: ['orcamento', 'recursos'] })
+    }
+  })
+}
+
+/** Põe a classe em vários recursos da obra (null tira: volta à do grupo). Vale com o orçamento travado. */
+export function useDefinirClasse(): ReturnType<
+  typeof useMutation<
+    number,
+    Error,
+    { obraId: string; recursoIds: string[]; classeId: string | null }
+  >
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ obraId, recursoIds, classeId }) => {
+      const { data, error } = await supabase.rpc('recurso_definir_classe', {
+        _obra_id: obraId,
+        _recurso_ids: recursoIds,
+        _classe_id: classeId
+      })
+      if (error) throw error
+      return Number(data ?? 0)
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['orcamento', 'recursos'] })
     }
   })
 }

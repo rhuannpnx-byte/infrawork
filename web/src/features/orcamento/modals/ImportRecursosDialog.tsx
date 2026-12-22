@@ -2,7 +2,7 @@ import { type ReactNode } from 'react'
 import { ImportTemplateDialog } from '@/components/import/ImportTemplateDialog'
 import { useCurrentScope } from '@/hooks/useCurrentScope'
 import { useEmpresaAtual } from '@/hooks/useEmpresaAtual'
-import { useRecursos } from '../hooks/recursos'
+import { useRecursoClasses, useRecursos } from '../hooks/recursos'
 import { useImportarRecursos } from '../hooks/importacao'
 import {
   gerarModeloRecursos,
@@ -29,6 +29,7 @@ export function ImportRecursosDialog({ open, onOpenChange, obraId }: Props): Rea
   const scope = useCurrentScope()
   const empresa = useEmpresaAtual()
   const { data: recursos = [] } = useRecursos(obraId)
+  const { data: classes = [] } = useRecursoClasses(scope.empresaId)
   const importar = useImportarRecursos()
 
   return (
@@ -45,7 +46,7 @@ export function ImportRecursosDialog({ open, onOpenChange, obraId }: Props): Rea
         })
       }
       nomeArquivoModelo={RECURSOS_SPEC.fileName}
-      parse={(wb) => parseRecursos(wb, { recursos })}
+      parse={(wb) => parseRecursos(wb, { recursos, classes })}
       previewColumns={[
         {
           key: 'grupo',
@@ -74,6 +75,12 @@ export function ImportRecursosDialog({ open, onOpenChange, obraId }: Props): Rea
           width: 110
         },
         {
+          key: 'classe',
+          header: 'Classe gerencial',
+          render: (r) => r.data.classe ?? '—',
+          width: 160
+        },
+        {
           key: 'salario',
           header: 'Pelo salário',
           render: (r) =>
@@ -94,7 +101,7 @@ export function ImportRecursosDialog({ open, onOpenChange, obraId }: Props): Rea
                 onChange={(e) => set({ ...v, atualizar_existentes: e.target.checked })}
                 className="h-4 w-4 accent-[var(--accent)]"
               />
-              Atualizar nome, unidade e código dos recursos que já existem
+              Atualizar nome, unidade, código e classe dos recursos que já existem
             </label>
             <label className="flex cursor-pointer items-center gap-1.5">
               <input
@@ -122,7 +129,10 @@ export function ImportRecursosDialog({ open, onOpenChange, obraId }: Props): Rea
         { label: 'Recursos criados', value: r.stats.criados ?? 0 },
         { label: 'Recursos atualizados', value: r.stats.atualizados ?? 0 },
         { label: 'Sem alteração', value: r.stats.inalterados ?? 0 },
-        { label: 'Preços criados', value: r.stats.precos_criados ?? 0 }
+        { label: 'Preços criados', value: r.stats.precos_criados ?? 0 },
+        ...((r.stats.classes_criadas ?? 0) > 0
+          ? [{ label: 'Classes criadas', value: r.stats.classes_criadas ?? 0 }]
+          : [])
       ]}
     />
   )

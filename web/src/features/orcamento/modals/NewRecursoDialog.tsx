@@ -17,6 +17,7 @@ import { useCreateRecurso } from '../hooks/recursos'
 import { RECURSO_GRUPO_LABEL, type RecursoGrupo } from '@/types/orcamento'
 import { detalheDoErro } from '@/features/orcamento/lib/erro'
 import { CampoOperador } from '../components/CampoOperador'
+import { CampoClasse } from '../components/CampoClasse'
 import { erroOperadorQuantidade, quantidadeOperador } from '../lib/operador'
 
 interface Props {
@@ -62,6 +63,7 @@ export function NewRecursoDialog({
   const [observacao, setObservacao] = useState('')
   const [operadorId, setOperadorId] = useState<string | null>(null)
   const [operadorQtd, setOperadorQtd] = useState('')
+  const [classeId, setClasseId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tentou, setTentou] = useState(false)
 
@@ -74,6 +76,7 @@ export function NewRecursoDialog({
     setObservacao('')
     setOperadorId(null)
     setOperadorQtd('')
+    setClasseId(null)
     setError(null)
     setTentou(false)
   }
@@ -115,7 +118,8 @@ export function NewRecursoDialog({
         observacao: observacao.trim() || undefined,
         preco_inicial: preco,
         operador_recurso_id: grupo === 'MVE' ? operadorId : null,
-        operador_quantidade: grupo === 'MVE' && operadorId ? quantidadeOperador(operadorQtd) : null
+        operador_quantidade: grupo === 'MVE' && operadorId ? quantidadeOperador(operadorQtd) : null,
+        classe_id: classeId
       })
       toast.success(`Recurso "${nome}" criado.`)
       aoCriar?.({
@@ -212,6 +216,7 @@ export function NewRecursoDialog({
               erroQuantidade={erro('operadorQtd')}
             />
           ) : null}
+          <CampoClasse grupo={grupo} valor={classeId} aoMudar={setClasseId} />
 
           <Campo rotulo="Observação" dica="Opcional. Fonte do preço, contexto.">
             <Input

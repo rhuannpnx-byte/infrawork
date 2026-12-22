@@ -10,6 +10,8 @@ import {
 import { ARQUIVO, abrirPlanilha, blobBase64, resumoParse, validas } from '../lib/planilha'
 import { ordemDosServicos } from '../lib/ordem-servicos'
 import { ordenarComposicoes } from '@/features/orcamento/lib/ordem-composicoes'
+import { pedeSugestao, sugerirClasse } from '@/features/orcamento/lib/classe-gerencial'
+import type { Recurso, RecursoClasse } from '@/types/orcamento'
 import {
   gerarModeloRecursos,
   linhaRecursoComSalario,
@@ -39,6 +41,23 @@ async function ctxTemplate(obraId: string) {
   return { empresaNome: e?.nome ?? '', obraCodigo: o.codigo, obraNome: o.nome }
 }
 
+async function empresaDaObra(obraId: string): Promise<string> {
+  const [o] = await ler<{ empresa_id: string }>('obras', {
+    colunas: 'empresa_id',
+    filtros: [eq('id', obraId)]
+  })
+  if (!o) throw new Error('Obra não encontrada ou sem acesso.')
+  return o.empresa_id
+}
+
+function classesDaEmpresa(empresaId: string): Promise<RecursoClasse[]> {
+  return ler<RecursoClasse>('recurso_classe', {
+    colunas: 'id, empresa_id, nome, ordem, ativo, grupo_padrao',
+    filtros: [eq('empresa_id', empresaId)],
+    ordem: [{ coluna: 'ordem' }]
+  })
+}
+
 export const recursos = ferramenta({
   nome: 'recursos',
   modulo: 'orcamento',
@@ -54,7 +73,14 @@ export const recursos = ferramenta({
     'da conta (hora normal = salário ÷ horas; custo mensal = (salário + HE50×hora×1,5 + HE100×hora×2) × ' +
     '(1 + encargos); valor/hora = custo mensal ÷ horas pagas), guardada no preço (memoria). Na importação, as ' +
     'colunas Salário, Horas normais, Horas extras a 50% e a 100% e Encargos da planilha (ou salario na linha em ' +
-    'JSON) fazem a mesma conta e guardam a memória.',
+    'JSON) fazem a mesma conta e guardam a memória. Classe gerencial (classe_id): a linha do custo direto no mês ' +
+    'a mês da Lucratividade (Agregados, Betuminoso…); a lista é da empresa. Recurso sem classe: MO, MVE e ' +
+    'combustível vão pela classe padrão do grupo (grupo_padrao); material e ADM ficam "sem classe". classes: ' +
+    'lista a da empresa da obra; com classes=[{id?, nome, ativo?}] salva a lista inteira na ordem dada (a que ' +
+    'sai e tem recurso fica desativada; a padrão do grupo não sai nem desativa; sem confirmar=true devolve a ' +
+    'prévia). definir_classe: ids + classe_id (null tira) em lote; vale com o orçamento travado, porque não ' +
+    'muda valor. sugerir_classes: sugestão pela descrição para material e ADM sem classe (só leitura; grave ' +
+    'com definir_classe).',
   entrada: {
     acao: z.enum([
       'listar',
@@ -64,7 +90,10 @@ export const recursos = ferramenta({
       'preco',
       'vigente',
       'modelo',
-      'importar'
+      'importar',
+      'classes',
+      'definir_classe',
+      'sugerir_classes'
     ]),
     obra_id: OBRA.optional(),
     id: z.string().uuid().optional().describe('recurso'),
@@ -103,6 +132,23 @@ export const recursos = ferramenta({
       .describe(
         'preco de mão de obra por hora ou mês: calcula o preço pelo salário e horas extras'
       ),
+    classe_id: z
+      .string()
+      .uuid()
+      .nullable()
+      .optional()
+      .describe('classe gerencial (criar, editar, definir_classe; null tira)'),
+    ids: z.array(z.string().uuid()).optional().describe('definir_classe: recursos da obra'),
+    classes: z
+      .array(
+        z.object({
+          id: z.string().uuid().optional().describe('classe existente (sem id cria)'),
+          nome: z.string().min(1).max(80),
+          ativo: z.boolean().optional()
+        })
+      )
+      .optional()
+      .describe('classes: a lista inteira, na ordem do mês a mês'),
     busca: z.string().optional().describe('listar: filtra por nome (ilike)'),
     ...ARQUIVO,
     linhas: z
@@ -110,7 +156,7 @@ export const recursos = ferramenta({
       .optional()
       .describe(
         'importar em JSON: [{row, grupo, codigo, nome, unidade, preco, observacao, operador_codigo, ' +
-          'operador_quantidade, salario}] (operador só em Equipamento; pode vir numa linha abaixo; salario ' +
+          'operador_quantidade, classe (nome; o que falta entra na lista), salario}] (operador só em Equipamento; pode vir numa linha abaixo; salario ' +
           '{salario, horas_normais (padrão 220), he50, he100, encargos_perc} só em MO por hora ou mês: o preço ' +
           'sai da conta)'
       ),
@@ -120,8 +166,13 @@ export const recursos = ferramenta({
   },
   destrutiva: true,
   cobre: {
-    tabelas: ['recurso', 'recurso_preco'],
-    rpcs: ['set_recurso_preco_vigente', 'importar_recursos']
+    tabelas: ['recurso', 'recurso_preco', 'recurso_classe'],
+    rpcs: [
+      'set_recurso_preco_vigente',
+      'importar_recursos',
+      'recurso_classe_salvar',
+      'recurso_definir_classe'
+    ]
   },
   async executar(a) {
     const hoje = new Date().toISOString().slice(0, 10)
@@ -143,6 +194,7 @@ export const recursos = ferramenta({
           unidade: exigir(a.unidade, 'unidade', a.acao).trim(),
           fonte: a.fonte?.trim() || null,
           observacao: a.observacao?.trim() || null,
+          classe_id: a.classe_id ?? null,
           ...(a.grupo === 'MVE' && a.operador_recurso_id
             ? {
                 operador_recurso_id: a.operador_recurso_id,
@@ -170,7 +222,8 @@ export const recursos = ferramenta({
           'fonte',
           'observacao',
           'operador_recurso_id',
-          'operador_quantidade'
+          'operador_quantidade',
+          'classe_id'
         ] as const)
           if (a[k] !== undefined) patch[k] = a[k]
         return (await gravar('recurso', 'update', patch, [eq('id', exigir(a.id, 'id', a.acao))]))[0]
@@ -232,7 +285,8 @@ export const recursos = ferramenta({
         let previa: unknown
         if (wb) {
           const existentes = await ler('recurso', { filtros: [eq('obra_id', obra)] })
-          const p = parseRecursos(wb, { recursos: existentes as never })
+          const classes = await classesDaEmpresa(await empresaDaObra(obra))
+          const p = parseRecursos(wb, { recursos: existentes as never, classes })
           previa = resumoParse(p)
           linhas = recursosToPayload(validas(p))
         } else {
@@ -252,6 +306,50 @@ export const recursos = ferramenta({
             tudo_ou_nada: true
           }
         })
+      }
+      case 'classes': {
+        const empresa = await empresaDaObra(exigir(a.obra_id, 'obra_id', a.acao))
+        const atuais = await classesDaEmpresa(empresa)
+        if (!a.classes) return atuais
+        const ficam = new Set(a.classes.map((c) => c.id).filter(Boolean))
+        const pedido = pedirConfirmacao(a.confirmar, 'salvar a lista de classes gerenciais', {
+          novas: a.classes.filter((c) => !c.id).map((c) => c.nome),
+          renomeadas: a.classes
+            .filter((c) => c.id && atuais.find((x) => x.id === c.id)?.nome !== c.nome.trim())
+            .map((c) => ({ de: atuais.find((x) => x.id === c.id)?.nome ?? c.id, para: c.nome })),
+          saem_ou_desativam: atuais.filter((x) => !ficam.has(x.id)).map((x) => x.nome)
+        })
+        if (pedido) return pedido
+        return rpc('recurso_classe_salvar', { _empresa_id: empresa, _classes: a.classes })
+      }
+      case 'definir_classe':
+        return {
+          alterados: await rpc('recurso_definir_classe', {
+            _obra_id: exigir(a.obra_id, 'obra_id', a.acao),
+            _recurso_ids: exigir(a.ids, 'ids', a.acao),
+            _classe_id: a.classe_id ?? null
+          })
+        }
+      case 'sugerir_classes': {
+        const obra = exigir(a.obra_id, 'obra_id', a.acao)
+        const [lista, classes] = await Promise.all([
+          ler<Recurso>('recurso', {
+            colunas: 'id, codigo, grupo, nome, classe_id',
+            filtros: [eq('obra_id', obra)]
+          }),
+          classesDaEmpresa(await empresaDaObra(obra))
+        ])
+        const candidatos = lista.filter(pedeSugestao)
+        const sugestoes = candidatos.flatMap((r) => {
+          const c = sugerirClasse(r.nome, classes)
+          return c ? [{ recurso_id: r.id, nome: r.nome, classe_id: c.id, classe: c.nome }] : []
+        })
+        return {
+          sugestoes,
+          sem_sugestao: candidatos
+            .filter((r) => !sugestoes.some((s) => s.recurso_id === r.id))
+            .map((r) => ({ recurso_id: r.id, nome: r.nome }))
+        }
       }
     }
   }

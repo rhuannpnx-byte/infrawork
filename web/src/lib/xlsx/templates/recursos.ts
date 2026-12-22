@@ -1,5 +1,5 @@
 import type ExcelJS from 'exceljs'
-import type { Recurso, RecursoGrupo } from '@/types/orcamento'
+import type { Recurso, RecursoClasse, RecursoGrupo } from '@/types/orcamento'
 import type { ParseResult, ParsedRow, TemplateCtx, TemplateSpec } from '../types'
 import { resumoDe } from '../types'
 import { buildTemplateWorkbook } from '../template-builder'
@@ -47,6 +47,8 @@ export interface RecursoLinha {
   /** Equipamento: código do operador ou motorista (mão de obra) que vai junto na composição. */
   operador_codigo: string | null
   operador_quantidade: number | null
+  /** Nome da classe gerencial (casa pelo nome na lista da empresa; nome novo cria a classe). */
+  classe: string | null
   /** Mão de obra pelo salário: a conta que deu o preço (fica guardada com ele). */
   memoria: MemoriaSalario | null
 }
@@ -109,6 +111,14 @@ export const RECURSOS_SPEC: TemplateSpec = {
           tipo: 'text',
           width: 36,
           help: 'Fonte da cotação, fornecedor, contexto.'
+        },
+        {
+          key: 'classe',
+          header: 'Classe gerencial',
+          tipo: 'text',
+          width: 26,
+          aliases: ['Classe'],
+          help: 'Opcional: a linha do custo direto no mês a mês da Lucratividade (Agregados, Betuminoso, Material complementar…). Use o nome de uma classe da lista da empresa (Orçamento → Recursos → Classes gerenciais); um nome novo cria a classe. Em branco, mão de obra, equipamento e combustível vão pela classe do grupo e a classe atual do recurso é mantida.'
         },
         {
           key: 'operador_codigo',
@@ -184,6 +194,7 @@ export const RECURSOS_SPEC: TemplateSpec = {
       'Digite números nas colunas numéricas (não texto). "1.500" como texto é ambíguo.',
       'Recursos já existentes (mesmo código, ou mesmo grupo + nome) são atualizados; o preço informado passa a ser o vigente.',
       'Operador (código) só vale para Equipamento e precisa ser o código de uma Mão de obra da obra ou do mesmo arquivo.',
+      'Classe gerencial casa pelo nome, sem diferenciar acentos e maiúsculas. Em branco não muda a classe de um recurso que já existe.',
       'Mão de obra pelo salário: preencha Salário e Encargos (e, se houver, as horas normais e as extras). O preço é calculado por hora ou por mês, conforme a unidade, e a conta fica guardada no histórico de preços.',
       'Reimportar o mesmo arquivo não cria duplicados.'
     ]
@@ -237,8 +248,30 @@ export const RECURSOS_SPEC: TemplateSpec = {
           preco: 180
         },
         { grupo: 'Combustível', codigo: 'CB-001', nome: 'Diesel S10', unidade: 'L', preco: 6.2 },
-        { grupo: 'Material', codigo: 'MT-001', nome: 'Brita graduada', unidade: 'm³', preco: 85 },
-        { grupo: 'Material', codigo: 'MT-002', nome: 'Água', unidade: 'm³', preco: 15 }
+        {
+          grupo: 'Material',
+          codigo: 'MT-001',
+          nome: 'Brita graduada',
+          unidade: 'm³',
+          preco: 85,
+          classe: 'Agregados'
+        },
+        {
+          grupo: 'Material',
+          codigo: 'MT-003',
+          nome: 'Emulsão asfáltica RR-1C',
+          unidade: 't',
+          preco: 3900,
+          classe: 'Betuminoso'
+        },
+        {
+          grupo: 'Material',
+          codigo: 'MT-002',
+          nome: 'Água',
+          unidade: 'm³',
+          preco: 15,
+          classe: 'Material complementar'
+        }
       ]
     }
   ]
@@ -250,7 +283,7 @@ export function gerarModeloRecursos(ctx: TemplateCtx): Promise<Blob> {
 
 export function parseRecursos(
   wb: ExcelJS.Workbook,
-  contexto: { recursos: Recurso[] }
+  contexto: { recursos: Recurso[]; classes?: RecursoClasse[] }
 ): ParseResult<RecursoLinha> {
   const spec = RECURSOS_SPEC.sheets[0]
   const parsed = parseSheet<RecursoLinha>(getSheet(wb, spec.name), spec)
@@ -260,6 +293,7 @@ export function parseRecursos(
     if (r.codigo) porCodigo.set(normalizeTxt(r.codigo), r)
     porNome.set(`${r.grupo}|${normalizeTxt(r.nome)}`, r)
   }
+  const classePorNome = new Map((contexto.classes ?? []).map((c) => [normalizeTxt(c.nome), c]))
   const vistos = new Map<string, number>()
 
   const rows: ParsedRow<RecursoLinha>[] = parsed.rows.map((pr) => {
@@ -274,6 +308,7 @@ export function parseRecursos(
       observacao: (d.observacao as string | null) ?? null,
       operador_codigo: (d.operador_codigo as string | null) ?? null,
       operador_quantidade: (d.operador_quantidade as number | null) ?? null,
+      classe: ((d.classe as string | null) ?? '').trim() || null,
       memoria: null
     }
     const erros = [...pr.erros]
@@ -329,6 +364,31 @@ export function parseRecursos(
           data.preco = preco
           data.memoria = memoria
         }
+      }
+    }
+    if (data.classe && data.classe.length > 80) {
+      erro('CLASSE_LONGA', 'Classe gerencial: até 80 letras.')
+    } else if (data.classe && contexto.classes) {
+      const c = classePorNome.get(normalizeTxt(data.classe))
+      if (!c) {
+        avisos.push({
+          sheet: spec.name,
+          row: pr.row,
+          code: 'CLASSE_NOVA',
+          msg: `A classe "${data.classe}" não está na lista da empresa e será criada.`,
+          nivel: 'aviso'
+        })
+      } else {
+        if (!c.ativo) {
+          avisos.push({
+            sheet: spec.name,
+            row: pr.row,
+            code: 'CLASSE_REATIVADA',
+            msg: `A classe "${c.nome}" está desativada e volta a ficar ativa.`,
+            nivel: 'aviso'
+          })
+        }
+        data.classe = c.nome
       }
     }
     const chave = data.codigo

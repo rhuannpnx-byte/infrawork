@@ -82,7 +82,11 @@ export const ESTADOS = {
   'trocar-servico': async (page) => {
     const nome = process.env.E2E_TAREFA_TROCAR
     if (!nome) return false
-    await page.getByText('Cronograma em dia').filter({ visible: true }).first().waitFor({ timeout: 120000 })
+    await page
+      .getByText('Cronograma em dia')
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: 120000 })
     const tarefa = page.getByText(nome, { exact: true }).filter({ visible: true }).first()
     if (!(await tarefa.count())) return false
     await tarefa.click({ button: 'right' })
@@ -174,6 +178,20 @@ export const ESTADOS = {
     if (!(await modo.count())) return false
     await modo.click()
     await page.waitForTimeout(300)
+    return true
+  },
+  // "Definir classe" nos recursos marcados: marca a primeira linha e abre pela barra da seleção
+  'definir-classe': async (page) => {
+    const caixa = page.getByRole('checkbox', { name: 'Selecionar a linha' }).first()
+    await caixa.waitFor({ timeout: 20000 }).catch(() => {})
+    if (!(await caixa.count())) return false
+    await caixa.check()
+    await page.getByRole('button', { name: 'Definir classe' }).click()
+    await page
+      .getByRole('dialog')
+      .getByText('Definir classe gerencial')
+      .first()
+      .waitFor({ timeout: 10000 })
     return true
   },
   // a janela de quantidades de um eixo, aberta num dos modos de importação ('Importar modelo…' ou 'Planilha do cliente…')

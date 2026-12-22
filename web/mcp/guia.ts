@@ -154,6 +154,13 @@ o vínculo e os lançamentos de lá).
   aplicam encargos: o preço da MO já deve trazê-los. A planilha de importação de recursos tem as colunas Salário,
   Horas normais (padrão 220), Horas extras a 50% e a 100% e Encargos: a linha de MO com salário recebe o preço
   calculado (substitui o Preço unitário) e a memória; em recursos.importar por JSON, mande salario na linha.
+- **Classe gerencial do recurso**: cada recurso pode ter uma classe (recurso.classe_id) da lista da empresa
+  (recursos.classes; começa com 33 classes: Mão de obra, Locação de máquinas…, Combustível e lubrificante,
+  Agregados, Betuminoso, Cimento, Aço, Concreto, materiais e serviços terceirizados por tipo). É a linha do custo
+  direto no mês a mês da Lucratividade. Sem classe, MO, MVE e combustível vão pela classe padrão do grupo; material
+  e ADM ficam "sem classe": use recursos.sugerir_classes (pela descrição) e grave com recursos.definir_classe. A
+  classe não muda nenhum valor, por isso vale com o orçamento travado. A planilha de recursos tem a coluna Classe
+  gerencial (pelo nome; nome novo entra na lista). Copiar composição para outra empresa casa a classe pelo nome.
 - **Modo do plano**: não se escolhe. Plano em edição = programação; plano travado (linha de base) = controle, em
   que a produção lançada vira executado e término previsto (cronograma, acao "controle"). Se a obra for terminar
   depois do planejado, o indireto contínuo é projetado até o término previsto ("indireto a mais") e o mês a mês

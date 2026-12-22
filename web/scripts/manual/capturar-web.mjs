@@ -401,6 +401,25 @@ const EDICAO = {
     await ir(p, '/orcamento/recursos')
     await foto(p, 'recursos')
   },
+  // classe gerencial: a sugestão pela descrição (prévia, sem gravar) e a lista da empresa
+  'recursos-sugerir': async (p) => {
+    await ir(p, '/orcamento/recursos')
+    await clicar(p, 'Sugerir classes')
+    const d = p.getByRole('dialog', { name: 'Sugerir classes pela descrição' })
+    await d.waitFor({ timeout: 10000 })
+    await assentar(p, 700)
+    await foto(p, 'recursos-sugerir', d)
+    await p.keyboard.press('Escape')
+  },
+  'recursos-classes': async (p) => {
+    await ir(p, '/orcamento/recursos')
+    await clicar(p, 'Classes gerenciais')
+    const d = p.getByRole('dialog', { name: 'Classes gerenciais' })
+    await d.getByRole('textbox', { name: 'Nome da classe 1', exact: true }).waitFor({ timeout: 10000 })
+    await assentar(p, 700)
+    await foto(p, 'recursos-classes', d)
+    await p.keyboard.press('Escape')
+  },
   composicoes: async (p) => {
     await ir(p, '/orcamento/composicoes')
     await foto(p, 'composicoes')

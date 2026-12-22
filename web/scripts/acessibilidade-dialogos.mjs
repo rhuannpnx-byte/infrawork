@@ -28,6 +28,10 @@ const CENARIOS = [
   // equipamento com o operador ou motorista; preço da mão de obra pelo salário (por cima do histórico)
   ['/orcamento/recursos', 'Editar equipamento', { estado: 'editar-equipamento' }],
   ['/orcamento/recursos', 'Novo preço pelo salário', { estado: 'preco-pelo-salario', esc: 2 }],
+  // classe gerencial: também com o orçamento travado (não muda valor)
+  ['/orcamento/recursos', 'Classes gerenciais'],
+  ['/orcamento/recursos', 'Sugerir classes'],
+  ['/orcamento/recursos', 'Definir classe', { estado: 'definir-classe' }],
   ['/orcamento/composicoes', 'Trazer da biblioteca'],
   // editor de uma composição da obra (E2E_CPU_ID): duplicar, trocar o código e, para o adm, enviar à biblioteca
   ...['Duplicar', 'Trocar o código', 'Enviar para a biblioteca'].map((botao) => [

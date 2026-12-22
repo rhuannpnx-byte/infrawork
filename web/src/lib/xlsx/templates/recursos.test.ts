@@ -122,3 +122,70 @@ describe('importação de recursos com o preço pelo salário', () => {
     })
   })
 })
+
+describe('importação de recursos com a classe gerencial', () => {
+  const classes = [
+    {
+      id: 'c1',
+      empresa_id: 'e',
+      nome: 'Agregados',
+      ordem: 4,
+      ativo: true,
+      grupo_padrao: null
+    },
+    {
+      id: 'c2',
+      empresa_id: 'e',
+      nome: 'Material de topografia',
+      ordem: 40,
+      ativo: false,
+      grupo_padrao: null
+    }
+  ]
+
+  it('casa pelo nome sem acento e maiúscula e grava o nome da lista', () => {
+    const r = parseRecursos(
+      planilha([
+        { grupo: 'Material', nome: 'Brita 1', unidade: 'm³', preco: 85, classe: '  AGREGADOS ' }
+      ]),
+      { recursos: [], classes }
+    )
+    expect(r.rows[0].erros).toEqual([])
+    expect(r.rows[0].avisos).toEqual([])
+    expect(r.rows[0].data.classe).toBe('Agregados')
+    expect(recursosToPayload(r.rows)[0]).toMatchObject({ classe: 'Agregados' })
+  })
+
+  it('classe fora da lista avisa que será criada; desativada avisa que volta a ficar ativa', () => {
+    const r = parseRecursos(
+      planilha([
+        { grupo: 'Material', nome: 'CAP 50/70', unidade: 't', classe: 'Betuminoso' },
+        { grupo: 'Material', nome: 'Piquete', unidade: 'un', classe: 'material de topografia' }
+      ]),
+      { recursos: [], classes }
+    )
+    expect(r.rows[0].avisos.map((a) => a.code)).toEqual(['CLASSE_NOVA'])
+    expect(r.rows[0].data.classe).toBe('Betuminoso')
+    expect(r.rows[1].avisos.map((a) => a.code)).toEqual(['CLASSE_REATIVADA'])
+    expect(r.rows[1].data.classe).toBe('Material de topografia')
+    expect(r.rows.every((x) => x.acao === 'criar')).toBe(true)
+  })
+
+  it('em branco fica sem classe na linha (o recurso que existe mantém a dele)', () => {
+    const r = parseRecursos(
+      planilha([{ grupo: 'Material', nome: 'Areia', unidade: 'm³', classe: '   ' }]),
+      { recursos: [], classes }
+    )
+    expect(r.rows[0].data.classe).toBeNull()
+    expect(r.rows[0].avisos).toEqual([])
+  })
+
+  it('cabeçalho "Classe" também é aceito', () => {
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet('Recursos')
+    ws.addRow(['Grupo', 'Nome', 'Unidade', 'Classe'])
+    ws.addRow(['Material', 'Brita 2', 'm³', 'Agregados'])
+    const r = parseRecursos(wb, { recursos: [], classes })
+    expect(r.rows[0].data.classe).toBe('Agregados')
+  })
+})
