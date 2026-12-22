@@ -49,6 +49,16 @@ const CENARIOS = [
     'Repartir a quantidade…',
     { menu: 'Ações da linha ', menuExato: false }
   ],
+  // calcular a primeira linha pelo efetivo (refeição ou por unidade) e o efetivo do mês (pessoas e quem come na obra)
+  [
+    `/orcamento/obra/indireto/${process.env.E2E_INDIRETO_ID ?? '00000000-0000-0000-0000-000000000000'}`,
+    'Calcular pelo efetivo…',
+    { menu: 'Ações da linha ', menuExato: false }
+  ],
+  [
+    `/orcamento/obra/indireto/${process.env.E2E_INDIRETO_ID ?? '00000000-0000-0000-0000-000000000000'}`,
+    'Efetivo…'
+  ],
   ['/orcamento/obra/aditivos', 'Novo aditivo'],
   ['/orcamento/obra/reajustes', 'Novo reajuste'],
   ['/acompanhamento/estoque', 'Novo tanque'],

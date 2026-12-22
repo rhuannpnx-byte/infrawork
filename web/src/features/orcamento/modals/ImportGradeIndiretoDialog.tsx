@@ -5,6 +5,7 @@ import { useEmpresaAtual } from '@/hooks/useEmpresaAtual'
 import type { GradeIndireto } from '@/lib/indireto/grade'
 import type { AncoraMeses } from '@/lib/indireto/meses'
 import { formatNumber } from '@/lib/format'
+import { ROTULO_REGRA } from '@/lib/indireto/efetivo'
 import { contar } from '@/lib/rotulos'
 import { downloadBlob } from '@/lib/xlsx/download'
 import type { ImportAcao, ParsedRow } from '@/lib/xlsx/types'
@@ -151,14 +152,14 @@ export function ImportGradeIndiretoDialog({
               ? r.data.subgrupo
                 ? 'Subgrupo'
                 : 'Grupo'
-              : r.data.avulsa
-                ? r.data.sugerido
-                  ? `Avulsa (cadastro: ${r.data.sugerido.rotulo})`
-                  : 'Avulsa'
-                : r.data.recurso_id
-                  ? `Cadastro${r.data.codigo ? ` ${r.data.codigo}` : ''}`
-                  : 'Recurso novo',
-          width: 150
+              : (r.data.avulsa
+                  ? r.data.sugerido
+                    ? `Avulsa (cadastro: ${r.data.sugerido.rotulo})`
+                    : 'Avulsa'
+                  : r.data.recurso_id
+                    ? `Cadastro${r.data.codigo ? ` ${r.data.codigo}` : ''}`
+                    : 'Recurso novo') + (r.data.conta_efetivo ? ' · pessoas do efetivo' : ''),
+          width: 170
         },
         {
           key: 'unidade',
@@ -178,7 +179,9 @@ export function ImportGradeIndiretoDialog({
           key: 'meses',
           header: 'Meses',
           render: (r) =>
-            r.data.tipo === 'grupo' ? '' : Object.keys(r.data.qtd).length.toLocaleString('pt-BR'),
+            r.data.tipo === 'grupo' || r.data.regra
+              ? ''
+              : Object.keys(r.data.qtd).length.toLocaleString('pt-BR'),
           align: 'right',
           width: 60
         },
@@ -188,12 +191,14 @@ export function ImportGradeIndiretoDialog({
           render: (r) =>
             r.data.tipo === 'grupo'
               ? ''
-              : formatNumber(
-                  Object.values(r.data.qtd).reduce((s, v) => s + v, 0),
-                  4
-                ),
+              : r.data.regra
+                ? `pelo efetivo (${ROTULO_REGRA[r.data.regra].toLowerCase()})`
+                : formatNumber(
+                    Object.values(r.data.qtd).reduce((s, v) => s + v, 0),
+                    4
+                  ),
           align: 'right',
-          width: 96
+          width: 128
         }
       ]}
       opcoes={{

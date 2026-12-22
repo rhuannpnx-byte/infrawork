@@ -281,7 +281,7 @@ Para abrir a grade, clique na descrição do item na lista ou no ícone de tabel
 
 ![Composição mês a mês da administração local](indireto-grade.jpg)
 
-- **Grupos:** [[Novo grupo]] cria um grupo, e o menu de ações do grupo cria um **subgrupo** dentro dele (um nível, como Mão de obra indireta › Laboratório). Numa grade vazia, [[Começar com os grupos sugeridos]] cria os grupos usuais de uma administração local, e [[Grupos sugeridos]] acrescenta os que faltam. O nome do grupo é editado na própria linha. O menu de ações do grupo também sobe, desce e exclui o grupo; se ele tem linhas ou subgrupos, a tela pede confirmação, e as linhas saem da composição. A seta ao lado do número recolhe e expande o grupo, e [[Recolher todos]] fecha a grade inteira nos títulos.
+- **Grupos:** [[Novo grupo]] cria um grupo, e o menu de ações do grupo cria um **subgrupo** dentro dele (um nível, como Mão de obra indireta › Laboratório). Numa grade vazia, [[Começar com os grupos sugeridos]] cria os grupos usuais de uma administração local, com café, almoço e jantar já calculados pelo efetivo em Alimentação (falta só o preço), e [[Grupos sugeridos]] acrescenta os que faltam. O nome do grupo é editado na própria linha. O menu de ações do grupo também sobe, desce e exclui o grupo; se ele tem linhas ou subgrupos, a tela pede confirmação, e as linhas saem da composição. A seta ao lado do número recolhe e expande o grupo, e [[Recolher todos]] fecha a grade inteira nos títulos.
 - **Numeração e subtotal:** os grupos e as linhas são numerados como numa planilha (4, 4.1, 4.1.2). A linha do grupo mostra o subtotal em reais no total e em cada mês, somando os subgrupos.
 - **Linhas do cadastro:** escolha o recurso no campo **Adicionar do cadastro…**, que procura no cadastro de recursos, com o grupo, a unidade e o preço de cada um. O preço é o preço vigente do cadastro e não é editado na linha: um preço novo no cadastro recalcula o total do item. Se o recurso não existe, [[Novo recurso]] cadastra-o e já o põe na composição. O mesmo recurso pode estar em mais de um grupo (o mesmo motorista no laboratório e na topografia).
 - **Linhas avulsas:** [[Linha avulsa]] cria uma linha com descrição, unidade e preço próprios, editados na própria linha, para o que não é recurso do cadastro (aluguel do canteiro, refeição, conta de energia). Linha avulsa sem preço conta zero.
@@ -302,6 +302,43 @@ Com o orçamento somente leitura (seção 7.1), a grade também fica só para co
 
 :::atencao
 Uma linha do cadastro cujo recurso está sem preço vigente aparece com o selo **sem preço** e conta zero no custo, e o indicador **Linhas** diz quantas estão assim. Cadastre o preço em Orçamento › Recursos. No cronograma, a tarefa do indireto avisa o mesmo.
+:::
+
+#### Linhas calculadas pelo efetivo
+
+Refeição, alojamento, ônibus, EPI, uniforme e exames acompanham o número de pessoas da obra. Em vez de digitar a quantidade de cada mês, a linha pode ser **calculada pelo efetivo do mês**.
+
+O **efetivo do mês** é a média de pessoas trabalhando no mês, somando:
+
+- **Diretos:** a mão de obra das equipes do plano (as funções de mão de obra das composições vezes o número de equipes, nos dias trabalhados). Ela é gravada quando o plano é calculado no cronograma. Vale o plano em edição mais recente; sem ele, a linha de base.
+- **Indiretos:** as linhas de pessoas das composições mês a mês da obra. A linha do cadastro de mão de obra conta sozinha; uma linha avulsa de pessoas ou um cargo do cadastro administrativo conta quando marcado em [[Efetivo…]]. Em mês ou un, a quantidade da linha é o número de pessoas; em horas, as horas divididas por 220.
+
+A faixa **Efetivo do mês (pessoas)**, logo abaixo do cabeçalho da grade, mostra o efetivo de cada mês e, no fim, as pessoas × mês. Passe o mouse no mês para ver os diretos, os indiretos e quantos comem na obra.
+
+![Linhas calculadas pelo efetivo e a faixa do efetivo do mês](indireto-efetivo.jpg)
+
+Para calcular uma linha pelo efetivo, abra o menu de ações da linha e escolha **Calcular pelo efetivo…**. A janela tem duas contas:
+
+- **Refeição:** pessoas que comem na obra × dias por mês × percentual. Exemplo: almoço e café a 100% e jantar a 80%, com 26 dias por mês.
+- **Por unidade:** efetivo × percentual ÷ pessoas por unidade, sempre arredondado para cima e nunca abaixo do mínimo nos meses com gente. Exemplos: alojamento 1 a cada 10 pessoas (47 pessoas = 5 alojamentos), ônibus, kits de EPI, uniformes e exames.
+
+![Calcular pelo efetivo: a conta de refeição com a prévia de cada mês](indireto-regra.jpg)
+
+A janela mostra a prévia da quantidade de cada mês antes de aplicar. Na grade, a linha calculada tem o ícone de calculadora e os meses com fundo destacado: a quantidade não é digitada, e a dica do mês mostra a conta. O preço continua o da linha avulsa ou o do cadastro. Para mudar os dias, o percentual ou as pessoas por unidade, use **Mudar a conta pelo efetivo…**; nessa janela, [[Voltar a digitar]] desliga a conta e deixa as quantidades de agora na linha.
+
+**Quando o efetivo muda.** As linhas calculadas guardam o efetivo com que foram calculadas. Quando o plano é calculado de novo ou uma linha de pessoas muda, a faixa destaca os meses diferentes e aparece o aviso **O efetivo mudou desde a última conta das linhas calculadas**, com o botão [[Atualizar]]. O custo do orçamento só muda quando alguém clica em Atualizar, e todas as linhas calculadas do custo são refeitas juntas. Com o orçamento somente leitura, o aviso aparece com o motivo, sem o botão.
+
+**Quem entra na conta.** [[Efetivo…]] abre a janela com as pessoas de cada mês (diretos, indiretos, efetivo e quantos comem na obra), as funções das equipes do plano e as linhas das composições mês a mês da obra:
+
+- **Come na obra:** desmarque a função ou a linha de quem não faz as refeições na obra. Ela sai da conta da refeição e continua no alojamento e nas outras contas por unidade. A marca da função fica no recurso e vale para a obra inteira.
+- **Conta no efetivo:** **Automático** segue a regra (a mão de obra do cadastro conta); **Sim** inclui uma linha avulsa de pessoas ou um cargo administrativo; **Não** tira uma linha de mão de obra que não é gente na obra.
+
+[[Gravar as marcas]] grava as mudanças. Se elas mudarem o efetivo, a grade mostra o aviso, e Atualizar refaz as linhas calculadas.
+
+![Efetivo do mês: pessoas por mês, funções das equipes e linhas das composições](indireto-efetivo-dialogo.jpg)
+
+:::nota
+O efetivo das equipes é gravado no cálculo do plano. Um plano calculado antes desta versão precisa ser calculado de novo no cronograma para trazer os diretos; até lá, a janela Efetivo avisa, e só as linhas de pessoas do indireto entram na conta.
 :::
 
 #### Mudar o modo de um item

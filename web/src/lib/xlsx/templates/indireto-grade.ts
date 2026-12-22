@@ -6,14 +6,18 @@
  * o subtotal, e uma linha por item: Item, Descrição, Origem (cadastro ou avulsa), Código e grupo do recurso, Und,
  * Quant. (soma dos meses), Preço unitário, Total e uma coluna por mês da obra ("Mês 1 (nov/26)"…) com a quantidade
  * do mês. A leitura descarta o que está entre parênteses no cabeçalho: o arquivo continua valendo se o plano mudar de
- * data.
+ * data. Depois dos meses vêm as colunas da linha calculada pelo efetivo (Conta pelo efetivo, Dias por mês, % do
+ * efetivo, Pessoas por unidade, Mínimo) e as marcas de pessoas (Conta no efetivo, Come na obra): a linha calculada
+ * tem as quantidades dos meses só para conferência (o sistema calcula).
  *
  * A importação também lê:
  *  - o modelo anterior (uma linha por recurso, sem grupos: Grupo, Código, Insumo, Unidade, Custo unitário, meses);
  *  - a aba do indireto de uma planilha de planejamento (ITEM, DESCRIÇÃO, UND, QUANT., VALOR UNITÁRIO, TOTAL e uma
  *    coluna por mês do calendário com a distribuição): título com total = grupo, título sem total = subgrupo; a
  *    distribuição em fração (soma 1) reparte a quantidade; o primeiro mês com valor vira o Mês 1; total, taxa de
- *    administração, impostos e fundo de reserva ficam de fora (estão na tela de Taxas).
+ *    administração, impostos e fundo de reserva ficam de fora (estão na tela de Taxas). A linha do grupo de mão de
+ *    obra lida como pessoas (sem preço unitário: quantidade de pessoas × meses) entra marcada como pessoas do
+ *    efetivo.
  */
 import type ExcelJS from 'exceljs'
 import {
@@ -24,6 +28,13 @@ import {
   type LinhaEstrutura
 } from '@/lib/indireto/grade'
 import { MAX_MESES, rotuloMesPlanilha, type AncoraMeses } from '@/lib/indireto/meses'
+import {
+  PARAM_PADRAO,
+  erroDoParam,
+  paramCompleto,
+  type ParamRegra,
+  type RegraIndireto
+} from '@/lib/indireto/efetivo'
 import { RECURSO_GRUPO_LABEL, type Recurso, type RecursoGrupo } from '@/types/orcamento'
 import type {
   ColumnSpec,
@@ -82,6 +93,13 @@ export interface LinhaGradeIndireto {
    * ligar ao cadastro, a linha entra como linha do cadastro (preço do cadastro) em vez de avulsa.
    */
   sugerido?: { id: string; rotulo: string; preco: number | null; unidade: string } | null
+  /** linha calculada pelo efetivo (`null` = digitada); sem a coluna no arquivo, `undefined` (não mexe) */
+  regra?: RegraIndireto | null
+  regra_param?: ParamRegra | null
+  /** a linha é de pessoas e entra no efetivo; `null` = automático; `undefined` = não mexe */
+  conta_efetivo?: boolean | null
+  /** falso = as pessoas da linha não comem na obra; `undefined` = não mexe */
+  come_na_obra?: boolean
 }
 
 /** Contexto da leitura: os meses da grade, o cadastro de recursos e a grade atual (para dizer o que muda). */
@@ -100,6 +118,30 @@ export interface ResultadoGradeIndireto extends ParseResult<LinhaGradeIndireto> 
 const chaveMes = (k: number): string => `mes_${k}`
 const QTD_MAX = 10_000_000_000
 const seis = (v: number): number => Math.round(v * 1_000_000) / 1_000_000
+
+const REGRA_ENUM: EnumSpec = {
+  values: ['Refeição', 'Por unidade'],
+  map: { refeicao: 'refeicao', 'por unidade': 'por_unidade' },
+  synonyms: {
+    refeicoes: 'refeicao',
+    alimentacao: 'refeicao',
+    unidade: 'por_unidade',
+    por_unidade: 'por_unidade',
+    fator: 'por_unidade',
+    'por fator': 'por_unidade'
+  }
+}
+
+const SIM_NAO_ENUM: EnumSpec = {
+  values: ['Sim', 'Não'],
+  map: { sim: 'sim', nao: 'nao' },
+  synonyms: { s: 'sim', n: 'nao', x: 'sim', verdadeiro: 'sim', falso: 'nao' }
+}
+
+/** Cabeçalho da coluna da regra: o arquivo sem ela (modelo antigo, planejamento) não mexe na regra das linhas. */
+const CAB_REGRA = 'conta pelo efetivo'
+const CAB_CONTA = 'conta no efetivo'
+const CAB_COME = 'come na obra'
 
 const ORIGEM_ENUM: EnumSpec = {
   values: ['Cadastro', 'Avulsa'],
@@ -149,7 +191,7 @@ export function specGradeIndireto(
     titulo: item
       ? `Indireto mês a mês: ${item.codigo} ${item.descricao}`
       : 'Modelo de importação: indireto mês a mês',
-    versao: 'indireto-grade v2',
+    versao: 'indireto-grade v3',
     sheets: [
       {
         name: ABA_INDIRETO,
@@ -228,7 +270,67 @@ export function specGradeIndireto(
             calculada: (r) =>
               `IF(OR(${L(COL_QUANT)}${r}="",${L(COL_PRECO)}${r}=""),"",${L(COL_QUANT)}${r}*${L(COL_PRECO)}${r})`
           },
-          ...colunasMes
+          ...colunasMes,
+          {
+            key: 'regra',
+            header: 'Conta pelo efetivo',
+            tipo: 'enum',
+            enum: REGRA_ENUM,
+            width: 14,
+            help: 'Linha calculada pelo efetivo do mês (média de pessoas: equipes do plano + linhas de pessoas). Refeição: pessoas que comem na obra × dias por mês × %. Por unidade: 1 a cada N pessoas, arredondado para cima (alojamento, ônibus, EPI…). Em branco: a quantidade dos meses é digitada. Na linha calculada, os meses são só conferência.'
+          },
+          {
+            key: 'dias_mes',
+            header: 'Dias por mês',
+            tipo: 'number',
+            min: 0,
+            width: 10,
+            numFmt: '#,##0.##',
+            help: `Refeição: dias de refeição por mês (padrão ${PARAM_PADRAO.refeicao.dias_mes}).`
+          },
+          {
+            key: 'percentual',
+            header: '% do efetivo',
+            tipo: 'number',
+            min: 0,
+            width: 10,
+            numFmt: '#,##0.##',
+            help: 'Percentual do efetivo que entra na conta (padrão 100). Ex.: jantar 80; alojamento para 60% da equipe, 60.'
+          },
+          {
+            key: 'pessoas_por_unidade',
+            header: 'Pessoas por unidade',
+            tipo: 'number',
+            min: 0,
+            width: 11,
+            numFmt: '#,##0.##',
+            help: `Por unidade: quantas pessoas cabem em uma unidade (padrão ${PARAM_PADRAO.por_unidade.pessoas_por_unidade}). 47 pessoas a 10 por unidade = 5.`
+          },
+          {
+            key: 'minimo',
+            header: 'Mínimo',
+            tipo: 'number',
+            min: 0,
+            width: 9,
+            numFmt: '#,##0',
+            help: 'Por unidade: mínimo de unidades nos meses com gente (padrão 0).'
+          },
+          {
+            key: 'conta_efetivo',
+            header: 'Conta no efetivo',
+            tipo: 'enum',
+            enum: SIM_NAO_ENUM,
+            width: 11,
+            help: 'Sim: a linha é de pessoas e soma no efetivo do mês (unidade mês ou un; em horas, ÷ 220). Não: não soma. Em branco: automático (soma a linha do cadastro de mão de obra).'
+          },
+          {
+            key: 'come_na_obra',
+            header: 'Come na obra',
+            tipo: 'enum',
+            enum: SIM_NAO_ENUM,
+            width: 10,
+            help: 'Não: as pessoas da linha ficam fora da conta da refeição. Em branco: Sim.'
+          }
         ]
       }
     ],
@@ -246,6 +348,8 @@ export function specGradeIndireto(
         'Digite números nas colunas de mês (não texto). Em branco ou zero = sem quantidade naquele mês.',
         `A grade tem ${meses} meses: quantidade em mês além do último é recusada. Para mais meses, aumente a grade antes de importar.`,
         'Quant., Total, o subtotal das linhas de título e a linha de TOTAL são fórmulas de conferência e não são importados.',
+        'Linha calculada pelo efetivo (Conta pelo efetivo = Refeição ou Por unidade): as quantidades dos meses são calculadas pelo sistema com o efetivo do mês; as do arquivo são ignoradas.',
+        'Conta no efetivo e Come na obra marcam as linhas de pessoas: elas formam o efetivo do mês com a mão de obra das equipes do plano.',
         'Taxa de administração, impostos e fundo de reserva não entram aqui: ficam na tela de Taxas.'
       ]
     },
@@ -283,7 +387,31 @@ export function specGradeIndireto(
             origem: 'Avulsa',
             unidade: 'mês',
             preco: 1200,
-            ...mesesExemplo(meses, [5, 10, 10, 10, 8, 4])
+            regra: 'Por unidade',
+            pessoas_por_unidade: 10,
+            percentual: 100,
+            minimo: 1
+          },
+          { item: '3', descricao: 'Alimentação' },
+          {
+            item: '3.1',
+            descricao: 'Almoço',
+            origem: 'Avulsa',
+            unidade: 'refeição',
+            preco: 22,
+            regra: 'Refeição',
+            dias_mes: 26,
+            percentual: 100
+          },
+          {
+            item: '3.2',
+            descricao: 'Jantar',
+            origem: 'Avulsa',
+            unidade: 'refeição',
+            preco: 22,
+            regra: 'Refeição',
+            dias_mes: 26,
+            percentual: 80
           }
         ]
       }
@@ -396,6 +524,20 @@ export function linhasDaGrade(grade: GradeIndireto): Record<string, unknown>[] {
     }
     for (const [k, v] of Object.entries(i.qtd))
       if (Number(k) >= 1 && Number(k) <= grade.meses && v) row[chaveMes(Number(k))] = v
+    if (i.regra === 'refeicao') {
+      const p = paramCompleto('refeicao', i.regra_param)
+      Object.assign(row, { regra: 'Refeição', dias_mes: p.dias_mes, percentual: p.percentual })
+    } else if (i.regra === 'por_unidade') {
+      const p = paramCompleto('por_unidade', i.regra_param)
+      Object.assign(row, {
+        regra: 'Por unidade',
+        pessoas_por_unidade: p.pessoas_por_unidade,
+        percentual: p.percentual,
+        minimo: p.minimo
+      })
+    }
+    if (i.conta_efetivo != null) row.conta_efetivo = i.conta_efetivo ? 'Sim' : 'Não'
+    if (i.come_na_obra === false) row.come_na_obra = 'Não'
     return row
   })
 }
@@ -610,6 +752,10 @@ function lerModelo(wb: ExcelJS.Workbook, ctx: ContextoGradeIndireto): ResultadoG
   const parsed = parseSheet<Record<string, unknown>>(ws, spec)
   const errosGerais: RowError[] = [...parsed.errosGerais]
   const alem = ws && parsed.header ? mesesAlem(ws, parsed.header.rowIdx, ctx.meses) : []
+  const cab = ws ? cabecalhos(ws, 10) : new Set<string>()
+  const temRegra = cab.has(CAB_REGRA)
+  const temConta = cab.has(CAB_CONTA)
+  const temCome = cab.has(CAB_COME)
   const idx = indices(ctx.recursos)
   const naGrade = chavesDaGrade(ctx.grade)
   const lidas = new Set(parsed.rows.map((r) => r.row))
@@ -668,8 +814,10 @@ function lerModelo(wb: ExcelJS.Workbook, ctx: ContextoGradeIndireto): ResultadoG
       continue
     }
 
-    const qtd = lerQtd(d, ctx.meses, base, erros)
-    if (ws)
+    const regra = temRegra ? ((d.regra as RegraIndireto | null) ?? null) : undefined
+    // a linha calculada pelo efetivo tem os meses só para conferência: o sistema calcula
+    const qtd = regra ? {} : lerQtd(d, ctx.meses, base, erros)
+    if (ws && !regra)
       for (const a of alem)
         if (cellText(ws.getRow(pr.row).getCell(a.col)) !== '')
           erros.push({
@@ -695,6 +843,35 @@ function lerModelo(wb: ExcelJS.Workbook, ctx: ContextoGradeIndireto): ResultadoG
       qtd,
       recurso_id: null
     }
+    if (regra !== undefined) {
+      linha.regra = regra
+      linha.regra_param = null
+      if (regra) {
+        const bruto: ParamRegra =
+          regra === 'refeicao'
+            ? {
+                dias_mes: (d.dias_mes as number | null) ?? undefined,
+                percentual: (d.percentual as number | null) ?? undefined
+              }
+            : {
+                pessoas_por_unidade: (d.pessoas_por_unidade as number | null) ?? undefined,
+                percentual: (d.percentual as number | null) ?? undefined,
+                minimo: (d.minimo as number | null) ?? undefined
+              }
+        const erro = erroDoParam(regra, bruto)
+        if (erro)
+          erros.push({
+            ...base,
+            col: 'Conta pelo efetivo',
+            code: 'REGRA_INVALIDA',
+            msg: erro,
+            nivel: 'erro'
+          })
+        linha.regra_param = paramCompleto(regra, bruto)
+      }
+    }
+    if (temConta) linha.conta_efetivo = d.conta_efetivo == null ? null : d.conta_efetivo === 'sim'
+    if (temCome) linha.come_na_obra = d.come_na_obra !== 'nao'
     let motivo: string | undefined
     if (avulsa) {
       if (!unidade)
@@ -1103,6 +1280,8 @@ function lerPlanejamento(p: Planejamento, ctx: ContextoGradeIndireto): Resultado
     }
     let preco: number | null = null
     let unidade = unidadePlanilha
+    // sem preço unitário: a quantidade é de pessoas (ou equipamentos) por mês
+    let porPessoa = false
     const custoTotal = total ?? (unit !== null && quant !== null ? unit * quant : null)
     if (custoTotal && custoTotal > 0 && dist.length > 0) {
       // fração de cada mês (a distribuição pode não somar 1)
@@ -1120,6 +1299,7 @@ function lerPlanejamento(p: Planejamento, ctx: ContextoGradeIndireto): Resultado
         alvo = custoTotal / unit
       } else {
         const n = dist.length
+        porPessoa = true
         const pessoas = quant && quant > 0 ? quant : 1
         preco = custoTotal / (pessoas * n)
         alvo = n * pessoas
@@ -1158,6 +1338,9 @@ function lerPlanejamento(p: Planejamento, ctx: ContextoGradeIndireto): Resultado
       qtd,
       recurso_id: null
     }
+    // linha do grupo de mão de obra lida como pessoas: entra no efetivo do mês (refeição, alojamento…)
+    if (porPessoa && /\bmao de obra\b/.test(normalizeTxt(`${grupo ?? ''} ${subgrupo ?? ''}`)))
+      linha.conta_efetivo = true
     const mesmos = doCadastro.porNome.get(normalizeTxt(descricao)) ?? []
     if (mesmos.length === 1) {
       const rec = mesmos[0]!
@@ -1237,6 +1420,10 @@ export interface EnvioImportacao {
     grupo_id: string | null
     ordem: number
     qtd: Record<string, number | null>
+    regra?: RegraIndireto | null
+    regra_param?: ParamRegra | null
+    conta_efetivo?: boolean | null
+    come_na_obra?: boolean
   }>
   /** linhas da grade atual que o arquivo não traz (saem no "substituir") */
   ficamDeFora: InsumoIndireto[]
@@ -1308,7 +1495,13 @@ export function gradeIndiretoParaEnvio(
       insumo_id: atual?.insumo_id ?? novoId(),
       grupo_id: grupoId,
       ordem: insumos.length,
-      qtd
+      // a linha calculada pelo efetivo não leva quantidade: o banco calcula
+      qtd: d.regra ? {} : qtd,
+      ...(d.regra !== undefined
+        ? { regra: d.regra, regra_param: d.regra ? (d.regra_param ?? {}) : null }
+        : {}),
+      ...(d.conta_efetivo !== undefined ? { conta_efetivo: d.conta_efetivo } : {}),
+      ...(d.come_na_obra !== undefined ? { come_na_obra: d.come_na_obra } : {})
     }
     if (d.avulsa)
       insumos.push({ ...comum, descricao: d.descricao, unidade: d.unidade, preco: d.preco })

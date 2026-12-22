@@ -853,7 +853,8 @@ export const cronograma = ferramenta({
       'planejamento_tarefa_perfil_dia',
       'planejamento_tarefa_perfil_semana',
       'planejamento_tarefa_indireto',
-      'planejamento_tarefa_indireto_semana'
+      'planejamento_tarefa_indireto_semana',
+      'planejamento_efetivo_mes'
     ],
     rpcs: ['planejamento_gravar_calculo', 'obra_equipes_vivas']
   },

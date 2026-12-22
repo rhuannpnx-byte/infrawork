@@ -6,7 +6,9 @@
 // entre serviços, dependências do usuário e um marco. Idempotente por nome da empresa: roda de novo e cria outra obra.
 // O indireto "Administração local" é uma composição mês a mês de 12 meses (insumos administrativos, de mão de obra,
 // de equipamento e o diesel, com preço), ligado ao serviço da receita 04.01 e com a tarefa "mês a mês" no plano: o
-// cálculo (que grava o perfil semanal da curva S) é feito ao abrir o cronograma.
+// cálculo (que grava o perfil semanal da curva S e o efetivo do mês) é feito ao abrir o cronograma. Café, almoço e
+// jantar (refeição) e o alojamento (1 a cada 10) são calculados pelo efetivo: depois do cálculo do plano, a grade
+// avisa que o efetivo mudou e "Atualizar" refaz essas linhas com os diretos.
 //
 //   SUPABASE_URL=http://127.0.0.1:55321 SUPABASE_ANON_KEY=<anon> \
 //   E2E_EMAIL=god@infrawork.local E2E_PASSWORD=... node scripts/seed-cronograma.mjs
@@ -317,14 +319,17 @@ const grade = await rpc('indireto_grade_salvar', {
     modo: 'substituir',
     criar_recursos: true,
     insumos: [
+      // cadastro administrativo: conta no efetivo pela marca (o de mão de obra conta sozinho)
       {
         grupo: MO_IND,
         recurso: novo('ADM', 'AD-01', 'Engenheiro residente', 'mês', 26500),
+        conta_efetivo: true,
         qtd: porMes(doze(1))
       },
       {
         grupo: MO_IND,
         recurso: novo('ADM', 'AD-02', 'Técnico de segurança do trabalho', 'mês', 7800),
+        conta_efetivo: true,
         qtd: porMes(doze(1))
       },
       {
@@ -352,6 +357,27 @@ const grade = await rpc('indireto_grade_salvar', {
         grupo: 'Combustível e lubrificantes',
         recurso: { codigo: 'CB-01' },
         qtd: porMes([400, 1300, 1300, 1300, 1300, 1300, 1300, 1300, 1300, 1300, 900, 400])
+      },
+      // calculadas pelo efetivo do mês (a quantidade não é digitada)
+      ...[
+        ['Café da manhã', 8, 100],
+        ['Almoço', 22, 100],
+        ['Jantar', 22, 80]
+      ].map(([descricao, preco, percentual]) => ({
+        grupo: 'Alimentação',
+        descricao,
+        unidade: 'refeição',
+        preco,
+        regra: 'refeicao',
+        regra_param: { dias_mes: 26, percentual }
+      })),
+      {
+        grupo: 'Aluguéis',
+        descricao: 'Alojamento',
+        unidade: 'mês',
+        preco: 3500,
+        regra: 'por_unidade',
+        regra_param: { pessoas_por_unidade: 10, percentual: 100, minimo: 1 }
       }
     ]
   }

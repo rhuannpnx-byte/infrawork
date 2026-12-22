@@ -9339,6 +9339,16 @@ const med = { obra: obraMed.id }
     })
   }
 
+  // linhas do indireto pelo efetivo: refeição do Lote 14, alojamento por unidade, aviso e atualizar (migração 0131)
+  {
+    const { provarFase10 } = await import('./comercial/fase10-banco.mjs')
+    await provarFase10({
+      c: { admA: u.admA.c, eng: u.eng.c, cli: u.cli.c, admB: u.admB.c, anon: novoCliente() },
+      obras: { livre: obraCampo.id },
+      check
+    })
+  }
+
   // autopromoção e promoção pelo adm, direto no banco
   for (const k of ['apt', 'cli', 'eng', 'admA']) {
     const me = { apt, cli, eng, admA }[k].id
@@ -9485,6 +9495,60 @@ const med = { obra: obraMed.id }
         !!semGrava.error &&
         !!assinatura.error,
       `B=${semB.data?.length ?? semB.error?.code} cli=${semC.data?.length ?? semC.error?.code} anon=${semAnon.data?.length ?? semAnon.error?.code} eng=${semE.data?.length ?? semE.error?.code} grava=${semGrava.error?.code ?? 'gravou'} interna=${assinatura.error?.code ?? 'chamou'}`
+    )
+  }
+
+  // 0131: efetivo do mês e linhas calculadas. Outra empresa, o cliente e quem não entrou não leem o efetivo nem
+  // atualizam ou marcam; o engenheiro da obra lê, mas não chama a função interna nem grava o efetivo direto
+  {
+    const ler = (c) => c.rpc('indireto_efetivo_json', { _indireto_id: indA.id })
+    const aplicar = (c) => c.rpc('indireto_efetivo_aplicar', { _indireto_id: indA.id })
+    const marcar = (c) =>
+      c.rpc('indireto_efetivo_marcar', {
+        _obra_id: obraInd.id,
+        _dados: { linhas: [{ insumo_id: insumoA, come_na_obra: false }] }
+      })
+    const fora = { admB: u.admB.c, cli: u.cli.c, anon: novoCliente() }
+    const recusas = {}
+    for (const [k, c] of Object.entries(fora)) {
+      const [l, ap, mk, tab] = await Promise.all([
+        ler(c),
+        aplicar(c),
+        marcar(c),
+        c.from('planejamento_efetivo_mes').select('mes').eq('obra_id', obraInd.id)
+      ])
+      recusas[k] = {
+        le: l.error ? 'erro' : l.data == null ? 'nada' : 'leu',
+        aplica: ap.error ? 'erro' : 'aplicou',
+        marca: mk.error ? 'erro' : 'marcou',
+        tabela: tab.error ? 'erro' : (tab.data ?? []).length
+      }
+    }
+    const engLeEf = await ler(u.eng.c)
+    const engInternaEf = await u.eng.c.rpc('fn_indireto_aplicar_regras', {
+      _indireto_id: indA.id,
+      _meses: 1
+    })
+    const engGravaEf = await u.eng.c.from('planejamento_efetivo_mes').insert({
+      planejamento_id: rev1.id,
+      obra_id: obraInd.id,
+      recurso_id: recInd['AD-01'],
+      mes: '2030-01-01',
+      pessoas: 1
+    })
+    check(
+      'efetivo do mês: outra empresa, o cliente e sem login não leem, não atualizam nem marcam; o engenheiro lê e não chama a função interna nem grava o efetivo direto',
+      Object.values(recusas).every(
+        (r) =>
+          r.le !== 'leu' &&
+          r.aplica === 'erro' &&
+          r.marca === 'erro' &&
+          (r.tabela === 'erro' || r.tabela === 0)
+      ) &&
+        engLeEf.data?.funcoes !== undefined &&
+        !!engInternaEf.error &&
+        !!engGravaEf.error,
+      `${JSON.stringify(recusas)} eng=${engLeEf.error?.message ?? 'leu'} interna=${engInternaEf.error?.code ?? 'chamou'} grava=${engGravaEf.error?.code ?? 'gravou'}`
     )
   }
 

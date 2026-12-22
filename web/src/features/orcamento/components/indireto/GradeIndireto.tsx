@@ -8,6 +8,10 @@
  * meses. O subtotal do grupo soma as linhas e arredonda no fim.
  *
  * Grava sozinha (`useEdicaoGradeIndireto`): cada mudança vai ao banco depois de uma pausa curta, com a versão lida.
+ *
+ * Linha calculada pelo efetivo (refeição, alojamento, ônibus, EPI…): a quantidade de cada mês sai do efetivo do mês
+ * (diretos do plano + linhas de pessoas), calculada pelo banco; a célula não é digitada. Quando o efetivo muda, a
+ * grade avisa e "Atualizar" refaz as linhas calculadas.
  */
 import {
   memo,
@@ -27,6 +31,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Calculator,
   CalendarRange,
   ChevronDown,
   ChevronRight,
@@ -37,8 +42,10 @@ import {
   ListPlus,
   Minus,
   Plus,
+  RefreshCw,
   Split,
-  Trash2
+  Trash2,
+  Users
 } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { EmptyState } from '@/components/layout/EmptyState'
@@ -80,6 +87,14 @@ import {
   type LinhaEstrutura
 } from '@/lib/indireto/grade'
 import { MAX_MESES, calendarioDoMes, rotuloMes, type AncoraMeses } from '@/lib/indireto/meses'
+import {
+  REFEICOES_SUGERIDAS,
+  descreverRegra,
+  quantidadesDaRegra,
+  type EfetivoDoMes,
+  type EfetivoMesDetalhe
+} from '@/lib/indireto/efetivo'
+import { formatDateTimeShort } from '@/lib/format/date'
 import { ehBloco, linhasDoBloco } from '@/lib/tabelas/colar-bloco'
 import { formatNumber } from '@/lib/format'
 import { fmtBRL } from '@/lib/money'
@@ -89,7 +104,12 @@ import { downloadBlob } from '@/lib/xlsx/download'
 import { exportarGradeIndireto } from '@/lib/xlsx/templates/indireto-grade'
 import { RECURSO_GRUPO_LABEL, type Indireto, type RecursoGrupo } from '@/types/orcamento'
 import { useRecursos } from '../../hooks/recursos'
-import { useDefinirModoIndireto, usePlanoDosMeses } from '../../hooks/indireto'
+import {
+  useAplicarEfetivo,
+  useDefinirModoIndireto,
+  useEfetivoIndireto,
+  usePlanoDosMeses
+} from '../../hooks/indireto'
 import {
   useEdicaoGradeIndireto,
   type EdicaoLinha,
@@ -99,6 +119,8 @@ import { NewRecursoDialog } from '../../modals/NewRecursoDialog'
 import { ImportGradeIndiretoDialog } from '../../modals/ImportGradeIndiretoDialog'
 import { detalheDoErro } from '../../lib/erro'
 import { RepartirQuantidadeDialog } from './RepartirQuantidadeDialog'
+import { RegraLinhaDialog } from './RegraLinhaDialog'
+import { EfetivoDialog } from './EfetivoDialog'
 
 /** Ordem dos grupos do cadastro na escolha do recurso: o administrativo, que é o comum no indireto, primeiro. */
 const ORDEM_GRUPOS_INDIRETO: RecursoGrupo[] = ['ADM', 'MO', 'MVE', 'COMBUSTIVEL', 'MATERIAL']
@@ -111,6 +133,9 @@ const L_CUSTO = 112
 const L_MES = 104
 const L_TOTAL_QTD = 104
 const L_TOTAL_RS = 136
+/** efetivo de um mês como as linhas calculadas usam (só todos e os que comem) */
+const soContas = (m: Record<string, EfetivoMesDetalhe>): Record<string, EfetivoDoMes> =>
+  Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { todos: v.todos, comem: v.comem }]))
 const ESQ_DESC = L_ITEM
 const ESQ_UNIDADE = L_ITEM + L_DESC
 const ESQ_CUSTO = L_ITEM + L_DESC + L_UNIDADE
@@ -310,6 +335,13 @@ function Editor({
   const [importar, setImportar] = useState(false)
   const [exportando, setExportando] = useState(false)
   const [repartirLinha, setRepartirLinha] = useState<InsumoIndireto | null>(null)
+  const [regraLinha, setRegraLinha] = useState<InsumoIndireto | null>(null)
+  const [verEfetivo, setVerEfetivo] = useState(false)
+  const { data: efetivo } = useEfetivoIndireto(item.id)
+  const aplicarEfetivo = useAplicarEfetivo()
+  // o efetivo das linhas calculadas: o guardado no item (o que elas usam) ou, antes da primeira, o de agora
+  const efetivoAgora = useMemo(() => soContas(efetivo?.meses ?? {}), [efetivo])
+  const efetivoBase = efetivo?.usado?.meses ?? efetivoAgora
   const [recolhidos, setRecolhidos] = useState<Set<string>>(() => new Set())
   // destino das linhas novas: `undefined` = o primeiro grupo; '' = sem grupo
   const [destino, setDestino] = useState<string | undefined>(undefined)
@@ -323,6 +355,7 @@ function Editor({
   const maior = custos.reduce((m, v, i) => (v > (custos[m] ?? 0) ? i : m), 0)
   const semPreco = grade.insumos.filter((i) => i.preco === null).length
   const avulsas = grade.insumos.filter((i) => i.recurso_id === null).length
+  const calculadas = grade.insumos.filter((i) => i.regra).length
 
   // só muda quando os grupos (ou a numeração deles) mudam: as linhas da grade não redesenham a cada célula
   const chaveGrupos = estrutura
@@ -424,11 +457,51 @@ function Editor({
   }
 
   const gruposSugeridos = (): void => {
-    for (const nome of GRUPOS_SUGERIDOS) ed.criarGrupo({ nome })
+    let alimentacao = ''
+    for (const nome of GRUPOS_SUGERIDOS) {
+      const id = ed.criarGrupo({ nome })
+      if (nome === 'Alimentação') alimentacao = id
+    }
+    // o grupo Alimentação já vem com café, almoço e jantar pelo efetivo (preço em branco)
+    if (alimentacao)
+      for (const r of REFEICOES_SUGERIDAS)
+        ed.adicionar({
+          recurso_id: null,
+          codigo: null,
+          nome: r.descricao,
+          grupo: null,
+          unidade: r.unidade,
+          preco: null,
+          grupo_id: alimentacao,
+          regra: r.regra,
+          regra_param: r.regra_param,
+          qtd: quantidadesDaRegra(r.regra, r.regra_param, efetivoBase, meses)
+        })
     setDestino(undefined)
     toast.success(
-      `${contar(GRUPOS_SUGERIDOS.length, 'grupo criado', 'grupos criados')}. Renomeie, exclua ou acrescente o que precisar.`
+      `${contar(GRUPOS_SUGERIDOS.length, 'grupo criado', 'grupos criados')}, com café, almoço e jantar pelo efetivo em Alimentação (falta o preço). Renomeie, exclua ou acrescente o que precisar.`
     )
+  }
+
+  const atualizarEfetivo = async (): Promise<void> => {
+    try {
+      const rev = await ed.gravarAgora()
+      const r = await aplicarEfetivo.mutateAsync({ id: item.id, rev })
+      if (!r.ok) {
+        toast.error(
+          'A grade foi alterada em outra tela ou por outra pessoa e foi recarregada. Confira e use Atualizar de novo.'
+        )
+      } else {
+        toast.success(
+          `Linhas calculadas refeitas com o efetivo de agora. Total do item: ${fmtBRL(r.valor_total)}.`
+        )
+      }
+      await ed.recarregar()
+    } catch (e) {
+      toast.error(
+        `Não foi possível atualizar as linhas calculadas. ${detalheDoErro(e) ?? 'Tente de novo.'}`
+      )
+    }
   }
 
   const raizes = opcoesGrupo.filter((o) => o.nivel === 0).map((o) => o.id)
@@ -582,6 +655,7 @@ function Editor({
     },
     ordemLinha,
     repartir: setRepartirLinha,
+    regra: setRegraLinha,
     removerLinha: (i) => void removerLinha(i),
     alternar: (id) =>
       setRecolhidos((s) => {
@@ -637,6 +711,7 @@ function Editor({
                   ? `em ${contar(grupos.filter((g) => !g.parent_id).length, 'grupo', 'grupos')}`
                   : 'sem grupos'}
                 {avulsas ? ` · ${contar(avulsas, 'avulsa', 'avulsas')}` : ''}
+                {calculadas ? ` · ${calculadas} pelo efetivo` : ''}
               </span>
             )}
           </Indicador>
@@ -775,6 +850,14 @@ function Editor({
             >
               <CalendarRange size={12} aria-hidden /> Ajustar ao plano
             </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setVerEfetivo(true)}
+              title="Pessoas de cada mês (diretos do plano e linhas de pessoas) e quem come na obra"
+            >
+              <Users size={12} aria-hidden /> Efetivo…
+            </Button>
           </div>
           <span className="h-5 w-px bg-border" aria-hidden />
           <div className="flex flex-wrap items-center gap-2">
@@ -820,6 +903,37 @@ function Editor({
           </p>
         ) : null}
 
+        {efetivo?.mudou && calculadas > 0 ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text"
+          >
+            <span>
+              <Badge variant="warn" className="mr-2">
+                Efetivo
+              </Badge>
+              O efetivo mudou desde a última conta das linhas calculadas
+              {efetivo.plano?.calculado_em
+                ? ` (plano recalculado em ${formatDateTimeShort(efetivo.plano.calculado_em)})`
+                : ''}
+              .
+            </span>
+            {podeEditar ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void atualizarEfetivo()}
+                disabled={aplicarEfetivo.isPending}
+              >
+                <RefreshCw size={12} aria-hidden />{' '}
+                {aplicarEfetivo.isPending ? 'Atualizando…' : 'Atualizar'}
+              </Button>
+            ) : (
+              <span className="text-text-muted">{motivo}</span>
+            )}
+          </div>
+        ) : null}
+
         <div className="min-h-0 flex-1 overflow-hidden rounded border border-border bg-bg-panel">
           <TabelaGrade
             grade={grade}
@@ -834,6 +948,8 @@ function Editor({
             opcoesGrupo={opcoesGrupo}
             externas={externas}
             aoGruposSugeridos={gruposSugeridos}
+            efetivo={efetivo?.meses ?? null}
+            efetivoUsado={efetivo?.usado?.meses ?? null}
           />
         </div>
       </div>
@@ -863,6 +979,27 @@ function Editor({
           if (!o) setRepartirLinha(null)
         }}
         aoAplicar={ed.setCelulas}
+      />
+      <RegraLinhaDialog
+        insumo={regraLinha}
+        meses={meses}
+        ancora={ancora}
+        efetivo={efetivoBase}
+        efetivoUsado={!!efetivo?.usado}
+        onOpenChange={(o) => {
+          if (!o) setRegraLinha(null)
+        }}
+        aoAplicar={(a) => ed.definirRegra(a.insumoId, a.regra, a.param, a.qtd)}
+      />
+      <EfetivoDialog
+        open={verEfetivo}
+        onOpenChange={setVerEfetivo}
+        indiretoId={item.id}
+        obraId={obraId}
+        meses={meses}
+        ancora={ancora}
+        podeEditar={podeEditar}
+        motivo={motivo}
       />
     </div>
   )
@@ -894,6 +1031,8 @@ interface AcoesExternas {
   mover: (insumoId: string, grupoId: string | null) => void
   ordemLinha: (insumo: InsumoIndireto, dir: -1 | 1) => void
   repartir: (insumo: InsumoIndireto) => void
+  /** abre "Calcular pelo efetivo" */
+  regra: (insumo: InsumoIndireto) => void
   removerLinha: (insumo: InsumoIndireto) => void
   alternar: (grupoId: string) => void
   renomear: (grupoId: string, nome: string) => void
@@ -906,7 +1045,8 @@ interface AcoesExternas {
 
 /** As mesmas ações, estáveis (as linhas são memorizadas), mais a navegação entre células. */
 interface Acoes extends AcoesExternas {
-  focar: (r: number, c: number) => void
+  /** `dr` = direção do movimento: a linha calculada (só leitura) é pulada */
+  focar: (r: number, c: number, dr?: number) => void
   setCelula: (insumoId: string, mes: number, v: number | null) => void
   preencherDireita: (insumoId: string, mes: number, v: number | null) => void
   colar: (r: number, c: number, e: ClipboardEvent<HTMLInputElement>) => void
@@ -925,6 +1065,10 @@ interface PropsTabela {
   opcoesGrupo: OpcaoGrupo[]
   externas: AcoesExternas
   aoGruposSugeridos: () => void
+  /** efetivo de agora por mês ("k"); `null` antes de ler */
+  efetivo: Record<string, EfetivoMesDetalhe> | null
+  /** o efetivo que as linhas calculadas usam; `null` antes da primeira */
+  efetivoUsado: Record<string, EfetivoDoMes> | null
 }
 
 function TabelaGrade({
@@ -939,7 +1083,9 @@ function TabelaGrade({
   foco,
   opcoesGrupo,
   externas,
-  aoGruposSugeridos
+  aoGruposSugeridos,
+  efetivo,
+  efetivoUsado
 }: PropsTabela): ReactNode {
   const raiz = useRef<HTMLDivElement>(null)
   const meses = grade.meses
@@ -1013,9 +1159,12 @@ function TabelaGrade({
   const acoes = useMemo<Acoes>(() => {
     const ext = (): AcoesExternas => atual.current.externas
     return {
-      focar(r, c) {
+      focar(r, c, dr = 0) {
         const { insumosNaTela: ls, meses: n, indiceDoR: idx, virt: v } = atual.current
+        // a célula do mês da linha calculada não é digitada: segue na mesma direção
+        while (dr !== 0 && c >= 0 && r >= 0 && r < ls.length && ls[r]!.regra) r += dr
         if (r < 0 || r >= ls.length || c < -1 || c >= n) return
+        if (c >= 0 && ls[r]!.regra) return
         if (c === -1 && ls[r]!.recurso_id !== null) return
         focarCelula(raiz, r, c, (rr) => v.scrollToIndex(idx[rr] ?? 0, { align: 'auto' }))
       },
@@ -1058,6 +1207,7 @@ function TabelaGrade({
       mover: (id, g) => ext().mover(id, g),
       ordemLinha: (i, d) => ext().ordemLinha(i, d),
       repartir: (i) => ext().repartir(i),
+      regra: (i) => ext().regra(i),
       removerLinha: (i) => ext().removerLinha(i),
       alternar: (id) => ext().alternar(id),
       renomear: (id, nome) => ext().renomear(id, nome),
@@ -1099,6 +1249,9 @@ function TabelaGrade({
   }, [foco])
 
   const colunasMes = useMemo(() => Array.from({ length: meses }, (_, i) => i + 1), [meses])
+  const temEfetivo =
+    !!efetivo && (Object.keys(efetivo).length > 0 || grade.insumos.some((i) => i.regra))
+  const efetivoTotal = colunasMes.reduce((s, k) => s + (efetivo?.[String(k)]?.todos ?? 0), 0)
   const totalColunas = COLUNAS_FIXAS + meses + COLUNAS_FIM
   const largura = L_ITEM + L_DESC + L_UNIDADE + L_CUSTO + meses * L_MES + L_TOTAL_QTD + L_TOTAL_RS
   const th = 'sticky z-20 border-b border-border bg-bg-elevated px-2 py-1.5 align-bottom'
@@ -1178,6 +1331,53 @@ function TabelaGrade({
               Total (R$)
             </th>
           </tr>
+          {temEfetivo ? (
+            <tr className="text-text">
+              <th
+                scope="row"
+                colSpan={COLUNAS_FIXAS}
+                className="sticky left-0 z-20 border-b border-r border-border bg-bg-elevated px-2 py-1 text-left font-normal"
+                title="Média de pessoas do mês: mão de obra das equipes no plano mais as linhas de pessoas do indireto. É a base das linhas calculadas pelo efetivo."
+              >
+                <span className="flex items-center gap-1.5">
+                  <Users size={12} aria-hidden className="text-text-muted" />
+                  <span className={ROTULO}>Efetivo do mês (pessoas)</span>
+                </span>
+              </th>
+              {colunasMes.map((k) => {
+                const m = efetivo?.[String(k)]
+                const u = efetivoUsado?.[String(k)]
+                const difere =
+                  efetivoUsado != null && Math.abs((u?.todos ?? 0) - (m?.todos ?? 0)) > 5e-7
+                const dica = m
+                  ? `${rotuloMes(k, ancora)}: ${formatNumber(m.diretos, 2)} diretos + ${formatNumber(m.indiretos, 2)} indiretos = ${formatNumber(m.todos, 2)} pessoas; ${formatNumber(m.comem, 2)} comem na obra`
+                  : `${rotuloMes(k, ancora)}: sem efetivo`
+                return (
+                  <td
+                    key={k}
+                    className={cn(
+                      'border-b border-border px-2 py-1 text-right tabular',
+                      difere ? 'text-warn' : 'text-text'
+                    )}
+                    title={
+                      difere
+                        ? `${dica}. As linhas calculadas usam ${formatNumber(u?.todos ?? 0, 2)}: use Atualizar.`
+                        : dica
+                    }
+                  >
+                    {m?.todos ? formatNumber(m.todos, 2) : '—'}
+                  </td>
+                )
+              })}
+              <td
+                className="border-b border-l border-border px-2 py-1 text-right tabular text-text-muted"
+                title="Pessoas × mês: soma das médias dos meses da grade"
+              >
+                {formatNumber(efetivoTotal, 2)}
+              </td>
+              <td className="border-b border-border" />
+            </tr>
+          ) : null}
         </thead>
         <tbody>
           {antes > 0 ? <LinhaEspaco altura={antes} colunas={totalColunas} /> : null}
@@ -1464,6 +1664,7 @@ const LinhaInsumo = memo(function LinhaInsumo({
 }): ReactNode {
   const avulsa = ins.recurso_id === null
   const nome = ins.codigo ? `${ins.codigo} ${ins.nome}` : ins.nome
+  const conta = ins.regra ? descreverRegra(ins.regra, ins.regra_param) : null
   const totalQtd = qtdDoInsumo(ins, meses)
   const totalRs = custoDoInsumo(ins, meses)
   const commit = useCallback(
@@ -1471,7 +1672,15 @@ const LinhaInsumo = memo(function LinhaInsumo({
     [acoes, ins.insumo_id]
   )
   const fixa = 'sticky z-[5] bg-bg-panel group-hover:bg-bg-elevated border-b border-border py-0'
-  const texto = (campo: 'nome' | 'unidade', valor: string) => ({
+  const texto = (
+    campo: 'nome' | 'unidade',
+    valor: string
+  ): {
+    defaultValue: string
+    autoComplete: string
+    onBlur: (e: { currentTarget: HTMLInputElement }) => void
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void
+  } => ({
     defaultValue: valor,
     autoComplete: 'off',
     onBlur: (e: { currentTarget: HTMLInputElement }) => {
@@ -1522,6 +1731,16 @@ const LinhaInsumo = memo(function LinhaInsumo({
               {ins.nome}
             </span>
           )}
+          {conta ? (
+            <span
+              role="img"
+              aria-label={`Calculada pelo efetivo: ${conta}`}
+              title={`Calculada pelo efetivo: ${conta}`}
+              className="shrink-0 text-accent"
+            >
+              <Calculator size={12} aria-hidden />
+            </span>
+          ) : null}
           {editavel ? (
             <Dropdown
               align="end"
@@ -1536,7 +1755,19 @@ const LinhaInsumo = memo(function LinhaInsumo({
                 </IconButton>
               }
             >
-              <DropdownItem onClick={() => acoes.repartir(ins)}>
+              <DropdownItem onClick={() => acoes.regra(ins)}>
+                <Calculator size={12} aria-hidden />{' '}
+                {ins.regra ? 'Mudar a conta pelo efetivo…' : 'Calcular pelo efetivo…'}
+              </DropdownItem>
+              <DropdownItem
+                onClick={() => acoes.repartir(ins)}
+                disabled={!!ins.regra}
+                title={
+                  ins.regra
+                    ? 'A linha é calculada pelo efetivo. Para digitar, use "Mudar a conta pelo efetivo…" e "Voltar a digitar".'
+                    : undefined
+                }
+              >
                 <Split size={12} aria-hidden /> Repartir a quantidade…
               </DropdownItem>
               <DropdownItem
@@ -1633,24 +1864,34 @@ const LinhaInsumo = memo(function LinhaInsumo({
           </span>
         )}
       </td>
-      {colunasMes.map((k) => (
-        <td key={k} className="border-b border-border px-1 py-0 text-right">
-          <CelulaNumerica
-            r={r}
-            c={k - 1}
-            rotulo={`Quantidade de ${nome}, em ${ins.unidade}, ${rotuloMes(k, ancora)}`}
-            valor={ins.qtd[String(k)] ?? 0}
-            editavel={editavel}
-            casas={6}
-            onCommit={commit(k)}
-            onNav={(dr, dc) => acoes.focar(r + dr, k - 1 + dc)}
-            onPaste={(e) => acoes.colar(r, k - 1, e)}
-            setasLaterais
-            aoPreencherDireita={(v) => acoes.preencherDireita(ins.insumo_id, k, v)}
-            title={motivo}
-          />
-        </td>
-      ))}
+      {colunasMes.map((k) =>
+        conta ? (
+          <td
+            key={k}
+            className="border-b border-border bg-accent-glow px-2 py-0 text-right tabular text-text"
+            title={`${rotuloMes(k, ancora)}: ${conta}`}
+          >
+            {ins.qtd[String(k)] ? formatNumber(ins.qtd[String(k)]!, 2) : ''}
+          </td>
+        ) : (
+          <td key={k} className="border-b border-border px-1 py-0 text-right">
+            <CelulaNumerica
+              r={r}
+              c={k - 1}
+              rotulo={`Quantidade de ${nome}, em ${ins.unidade}, ${rotuloMes(k, ancora)}`}
+              valor={ins.qtd[String(k)] ?? 0}
+              editavel={editavel}
+              casas={6}
+              onCommit={commit(k)}
+              onNav={(dr, dc) => acoes.focar(r + dr, k - 1 + dc, dr)}
+              onPaste={(e) => acoes.colar(r, k - 1, e)}
+              setasLaterais
+              aoPreencherDireita={(v) => acoes.preencherDireita(ins.insumo_id, k, v)}
+              title={motivo}
+            />
+          </td>
+        )
+      )}
       <td className="border-b border-l border-border px-2 py-0 text-right tabular text-text-muted">
         {totalQtd ? formatNumber(totalQtd, 4) : '—'}
       </td>

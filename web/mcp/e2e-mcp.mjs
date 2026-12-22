@@ -1029,6 +1029,132 @@ try {
     await chamar('indiretos', { acao: 'excluir', id: indG.id, confirmar: true })
   }
 
+  // ── 3c3. Linhas calculadas pelo efetivo do mês (0131) ──────────────────────────────────────────
+  {
+    const { randomUUID } = await import('node:crypto')
+    const seis = (v) => Math.round(v * 1e6) / 1e6
+    const indE = await chamar('indiretos', {
+      acao: 'salvar',
+      obra_id: O,
+      codigo: 'IE-01',
+      descricao: 'Administração local pelo efetivo',
+      tipo: 'admin_local',
+      modo: 'analitico',
+      meses: 3
+    })
+    const ge0 = await chamar('indiretos', { acao: 'grade', id: indE.id })
+    const idVigia = randomUUID()
+    const idAloj = randomUUID()
+    const idJantar = randomUUID()
+    const gsE = await chamar('indiretos', {
+      acao: 'grade_salvar',
+      id: indE.id,
+      rev: ge0.rev,
+      insumos: [
+        {
+          insumo_id: idVigia,
+          descricao: 'Vigia',
+          unidade: 'mês',
+          preco: 3000,
+          grupo: 'Mão de obra indireta',
+          conta_efetivo: true,
+          qtd: { 1: 10, 2: 20, 3: 47 }
+        },
+        {
+          insumo_id: idAloj,
+          descricao: 'Alojamento',
+          unidade: 'mês',
+          preco: 1000,
+          grupo: 'Aluguéis',
+          regra: 'por_unidade',
+          regra_param: { pessoas_por_unidade: 10, minimo: 1 }
+        },
+        {
+          insumo_id: idJantar,
+          descricao: 'Jantar',
+          unidade: 'refeição',
+          preco: 20,
+          grupo: 'Alimentação',
+          regra: 'refeicao',
+          regra_param: { dias_mes: 26, percentual: 80 }
+        }
+      ]
+    })
+    const ef1 = await chamar('indiretos', { acao: 'efetivo', id: indE.id })
+    const ge1 = await chamar('indiretos', { acao: 'grade', id: indE.id })
+    const linha = (g, id) => g.insumos.find((i) => i.insumo_id === id)
+    const confere = (g, ef) =>
+      [1, 2, 3].every((k) => {
+        const m = ef.usado?.meses?.[k] ?? ef.meses[k] ?? { todos: 0, comem: 0 }
+        const aloj = m.todos > 0 ? Math.max(Math.ceil(seis(m.todos / 10)), 1) : 0
+        const jantar = seis(m.comem * 26 * 0.8)
+        return (
+          Math.abs((linha(g, idAloj).qtd[k] ?? 0) - aloj) < 1e-6 &&
+          Math.abs((linha(g, idJantar).qtd[k] ?? 0) - jantar) < 1e-5
+        )
+      })
+    check(
+      'linha pelo efetivo: alojamento 1 a cada 10 (para cima, mínimo 1) e jantar 80% × 26 dias com o efetivo do mês',
+      gsE.ok === true &&
+        ef1.tem_regras === true &&
+        ef1.mudou === false &&
+        Number(ef1.meses['3']?.indiretos) >= 47 &&
+        linha(ge1, idAloj).regra === 'por_unidade' &&
+        typeof linha(ge1, idJantar).conta === 'string' &&
+        confere(ge1, ef1),
+      JSON.stringify({ gsE, meses: ef1.meses, aloj: linha(ge1, idAloj)?.qtd }).slice(0, 400)
+    )
+
+    // o vigia não come na obra: o efetivo muda, as linhas calculadas só mudam ao atualizar
+    const mk = await chamar('indiretos', {
+      acao: 'efetivo_marcar',
+      obra_id: O,
+      linhas: [{ insumo_id: idVigia, come_na_obra: false }]
+    })
+    const ef2 = await chamar('indiretos', { acao: 'efetivo', id: indE.id })
+    const ge2 = await chamar('indiretos', { acao: 'grade', id: indE.id })
+    const semConfirmar = await chamar('indiretos', { acao: 'efetivo_atualizar', id: indE.id })
+    const at = await chamar('indiretos', {
+      acao: 'efetivo_atualizar',
+      id: indE.id,
+      rev: ge2.rev,
+      confirmar: true
+    })
+    const ef3 = await chamar('indiretos', { acao: 'efetivo', id: indE.id })
+    const ge3 = await chamar('indiretos', { acao: 'grade', id: indE.id })
+    check(
+      'efetivo_marcar muda o efetivo e avisa; efetivo_atualizar pede confirmar e refaz as linhas calculadas',
+      mk.ok === true &&
+        ef2.mudou === true &&
+        typeof ef2.aviso === 'string' &&
+        Math.abs(ef2.meses['3'].comem - (ef1.meses['3'].comem - 47)) < 1e-6 &&
+        JSON.stringify(linha(ge2, idJantar).qtd) === JSON.stringify(linha(ge1, idJantar).qtd) &&
+        semConfirmar.precisa_confirmar === true &&
+        at.ok === true &&
+        ef3.mudou === false &&
+        confere(ge3, ef3) &&
+        ge3.total < ge1.total,
+      JSON.stringify({ mk, ef2: ef2.meses, at, total: [ge1.total, ge3.total] }).slice(0, 400)
+    )
+
+    // voltar a digitar: regra null, as quantidades ficam
+    const gv = await chamar('indiretos', {
+      acao: 'grade_salvar',
+      id: indE.id,
+      rev: ge3.rev,
+      insumos: [{ insumo_id: idJantar, regra: null }]
+    })
+    const ge4 = await chamar('indiretos', { acao: 'grade', id: indE.id })
+    check(
+      'regra null volta a digitar e mantém as quantidades',
+      gv.ok === true &&
+        linha(ge4, idJantar).regra === null &&
+        JSON.stringify(linha(ge4, idJantar).qtd) === JSON.stringify(linha(ge3, idJantar).qtd),
+      JSON.stringify(linha(ge4, idJantar)).slice(0, 300)
+    )
+    await chamar('indiretos', { acao: 'excluir', id: indE.id, confirmar: true })
+  }
+
   // ── 3d. Taxas com componentes sobre a venda ou sobre o custo (0119) ────────────────────────────
   {
     const hoje = new Date().toISOString().slice(0, 10)

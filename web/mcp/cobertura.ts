@@ -73,6 +73,7 @@ export const LEGIVEIS: string[] = [
   'orcamento_reajuste_item',
   'planejamento',
   'planejamento_dependencia',
+  'planejamento_efetivo_mes',
   'planejamento_lb_premissa',
   'planejamento_marco',
   'planejamento_recurso_limite',
@@ -262,6 +263,16 @@ export const RPCS_IGNORADAS: Record<string, string> = {
     'interna: meses do plano, usados quando o indireto vira composição mês a mês sem o número de meses',
   fn_indireto_grade_assinatura:
     'interna: o que da composição mês a mês conta para a linha de base (lb_premissas_diff compara)',
+  fn_indireto_efetivo:
+    'interna: o efetivo do mês da obra (diretos do plano + linhas de pessoas); a IA lê por indiretos.efetivo',
+  fn_indireto_efetivo_retrato:
+    'interna: o efetivo guardado no item pelas linhas calculadas (indiretos.efetivo devolve "usado")',
+  fn_indireto_regra_param:
+    'interna: confere os parâmetros da regra da linha e completa os padrões (indireto_grade_salvar)',
+  fn_indireto_regra_qtd:
+    'interna: quantidade do mês da linha calculada pelo efetivo (refeição e por unidade)',
+  fn_indireto_aplicar_regras:
+    'interna: grava as quantidades das linhas calculadas (indireto_grade_salvar e indireto_efetivo_aplicar)',
   calendario_fingerprint: INTERNA,
   lb_capturar_premissas: 'chamada por planejamento_promover',
   obra_tem_aditivo: INTERNA,

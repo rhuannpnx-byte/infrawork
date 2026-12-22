@@ -131,8 +131,15 @@ Arquivo **modelo-indireto-mes-a-mes.xlsx**, aba **Indireto**, com os grupos e as
 | Grupo do recurso | Administrativo, Mão de obra, Equipamento, Combustível ou Material, para achar o recurso pelo nome ou criá-lo. |
 | Und * | Unidade da linha: mês, h, L, un, refeição… As quantidades estão nesta unidade. Linha de título fica sem unidade. |
 | Preço unitário (R$) | Na linha avulsa, o preço da linha. Na linha do cadastro, só vale para o recurso criado pela importação: o recurso que já existe usa o preço vigente do cadastro, e a prévia avisa se o valor da planilha for outro. |
-| Mês 1, Mês 2… | A quantidade em cada mês da obra. O mês do calendário vem entre parênteses, como Mês 1 (nov/26), só para leitura. Em branco ou zero, o mês fica sem quantidade. |
+| Mês 1, Mês 2… | A quantidade em cada mês da obra. O mês do calendário vem entre parênteses, como Mês 1 (nov/26), só para leitura. Em branco ou zero, o mês fica sem quantidade. Na linha calculada pelo efetivo, os meses são só conferência e não são importados. |
 | Quant. e Total (R$) | Fórmulas de conferência. Não são importadas; o total do item é calculado pelo sistema, mês a mês. |
+| Conta pelo efetivo | **Refeição** ou **Por unidade** para a linha calculada pelo efetivo do mês (seção 7.8). Em branco, a quantidade dos meses é digitada. |
+| Dias por mês | Refeição: dias de refeição no mês (em branco, 26). |
+| % do efetivo | Percentual do efetivo que entra na conta (em branco, 100). Exemplo: jantar 80. |
+| Pessoas por unidade | Por unidade: quantas pessoas cabem em uma unidade (em branco, 10). |
+| Mínimo | Por unidade: mínimo de unidades nos meses com gente (em branco, 0). |
+| Conta no efetivo | **Sim** soma a linha no efetivo do mês (pessoas em mês ou un; em horas, ÷ 220); **Não** tira. Em branco, automático: soma a linha do cadastro de mão de obra. |
+| Come na obra | **Não** tira as pessoas da linha da conta da refeição. Em branco, Sim. |
 
 Regras do arquivo:
 
@@ -141,6 +148,7 @@ Regras do arquivo:
 - **Mês além da grade é erro:** uma quantidade num mês depois do último mês da grade é recusada. Para mais meses, aumente a grade com [[+ Mês]] antes de importar.
 - Unidade ou preço diferentes do cadastro geram aviso, e vale o cadastro.
 - O arquivo do modelo anterior, sem grupos (colunas Grupo, Código, Insumo, Unidade e Custo unitário), continua sendo aceito: cada linha entra como linha do cadastro.
+- Um arquivo sem as colunas da conta pelo efetivo não muda a conta nem as marcas das linhas que já estão na grade.
 
 ### Planilha de planejamento
 
@@ -149,7 +157,7 @@ A mesma janela lê a aba de indireto de uma planilha de planejamento de obra, co
 - **Grupos:** a linha de título com total vira grupo; a linha de título sem total, logo abaixo, vira subgrupo.
 - **Meses:** os meses saem das datas do cabeçalho, e o primeiro mês com valor vira o Mês 1. Se a planilha tem mais meses do que a grade, a grade aumenta, e a prévia avisa.
 - **Distribuição:** cada mês recebe a sua fração da quantidade total; o último mês fica com o resto da divisão, para o total da linha bater com a planilha.
-- **Preço:** com valor unitário, a linha entra com esse preço e a quantidade total vem do total ÷ unitário. Sem valor unitário (a linha de mão de obra que traz só o total), a linha entra com a unidade **mês**, a quantidade é o número de pessoas em cada mês e o preço é o valor de uma pessoa por mês.
+- **Preço:** com valor unitário, a linha entra com esse preço e a quantidade total vem do total ÷ unitário. Sem valor unitário (a linha de mão de obra que traz só o total), a linha entra com a unidade **mês**, a quantidade é o número de pessoas em cada mês e o preço é o valor de uma pessoa por mês. Essas linhas de pessoas do grupo de mão de obra já entram contando no efetivo do mês.
 - **Fica de fora:** taxa de administração, impostos, fundo de reserva e BDI (estão em Orçamento › Taxas, e a prévia avisa uma vez), as linhas SUB-TOTAL e TOTAL e as linhas zeradas.
 - Todas as linhas entram como avulsas. Quando uma linha tem o mesmo nome de um recurso de mão de obra ou equipamento do cadastro, aparece a opção **Ligar mão de obra e equipamento ao cadastro**: com ela, essas linhas entram como linhas do cadastro, ao preço vigente do recurso.
 
@@ -365,6 +373,7 @@ Logo depois da importação, use **Desfazer importação** na página Produção
 | Dependência | Ligação entre tarefas que define a ordem de execução. |
 | Diário de obra | O relatório de cada dia da obra: clima, expediente, efetivo, equipamentos, atividades, demandas atendidas, ocorrências e fotos. Montado a partir dos lançamentos e aprovado. |
 | DMT | Distância média de transporte entre a origem e o destino de uma viagem, em km. |
+| Efetivo do mês | Média de pessoas trabalhando no mês: a mão de obra das equipes no plano mais as linhas de pessoas das composições mês a mês do indireto. É a base das linhas calculadas pelo efetivo (refeição, alojamento). |
 | Eixo | Local linear da obra, com estaqueamento. |
 | Encarregado | Responsável por uma ou mais equipes e pelos lançamentos delas. |
 | Equipamento de carga | A máquina que carrega o caminhão numa viagem, como uma escavadeira ou uma carregadeira. |

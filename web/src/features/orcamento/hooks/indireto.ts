@@ -2,6 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { invalidarCadeia } from '@/lib/query/cadeia'
 import { supabase } from '@/lib/supabase/client'
 import type { GradeIndireto } from '@/lib/indireto/grade'
+import type {
+  EfetivoDoMes,
+  EfetivoMesDetalhe,
+  ParamRegra,
+  RegraIndireto
+} from '@/lib/indireto/efetivo'
 import {
   ancoraDoPlano,
   mesesEntre,
@@ -240,6 +246,10 @@ export function normalizarGrade(g: GradeIndireto | null, meses: number): GradeIn
       grupo: i.grupo ?? null,
       preco: i.preco === null || i.preco === undefined ? null : Number(i.preco),
       ordem: Number(i.ordem ?? 0),
+      regra: i.regra ?? null,
+      regra_param: i.regra ? (i.regra_param ?? {}) : null,
+      conta_efetivo: i.conta_efetivo ?? null,
+      come_na_obra: i.come_na_obra ?? true,
       qtd: Object.fromEntries(Object.entries(i.qtd ?? {}).map(([k, v]) => [k, Number(v)]))
     }))
   }
@@ -280,8 +290,16 @@ export interface InsumoGradeEnvio {
   subgrupo?: string | null
   ordem?: number
   observacao?: string | null
-  /** quantidade por mês; `null` ou 0 apaga a célula */
+  /** quantidade por mês; `null` ou 0 apaga a célula (a linha com regra não recebe: é calculada) */
   qtd?: Record<string, number | null>
+  /** linha calculada pelo efetivo do mês; `null` tira a regra (as quantidades ficam para digitar) */
+  regra?: RegraIndireto | null
+  /** parâmetros da regra (o que faltar fica com o padrão) */
+  regra_param?: ParamRegra | null
+  /** a linha é de pessoas e entra no efetivo; `null` = automático (linha do cadastro de mão de obra) */
+  conta_efetivo?: boolean | null
+  /** falso = as pessoas da linha não comem na obra */
+  come_na_obra?: boolean
   remover?: boolean
 }
 
@@ -318,6 +336,8 @@ export function useSalvarGradeIndireto(): ReturnType<
       if (!r.ok) return
       // o total do item mudou: lista, serviço ligado, lucratividade e plano
       invalidarCadeia(qc)
+      // linha de pessoas muda o efetivo; a primeira linha com regra guarda o efetivo usado
+      void qc.invalidateQueries({ queryKey: ['indireto-efetivo'] })
       if (r.recursos_criados > 0)
         void qc.invalidateQueries({ queryKey: ['orcamento', 'recursos', vars.obra_id] })
     }
@@ -374,6 +394,151 @@ export function usePlanoDosMeses(
         ancora: ancoraDoPlano(p),
         meses: mesesEntre(p.data_referencia_inicio, fim)
       }
+    }
+  })
+}
+
+// ─── Efetivo do mês (linhas calculadas pelo efetivo) ──────────────────────
+
+/** Função de mão de obra das equipes do plano (efetivo direto). */
+export interface FuncaoEfetivo {
+  recurso_id: string
+  codigo: string | null
+  nome: string
+  come_na_obra: boolean
+  /** soma das médias mensais: pessoas × meses */
+  pessoas_mes: number
+}
+
+/** Linha sem regra de uma composição mês a mês da obra, para marcar se é de pessoas e se come na obra. */
+export interface LinhaEfetivo {
+  insumo_id: string
+  indireto_id: string
+  item: string
+  item_descricao: string
+  grupo: string | null
+  nome: string
+  codigo: string | null
+  unidade: string
+  recurso_grupo: string | null
+  /** a marca da linha; `null` = automático */
+  conta_efetivo: boolean | null
+  /** sem marca, a linha conta (cadastro de mão de obra) */
+  automatico: boolean
+  /** entra no efetivo (a marca ou o automático) */
+  no_efetivo: boolean
+  come_na_obra: boolean
+  pessoas_mes: number
+}
+
+export interface EfetivoIndireto {
+  /** o plano que dá o Mês 1 e o efetivo direto; `null` sem plano */
+  plano: {
+    id: string
+    nome: string
+    calculado_em: string | null
+    linha_de_base: boolean
+    ancora: string
+  } | null
+  /** o efetivo de agora por mês da obra ("k" → diretos, indiretos, todos, comem); só os meses com gente */
+  meses: Record<string, EfetivoMesDetalhe>
+  /** o efetivo que as linhas com regra usam; `null` antes da primeira */
+  usado: {
+    plano_id: string | null
+    calculado_em: string | null
+    meses: Record<string, EfetivoDoMes>
+  } | null
+  usado_em: string | null
+  tem_regras: boolean
+  /** as linhas com regra usam um efetivo diferente do de agora */
+  mudou: boolean
+  funcoes: FuncaoEfetivo[]
+  linhas: LinhaEfetivo[]
+}
+
+/** O JSON do banco pode trazer número como texto: cada campo de cada mês vira número. */
+function numeros<T extends object>(m: Record<string, T> | null | undefined): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(m ?? {}).map(([k, v]) => [
+      k,
+      Object.fromEntries(Object.entries(v).map(([c, x]) => [c, Number(x) || 0])) as T
+    ])
+  )
+}
+
+/** O efetivo do mês (de agora e o usado pelas linhas com regra), as funções diretas e as linhas de pessoas. */
+export function useEfetivoIndireto(
+  id: string | null | undefined
+): ReturnType<typeof useQuery<EfetivoIndireto>> {
+  return useQuery({
+    queryKey: ['indireto-efetivo', id],
+    enabled: !!id,
+    queryFn: async (): Promise<EfetivoIndireto> => {
+      const { data, error } = await supabase.rpc('indireto_efetivo_json', { _indireto_id: id! })
+      if (error) throw error
+      const d = data as EfetivoIndireto
+      return {
+        ...d,
+        meses: numeros<EfetivoMesDetalhe>(d.meses),
+        usado: d.usado ? { ...d.usado, meses: numeros<EfetivoDoMes>(d.usado.meses) } : null,
+        funcoes: (d.funcoes ?? []).map((f) => ({ ...f, pessoas_mes: Number(f.pessoas_mes) || 0 })),
+        linhas: (d.linhas ?? []).map((l) => ({ ...l, pessoas_mes: Number(l.pessoas_mes) || 0 }))
+      }
+    }
+  })
+}
+
+export type RespostaEfetivoAplicar =
+  | { ok: true; rev: number; valor_total: number; celulas: number }
+  | { ok: false; motivo: 'desatualizado'; rev: number }
+
+/** Refaz as linhas com regra com o efetivo de agora (`indireto_efetivo_aplicar`). */
+export function useAplicarEfetivo(): ReturnType<
+  typeof useMutation<RespostaEfetivoAplicar, Error, { id: string; rev: number }>
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, rev }) => {
+      const { data, error } = await supabase.rpc('indireto_efetivo_aplicar', {
+        _indireto_id: id,
+        _rev: rev
+      })
+      if (error) throw error
+      return data as RespostaEfetivoAplicar
+    },
+    onSuccess: (r) => {
+      if (!r.ok) return
+      invalidarCadeia(qc)
+      void qc.invalidateQueries({ queryKey: ['indireto-efetivo'] })
+    }
+  })
+}
+
+export interface MarcarEfetivoInput {
+  obra_id: string
+  recursos?: { id: string; come_na_obra: boolean }[]
+  linhas?: { insumo_id: string; conta_efetivo?: boolean | null; come_na_obra?: boolean }[]
+}
+
+/** Marca quem entra no efetivo e quem come na obra (`indireto_efetivo_marcar`). */
+export function useMarcarEfetivo(): ReturnType<
+  typeof useMutation<{ ok: true; recursos: number; linhas: number }, Error, MarcarEfetivoInput>
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ obra_id, recursos = [], linhas = [] }) => {
+      const { data, error } = await supabase.rpc('indireto_efetivo_marcar', {
+        _obra_id: obra_id,
+        _dados: { recursos, linhas }
+      })
+      if (error) throw error
+      return data as { ok: true; recursos: number; linhas: number }
+    },
+    onSuccess: (_r, vars) => {
+      void qc.invalidateQueries({ queryKey: ['indireto-efetivo'] })
+      void qc.invalidateQueries({ queryKey: ['indireto-grade'] })
+      if (vars.recursos?.length)
+        void qc.invalidateQueries({ queryKey: ['orcamento', 'recursos', vars.obra_id] })
     }
   })
 }

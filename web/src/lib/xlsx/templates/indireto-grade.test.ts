@@ -142,7 +142,14 @@ function planilha(meses: number, linhas: unknown[][], extras: string[] = []): Ex
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet(ABA_INDIRETO)
   const spec = specGradeIndireto(meses, ancora).sheets[0]!
-  ws.addRow([...spec.columns.filter((c) => !c.calculada).map(headerLabel), ...extras])
+  // as colunas extras (meses além da grade) ficam logo depois dos meses, antes das da regra
+  const cols = spec.columns.filter((c) => !c.calculada)
+  const fimMeses = cols.findIndex((c) => c.key === 'regra')
+  ws.addRow([
+    ...cols.slice(0, fimMeses).map(headerLabel),
+    ...extras,
+    ...cols.slice(fimMeses).map(headerLabel)
+  ])
   for (const l of linhas) ws.addRow(l)
   return wb
 }
@@ -526,5 +533,142 @@ describe('aba do indireto de uma planilha de planejamento', () => {
     const com = gradeIndiretoParaEnvio([eng], 12, undefined, { novoId: idSeq, ligarCadastro: true })
     expect(com.insumos[0]).toMatchObject({ recurso_id: 'r4' })
     expect(com.insumos[0]!.descricao).toBeUndefined()
+  })
+})
+
+describe('planilha do indireto: linhas pelo efetivo', () => {
+  const comRegras: GradeIndireto = {
+    meses: 3,
+    grupos: [{ id: 'ga', parent_id: null, nome: 'Alimentação', ordem: 0 }],
+    insumos: [
+      {
+        insumo_id: 'a1',
+        recurso_id: null,
+        avulsa: true,
+        grupo_id: 'ga',
+        codigo: null,
+        nome: 'Jantar',
+        grupo: null,
+        unidade: 'refeição',
+        preco: 22,
+        ordem: 0,
+        observacao: null,
+        regra: 'refeicao',
+        regra_param: { dias_mes: 26, percentual: 80 },
+        qtd: { '1': 41.6, '2': 62.4 }
+      },
+      {
+        insumo_id: 'a2',
+        recurso_id: null,
+        avulsa: true,
+        grupo_id: 'ga',
+        codigo: null,
+        nome: 'Alojamento',
+        grupo: null,
+        unidade: 'mês',
+        preco: 1200,
+        ordem: 1,
+        observacao: null,
+        regra: 'por_unidade',
+        regra_param: { pessoas_por_unidade: 10, percentual: 100, minimo: 1 },
+        qtd: { '1': 1, '2': 1 }
+      },
+      {
+        insumo_id: 'a3',
+        recurso_id: null,
+        avulsa: true,
+        grupo_id: 'ga',
+        codigo: null,
+        nome: 'Cozinheira',
+        grupo: null,
+        unidade: 'mês',
+        preco: 3000,
+        ordem: 2,
+        observacao: null,
+        conta_efetivo: true,
+        come_na_obra: false,
+        qtd: { '1': 1, '2': 1, '3': 1 }
+      }
+    ]
+  }
+
+  it('exportar e importar mantém a regra, os parâmetros e as marcas; a linha calculada vai sem quantidade', async () => {
+    const wb = await abrir(
+      await exportarGradeIndireto(ctxModelo, comRegras, ancora, {
+        codigo: 'IND.02',
+        descricao: 'Alimentação'
+      })
+    )
+    const r = parseGradeIndireto(wb, { meses: 3, recursos, grade: comRegras })
+    expect(r.rows.flatMap((x) => [...x.erros, ...x.avisos])).toEqual([])
+    const linhas = r.rows.filter((x) => x.data.tipo === 'linha').map((x) => x.data)
+    expect(
+      linhas.map((l) => [l.descricao, l.regra, l.regra_param, l.conta_efetivo, l.come_na_obra])
+    ).toEqual([
+      ['Jantar', 'refeicao', { dias_mes: 26, percentual: 80 }, null, true],
+      [
+        'Alojamento',
+        'por_unidade',
+        { pessoas_por_unidade: 10, percentual: 100, minimo: 1 },
+        null,
+        true
+      ],
+      ['Cozinheira', null, null, true, false]
+    ])
+    const envio = gradeIndiretoParaEnvio(r.rows, 3, comRegras, { novoId: idSeq })
+    expect(envio.insumos.map((i) => [i.insumo_id, i.regra, i.qtd])).toEqual([
+      ['a1', 'refeicao', {}],
+      ['a2', 'por_unidade', {}],
+      ['a3', null, { '1': 1, '2': 1, '3': 1 }]
+    ])
+    expect(envio.insumos[2]).toMatchObject({ conta_efetivo: true, come_na_obra: false })
+  })
+
+  it('parâmetro fora do limite é erro na linha; em branco fica com o padrão', () => {
+    const wb = planilha(2, [
+      ['1', 'Alimentação'],
+      ['1.1', 'Almoço', 'Avulsa', '', '', 'refeição', 22, '', '', 'Refeição', 40],
+      ['1.2', 'Ônibus', 'Avulsa', '', '', 'mês', 9000, '', '', 'Por unidade', '', '', 0],
+      ['1.3', 'Café', 'Avulsa', '', '', 'refeição', 8, '', '', 'Refeição']
+    ])
+    const r = parseGradeIndireto(wb, { meses: 2, recursos })
+    const [, almoco, onibus, cafe] = r.rows
+    expect(almoco!.erros.map((e) => [e.code, e.msg])).toEqual([
+      ['REGRA_INVALIDA', 'Os dias por mês ficam entre 1 e 31.']
+    ])
+    expect(onibus!.erros.map((e) => e.code)).toEqual(['REGRA_INVALIDA'])
+    expect(cafe!.erros).toEqual([])
+    expect(cafe!.data.regra_param).toEqual({ dias_mes: 26, percentual: 100 })
+  })
+
+  it('arquivo sem as colunas da regra não mexe na regra das linhas', () => {
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet(ABA_INDIRETO)
+    ws.addRow([
+      'Item',
+      'Descrição',
+      'Origem',
+      'Código do recurso',
+      'Und',
+      'Preço unitário (R$)',
+      'Mês 1'
+    ])
+    ws.addRow(['1', 'Jantar', 'Avulsa', '', 'refeição', 22, 10])
+    const r = parseGradeIndireto(wb, { meses: 1, recursos })
+    expect(r.rows[0]!.data.regra).toBeUndefined()
+    expect(r.rows[0]!.data.conta_efetivo).toBeUndefined()
+    const envio = gradeIndiretoParaEnvio(r.rows, 1, undefined, { novoId: idSeq })
+    expect(envio.insumos[0]).not.toHaveProperty('regra')
+    expect(envio.insumos[0]!.qtd).toEqual({ '1': 10 })
+  })
+
+  it('planilha de planejamento: a mão de obra lida como pessoas entra no efetivo; o carro não', () => {
+    const r = parseGradeIndireto(planilhaDePlanejamento(), { meses: 12, recursos })
+    const eng = r.rows.find((x) => x.data.descricao === 'Engenheiro Civil - B')!
+    expect(eng.data.conta_efetivo).toBe(true)
+    const carro = r.rows.find((x) => x.data.descricao === 'Carro Encarregado')!
+    expect(carro.data.conta_efetivo).toBeUndefined()
+    const envio = gradeIndiretoParaEnvio([eng], 12, undefined, { novoId: idSeq })
+    expect(envio.insumos[0]).toMatchObject({ conta_efetivo: true })
   })
 })

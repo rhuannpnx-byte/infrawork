@@ -42,6 +42,7 @@ import { calcularIndiretos, projetarIndiretos, type ResultadoIndireto } from './
 import { calcularControle, type ResultadoControle } from './controle'
 import type { PlanoEntrada } from './tipos'
 import { criterioCritico } from './critico'
+import { efetivoPorMes, type EfetivoRecursoMes } from '../visoes/efetivo'
 
 export interface WpResultado extends WpPlano {
   ordem: number
@@ -602,7 +603,20 @@ export function payloadGravacao(e: PlanoEntrada, r: ResultadoCalculo): Record<st
         receita: s.receita
       }))
     ),
+    // média de pessoas de cada função de mão de obra por mês (linhas do indireto calculadas pelo efetivo)
+    efetivo: efetivoDoPlano(e, r),
     aviso: null,
     data_fim_obra: r.fimProjeto !== null ? segParaData(r.fimProjeto) : null
+  }
+}
+
+/** Efetivo direto por mês no calendário padrão do plano; sem calendário, vazio. */
+function efetivoDoPlano(e: PlanoEntrada, r: ResultadoCalculo): EfetivoRecursoMes[] {
+  const spec = r.calendarios[r.calendarioPadraoId]
+  if (!spec) return []
+  try {
+    return efetivoPorMes(e, r, new Calendar(spec))
+  } catch {
+    return []
   }
 }

@@ -171,7 +171,16 @@ o vínculo e os lançamentos de lá).
   mês com valor vira o Mês 1 e cada linha entra avulsa com o valor da planilha (a mão de obra sem preço unitário
   vira preço do mês × pessoas); ligar_cadastro liga ao cadastro a mão de obra e o equipamento de mesmo nome (preço
   do cadastro). O preço da planilha só vale para linha avulsa e recurso novo (criar_recursos): o recurso que já
-  existe usa o preço do cadastro. Custo do mês = soma de quantidade × preço (vigente do recurso ou da linha
+  existe usa o preço do cadastro. **Linha calculada pelo efetivo**: a quantidade de cada mês sai do efetivo do
+  mês (média de pessoas: os diretos, mão de obra das equipes do plano gravada no cálculo do plano, mais os
+  indiretos, as linhas de pessoas das composições mês a mês da obra; em horas, ÷ 220). Regra *refeição*: pessoas
+  que comem na obra × dias por mês × % (26 dias; almoço e café 100%, jantar 80%). Regra *por unidade*: 1 a cada N
+  pessoas × %, sempre para cima, nunca abaixo do mínimo nos meses com gente (alojamento 1 a cada 10: 47 pessoas =
+  5; ônibus, EPI, uniforme, exames). "Não come na obra" vale por função direta (o recurso) ou por linha e tira a
+  pessoa só da refeição. A linha calculada não é digitada; mudou o efetivo (plano recalculado, linha de pessoas
+  alterada), as linhas calculadas ficam como estão até alguém confirmar a atualização (indiretos.efetivo mostra
+  mudou; indiretos.efetivo_atualizar refaz todas e muda o custo). Plano calculado antes desta regra não tem os
+  diretos: calcule o plano de novo. Custo do mês = soma de quantidade × preço (vigente do recurso ou da linha
   avulsa), arredondada em centavos; o total do item é a soma dos meses. O total é
   calculado pelo banco (não se informa nem se edita) e é refeito quando a grade muda ou quando o preço de um
   recurso da composição muda. Recurso sem preço conta zero: cadastre o preço em recursos. O serviço do orçamento

@@ -10,6 +10,9 @@
  * A linha e o grupo são identificados pelo id que a própria tela gera ao criar (o banco grava com esse id): a mesma
  * linha do cadastro pode aparecer em mais de um grupo.
  *
+ * Linha calculada pelo efetivo (regra): as quantidades são do banco, que não aceita "qtd" nela. A tela calcula as
+ * mesmas quantidades (com o efetivo que o item usa) só para mostrar na hora; a célula dela não é digitada.
+ *
  * Fica fora do React para a regra ser testada sozinha; `useEdicaoGradeIndireto` liga a fila à tela.
  */
 import type { GradeIndireto, GrupoIndireto, InsumoIndireto } from '@/lib/indireto/grade'
@@ -31,7 +34,13 @@ export interface MudancaCelula {
 export type LinhaNova = Pick<
   InsumoIndireto,
   'recurso_id' | 'codigo' | 'nome' | 'grupo' | 'unidade' | 'preco'
-> & { grupo_id: string | null; qtd?: Record<string, number> }
+> & {
+  grupo_id: string | null
+  qtd?: Record<string, number>
+  /** linha calculada pelo efetivo: `qtd` traz as quantidades que o banco vai calcular (só para a tela) */
+  regra?: InsumoIndireto['regra']
+  regra_param?: InsumoIndireto['regra_param']
+}
 
 /** O que se edita na linha avulsa (a do cadastro só muda a observação). */
 export interface EdicaoLinha {
@@ -91,6 +100,16 @@ export interface FilaGrade {
   /** cria a linha (no fim do grupo) e devolve o id dela */
   adicionar: (linha: LinhaNova) => string
   editarLinha: (insumoId: string, edicao: EdicaoLinha) => void
+  /**
+   * Põe, muda ou tira (`regra: null`) a regra da linha. `qtd` são as quantidades que o banco vai calcular (com o
+   * efetivo que o item usa), para a tela; ao tirar a regra, as quantidades ficam como estão.
+   */
+  definirRegra: (
+    insumoId: string,
+    regra: InsumoIndireto['regra'],
+    param: InsumoIndireto['regra_param'],
+    qtd?: Record<string, number>
+  ) => void
   /** leva a linha para o fim de outro grupo (`null` = sem grupo) */
   moverLinha: (insumoId: string, grupoId: string | null) => void
   /** nova ordem das linhas de um grupo (os ids na ordem da tela) */
@@ -250,7 +269,7 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
         if (!Number.isInteger(m.mes) || m.mes < 1 || m.mes > g.meses) continue
         const v = m.valor && m.valor > 0 ? seisCasas(m.valor) : null
         const base = novos.get(m.insumoId) ?? g.insumos.find((i) => i.insumo_id === m.insumoId)
-        if (!base) continue
+        if (!base || base.regra) continue
         const chave = String(m.mes)
         if ((base.qtd[chave] ?? 0) === (v ?? 0)) continue
         const ins = novos.has(m.insumoId) ? base : { ...base, qtd: { ...base.qtd } }
@@ -285,15 +304,25 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
             grupo: avulsa ? null : n.grupo,
             ordem,
             observacao: null,
+            regra: n.regra ?? null,
+            regra_param: n.regra ? (n.regra_param ?? {}) : null,
             qtd
           }
         ]
       })
+      const regra = n.regra ? { regra: n.regra, regra_param: n.regra_param ?? {} } : {}
       pend.set(id, {
         campos: avulsa
-          ? { descricao: n.nome, unidade: n.unidade, preco: n.preco, grupo_id: n.grupo_id, ordem }
-          : { recurso_id: n.recurso_id!, grupo_id: n.grupo_id, ordem },
-        qtd
+          ? {
+              descricao: n.nome,
+              unidade: n.unidade,
+              preco: n.preco,
+              grupo_id: n.grupo_id,
+              ordem,
+              ...regra
+            }
+          : { recurso_id: n.recurso_id!, grupo_id: n.grupo_id, ordem, ...regra },
+        qtd: n.regra ? {} : qtd
       })
       novas.add(id)
       agendar()
@@ -331,6 +360,24 @@ export function criarFilaGrade(inicial: DepsFila | null = null, esperaMs = 700):
         pend.delete(insumoId)
         return
       }
+      publicar({ ...g, insumos: g.insumos.map((i) => (i.insumo_id === insumoId ? novo : i)) })
+      agendar()
+    },
+    definirRegra(insumoId, regra, param, qtd) {
+      const g = atual
+      const ins = g?.insumos.find((i) => i.insumo_id === insumoId)
+      if (!g || !ins) return
+      const novo: InsumoIndireto = {
+        ...ins,
+        regra: regra ?? null,
+        regra_param: regra ? (param ?? {}) : null
+      }
+      if (regra && qtd) novo.qtd = { ...qtd }
+      const p = linha(insumoId)
+      p.campos.regra = regra ?? null
+      p.campos.regra_param = regra ? (param ?? {}) : null
+      // o banco não aceita quantidade digitada na linha com regra
+      if (regra) p.qtd = {}
       publicar({ ...g, insumos: g.insumos.map((i) => (i.insumo_id === insumoId ? novo : i)) })
       agendar()
     },

@@ -282,4 +282,79 @@ describe('fila de gravação da grade do indireto', () => {
     fila.receber({ meses: 3, insumos: [] }, 6)
     expect(fila.grade()!.insumos).toHaveLength(0)
   })
+
+  it('linha calculada pelo efetivo: regra vai ao banco sem quantidade, e a célula não é digitada', async () => {
+    const { fila, envios } = montar()
+    fila.definirRegra('i-a', 'por_unidade', { pessoas_por_unidade: 10 }, { 1: 5, 2: 3 })
+    // a tela mostra a prévia
+    expect(fila.grade()!.insumos.find((i) => i.insumo_id === 'i-a')).toMatchObject({
+      regra: 'por_unidade',
+      regra_param: { pessoas_por_unidade: 10 },
+      qtd: { 1: 5, 2: 3 }
+    })
+    // digitar na linha calculada não muda nada
+    fila.setCelulas([{ insumoId: 'i-a', mes: 3, valor: 9 }])
+    expect(fila.grade()!.insumos.find((i) => i.insumo_id === 'i-a')!.qtd).toEqual({ 1: 5, 2: 3 })
+    await fila.gravar()
+    expect(envios).toHaveLength(1)
+    expect(envios[0]!.insumos).toEqual([
+      {
+        insumo_id: 'i-a',
+        regra: 'por_unidade',
+        regra_param: { pessoas_por_unidade: 10 },
+        qtd: {}
+      }
+    ])
+  })
+
+  it('a quantidade digitada antes da regra não vai junto; voltar a digitar mantém as quantidades', async () => {
+    const { fila, envios } = montar()
+    fila.setCelulas([{ insumoId: 'i-a', mes: 2, valor: 7 }])
+    fila.definirRegra('i-a', 'refeicao', { dias_mes: 26, percentual: 80 }, { 1: 41.6 })
+    await fila.gravar()
+    expect(envios[0]!.insumos[0]).toEqual({
+      insumo_id: 'i-a',
+      regra: 'refeicao',
+      regra_param: { dias_mes: 26, percentual: 80 },
+      qtd: {}
+    })
+    fila.definirRegra('i-a', null, null)
+    const linha = fila.grade()!.insumos.find((i) => i.insumo_id === 'i-a')!
+    expect(linha.regra).toBeNull()
+    expect(linha.qtd).toEqual({ 1: 41.6 })
+    await fila.gravar()
+    expect(envios[1]!.insumos[0]).toEqual({
+      insumo_id: 'i-a',
+      regra: null,
+      regra_param: null,
+      qtd: {}
+    })
+  })
+
+  it('linha nova com regra: cria com a regra e sem quantidade no envio', async () => {
+    const { fila, envios } = montar()
+    const id = fila.adicionar({
+      recurso_id: null,
+      codigo: null,
+      nome: 'Almoço',
+      grupo: null,
+      unidade: 'refeição',
+      preco: null,
+      grupo_id: 'g1',
+      regra: 'refeicao',
+      regra_param: { dias_mes: 26, percentual: 100 },
+      qtd: { 1: 78 }
+    })
+    expect(fila.grade()!.insumos.find((i) => i.insumo_id === id)!.qtd).toEqual({ 1: 78 })
+    await fila.gravar()
+    expect(envios[0]!.insumos[0]).toMatchObject({
+      insumo_id: id,
+      descricao: 'Almoço',
+      unidade: 'refeição',
+      grupo_id: 'g1',
+      regra: 'refeicao',
+      regra_param: { dias_mes: 26, percentual: 100 },
+      qtd: {}
+    })
+  })
 })

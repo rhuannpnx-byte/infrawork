@@ -13,6 +13,7 @@ import {
   type GradeIndireto
 } from '@/lib/indireto/grade'
 import { ancoraDoPlano, planoDosMeses, type PlanoDosMeses } from '@/lib/indireto/meses'
+import { descreverRegra } from '@/lib/indireto/efetivo'
 import {
   exportarGradeIndireto,
   gradeIndiretoParaEnvio,
@@ -147,9 +148,24 @@ export const indiretos = ferramenta({
     'confirmar; modo_grade padrão "substituir" (a grade fica igual ao arquivo; recusado se houver linha com erro) ' +
     'ou "mesclar"; criar_recursos cria o recurso que faltar com o grupo, a unidade e o preço da planilha; na ' +
     'planilha de planejamento as linhas entram avulsas com o valor da planilha, e ligar_cadastro liga ao recurso ' +
-    'a mão de obra e o equipamento que têm o mesmo nome no cadastro (preço do cadastro)). Para o indireto entrar ' +
-    'no orçamento, crie um agrupador com indireto_id (o item analítico aceita um só, e o custo dele é o total da ' +
-    'composição).',
+    'a mão de obra e o equipamento que têm o mesmo nome no cadastro (preço do cadastro); a linha do grupo de mão ' +
+    'de obra lida como pessoas entra com conta_efetivo) | efetivo | efetivo_atualizar | efetivo_marcar. Linha ' +
+    'calculada pelo efetivo do mês: regra "refeicao" (quantidade = pessoas que comem na obra × dias_mes × ' +
+    'percentual/100; padrão 26 dias e 100%; jantar costuma ser 80%) ou "por_unidade" (quantidade = ↑(pessoas × ' +
+    'percentual/100 ÷ pessoas_por_unidade), nunca abaixo de minimo nos meses com gente; padrão 10 por unidade, ' +
+    '100%, mínimo 0: alojamento, ônibus, EPI, uniforme, exames). Efetivo do mês = média de pessoas do mês: os ' +
+    'diretos (mão de obra das equipes do plano em edição, sem ele a linha de base, gravada quando o plano é ' +
+    'calculado) mais os indiretos (linhas sem regra que contam no efetivo das composições mês a mês da obra: por ' +
+    'padrão as do cadastro de mão de obra; conta_efetivo true/false força; em horas, ÷ 220). Em grade_salvar, ' +
+    'regra + regra_param põem a regra (a linha não recebe qtd: o banco calcula com o efetivo que o item já usa ou, ' +
+    'na primeira, o de agora) e regra null volta a digitar (as quantidades ficam). Quando o efetivo muda (plano ' +
+    'recalculado, linha de pessoas alterada), as linhas calculadas NÃO mudam sozinhas: efetivo mostra mudou=true ' +
+    'e efetivo_atualizar (com rev, pede confirmar) refaz todas e muda o custo. efetivo devolve o plano, o efetivo ' +
+    'de cada mês (diretos, indiretos, todos, comem), o efetivo usado, as funções diretas e as linhas de pessoas; ' +
+    'efetivo_marcar grava come_na_obra das funções (recursos: [{id, come_na_obra}], vale para a obra) e ' +
+    'conta_efetivo/come_na_obra das linhas (linhas: [{insumo_id, conta_efetivo, come_na_obra}]). Para o indireto ' +
+    'entrar no orçamento, crie um agrupador com indireto_id (o item analítico aceita um só, e o custo dele é o ' +
+    'total da composição).',
   entrada: {
     acao: z.enum([
       'listar',
@@ -159,7 +175,10 @@ export const indiretos = ferramenta({
       'grade_salvar',
       'definir_modo',
       'modelo',
-      'importar'
+      'importar',
+      'efetivo',
+      'efetivo_atualizar',
+      'efetivo_marcar'
     ]),
     obra_id: OBRA.optional(),
     id: z.string().uuid().optional().describe('item de indireto'),
@@ -181,7 +200,11 @@ export const indiretos = ferramenta({
       .max(120)
       .optional()
       .describe('meses da grade (sem informar, os meses do plano; sem plano, 12)'),
-    rev: z.number().int().optional().describe('grade_salvar: versão devolvida por grade'),
+    rev: z
+      .number()
+      .int()
+      .optional()
+      .describe('grade_salvar e efetivo_atualizar: versão devolvida por grade'),
     modo_grade: z
       .enum(['mesclar', 'substituir'])
       .optional()
@@ -245,10 +268,61 @@ export const indiretos = ferramenta({
             .record(z.string(), z.number().nullable())
             .optional()
             .describe('quantidade por mês, na unidade da linha (até 6 casas): {"1": 2, "3": 1.5}'),
+          regra: z
+            .enum(['refeicao', 'por_unidade'])
+            .nullable()
+            .optional()
+            .describe('linha calculada pelo efetivo (sem qtd); null volta a digitar'),
+          regra_param: z
+            .object({
+              dias_mes: z
+                .number()
+                .optional()
+                .describe('refeicao: dias por mês (1 a 31, padrão 26)'),
+              percentual: z
+                .number()
+                .optional()
+                .describe('% do efetivo (0 a 1000, padrão 100; jantar 80)'),
+              pessoas_por_unidade: z
+                .number()
+                .optional()
+                .describe('por_unidade: pessoas por unidade (padrão 10)'),
+              minimo: z
+                .number()
+                .int()
+                .optional()
+                .describe('por_unidade: mínimo de unidades nos meses com gente (padrão 0)')
+            })
+            .nullable()
+            .optional(),
+          conta_efetivo: z
+            .boolean()
+            .nullable()
+            .optional()
+            .describe(
+              'a linha é de pessoas e soma no efetivo; null = automático (cadastro de mão de obra)'
+            ),
+          come_na_obra: z.boolean().optional().describe('false = fora da conta da refeição'),
           remover: z.boolean().optional()
         })
       )
       .optional(),
+    recursos: z
+      .array(z.object({ id: z.string().uuid(), come_na_obra: z.boolean() }))
+      .optional()
+      .describe(
+        'efetivo_marcar: funções de mão de obra (recursos da obra) que comem ou não na obra'
+      ),
+    linhas: z
+      .array(
+        z.object({
+          insumo_id: z.string().uuid(),
+          conta_efetivo: z.boolean().nullable().optional(),
+          come_na_obra: z.boolean().optional()
+        })
+      )
+      .optional()
+      .describe('efetivo_marcar: linhas das composições mês a mês da obra'),
     ...ARQUIVO,
     confirmar: CONFIRMAR
   },
@@ -261,7 +335,14 @@ export const indiretos = ferramenta({
       'indireto_insumo_mes',
       'item_orcamentario'
     ],
-    rpcs: ['indireto_analitico_json', 'indireto_grade_salvar', 'indireto_definir_modo']
+    rpcs: [
+      'indireto_analitico_json',
+      'indireto_grade_salvar',
+      'indireto_definir_modo',
+      'indireto_efetivo_json',
+      'indireto_efetivo_aplicar',
+      'indireto_efetivo_marcar'
+    ]
   },
   async executar(a) {
     if (a.acao === 'listar') {
@@ -316,7 +397,16 @@ export const indiretos = ferramenta({
         ),
         insumos: estrutura.flatMap((l) =>
           l.tipo === 'insumo'
-            ? [{ numero: l.numero, ...l.insumo, custo: custoDoInsumo(l.insumo, grade.meses) }]
+            ? [
+                {
+                  numero: l.numero,
+                  ...l.insumo,
+                  ...(l.insumo.regra
+                    ? { conta: descreverRegra(l.insumo.regra, l.insumo.regra_param) }
+                    : {}),
+                  custo: custoDoInsumo(l.insumo, grade.meses)
+                }
+              ]
             : []
         ),
         custo_por_mes: custoPorMes(grade).map((custo, i) => ({ mes: i + 1, custo })),
@@ -461,6 +551,53 @@ export const indiretos = ferramenta({
             'A grade mudou depois da leitura e nada foi gravado. Chame importar de novo (a prévia é refeita sobre a grade atual).'
         }
       return r
+    }
+    if (a.acao === 'efetivo') {
+      const r = await rpc<Record<string, unknown>>('indireto_efetivo_json', {
+        _indireto_id: exigir(a.id, 'id', a.acao)
+      })
+      return {
+        ...r,
+        ...(r.mudou
+          ? {
+              aviso:
+                'O efetivo mudou desde a última conta das linhas calculadas: use efetivo_atualizar para refazê-las (muda o custo).'
+            }
+          : {})
+      }
+    }
+    if (a.acao === 'efetivo_atualizar') {
+      const id = exigir(a.id, 'id', a.acao)
+      const item = await lerItemIndireto(id)
+      const ef = await rpc<{ mudou: boolean; tem_regras: boolean }>('indireto_efetivo_json', {
+        _indireto_id: id
+      })
+      const pedido = pedirConfirmacao(
+        a.confirmar,
+        'refazer as linhas calculadas pelo efetivo com o efetivo de agora',
+        { id, total_atual: item.valor_total, efetivo_mudou: ef.mudou, tem_regras: ef.tem_regras }
+      )
+      if (pedido) return pedido
+      const r = await rpc<{ ok: boolean; motivo?: string }>('indireto_efetivo_aplicar', {
+        _indireto_id: id,
+        _rev: a.rev ?? item.grade_rev
+      })
+      if (!r.ok && r.motivo === 'desatualizado')
+        return {
+          ...r,
+          instrucao:
+            'A grade mudou depois da leitura e nada foi gravado. Leia de novo (acao "grade") e reenvie com o rev atual.'
+        }
+      return r
+    }
+    if (a.acao === 'efetivo_marcar') {
+      const obra = exigir(a.obra_id, 'obra_id', a.acao)
+      if (!a.recursos?.length && !a.linhas?.length)
+        throw new Error('Envie recursos (come_na_obra) ou linhas (conta_efetivo, come_na_obra).')
+      return await rpc('indireto_efetivo_marcar', {
+        _obra_id: obra,
+        _dados: { recursos: a.recursos ?? [], linhas: a.linhas ?? [] }
+      })
     }
     if (a.acao === 'definir_modo') {
       const id = exigir(a.id, 'id', a.acao)

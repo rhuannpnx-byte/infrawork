@@ -10,6 +10,7 @@
  * no meio e só arredonda no fim: é o número que bate com a planilha de quem montou o indireto.
  */
 import Decimal from 'decimal.js'
+import type { ParamRegra, RegraIndireto } from './efetivo'
 
 export interface GrupoIndireto {
   id: string
@@ -37,6 +38,14 @@ export interface InsumoIndireto {
   preco: number | null
   ordem: number
   observacao: string | null
+  /** linha calculada pelo efetivo do mês (`lib/indireto/efetivo.ts`); ausente ou `null` = quantidade digitada */
+  regra?: RegraIndireto | null
+  /** parâmetros da regra, já completos com os padrões pelo banco */
+  regra_param?: ParamRegra | null
+  /** a linha é de pessoas e entra no efetivo; `null` = automático (linha do cadastro de mão de obra) */
+  conta_efetivo?: boolean | null
+  /** falso = as pessoas da linha não comem na obra (ficam fora das refeições) */
+  come_na_obra?: boolean
   /** quantidade por mês da obra: a chave é o número do mês (1..meses); mês sem chave = zero */
   qtd: Record<string, number>
 }

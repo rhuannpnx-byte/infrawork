@@ -20,6 +20,13 @@ const ir = async (page, rota) => {
   await assentar(page, 1600)
 }
 const dialogo = (page) => page.getByRole('dialog').last()
+/** A grade da composição mês a mês da "Administração local" (indireto analítico do seed-cronograma.mjs). */
+const abrirAdministracaoLocal = async (page) => {
+  await ir(page, '/orcamento/obra/indireto')
+  await page.getByRole('button', { name: 'Administração local', exact: true }).first().click()
+  await page.getByRole('region', { name: 'Grade da composição mês a mês' }).waitFor({ timeout: 20000 })
+  await assentar(page, 1500)
+}
 /** A caixa do diálogo ou do painel lateral, sem o fundo da página (recorte mais legível no PDF). */
 const caixa = (page) => dialogo(page).locator('[tabindex="-1"]').first()
 const clicar = async (page, nome, opcoes = {}) => {
@@ -379,11 +386,31 @@ const EDICAO = {
   },
   // composição mês a mês da "Administração local" (indireto analítico do seed-cronograma.mjs)
   'indireto-grade': async (p) => {
-    await ir(p, '/orcamento/obra/indireto')
-    await p.getByRole('button', { name: 'Administração local', exact: true }).first().click()
-    await p.getByRole('region', { name: 'Grade da composição mês a mês' }).waitFor({ timeout: 20000 })
-    await assentar(p, 1500)
+    await abrirAdministracaoLocal(p)
     await foto(p, 'indireto-grade')
+  },
+  // linhas calculadas pelo efetivo (café, almoço, jantar e alojamento do seed-cronograma.mjs), com o plano calculado
+  'indireto-efetivo': async (p) => {
+    await abrirAdministracaoLocal(p)
+    await clicar(p, 'Recolher todos', { exact: true })
+    for (const g of ['Aluguéis', 'Alimentação'])
+      await p.getByRole('button', { name: new RegExp(`^Expandir o grupo \\d+ ${g}$`) }).click()
+    await assentar(p, 900)
+    await foto(p, 'indireto-efetivo')
+  },
+  'indireto-regra': async (p) => {
+    await abrirAdministracaoLocal(p)
+    await p.getByRole('button', { name: /^Ações da linha [\d.]+ Almoço$/ }).click()
+    await p.getByRole('menuitem', { name: 'Mudar a conta pelo efetivo…' }).click()
+    await assentar(p, 900)
+    await foto(p, 'indireto-regra', caixa(p))
+    await p.keyboard.press('Escape')
+  },
+  'indireto-efetivo-dialogo': async (p) => {
+    await abrirAdministracaoLocal(p)
+    await clicar(p, 'Efetivo…', { exact: true })
+    await foto(p, 'indireto-efetivo-dialogo', caixa(p))
+    await p.keyboard.press('Escape')
   },
   // aba Indireto das propriedades da tarefa mês a mês
   'indireto-tarefa': async (p) => {

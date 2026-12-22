@@ -24,6 +24,7 @@ export function useEdicaoGradeIndireto(id: string): {
   setCelulas: (mudancas: MudancaCelula[]) => void
   adicionar: FilaGrade['adicionar']
   editarLinha: FilaGrade['editarLinha']
+  definirRegra: FilaGrade['definirRegra']
   moverLinha: FilaGrade['moverLinha']
   ordenarLinhas: FilaGrade['ordenarLinhas']
   remover: FilaGrade['remover']
@@ -100,6 +101,7 @@ export function useEdicaoGradeIndireto(id: string): {
     setCelulas: fila.setCelulas,
     adicionar: fila.adicionar,
     editarLinha: fila.editarLinha,
+    definirRegra: fila.definirRegra,
     moverLinha: fila.moverLinha,
     ordenarLinhas: fila.ordenarLinhas,
     remover: fila.remover,
